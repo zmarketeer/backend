@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ZodError } from 'zod';
-import { loadConfig } from '../src/config.js';
+import { loadConfig, loadDatabaseConfig } from '../src/config.js';
 
 const valid = {
   DATABASE_URL: 'postgres://user:pass@localhost:5432/db',
@@ -52,6 +52,34 @@ describe('loadConfig', () => {
     expect(err.message).toContain('JWT_SECRET is invalid');
     expect(err.message).toContain('16');
     expect(err.message).not.toContain('ZodError');
+  });
+
+  it('validates DATABASE_URL for the migrate and seed scripts', () => {
+    expect(loadDatabaseConfig({ DATABASE_URL: 'postgres://user:pass@localhost:5432/db' }).DATABASE_URL).toBe(
+      'postgres://user:pass@localhost:5432/db',
+    );
+  });
+
+  it('names the missing variable instead of letting pg fail with a SASL error', () => {
+    // Before this, migrate handed undefined to pg and pg answered
+    // "SASL: SCRAM-SERVER-FIRST-MESSAGE: client password must be a string".
+    let message = '';
+    try {
+      loadDatabaseConfig({});
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).toContain('DATABASE_URL is missing');
+    expect(message).toContain('repo-root .env');
+    expect(message).not.toContain('SASL');
+    expect(message).not.toContain('DrizzleQueryError');
+    expect(message).not.toContain('ZodError');
+  });
+
+  it('does not demand the API secrets to run a migration', () => {
+    const cfg = loadDatabaseConfig({ DATABASE_URL: 'postgres://user:pass@localhost:5432/db' });
+    expect(cfg.DATABASE_POOL_MAX).toBe(10);
+    expect(Object.keys(cfg).sort()).toEqual(['DATABASE_POOL_MAX', 'DATABASE_URL']);
   });
 
   it('throws a plain Error, not a ZodError', () => {
