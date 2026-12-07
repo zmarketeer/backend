@@ -118,6 +118,20 @@
         ]
       }
     },
+    "/v1/public/taxonomy": {
+      "get": {
+        "operationId": "TaxonomyController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public"
+        ]
+      }
+    },
     "/v1/track/{code}": {
       "get": {
         "operationId": "TrackingController_track",
@@ -298,6 +312,14 @@
         "parameters": [
           {
             "name": "status",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "platform",
             "required": true,
             "in": "query",
             "schema": {
@@ -620,6 +642,34 @@
             "name": "id",
             "required": true,
             "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "brand"
+        ]
+      }
+    },
+    "/v1/brand/stats": {
+      "get": {
+        "operationId": "BrandsController_stats",
+        "parameters": [
+          {
+            "name": "X-Brand-Id",
+            "in": "header",
+            "required": true,
             "schema": {
               "type": "string"
             }
@@ -1161,6 +1211,34 @@
       "get": {
         "operationId": "InfluencerInvitationsController_list",
         "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "influencer"
+        ]
+      }
+    },
+    "/v1/influencer/invitations/{id}": {
+      "get": {
+        "operationId": "InfluencerInvitationsController_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""
