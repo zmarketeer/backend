@@ -1,0 +1,267 @@
+import request from 'supertest';
+import { and, eq, sql } from 'drizzle-orm';
+import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
+import { schema } from '../src/db/db.js';
+
+let ctx: TestCtx;
+let seed: Awaited<ReturnType<typeof seededContext>>;
+const brand = () => headers(seed.ownerToken, seed.brandId);
+const staff = () => headers(seed.staffToken, seed.brandId);
+const influencer = () => ({ Authorization: `Bearer ${seed.influencerToken}` });
+
+beforeAll(async () => {
+  ctx = await createTestApp();
+  seed = await seededContext(ctx, 24);
+}, 120000);
+afterAll(async () => {
+  await ctx.close();
+});
+
+const createCampaign = (overrides: Record<string, unknown> = {}) =>
+  request(ctx.http())
+    .post('/v1/brand/campaigns')
+    .set(brand())
+    .send({ name: 'Test campaign', startsOn: '2026-12-10', endsOn: '2026-12-31', budget: 50000, landingUrl: 'https://example.com/landing', ...overrides });
+
+describe('campaigns', () => {
+  it('refuses a campaign that would mix currencies', async () => {
+    const res = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(headers(seed.glowOwnerToken, seed.mixedCurrencyBrandId))
+      .send({ name: 'Mixed', startsOn: '2026-12-10', endsOn: '2026-12-31', branchIds: seed.mixedCurrencyBranchIds });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain('currencies');
+  });
+
+  it('derives the campaign currency from its branches', async () => {
+    const res = await createCampaign();
+    expect(res.status).toBe(201);
+    expect(res.body.currency).toBe('EGP');
+    expect(res.body.status).toBe('DRAFT');
+  });
+
+  it('refuses branches from another brand', async () => {
+    const res = await createCampaign({ branchIds: seed.mixedCurrencyBranchIds });
+    expect(res.status).toBe(400);
+  });
+
+  it('rejects an end date before the start date', async () => {
+    const res = await createCampaign({ startsOn: '2026-12-31', endsOn: '2026-12-01' });
+    expect(res.status).toBe(400);
+  });
+
+  it('enforces the campaign state machine', async () => {
+    const created = await createCampaign({ name: 'State machine' });
+    const id = created.body.id;
+    const skip = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'COMPLETED' });
+    expect(skip.status).toBe(409);
+    const activate = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'ACTIVE' });
+    expect(activate.status).toBe(201);
+    expect(activate.body.status).toBe('ACTIVE');
+    const pause = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'PAUSED' });
+    expect(pause.body.status).toBe('PAUSED');
+    const bad = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'DRAFT' });
+    expect(bad.status).toBe(400);
+  });
+
+  it('only edits drafts', async () => {
+    const created = await createCampaign({ name: 'Draft edit' });
+    const ok = await request(ctx.http()).patch(`/v1/brand/campaigns/${created.body.id}`).set(brand()).send({ name: 'Renamed' });
+    expect(ok.status).toBe(200);
+    expect(ok.body.name).toBe('Renamed');
+    await request(ctx.http()).post(`/v1/brand/campaigns/${created.body.id}/status`).set(brand()).send({ status: 'ACTIVE' });
+    const locked = await request(ctx.http()).patch(`/v1/brand/campaigns/${created.body.id}`).set(brand()).send({ name: 'Again' });
+    expect(locked.status).toBe(409);
+  });
+
+  it('only invites from an active campaign and skips duplicates', async () => {
+    const draft = await createCampaign({ name: 'Invite draft' });
+    const tooEarly = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${draft.body.id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: [seed.influencerProfileId] });
+    expect(tooEarly.status).toBe(409);
+
+    const active = await createCampaign({ name: 'Invite active' });
+    await request(ctx.http()).post(`/v1/brand/campaigns/${active.body.id}/status`).set(brand()).send({ status: 'ACTIVE' });
+    const first = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${active.body.id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: [seed.influencerProfileId], offerNet: 8500 });
+    expect(first.status).toBe(201);
+    expect(first.body.created).toBe(1);
+    expect(first.body.invitations[0].offerNet).toBe(8500);
+
+    const again = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${active.body.id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: [seed.influencerProfileId] });
+    expect(again.body.created).toBe(0);
+    expect(again.body.skipped).toBe(1);
+  });
+
+  it('rejects unknown influencers on invite', async () => {
+    const active = await createCampaign({ name: 'Invite unknown' });
+    await request(ctx.http()).post(`/v1/brand/campaigns/${active.body.id}/status`).set(brand()).send({ status: 'ACTIVE' });
+    const res = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${active.body.id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: ['00000000-0000-4000-8000-000000000000'] });
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('invitation, check-in and coverage flow', () => {
+  let campaignId: string;
+  let invitationId: string;
+
+  it('runs the whole flow end to end', async () => {
+    const created = await createCampaign({ name: 'Flow campaign' });
+    campaignId = created.body.id;
+    await request(ctx.http()).post(`/v1/brand/campaigns/${campaignId}/status`).set(brand()).send({ status: 'ACTIVE' });
+    const invited = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${campaignId}/invitations`)
+      .set(brand())
+      .send({ influencerIds: [seed.influencerProfileId] });
+    invitationId = invited.body.invitations[0].id;
+
+    const list = await request(ctx.http()).get('/v1/influencer/invitations').set(influencer());
+    expect(list.status).toBe(200);
+    expect(list.body.some((i: any) => i.id === invitationId)).toBe(true);
+
+    // Coverage before check-in is refused.
+    const early = await request(ctx.http())
+      .post(`/v1/influencer/invitations/${invitationId}/coverages`)
+      .set(influencer())
+      .send({ platform: 'INSTAGRAM', format: 'POST', url: 'https://example.com/post' });
+    expect(early.status).toBe(403);
+
+    const accepted = await request(ctx.http()).post(`/v1/influencer/invitations/${invitationId}/accept`).set(influencer());
+    expect(accepted.body.status).toBe('ACCEPTED');
+    const twice = await request(ctx.http()).post(`/v1/influencer/invitations/${invitationId}/accept`).set(influencer());
+    expect(twice.status).toBe(409);
+
+    const booked = await request(ctx.http())
+      .post(`/v1/influencer/invitations/${invitationId}/book-visit`)
+      .set(influencer())
+      .send({ visitAt: new Date().toISOString() });
+    expect(booked.status).toBe(201);
+    expect(booked.body.status).toBe('VISIT_BOOKED');
+    expect(booked.body.qrToken).toBeTruthy();
+    expect(booked.body.couponCode).toMatch(/^ZM-/);
+
+    // Another brand's staff cannot check this visit in.
+    const wrongBrand = await request(ctx.http())
+      .post('/v1/brand/checkin')
+      .set(headers(seed.glowOwnerToken, seed.mixedCurrencyBrandId))
+      .send({ token: booked.body.qrToken });
+    expect(wrongBrand.status).toBe(404);
+
+    const checked = await request(ctx.http()).post('/v1/brand/checkin').set(staff()).send({ token: booked.body.qrToken });
+    expect(checked.status).toBe(201);
+    expect(checked.body.status).toBe('CHECKED_IN');
+
+    const again = await request(ctx.http()).post('/v1/brand/checkin').set(staff()).send({ token: booked.body.qrToken });
+    expect(again.status).toBe(409);
+
+    const coverage = await request(ctx.http())
+      .post(`/v1/influencer/invitations/${invitationId}/coverages`)
+      .set(influencer())
+      .send({ platform: 'INSTAGRAM', format: 'STORY', url: 'https://example.com/story' });
+    expect(coverage.status).toBe(201);
+    expect(coverage.body.status).toBe('PENDING');
+
+    const [invitation] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
+    expect(invitation.status).toBe('CONTENT_SUBMITTED');
+
+    const noFeedback = await request(ctx.http())
+      .patch(`/v1/brand/coverages/${coverage.body.id}`)
+      .set(brand())
+      .send({ status: 'REVISION_REQUESTED' });
+    expect(noFeedback.status).toBe(400);
+
+    const revision = await request(ctx.http())
+      .patch(`/v1/brand/coverages/${coverage.body.id}`)
+      .set(brand())
+      .send({ status: 'REVISION_REQUESTED', feedback: 'Add the branch tag' });
+    expect(revision.status).toBe(200);
+    expect(revision.body.feedback).toBe('Add the branch tag');
+
+    const approved = await request(ctx.http())
+      .patch(`/v1/brand/coverages/${coverage.body.id}`)
+      .set(brand())
+      .send({ status: 'APPROVED' });
+    expect(approved.body.status).toBe('APPROVED');
+
+    const hub = await request(ctx.http()).get('/v1/brand/coverages?status=APPROVED').set(brand());
+    expect(hub.status).toBe(200);
+    expect(hub.body.some((c: any) => c.id === coverage.body.id)).toBe(true);
+
+    const completed = await request(ctx.http()).post(`/v1/influencer/invitations/${invitationId}/accept`).set(influencer());
+    expect(completed.status).toBe(409);
+  });
+
+  it('counts tracking clicks and coupon redemptions', async () => {
+    const [invitation] = await ctx.db
+      .select()
+      .from(schema.invitations)
+      .where(eq(schema.invitations.id, invitationId));
+    const before = await ctx.db
+      .select()
+      .from(schema.campaignDailyMetrics)
+      .where(eq(schema.campaignDailyMetrics.campaignId, campaignId));
+
+    const track = await request(ctx.http()).get(`/v1/track/${invitation.trackingCode}`).redirects(0);
+    expect(track.status).toBe(302);
+    expect(track.headers.location).toBe('https://example.com/landing');
+
+    const coupon = await request(ctx.http()).post('/v1/brand/coupons/redeem').set(staff()).send({ code: invitation.couponCode });
+    expect(coupon.status).toBe(201);
+
+    const after = await ctx.db
+      .select()
+      .from(schema.campaignDailyMetrics)
+      .where(eq(schema.campaignDailyMetrics.campaignId, campaignId));
+    const sum = (rows: typeof after, field: 'clicks' | 'couponRedemptions' | 'visits') => rows.reduce((s, r) => s + r[field], 0);
+    expect(sum(after, 'clicks')).toBe(sum(before, 'clicks') + 1);
+    expect(sum(after, 'couponRedemptions')).toBe(sum(before, 'couponRedemptions') + 1);
+    expect(sum(after, 'visits')).toBeGreaterThanOrEqual(1);
+
+    const unknown = await request(ctx.http()).get('/v1/track/does-not-exist').redirects(0);
+    expect(unknown.status).toBe(404);
+  });
+
+  it('builds a campaign report with KPIs, funnel and leaderboard', async () => {
+    const res = await request(ctx.http()).get(`/v1/brand/campaigns/${campaignId}/report`).set(brand());
+    expect(res.status).toBe(200);
+    const rows = await ctx.db
+      .select()
+      .from(schema.campaignDailyMetrics)
+      .where(eq(schema.campaignDailyMetrics.campaignId, campaignId));
+    const reach = rows.reduce((s, r) => s + r.reach, 0);
+    expect(res.body.kpis.reach).toBe(reach);
+    expect(res.body.kpis.ctr).toBeGreaterThanOrEqual(0);
+    expect(res.body.funnel.some((f: any) => f.status === 'CONTENT_SUBMITTED')).toBe(true);
+    expect(res.body.topInfluencers.length).toBeGreaterThan(0);
+    expect(res.body.brandSnapshots).toHaveProperty('before');
+  });
+
+  it('blocks branch staff from brand-level campaign routes', async () => {
+    const res = await request(ctx.http()).get('/v1/brand/campaigns').set(staff());
+    expect(res.status).toBe(403);
+  });
+
+  it('expires unanswered invitations through the worker handler', async () => {
+    const { expireInvitations } = await import('../src/worker/handlers.js');
+    const [pending] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.status, 'PENDING')).limit(1);
+    expect(pending).toBeDefined();
+    await ctx.db
+      .update(schema.invitations)
+      .set({ expiresAt: new Date(Date.now() - 86_400_000) })
+      .where(eq(schema.invitations.id, pending.id));
+    const result = await expireInvitations(ctx.db);
+    expect(result.expired).toBeGreaterThanOrEqual(1);
+    const [after] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.id, pending.id));
+    expect(after.status).toBe('EXPIRED');
+  });
+});

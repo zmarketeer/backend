@@ -1,15 +1,34 @@
 import { DynamicModule, Global, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
-import { DB, type Db } from './db/db.js';
 import { loadConfig } from './config.js';
+import { DB, type Db } from './db/db.js';
 import { AuthController } from './modules/auth/auth.controller.js';
 import { AuthService } from './modules/auth/auth.service.js';
 import { JwtAuthGuard } from './modules/auth/jwt-auth.guard.js';
 import { BrandWorkspaceGuard } from './modules/brands/brand-workspace.guard.js';
 import { BrandsController } from './modules/brands/brands.controller.js';
 import { BrandsService } from './modules/brands/brands.service.js';
+import { BranchOpsController, CampaignsController } from './modules/campaigns/campaigns.controller.js';
+import { CampaignsService } from './modules/campaigns/campaigns.service.js';
+import { InfluencerInvitationsController } from './modules/campaigns/influencer-invitations.controller.js';
+import { TrackingController } from './modules/campaigns/tracking.controller.js';
+import { CountriesController } from './modules/countries/countries.controller.js';
+import { CountriesService } from './modules/countries/countries.service.js';
+import { BrandCoveragesController, InfluencerCoveragesController } from './modules/coverages/coverages.controller.js';
+import { CoveragesService } from './modules/coverages/coverages.service.js';
 import { HealthController } from './modules/health/health.controller.js';
+import { BrandInfluencersController, InfluencerMeController } from './modules/influencers/influencers.controller.js';
+import { InfluencersService } from './modules/influencers/influencers.service.js';
+import { AdminController } from './modules/platform/admin.controller.js';
+import { SettingsService } from './modules/platform/settings.service.js';
+import { ReportsController } from './modules/reports/reports.controller.js';
+import { ReportsService } from './modules/reports/reports.service.js';
+import { StorageController } from './modules/storage/storage.controller.js';
+import { StorageService } from './modules/storage/storage.service.js';
+import { InviteAcceptController, TeamController } from './modules/team/team.controller.js';
+import { TeamService } from './modules/team/team.service.js';
+import { RolesGuard } from './common/roles.guard.js';
 
 @Global()
 @Module({})
@@ -25,8 +44,40 @@ export class AppModule {
     return {
       module: AppModule,
       imports: [DbModule.forRoot(db), JwtModule.register({ global: true, secret: loadConfig().JWT_SECRET })],
-      controllers: [HealthController, AuthController, BrandsController],
-      providers: [AuthService, BrandsService, BrandWorkspaceGuard, { provide: APP_GUARD, useClass: JwtAuthGuard }],
+      controllers: [
+        HealthController,
+        AuthController,
+        InviteAcceptController,
+        CountriesController,
+        TrackingController,
+        AdminController,
+        BrandsController,
+        TeamController,
+        BrandInfluencersController,
+        InfluencerMeController,
+        CampaignsController,
+        BranchOpsController,
+        InfluencerInvitationsController,
+        BrandCoveragesController,
+        InfluencerCoveragesController,
+        ReportsController,
+        StorageController,
+      ],
+      providers: [
+        AuthService,
+        BrandsService,
+        CountriesService,
+        SettingsService,
+        TeamService,
+        InfluencersService,
+        CampaignsService,
+        CoveragesService,
+        ReportsService,
+        StorageService,
+        BrandWorkspaceGuard,
+        { provide: APP_GUARD, useClass: JwtAuthGuard },
+        { provide: APP_GUARD, useClass: RolesGuard },
+      ],
     };
   }
 }

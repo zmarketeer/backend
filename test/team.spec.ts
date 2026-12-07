@@ -1,0 +1,102 @@
+import request from 'supertest';
+import { eq } from 'drizzle-orm';
+import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
+import { schema } from '../src/db/db.js';
+
+let ctx: TestCtx;
+let seed: Awaited<ReturnType<typeof seededContext>>;
+const h = () => headers(seed.ownerToken, seed.brandId);
+
+beforeAll(async () => {
+  ctx = await createTestApp();
+  seed = await seededContext(ctx, 24);
+}, 120000);
+afterAll(async () => {
+  await ctx.close();
+});
+
+describe('team and permissions', () => {
+  it('requires a branch for branch staff', async () => {
+    const res = await request(ctx.http()).post('/v1/brand/team/invites').set(h()).send({ email: 'staff2@example.com', role: 'BRANCH_STAFF' });
+    expect(res.status).toBe(400);
+  });
+
+  it('refuses branches that belong to another brand', async () => {
+    const res = await request(ctx.http())
+      .post('/v1/brand/team/invites')
+      .set(h())
+      .send({ email: 'staff3@example.com', role: 'BRANCH_STAFF', branchIds: seed.mixedCurrencyBranchIds });
+    expect(res.status).toBe(400);
+  });
+
+  it('refuses inviting someone already on the team', async () => {
+    const res = await request(ctx.http()).post('/v1/brand/team/invites').set(h()).send({ email: 'owner1@zmarketeer.com', role: 'BRAND_MANAGER' });
+    expect(res.status).toBe(409);
+  });
+
+  it('invites a manager, accepts the invite, and lists the new member', async () => {
+    const invite = await request(ctx.http())
+      .post('/v1/brand/team/invites')
+      .set(h())
+      .send({ email: 'manager@example.com', role: 'BRAND_MANAGER', branchIds: [seed.branchIds[0]] });
+    expect(invite.status).toBe(201);
+    expect(invite.body.token).toHaveLength(64);
+
+    const listed = await request(ctx.http()).get('/v1/brand/team/invites').set(h());
+    expect(listed.body.some((i: any) => i.email === 'manager@example.com')).toBe(true);
+
+    const accepted = await request(ctx.http())
+      .post(`/v1/auth/invites/${invite.body.token}/accept`)
+      .send({ fullName: 'New Manager', password: 'password123' });
+    expect(accepted.status).toBe(201);
+    expect(accepted.body.brandId).toBe(seed.brandId);
+    expect(accepted.body.accessToken).toBeTruthy();
+
+    const members = await request(ctx.http()).get('/v1/brand/team/members').set(h());
+    expect(members.body.some((m: any) => m.email === 'manager@example.com' && m.role === 'BRAND_MANAGER')).toBe(true);
+
+    // The accepted member can use the brand workspace.
+    const asMember = await request(ctx.http())
+      .get('/v1/brand/branches')
+      .set(headers(accepted.body.accessToken, seed.brandId));
+    expect(asMember.status).toBe(200);
+
+    const reused = await request(ctx.http())
+      .post(`/v1/auth/invites/${invite.body.token}/accept`)
+      .send({ fullName: 'New Manager', password: 'password123' });
+    expect(reused.status).toBe(404);
+  });
+
+  it('refuses an expired invite', async () => {
+    const invite = await request(ctx.http())
+      .post('/v1/brand/team/invites')
+      .set(h())
+      .send({ email: 'late@example.com', role: 'BRAND_MANAGER' });
+    await ctx.db
+      .update(schema.teamInvites)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(schema.teamInvites.id, invite.body.id));
+    const res = await request(ctx.http())
+      .post(`/v1/auth/invites/${invite.body.token}/accept`)
+      .send({ fullName: 'Late', password: 'password123' });
+    expect(res.status).toBe(403);
+  });
+
+  it('requires a password when the invited person has no account', async () => {
+    const invite = await request(ctx.http())
+      .post('/v1/brand/team/invites')
+      .set(h())
+      .send({ email: 'nopass@example.com', role: 'BRAND_MANAGER' });
+    const res = await request(ctx.http()).post(`/v1/auth/invites/${invite.body.token}/accept`).send({ fullName: 'No Pass' });
+    expect(res.status).toBe(400);
+  });
+
+  it('keeps branch staff out of everything except check-in', async () => {
+    const staffHeaders = headers(seed.staffToken, seed.brandId);
+    expect((await request(ctx.http()).get('/v1/brand/campaigns').set(staffHeaders)).status).toBe(403);
+    expect((await request(ctx.http()).get('/v1/brand/team/members').set(staffHeaders)).status).toBe(403);
+    expect((await request(ctx.http()).get('/v1/brand/branches').set(staffHeaders)).status).toBe(403);
+    const checkin = await request(ctx.http()).post('/v1/brand/checkin').set(staffHeaders).send({ token: 'not-a-real-token' });
+    expect(checkin.status).toBe(404);
+  });
+});

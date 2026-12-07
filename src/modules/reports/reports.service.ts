@@ -1,0 +1,76 @@
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { and, desc, eq, sql } from 'drizzle-orm';
+import type { BrandContext } from '../../common/auth.types.js';
+import { DB, schema, type Db } from '../../db/db.js';
+
+@Injectable()
+export class ReportsService {
+  constructor(@Inject(DB) private readonly db: Db) {}
+
+  /** Campaign report: KPIs, daily series, influencer leaderboard and before/after brand snapshots. */
+  async campaign(ctx: BrandContext, campaignId: string) {
+    const [campaign] = await this.db
+      .select()
+      .from(schema.campaigns)
+      .where(and(eq(schema.campaigns.id, campaignId), eq(schema.campaigns.brandId, ctx.brandId)));
+    if (!campaign) throw new NotFoundException('Campaign not found');
+
+    const daily = await this.db
+      .select()
+      .from(schema.campaignDailyMetrics)
+      .where(eq(schema.campaignDailyMetrics.campaignId, campaignId))
+      .orderBy(schema.campaignDailyMetrics.day);
+
+    const totals = daily.reduce(
+      (acc, row) => ({
+        reach: acc.reach + row.reach,
+        clicks: acc.clicks + row.clicks,
+        couponRedemptions: acc.couponRedemptions + row.couponRedemptions,
+        visits: acc.visits + row.visits,
+      }),
+      { reach: 0, clicks: 0, couponRedemptions: 0, visits: 0 },
+    );
+
+    const funnel = await this.db
+      .select({ status: schema.invitations.status, count: sql<number>`count(*)::int` })
+      .from(schema.invitations)
+      .where(eq(schema.invitations.campaignId, campaignId))
+      .groupBy(schema.invitations.status);
+
+    const topInfluencers = await this.db
+      .select({
+        influencerId: schema.influencers.id,
+        displayName: schema.influencers.displayName,
+        approvedCoverages: sql<number>`count(${schema.coverages.id})::int`,
+        platforms: sql<string[]>`array_remove(array_agg(distinct ${schema.coverages.platform}::text), null)`,
+      })
+      .from(schema.invitations)
+      .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
+      .leftJoin(schema.coverages, and(eq(schema.coverages.invitationId, schema.invitations.id), eq(schema.coverages.status, 'APPROVED')))
+      .where(eq(schema.invitations.campaignId, campaignId))
+      .groupBy(schema.influencers.id, schema.influencers.displayName)
+      .orderBy(desc(sql`count(${schema.coverages.id})`))
+      .limit(10);
+
+    const snapshots = await this.db
+      .select()
+      .from(schema.brandSnapshots)
+      .where(eq(schema.brandSnapshots.campaignId, campaignId));
+
+    return {
+      campaign: { id: campaign.id, name: campaign.name, status: campaign.status, currency: campaign.currency, budget: campaign.budget },
+      kpis: {
+        ...totals,
+        ctr: totals.reach > 0 ? Number((totals.clicks / totals.reach).toFixed(4)) : 0,
+        redemptionRate: totals.visits > 0 ? Number((totals.couponRedemptions / totals.visits).toFixed(4)) : 0,
+      },
+      funnel,
+      daily,
+      topInfluencers,
+      brandSnapshots: {
+        before: snapshots.find((s) => s.kind === 'BEFORE') ?? null,
+        after: snapshots.find((s) => s.kind === 'AFTER') ?? null,
+      },
+    };
+  }
+}

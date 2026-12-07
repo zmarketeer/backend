@@ -1,17 +1,33 @@
 import 'reflect-metadata';
-import { Worker } from 'bullmq';
-import { Redis as IORedis } from 'ioredis';
+import { Queue, Worker } from 'bullmq';
+import { Redis } from 'ioredis';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { Pool } from 'pg';
 import { loadConfig } from './config.js';
+import * as schema from './db/schema/index.js';
+import { expireInvitations, runMetricsSnapshot } from './worker/handlers.js';
 
 export const QUEUES = { metricsSnapshot: 'metrics-snapshot', invitationExpiry: 'invitation-expiry' } as const;
 
 async function main() {
   const cfg = loadConfig();
-  const connection = new IORedis(cfg.REDIS_URL, { maxRetriesPerRequest: null });
+  const connection = new Redis(cfg.REDIS_URL, { maxRetriesPerRequest: null });
+  const db = drizzle(new Pool({ connectionString: cfg.DATABASE_URL }), { schema }) as any;
+
   const workers = [
-    new Worker(QUEUES.metricsSnapshot, async (job) => ({ handled: job.id }), { connection }),
-    new Worker(QUEUES.invitationExpiry, async (job) => ({ handled: job.id }), { connection }),
+    new Worker(QUEUES.metricsSnapshot, async () => runMetricsSnapshot(db), { connection }),
+    new Worker(QUEUES.invitationExpiry, async () => expireInvitations(db), { connection }),
   ];
+
+  for (const [name, every] of [
+    [QUEUES.metricsSnapshot, 6 * 3600_000],
+    [QUEUES.invitationExpiry, 3600_000],
+  ] as const) {
+    const queue = new Queue(name, { connection });
+    await queue.upsertJobScheduler(name, { every }, { name, opts: { removeOnComplete: 100 } });
+    await queue.close();
+  }
+
   console.log(`worker started: ${workers.length} queues`);
   const stop = async () => {
     await Promise.all(workers.map((w) => w.close()));

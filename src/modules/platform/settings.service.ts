@@ -1,0 +1,59 @@
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { DB, schema, type Db } from '../../db/db.js';
+
+export const tierSchema = z.object({
+  name: z.string().min(1),
+  minCredibilityScore: z.number().int().min(0).max(100),
+  minFollowers: z.number().int().min(0),
+  minEngagementRate: z.number().min(0).max(100),
+});
+
+export const settingsSchemas = {
+  tiers: z.array(tierSchema).min(1).refine((rows) => new Set(rows.map((r) => r.name)).size === rows.length, 'Duplicate tier name'),
+  features: z.object({ chat: z.boolean(), supportTicketSystem: z.boolean(), supportContactUrl: z.string().url().nullable() }),
+  discovery: z.object({ pageSize: z.number().int().min(1).max(100), defaultSort: z.enum(['CREDIBILITY', 'FOLLOWERS', 'ENGAGEMENT']) }),
+} as const;
+
+export type SettingKey = keyof typeof settingsSchemas;
+
+export const DEFAULT_SETTINGS = {
+  tiers: [
+    { name: 'A', minCredibilityScore: 80, minFollowers: 100000, minEngagementRate: 3 },
+    { name: 'B', minCredibilityScore: 60, minFollowers: 25000, minEngagementRate: 2 },
+    { name: 'C', minCredibilityScore: 0, minFollowers: 0, minEngagementRate: 0 },
+  ],
+  features: { chat: false, supportTicketSystem: false, supportContactUrl: null },
+  discovery: { pageSize: 20, defaultSort: 'CREDIBILITY' },
+} as const;
+
+@Injectable()
+export class SettingsService {
+  constructor(@Inject(DB) private readonly db: Db) {}
+
+  async get<K extends SettingKey>(key: K): Promise<z.infer<(typeof settingsSchemas)[K]>> {
+    const [row] = await this.db.select().from(schema.platformSettings).where(eq(schema.platformSettings.key, key));
+    const schemaFor = settingsSchemas[key];
+    if (!row) return schemaFor.parse(DEFAULT_SETTINGS[key]) as z.infer<(typeof settingsSchemas)[K]>;
+    return schemaFor.parse(row.value) as z.infer<(typeof settingsSchemas)[K]>;
+  }
+
+  async all() {
+    const keys = Object.keys(settingsSchemas) as SettingKey[];
+    const entries = await Promise.all(keys.map(async (k) => [k, await this.get(k)] as const));
+    return Object.fromEntries(entries);
+  }
+
+  async set(key: string, value: unknown) {
+    if (!(key in settingsSchemas)) throw new BadRequestException(`Unknown setting: ${key}`);
+    const schemaFor = settingsSchemas[key as SettingKey];
+    const parsed = schemaFor.safeParse(value);
+    if (!parsed.success) throw new BadRequestException({ message: 'Invalid setting value', issues: parsed.error.issues });
+    await this.db
+      .insert(schema.platformSettings)
+      .values({ key, value: parsed.data as never })
+      .onConflictDoUpdate({ target: schema.platformSettings.key, set: { value: parsed.data as never, updatedAt: new Date() } });
+    return { key, value: parsed.data };
+  }
+}

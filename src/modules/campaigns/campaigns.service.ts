@@ -1,0 +1,311 @@
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import type { BrandContext } from '../../common/auth.types.js';
+import { randomToken } from '../../common/crypto.js';
+import { DB, schema, type Db } from '../../db/db.js';
+import { CountriesService } from '../countries/countries.service.js';
+import { assertCampaignTransition, assertInvitationTransition, type CampaignStatusValue } from './state.js';
+
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+export const createCampaignSchema = z
+  .object({
+    name: z.string().min(1),
+    brief: z.string().max(5000).optional(),
+    landingUrl: z.string().url().optional(),
+    startsOn: isoDate,
+    endsOn: isoDate,
+    budget: z.number().int().min(0).optional(),
+    branchIds: z.array(z.string().uuid()).min(1).optional(),
+  })
+  .refine((v) => v.startsOn <= v.endsOn, { message: 'endsOn must be on or after startsOn' });
+
+export const updateCampaignSchema = z.object({
+  name: z.string().min(1).optional(),
+  brief: z.string().max(5000).optional(),
+  landingUrl: z.string().url().optional(),
+  startsOn: isoDate.optional(),
+  endsOn: isoDate.optional(),
+  budget: z.number().int().min(0).optional(),
+  branchIds: z.array(z.string().uuid()).min(1).optional(),
+});
+
+export const inviteSchema = z.object({
+  influencerIds: z.array(z.string().uuid()).min(1).max(100),
+  offerNet: z.number().int().min(0).optional(),
+  expiresInDays: z.number().int().min(1).max(60).default(7),
+});
+
+const day = () => new Date().toISOString().slice(0, 10);
+
+@Injectable()
+export class CampaignsService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly countries: CountriesService,
+  ) {}
+
+  /** A campaign targets branches of exactly one currency; mixing currencies is refused (no FX in Phase 1). */
+  async resolveCurrency(ctx: BrandContext, branchIds?: string[]) {
+    const branches = await this.db
+      .select({ id: schema.branches.id, currency: schema.branches.currency })
+      .from(schema.branches)
+      .where(eq(schema.branches.brandId, ctx.brandId));
+    if (branches.length === 0) throw new BadRequestException('Create a branch before a campaign');
+    const selected = branchIds?.length ? branches.filter((b) => branchIds.includes(b.id)) : branches;
+    if (selected.length !== (branchIds?.length ?? branches.length)) {
+      throw new BadRequestException('Some branches do not belong to this brand');
+    }
+    const currencies = [...new Set(selected.map((b) => b.currency))];
+    if (currencies.length > 1) {
+      throw new BadRequestException({ message: 'A campaign cannot mix currencies', currencies });
+    }
+    const enabled = await this.countries.currencies();
+    if (!enabled.includes(currencies[0])) {
+      throw new BadRequestException('Currency is not enabled for campaigns');
+    }
+    return { currency: currencies[0], branchIds: selected.map((b) => b.id) };
+  }
+
+  async create(ctx: BrandContext, input: z.infer<typeof createCampaignSchema>) {
+    const { currency, branchIds } = await this.resolveCurrency(ctx, input.branchIds);
+    return this.db.transaction(async (tx) => {
+      const [campaign] = await tx
+        .insert(schema.campaigns)
+        .values({
+          brandId: ctx.brandId,
+          name: input.name,
+          brief: input.brief,
+          landingUrl: input.landingUrl,
+          startsOn: input.startsOn,
+          endsOn: input.endsOn,
+          budget: input.budget,
+          currency,
+        })
+        .returning();
+      await tx.insert(schema.campaignBranches).values(branchIds.map((branchId) => ({ campaignId: campaign.id, branchId })));
+      return { ...campaign, branchIds };
+    });
+  }
+
+  list(ctx: BrandContext, status?: CampaignStatusValue) {
+    const where = status
+      ? and(eq(schema.campaigns.brandId, ctx.brandId), eq(schema.campaigns.status, status))
+      : eq(schema.campaigns.brandId, ctx.brandId);
+    return this.db.select().from(schema.campaigns).where(where).orderBy(desc(schema.campaigns.createdAt));
+  }
+
+  async detail(ctx: BrandContext, id: string) {
+    const [campaign] = await this.db
+      .select()
+      .from(schema.campaigns)
+      .where(and(eq(schema.campaigns.id, id), eq(schema.campaigns.brandId, ctx.brandId)));
+    if (!campaign) throw new NotFoundException('Campaign not found');
+    const invitations = await this.db
+      .select({
+        id: schema.invitations.id,
+        influencerId: schema.invitations.influencerId,
+        influencerName: schema.influencers.displayName,
+        status: schema.invitations.status,
+        offerNet: schema.invitations.offerNet,
+        visitAt: schema.invitations.visitAt,
+        branchId: schema.invitations.branchId,
+      })
+      .from(schema.invitations)
+      .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
+      .where(eq(schema.invitations.campaignId, id));
+    return { ...campaign, invitations };
+  }
+
+  async update(ctx: BrandContext, id: string, patch: z.infer<typeof updateCampaignSchema>) {
+    const [campaign] = await this.db
+      .select()
+      .from(schema.campaigns)
+      .where(and(eq(schema.campaigns.id, id), eq(schema.campaigns.brandId, ctx.brandId)));
+    if (!campaign) throw new NotFoundException('Campaign not found');
+    if (campaign.status !== 'DRAFT') throw new ConflictException('Only draft campaigns can be edited');
+    const { branchIds, ...fields } = patch;
+    const [updated] = await this.db
+      .update(schema.campaigns)
+      .set({ ...fields, updatedAt: new Date() })
+      .where(eq(schema.campaigns.id, id))
+      .returning();
+    if (branchIds) {
+      const { branchIds: resolved } = await this.resolveCurrency(ctx, branchIds);
+      await this.db.delete(schema.campaignBranches).where(eq(schema.campaignBranches.campaignId, id));
+      await this.db.insert(schema.campaignBranches).values(resolved.map((branchId) => ({ campaignId: id, branchId })));
+    }
+    return updated;
+  }
+
+  async transition(ctx: BrandContext, id: string, to: CampaignStatusValue) {
+    const [campaign] = await this.db
+      .select()
+      .from(schema.campaigns)
+      .where(and(eq(schema.campaigns.id, id), eq(schema.campaigns.brandId, ctx.brandId)));
+    if (!campaign) throw new NotFoundException('Campaign not found');
+    assertCampaignTransition(campaign.status, to);
+    const [updated] = await this.db
+      .update(schema.campaigns)
+      .set({ status: to, updatedAt: new Date() })
+      .where(eq(schema.campaigns.id, id))
+      .returning();
+    return updated;
+  }
+
+  /** Invites influencers to a campaign. Only active campaigns take invitations. */
+  async invite(ctx: BrandContext, campaignId: string, input: z.infer<typeof inviteSchema>) {
+    const [campaign] = await this.db
+      .select()
+      .from(schema.campaigns)
+      .where(and(eq(schema.campaigns.id, campaignId), eq(schema.campaigns.brandId, ctx.brandId)));
+    if (!campaign) throw new NotFoundException('Campaign not found');
+    if (campaign.status !== 'ACTIVE') throw new ConflictException('Campaign must be active to invite influencers');
+
+    const eligible = await this.db
+      .select({ id: schema.influencers.id })
+      .from(schema.influencers)
+      .where(and(inArray(schema.influencers.id, input.influencerIds), eq(schema.influencers.isVisible, true)));
+    if (eligible.length !== input.influencerIds.length) {
+      throw new BadRequestException('Some influencers are unknown or hidden');
+    }
+
+    const [defaultBranch] = await this.db
+      .select({ id: schema.branches.id })
+      .from(schema.branches)
+      .where(eq(schema.branches.brandId, ctx.brandId));
+    const expiresAt = new Date(Date.now() + input.expiresInDays * 86_400_000);
+
+    const inserted = await this.db
+      .insert(schema.invitations)
+      .values(
+        input.influencerIds.map((influencerId) => ({
+          campaignId,
+          influencerId,
+          branchId: defaultBranch?.id,
+          offerNet: input.offerNet,
+          expiresAt,
+        })),
+      )
+      .onConflictDoNothing()
+      .returning();
+    return { created: inserted.length, skipped: input.influencerIds.length - inserted.length, invitations: inserted };
+  }
+
+  /** Public tracking redirect: counts the click for the campaign and forwards to the landing page. */
+  async track(code: string) {
+    const [row] = await this.db
+      .select({ invitationId: schema.invitations.id, campaignId: schema.invitations.campaignId, landingUrl: schema.campaigns.landingUrl })
+      .from(schema.invitations)
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .where(eq(schema.invitations.trackingCode, code));
+    if (!row) throw new NotFoundException('Unknown tracking code');
+    await this.bumpMetric(row.campaignId, { clicks: 1 });
+    return { campaignId: row.campaignId, landingUrl: row.landingUrl };
+  }
+
+  private async bumpMetric(campaignId: string, delta: Partial<{ clicks: number; couponRedemptions: number; visits: number; reach: number }>) {
+    const d = day();
+    const [existing] = await this.db
+      .select()
+      .from(schema.campaignDailyMetrics)
+      .where(and(eq(schema.campaignDailyMetrics.campaignId, campaignId), eq(schema.campaignDailyMetrics.day, d)));
+    if (!existing) {
+      await this.db.insert(schema.campaignDailyMetrics).values({
+        campaignId,
+        day: d,
+        clicks: delta.clicks ?? 0,
+        couponRedemptions: delta.couponRedemptions ?? 0,
+        visits: delta.visits ?? 0,
+        reach: delta.reach ?? 0,
+      });
+      return;
+    }
+    await this.db
+      .update(schema.campaignDailyMetrics)
+      .set({
+        clicks: sql`${schema.campaignDailyMetrics.clicks} + ${delta.clicks ?? 0}`,
+        couponRedemptions: sql`${schema.campaignDailyMetrics.couponRedemptions} + ${delta.couponRedemptions ?? 0}`,
+        visits: sql`${schema.campaignDailyMetrics.visits} + ${delta.visits ?? 0}`,
+        reach: sql`${schema.campaignDailyMetrics.reach} + ${delta.reach ?? 0}`,
+      })
+      .where(and(eq(schema.campaignDailyMetrics.campaignId, campaignId), eq(schema.campaignDailyMetrics.day, d)));
+  }
+
+  /** QR check-in by branch staff. Scoped to the caller's branches and to today's booked visit. */
+  async checkIn(ctx: BrandContext, token: string) {
+    const [invitation] = await this.db
+      .select({
+        id: schema.invitations.id,
+        status: schema.invitations.status,
+        branchId: schema.invitations.branchId,
+        visitAt: schema.invitations.visitAt,
+        campaignId: schema.invitations.campaignId,
+        campaignBrandId: schema.campaigns.brandId,
+      })
+      .from(schema.invitations)
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .where(eq(schema.invitations.qrToken, token));
+    if (!invitation || invitation.campaignBrandId !== ctx.brandId) throw new NotFoundException('Invalid check-in code');
+    if (ctx.branchIds.length && invitation.branchId && !ctx.branchIds.includes(invitation.branchId)) {
+      throw new ForbiddenException('This visit belongs to another branch');
+    }
+    assertInvitationTransition(invitation.status as never, 'CHECKED_IN');
+    if (!invitation.visitAt || invitation.visitAt.toISOString().slice(0, 10) !== day()) {
+      throw new ConflictException('The visit is not booked for today');
+    }
+    const [updated] = await this.db
+      .update(schema.invitations)
+      .set({ status: 'CHECKED_IN', checkedInAt: new Date(), updatedAt: new Date() })
+      .where(eq(schema.invitations.id, invitation.id))
+      .returning();
+    await this.bumpMetric(invitation.campaignId, { visits: 1 });
+    return updated;
+  }
+
+  /** Coupon redemption recorded at the branch. */
+  async redeemCoupon(ctx: BrandContext, code: string) {
+    const [invitation] = await this.db
+      .select({ id: schema.invitations.id, campaignId: schema.invitations.campaignId })
+      .from(schema.invitations)
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .where(and(eq(schema.invitations.couponCode, code), eq(schema.campaigns.brandId, ctx.brandId)));
+    if (!invitation) throw new NotFoundException('Unknown coupon');
+    await this.bumpMetric(invitation.campaignId, { couponRedemptions: 1 });
+    return { campaignId: invitation.campaignId, couponCode: code };
+  }
+
+  /** Booking a visit issues the QR token, coupon and tracking code in one step. */
+  async bookVisit(invitationId: string, visitAt: Date) {
+    const [invitation] = await this.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
+    if (!invitation) throw new NotFoundException('Invitation not found');
+    assertInvitationTransition(invitation.status as never, 'VISIT_BOOKED');
+    if (visitAt.getTime() < Date.now() - 86_400_000) throw new ConflictException('Visit date is in the past');
+    const [updated] = await this.db
+      .update(schema.invitations)
+      .set({
+        status: 'VISIT_BOOKED',
+        visitAt,
+        qrToken: invitation.qrToken ?? randomToken(16),
+        couponCode: invitation.couponCode ?? `ZM-${randomToken(3).toUpperCase()}`,
+        trackingCode: invitation.trackingCode ?? randomToken(6),
+        updatedAt: new Date(),
+      })
+      .where(eq(schema.invitations.id, invitationId))
+      .returning();
+    return updated;
+  }
+
+  async setInvitationStatus(invitationId: string, to: 'ACCEPTED' | 'DECLINED' | 'CANCELED' | 'COMPLETED') {
+    const [invitation] = await this.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
+    if (!invitation) throw new NotFoundException('Invitation not found');
+    assertInvitationTransition(invitation.status as never, to);
+    const [updated] = await this.db
+      .update(schema.invitations)
+      .set({ status: to, updatedAt: new Date() })
+      .where(eq(schema.invitations.id, invitationId))
+      .returning();
+    return updated;
+  }
+}

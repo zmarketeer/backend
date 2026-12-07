@@ -1,0 +1,110 @@
+import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { and, desc, eq } from 'drizzle-orm';
+import { z } from 'zod';
+import type { BrandContext } from '../../common/auth.types.js';
+import { DB, schema, type Db } from '../../db/db.js';
+import { assertInvitationTransition } from '../campaigns/state.js';
+
+export const submitSchema = z
+  .object({
+    platform: z.enum(['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK']),
+    format: z.enum(['POST', 'STORY', 'REEL', 'VIDEO', 'TWEET']),
+    url: z.string().url().optional(),
+    mediaKey: z.string().min(1).optional(),
+  })
+  .refine((v) => Boolean(v.url || v.mediaKey), { message: 'Provide a published url or an uploaded media key' });
+
+export const reviewSchema = z
+  .object({
+    status: z.enum(['APPROVED', 'REVISION_REQUESTED', 'REJECTED']),
+    feedback: z.string().max(2000).optional(),
+  })
+  .refine((v) => v.status === 'APPROVED' || Boolean(v.feedback?.trim()), {
+    message: 'Feedback is required when requesting a revision or rejecting',
+  });
+
+@Injectable()
+export class CoveragesService {
+  constructor(@Inject(DB) private readonly db: Db) {}
+
+  /** Influencer submits coverage after the visit is checked in. */
+  async submit(influencerId: string, invitationId: string, input: z.infer<typeof submitSchema>) {
+    const [invitation] = await this.db
+      .select()
+      .from(schema.invitations)
+      .where(and(eq(schema.invitations.id, invitationId), eq(schema.invitations.influencerId, influencerId)));
+    if (!invitation) throw new NotFoundException('Invitation not found');
+    if (!['CHECKED_IN', 'CONTENT_SUBMITTED'].includes(invitation.status)) {
+      throw new ForbiddenException('Coverage can be submitted after check-in');
+    }
+    if (invitation.status === 'CHECKED_IN') {
+      assertInvitationTransition('CHECKED_IN', 'CONTENT_SUBMITTED');
+      await this.db
+        .update(schema.invitations)
+        .set({ status: 'CONTENT_SUBMITTED', updatedAt: new Date() })
+        .where(eq(schema.invitations.id, invitationId));
+    }
+    const [coverage] = await this.db
+      .insert(schema.coverages)
+      .values({ invitationId, platform: input.platform, format: input.format, url: input.url, mediaKey: input.mediaKey })
+      .returning();
+    return coverage;
+  }
+
+  /** Brand review of a coverage. A revision request or rejection must say why. */
+  async review(ctx: BrandContext, coverageId: string, input: z.infer<typeof reviewSchema>) {
+    const [row] = await this.db
+      .select({
+        id: schema.coverages.id,
+        status: schema.coverages.status,
+        brandId: schema.campaigns.brandId,
+      })
+      .from(schema.coverages)
+      .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .where(eq(schema.coverages.id, coverageId));
+    if (!row || row.brandId !== ctx.brandId) throw new NotFoundException('Coverage not found');
+    if (row.status === input.status) throw new BadRequestException(`Coverage is already ${input.status}`);
+    const [updated] = await this.db
+      .update(schema.coverages)
+      .set({ status: input.status, feedback: input.feedback ?? null, reviewedAt: new Date() })
+      .where(eq(schema.coverages.id, coverageId))
+      .returning();
+    return updated;
+  }
+
+  /** Coverage hub: every coverage in the brand, optionally filtered by status. */
+  hub(ctx: BrandContext, status?: 'PENDING' | 'APPROVED' | 'REVISION_REQUESTED' | 'REJECTED') {
+    const base = eq(schema.campaigns.brandId, ctx.brandId);
+    return this.db
+      .select({
+        id: schema.coverages.id,
+        status: schema.coverages.status,
+        platform: schema.coverages.platform,
+        format: schema.coverages.format,
+        url: schema.coverages.url,
+        feedback: schema.coverages.feedback,
+        createdAt: schema.coverages.createdAt,
+        invitationId: schema.coverages.invitationId,
+        campaignId: schema.campaigns.id,
+        campaignName: schema.campaigns.name,
+        influencerId: schema.influencers.id,
+        influencerName: schema.influencers.displayName,
+      })
+      .from(schema.coverages)
+      .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
+      .where(status ? and(base, eq(schema.coverages.status, status)) : base)
+      .orderBy(desc(schema.coverages.createdAt));
+  }
+
+  async listForInvitation(influencerId: string, invitationId: string) {
+    const [invitation] = await this.db
+      .select({ id: schema.invitations.id })
+      .from(schema.invitations)
+      .where(and(eq(schema.invitations.id, invitationId), eq(schema.invitations.influencerId, influencerId)));
+    if (!invitation) throw new NotFoundException('Invitation not found');
+    return this.db.select().from(schema.coverages).where(eq(schema.coverages.invitationId, invitationId));
+  }
+}

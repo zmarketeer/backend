@@ -1,8 +1,9 @@
 import { ConflictException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { randomToken, sha256 } from '../../common/crypto.js';
 import { hashPassword, verifyPassword } from '../../common/password.js';
 import { loadConfig } from '../../config.js';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -19,7 +20,7 @@ export const signupSchema = z.object({
 export const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1) });
 export type SignupInput = z.infer<typeof signupSchema>;
 
-const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
+
 
 @Injectable()
 export class AuthService {
@@ -66,9 +67,10 @@ export class AuthService {
     return this.issueTokens(user.id, user.role);
   }
 
-  private async issueTokens(userId: string, role: string) {
+  /** Issues an access/refresh pair. Public so invite acceptance can sign the user in. */
+  async issueTokens(userId: string, role: string) {
     const accessToken = await this.jwt.signAsync({ sub: userId, role }, { expiresIn: this.cfg.JWT_ACCESS_TTL_SECONDS });
-    const refreshToken = randomBytes(32).toString('hex');
+    const refreshToken = randomToken();
     await this.db.insert(schema.refreshTokens).values({
       userId,
       tokenHash: sha256(refreshToken),
