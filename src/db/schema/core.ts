@@ -217,6 +217,24 @@ export const invitations = pgTable('invitations', {
   updatedAt: updatedAt(),
 }, (t) => [uniqueIndex('invitations_campaign_influencer_uq').on(t.campaignId, t.influencerId), uniqueIndex('invitations_qr_uq').on(t.qrToken)]);
 
+// One brand's rating of one influencer for one campaign. The triple is unique: a brand rates a
+// person once per campaign and corrects that rating rather than stacking another. Nothing is seeded:
+// an unrated influencer has no rows, and the average is null with a count of zero.
+export const influencerRatings = pgTable('influencer_ratings', {
+  id: id(),
+  brandId: uuid('brand_id').notNull().references(() => brands.id, { onDelete: 'cascade' }),
+  campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
+  influencerId: uuid('influencer_id').notNull().references(() => influencers.id, { onDelete: 'cascade' }),
+  score: integer('score').notNull(),
+  comment: text('comment'),
+  createdByUserId: uuid('created_by_user_id').references(() => users.id),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex('influencer_ratings_triple_uq').on(t.brandId, t.campaignId, t.influencerId),
+  index('influencer_ratings_influencer_idx').on(t.influencerId),
+]);
+
 // One bank-transfer receipt a brand submits for a campaign. An admin approves or rejects it, and
 // approval is what activates the campaign, so the two rows move together in one transaction.
 export const campaignPayments = pgTable('campaign_payments', {

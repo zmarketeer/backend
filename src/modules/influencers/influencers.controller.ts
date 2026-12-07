@@ -8,6 +8,12 @@ import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard
 import { filterCatalog } from './filters.js';
 import { InfluencersService, searchSchema } from './influencers.service.js';
 
+const ratingSchema = z.object({
+  campaignId: z.string().uuid(),
+  score: z.number().int().min(1).max(5),
+  comment: z.string().max(2000).optional(),
+});
+
 const filterGroupSchema = z.object({
   group: z.string(),
   fields: z.array(
@@ -85,6 +91,8 @@ const influencerDetailSchema = influencerCardSchema.extend({
     }),
   ),
   workedWithBrandCampaigns: z.number().int(),
+  // An unrated influencer has no rows: the average is null and the count says so.
+  advertiserRating: z.object({ average: z.number().nullable(), count: z.number().int() }),
   // Null when the profile sits outside every configured band, or has no channels at all.
   followerBand: z
     .object({ name: z.string(), labelAr: z.string(), minFollowers: z.number().int(), maxFollowers: z.number().int().nullable() })
@@ -145,6 +153,22 @@ export class BrandInfluencersController {
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   channels(@Param('id', ParseUUIDPipe) id: string, @Query('days') days?: string) {
     return this.influencers.channels(id, parseWindow(days));
+  }
+
+  @ZodApi({
+    summary: 'Rate an influencer for a campaign the brand invited them to',
+    body: ratingSchema,
+    response: z.object({
+      id: z.string().uuid(),
+      score: z.number().int(),
+      comment: z.string().nullable(),
+      rating: z.object({ average: z.number().nullable(), count: z.number().int() }),
+    }),
+  })
+  @Post(':id/ratings')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  rate(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(ratingSchema)) body: z.infer<typeof ratingSchema>) {
+    return this.influencers.rate(req.brand, id, body);
   }
 
   @ZodApi({ summary: 'Full profile: accounts, 15-day series, forecast and lookalikes', response: influencerDetailSchema })
