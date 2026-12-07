@@ -1,8 +1,8 @@
-import { Body, Controller, Get, HttpCode, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Patch, Post, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
-import { AuthService, currentUserSchema, loginSchema, refreshSchema, signupSchema, signupResponseSchema, tokenPairSchema } from './auth.service.js';
+import { AuthService, currentUserSchema, loginSchema, refreshSchema, signupSchema, signupResponseSchema, tokenPairSchema, updateMeSchema } from './auth.service.js';
 import { Public } from './jwt-auth.guard.js';
 
 @ApiTags('auth')
@@ -32,5 +32,11 @@ export class AuthController {
   @ApiBearerAuth() @Get('me')
   me(@Req() req: any) {
     return this.auth.profile(req.user.id);
+  }
+
+  @ZodApi({ summary: 'Change your own name or mobile', body: updateMeSchema, response: currentUserSchema })
+  @ApiBearerAuth() @Patch('me')
+  updateMe(@Req() req: any, @Body(new ZodPipe(updateMeSchema)) body: any) {
+    return this.auth.updateOwnProfile(req.user.id, body);
   }
 }
