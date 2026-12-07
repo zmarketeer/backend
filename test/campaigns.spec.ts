@@ -139,7 +139,7 @@ describe('campaigns', () => {
     const first = await request(ctx.http())
       .post(`/v1/brand/campaigns/${active.body.id}/invitations`)
       .set(brand())
-      .send({ influencerIds: [seed.influencerProfileId], offerNet: 8500 });
+      .send({ influencerIds: [seed.influencerProfileId], offerNet: 8500, branchId: seed.branchIds[0] });
     expect(first.status).toBe(201);
     expect(first.body.created).toBe(1);
     expect(first.body.invitations[0].offerNet).toBe(8500);
@@ -147,7 +147,7 @@ describe('campaigns', () => {
     const again = await request(ctx.http())
       .post(`/v1/brand/campaigns/${active.body.id}/invitations`)
       .set(brand())
-      .send({ influencerIds: [seed.influencerProfileId] });
+      .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0] });
     expect(again.body.created).toBe(0);
     expect(again.body.skipped).toBe(1);
   });
@@ -158,7 +158,7 @@ describe('campaigns', () => {
     const res = await request(ctx.http())
       .post(`/v1/brand/campaigns/${active.body.id}/invitations`)
       .set(brand())
-      .send({ influencerIds: ['00000000-0000-4000-8000-000000000000'] });
+      .send({ influencerIds: ['00000000-0000-4000-8000-000000000000'], branchId: seed.branchIds[0] });
     expect(res.status).toBe(400);
   });
 });
