@@ -52,6 +52,22 @@ describe('industry taxonomy', () => {
     expect(row.industry).toBe('BEAUTY_CARE');
   });
 
+  it('stores the handle without an @ and returns it on the brand list', async () => {
+    const ok = await request(ctx.http()).patch('/v1/brand/profile').set(brand()).send({ socialHandle: '@nilehome' });
+    expect(ok.status).toBe(200);
+    expect(ok.body.socialHandle).toBe('nilehome');
+    const mine = await request(ctx.http()).get('/v1/me/brands').set({ Authorization: `Bearer ${seed.ownerToken}` });
+    expect(mine.body.find((b: any) => b.id === seed.brandId).socialHandle).toBe('nilehome');
+  });
+
+  it('clears the handle when it is set to null, and refuses an empty update', async () => {
+    await request(ctx.http()).patch('/v1/brand/profile').set(brand()).send({ socialHandle: 'nilehome' });
+    const cleared = await request(ctx.http()).patch('/v1/brand/profile').set(brand()).send({ socialHandle: null });
+    expect(cleared.body.socialHandle).toBeNull();
+    const empty = await request(ctx.http()).patch('/v1/brand/profile').set(brand()).send({});
+    expect(empty.status).toBe(400);
+  });
+
   it('keeps the list away from a brand staff role', async () => {
     const res = await request(ctx.http()).patch('/v1/brand/profile').set(headers(seed.staffToken, seed.brandId)).send({ industry: 'FOOD_BEVERAGE' });
     expect(res.status).toBe(403);

@@ -43,17 +43,24 @@ export class BrandsService {
     return this.settings.get('industries');
   }
 
-  /** A brand's sector is one of the configured codes; anything else is refused rather than stored. */
-  async setIndustry(ctx: BrandContext, code: string) {
+  /** The brand's own record: sector from the fixed list, and its public handle. */
+  async updateProfile(ctx: BrandContext, input: { industry?: string; socialHandle?: string | null }) {
     const list = await this.settings.get('industries');
-    if (!list.some((row) => row.code === code)) throw new BadRequestException('Unknown industry');
+    if (input.industry !== undefined && !list.some((row) => row.code === input.industry)) {
+      throw new BadRequestException('Unknown industry');
+    }
     const [updated] = await this.db
       .update(schema.brands)
-      .set({ industry: code, updatedAt: new Date() })
+      .set({
+        ...(input.industry !== undefined ? { industry: input.industry } : {}),
+        // A handle is stored without the @, so the screen can print it with one and never two.
+        ...(input.socialHandle !== undefined ? { socialHandle: input.socialHandle?.replace(/^@+/, '') || null } : {}),
+        updatedAt: new Date(),
+      })
       .where(eq(schema.brands.id, ctx.brandId))
       .returning();
     if (!updated) throw new NotFoundException('Brand not found');
-    return { ...updated, industryLabelAr: list.find((row) => row.code === code)?.labelAr ?? null };
+    return { ...updated, industryLabelAr: list.find((row) => row.code === updated.industry)?.labelAr ?? null };
   }
 
   /** Creates a brand plus its default branch. Currency comes from the (campaign-enabled) country. */
@@ -133,6 +140,7 @@ export class BrandsService {
         id: schema.brands.id,
         name: schema.brands.name,
         industry: schema.brands.industry,
+        socialHandle: schema.brands.socialHandle,
         role: schema.brandMembers.role,
         organizationId: schema.organizations.id,
         organizationName: schema.organizations.name,

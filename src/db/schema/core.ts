@@ -52,6 +52,8 @@ export const brands = pgTable('brands', {
   name: text('name').notNull(),
   logoUrl: text('logo_url'),
   industry: text('industry'),
+  // The brand's public handle, without the @: what the design shows in the meta line.
+  socialHandle: text('social_handle'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [index('brands_org_idx').on(t.organizationId)]);
