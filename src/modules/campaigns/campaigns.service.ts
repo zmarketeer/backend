@@ -150,6 +150,24 @@ export class CampaignsService {
       .where(and(eq(schema.campaigns.id, id), eq(schema.campaigns.brandId, ctx.brandId)));
     if (!campaign) throw new NotFoundException('Campaign not found');
     assertCampaignTransition(campaign.status, to);
+    // Going live is what paying buys. A brand cannot flip its own draft to active; only the
+    // platform can, and only the receipt approval path does it once the payment screen exists.
+    if (campaign.status === 'DRAFT' && to === 'ACTIVE') {
+      throw new ForbiddenException('A campaign goes live through payment, not by switching its status');
+    }
+    const [updated] = await this.db
+      .update(schema.campaigns)
+      .set({ status: to, updatedAt: new Date() })
+      .where(eq(schema.campaigns.id, id))
+      .returning();
+    return updated;
+  }
+
+  /** The platform's own way to move a campaign, used where a brand is not allowed to. */
+  async adminTransition(id: string, to: CampaignStatusValue) {
+    const [campaign] = await this.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, id));
+    if (!campaign) throw new NotFoundException('Campaign not found');
+    assertCampaignTransition(campaign.status, to);
     const [updated] = await this.db
       .update(schema.campaigns)
       .set({ status: to, updatedAt: new Date() })

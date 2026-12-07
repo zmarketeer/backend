@@ -8,6 +8,9 @@ let seed: Awaited<ReturnType<typeof seededContext>>;
 const brand = () => headers(seed.ownerToken, seed.brandId);
 const staff = () => headers(seed.staffToken, seed.brandId);
 const influencer = () => ({ Authorization: `Bearer ${seed.influencerToken}` });
+const platform = () => ({ Authorization: `Bearer ${seed.adminToken}` });
+/** Brands can no longer self-activate: the platform does it through its own route. */
+const activateAsPlatform = (id: string) => request(ctx.http()).post(`/v1/admin/campaigns/${id}/status`).set(platform()).send({ status: 'ACTIVE' });
 
 beforeAll(async () => {
   ctx = await createTestApp();
@@ -55,14 +58,30 @@ describe('campaigns', () => {
     const id = created.body.id;
     const skip = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'COMPLETED' });
     expect(skip.status).toBe(409);
-    const activate = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'ACTIVE' });
-    expect(activate.status).toBe(201);
-    expect(activate.body.status).toBe('ACTIVE');
-    const pause = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'PAUSED' });
-    expect(pause.body.status).toBe('PAUSED');
-    // PAUSED cannot go back to DRAFT: the state machine refuses it, not the request schema.
-    const bad = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'DRAFT' });
+    const submit = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'AWAITING_APPROVAL' });
+    expect(submit.status).toBe(201);
+    expect(submit.body.status).toBe('AWAITING_APPROVAL');
+    // Withdrawing back to draft is allowed; jumping straight to active is not.
+    const withdraw = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'DRAFT' });
+    expect(withdraw.body.status).toBe('DRAFT');
+    const bad = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'PAUSED' });
     expect(bad.status).toBe(409);
+  });
+
+  it('refuses to let a brand activate its own draft, and lets the platform do it', async () => {
+    const created = await createCampaign({ name: 'No self activation' });
+    const id = created.body.id;
+    const self = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'ACTIVE' });
+    expect(self.status).toBe(403);
+    expect(JSON.stringify(self.body)).toContain('payment');
+    const [before] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, id));
+    expect(before.status).toBe('DRAFT');
+    const byAdmin = await request(ctx.http())
+      .post(`/v1/admin/campaigns/${id}/status`)
+      .set({ Authorization: `Bearer ${seed.adminToken}` })
+      .send({ status: 'ACTIVE' });
+    expect(byAdmin.status).toBe(201);
+    expect(byAdmin.body.status).toBe('ACTIVE');
   });
 
   it('only edits drafts', async () => {
@@ -70,7 +89,7 @@ describe('campaigns', () => {
     const ok = await request(ctx.http()).patch(`/v1/brand/campaigns/${created.body.id}`).set(brand()).send({ name: 'Renamed' });
     expect(ok.status).toBe(200);
     expect(ok.body.name).toBe('Renamed');
-    await request(ctx.http()).post(`/v1/brand/campaigns/${created.body.id}/status`).set(brand()).send({ status: 'ACTIVE' });
+    await request(ctx.http()).post(`/v1/brand/campaigns/${created.body.id}/status`).set(brand()).send({ status: 'AWAITING_APPROVAL' });
     const locked = await request(ctx.http()).patch(`/v1/brand/campaigns/${created.body.id}`).set(brand()).send({ name: 'Again' });
     expect(locked.status).toBe(409);
   });
@@ -116,7 +135,7 @@ describe('campaigns', () => {
     expect(tooEarly.status).toBe(409);
 
     const active = await createCampaign({ name: 'Invite active' });
-    await request(ctx.http()).post(`/v1/brand/campaigns/${active.body.id}/status`).set(brand()).send({ status: 'ACTIVE' });
+    await activateAsPlatform(active.body.id);
     const first = await request(ctx.http())
       .post(`/v1/brand/campaigns/${active.body.id}/invitations`)
       .set(brand())
@@ -135,7 +154,7 @@ describe('campaigns', () => {
 
   it('rejects unknown influencers on invite', async () => {
     const active = await createCampaign({ name: 'Invite unknown' });
-    await request(ctx.http()).post(`/v1/brand/campaigns/${active.body.id}/status`).set(brand()).send({ status: 'ACTIVE' });
+    await activateAsPlatform(active.body.id);
     const res = await request(ctx.http())
       .post(`/v1/brand/campaigns/${active.body.id}/invitations`)
       .set(brand())
@@ -151,7 +170,7 @@ describe('invitation, check-in and coverage flow', () => {
   it('runs the whole flow end to end', async () => {
     const created = await createCampaign({ name: 'Flow campaign' });
     campaignId = created.body.id;
-    await request(ctx.http()).post(`/v1/brand/campaigns/${campaignId}/status`).set(brand()).send({ status: 'ACTIVE' });
+    await activateAsPlatform(campaignId);
     const invited = await request(ctx.http())
       .post(`/v1/brand/campaigns/${campaignId}/invitations`)
       .set(brand())

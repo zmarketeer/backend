@@ -6,6 +6,8 @@ import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
 import { PaymentsService, reviewSchema, submitReceiptSchema } from './payments.service.js';
+import { CampaignsService } from './campaigns.service.js';
+import type { CampaignStatusValue } from './state.js';
 
 const bankSchema = z
   .object({ bankName: z.string(), accountName: z.string(), iban: z.string() })
@@ -85,7 +87,20 @@ export class BrandPaymentsController {
 @Roles('PLATFORM_ADMIN')
 @Controller('v1/admin/campaigns')
 export class AdminCampaignReviewController {
-  constructor(private readonly payments: PaymentsService) {}
+  constructor(
+    private readonly payments: PaymentsService,
+    private readonly campaigns: CampaignsService,
+  ) {}
+
+  @ZodApi({
+    summary: 'Move any campaign through its state machine, including a draft straight to active',
+    body: z.object({ status: z.enum(['AWAITING_APPROVAL', 'AWAITING_PAYMENT', 'DRAFT', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELED']) }),
+    response: z.object({ id: z.string().uuid(), status: z.string() }).passthrough(),
+  })
+  @Post(':id/status')
+  status(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(z.object({ status: z.enum(['AWAITING_APPROVAL', 'AWAITING_PAYMENT', 'DRAFT', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELED']) }))) body: { status: CampaignStatusValue }) {
+    return this.campaigns.adminTransition(id, body.status);
+  }
 
   @ZodApi({
     summary: 'Accept a submitted campaign into awaiting payment',
