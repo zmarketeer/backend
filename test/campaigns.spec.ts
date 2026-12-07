@@ -60,8 +60,9 @@ describe('campaigns', () => {
     expect(activate.body.status).toBe('ACTIVE');
     const pause = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'PAUSED' });
     expect(pause.body.status).toBe('PAUSED');
+    // PAUSED cannot go back to DRAFT: the state machine refuses it, not the request schema.
     const bad = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'DRAFT' });
-    expect(bad.status).toBe(400);
+    expect(bad.status).toBe(409);
   });
 
   it('only edits drafts', async () => {

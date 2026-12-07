@@ -17,6 +17,12 @@ export const settingsSchemas = {
   discovery: z.object({ pageSize: z.number().int().min(1).max(100), defaultSort: z.enum(['CREDIBILITY', 'FOLLOWERS', 'ENGAGEMENT']) }),
   matrix: matrixSchema,
   taxonomies: taxonomySchema,
+  // The platform's fee, in basis points, and the account brands transfer to. A null rate means the
+  // fee is not configured, and nothing may show a total until it is.
+  billing: z.object({
+    feeRateBp: z.number().int().min(0).max(10_000).nullable(),
+    bank: z.object({ bankName: z.string(), accountName: z.string(), iban: z.string() }),
+  }),
 } as const;
 
 export type SettingKey = keyof typeof settingsSchemas;
@@ -41,6 +47,9 @@ export const DEFAULT_SETTINGS = {
     platforms: [...PLATFORMS],
     genders: [...GENDERS],
   },
+  // Ten percent, the rate the reference shows, so a drawer has a working value out of the box. The
+  // admin owns it from there; the bank fields start empty and must be filled before a brand can pay.
+  billing: { feeRateBp: 1000, bank: { bankName: '', accountName: '', iban: '' } },
 } as const;
 
 @Injectable()

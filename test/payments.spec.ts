@@ -1,0 +1,212 @@
+import request from 'supertest';
+import { eq } from 'drizzle-orm';
+import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
+import { schema } from '../src/db/db.js';
+import { computePayment } from '../src/modules/campaigns/payments.service.js';
+import { SettingsService } from '../src/modules/platform/settings.service.js';
+
+let ctx: TestCtx;
+let seed: Awaited<ReturnType<typeof seededContext>>;
+const brand = () => headers(seed.ownerToken, seed.brandId);
+const admin = () => ({ Authorization: `Bearer ${seed.adminToken}` });
+const otherBrand = () => headers(seed.glowOwnerToken, seed.mixedCurrencyBrandId);
+
+const BANK = { bankName: 'بنك مصر', accountName: 'ZMarketeer', iban: 'EG380019000500000000263180002' };
+
+const billing = () => ctx.app.get(SettingsService);
+
+beforeAll(async () => {
+  ctx = await createTestApp();
+  seed = await seededContext(ctx, 12);
+}, 120000);
+afterAll(async () => {
+  await ctx.close();
+});
+
+beforeEach(async () => {
+  await billing().set('billing', { feeRateBp: 1000, bank: { bankName: '', accountName: '', iban: '' } });
+});
+
+/** A campaign sitting where a payment can be submitted: through approval, before the receipt. */
+async function awaitingPayment(name: string, budget = 50000) {
+  const created = await request(ctx.http())
+    .post('/v1/brand/campaigns')
+    .set(brand())
+    .send({ name, startsOn: '2026-12-10', endsOn: '2026-12-31', budget, landingUrl: 'https://example.com/landing' });
+  expect(created.status).toBe(201);
+  const id = created.body.id as string;
+  const moved = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'AWAITING_APPROVAL' });
+  expect(moved.status).toBe(201);
+  return id;
+}
+
+async function campaignStatus(id: string) {
+  const [row] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, id));
+  return row.status;
+}
+
+describe('fee arithmetic', () => {
+  it('applies the rate in basis points and rounds to the minor unit', () => {
+    expect(computePayment(50000, 1000)).toEqual({ budget: 50000, currency: '', feeRateBp: 1000, feeAmount: 5000, totalDue: 55000 });
+    // 333 * 3.33% = 11.0889, which must land on 11 and not on a fraction of a piastre.
+    expect(computePayment(333, 333).feeAmount).toBe(11);
+    expect(computePayment(333, 333).totalDue).toBe(344);
+  });
+
+  it('returns no money at all when the platform has no rate', () => {
+    expect(computePayment(50000, null)).toEqual({ budget: 50000, currency: '', feeRateBp: null, feeAmount: null, totalDue: null });
+  });
+
+  it('charges nothing on a zero budget', () => {
+    expect(computePayment(0, 1000)).toEqual({ budget: 0, currency: '', feeRateBp: 1000, feeAmount: 0, totalDue: 0 });
+  });
+});
+
+describe('payment summary', () => {
+  it('reads the rate from the setting on every request', async () => {
+    const id = await awaitingPayment('Fee read');
+    const at10 = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+    expect(at10.status).toBe(200);
+    expect(at10.body).toMatchObject({ feeRateBp: 1000, feeAmount: 5000, totalDue: 55000, currency: 'EGP' });
+
+    await billing().set('billing', { feeRateBp: 1500, bank: { ...BANK } });
+    const at15 = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+    expect(at15.body).toMatchObject({ feeRateBp: 1500, feeAmount: 7500, totalDue: 57500 });
+  });
+
+  it('is not payable until a transfer account exists', async () => {
+    const id = await awaitingPayment('No bank');
+    const res = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+    expect(res.body.payable).toBe(false);
+    expect(res.body.bank).toBeNull();
+  });
+
+  it('shows no total when the platform has no fee rate', async () => {
+    await billing().set('billing', { feeRateBp: null, bank: { ...BANK } });
+    const id = await awaitingPayment('No rate');
+    const res = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+    expect(res.body).toMatchObject({ feeRateBp: null, feeAmount: null, totalDue: null, payable: false });
+  });
+
+  it('does not show another brand what a campaign costs', async () => {
+    const id = await awaitingPayment('Other brand');
+    const res = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(otherBrand());
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('submitting a receipt', () => {
+  it('refuses while the transfer account is empty, and leaves the campaign where it was', async () => {
+    const id = await awaitingPayment('Unconfigured bank');
+    const res = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/x.pdf' });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain('transfer account');
+    expect(await campaignStatus(id)).toBe('AWAITING_APPROVAL');
+  });
+
+  it('refuses while the platform has no fee rate', async () => {
+    await billing().set('billing', { feeRateBp: null, bank: { ...BANK } });
+    const id = await awaitingPayment('Unconfigured rate');
+    const res = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/x.pdf' });
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain('amount');
+    expect(await campaignStatus(id)).toBe('AWAITING_APPROVAL');
+  });
+
+  it('refuses a receipt with no key', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    const id = await awaitingPayment('No receipt');
+    const res = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({});
+    expect(res.status).toBe(400);
+  });
+
+  it('stores the amount and the applied rate, and moves the campaign to awaiting payment', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    const id = await awaitingPayment('Paid campaign');
+    const res = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/one.pdf', reference: 'TRX-991' });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ amount: 55000, currency: 'EGP', feeRateBp: 1000, status: 'SUBMITTED', reference: 'TRX-991' });
+    expect(await campaignStatus(id)).toBe('AWAITING_PAYMENT');
+
+    const summary = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+    expect(summary.body.payment).toMatchObject({ amount: 55000, status: 'SUBMITTED' });
+  });
+
+  it('keeps the applied rate after the setting changes', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    const id = await awaitingPayment('Rate drift');
+    const submitted = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/two.pdf' });
+    expect(submitted.body.feeRateBp).toBe(1000);
+
+    await billing().set('billing', { feeRateBp: 2000, bank: { ...BANK } });
+    const [row] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.campaignId, id));
+    // The row is what the brand was quoted. The new rate applies to the next campaign, not this one.
+    expect(row.feeRateBp).toBe(1000);
+    expect(row.amount).toBe(55000);
+  });
+
+  it('refuses a receipt for a campaign that is still a draft', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    const created = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(brand())
+      .send({ name: 'Draft receipt', startsOn: '2026-12-10', endsOn: '2026-12-31', budget: 20000, landingUrl: 'https://example.com/landing' });
+    const res = await request(ctx.http()).post(`/v1/brand/campaigns/${created.body.id}/payment`).set(brand()).send({ receiptKey: 'receipts/three.pdf' });
+    expect(res.status).toBe(409);
+  });
+});
+
+describe('reviewing a receipt', () => {
+  async function submitted(name: string) {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    const id = await awaitingPayment(name);
+    const res = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/review.pdf' });
+    expect(res.status).toBe(201);
+    return { campaignId: id, paymentId: res.body.id as string };
+  }
+
+  it('lists the queue newest first and filters by status', async () => {
+    const { paymentId } = await submitted('Queue');
+    const queue = await request(ctx.http()).get('/v1/admin/payments?status=SUBMITTED').set(admin());
+    expect(queue.status).toBe(200);
+    expect(queue.body.some((row: { id: string }) => row.id === paymentId)).toBe(true);
+    expect(queue.body.every((row: { status: string }) => row.status === 'SUBMITTED')).toBe(true);
+    const empty = await request(ctx.http()).get('/v1/admin/payments?status=REJECTED').set(admin());
+    expect(empty.body.some((row: { id: string }) => row.id === paymentId)).toBe(false);
+  });
+
+  it('activates the campaign on approval, in the same write', async () => {
+    const { campaignId, paymentId } = await submitted('Approved');
+    const res = await request(ctx.http()).post(`/v1/admin/payments/${paymentId}/approve`).set(admin()).send({ note: 'وصل التحويل' });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ status: 'APPROVED', reviewNote: 'وصل التحويل' });
+    expect(await campaignStatus(campaignId)).toBe('ACTIVE');
+  });
+
+  it('returns the campaign to draft on rejection', async () => {
+    const { campaignId, paymentId } = await submitted('Rejected');
+    const res = await request(ctx.http()).post(`/v1/admin/payments/${paymentId}/reject`).set(admin()).send({ note: 'المبلغ ناقص' });
+    expect(res.status).toBe(201);
+    expect(res.body.status).toBe('REJECTED');
+    expect(await campaignStatus(campaignId)).toBe('DRAFT');
+  });
+
+  it('refuses to review the same receipt twice', async () => {
+    const { paymentId } = await submitted('Twice');
+    expect((await request(ctx.http()).post(`/v1/admin/payments/${paymentId}/approve`).set(admin()).send({})).status).toBe(201);
+    const again = await request(ctx.http()).post(`/v1/admin/payments/${paymentId}/approve`).set(admin()).send({});
+    expect(again.status).toBe(409);
+    const flip = await request(ctx.http()).post(`/v1/admin/payments/${paymentId}/reject`).set(admin()).send({});
+    expect(flip.status).toBe(409);
+  });
+
+  it('refuses an unknown receipt', async () => {
+    const res = await request(ctx.http()).post('/v1/admin/payments/00000000-0000-4000-8000-000000000000/approve').set(admin()).send({});
+    expect(res.status).toBe(404);
+  });
+
+  it('keeps the queue away from brands', async () => {
+    const res = await request(ctx.http()).get('/v1/admin/payments').set(brand());
+    expect(res.status).toBe(403);
+  });
+});

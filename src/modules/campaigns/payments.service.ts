@@ -1,0 +1,194 @@
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { and, desc, eq } from 'drizzle-orm';
+import { z } from 'zod';
+import type { BrandContext } from '../../common/auth.types.js';
+import { DB, schema, type Db } from '../../db/db.js';
+import { SettingsService } from '../platform/settings.service.js';
+import { assertCampaignTransition, type CampaignStatusValue } from './state.js';
+
+export const submitReceiptSchema = z.object({
+  // The receipt itself goes up through the existing presigned-upload path; this is its key.
+  receiptKey: z.string().min(1),
+  reference: z.string().max(120).optional(),
+});
+
+export const reviewSchema = z.object({ note: z.string().max(1000).optional() });
+
+export interface PaymentAmounts {
+  budget: number;
+  currency: string;
+  feeRateBp: number | null;
+  feeAmount: number | null;
+  totalDue: number | null;
+}
+
+/**
+ * The one place the fee arithmetic lives. A null rate means the platform has not configured a fee
+ * yet, and every caller must say so rather than show a total a fee will later change.
+ */
+export function computePayment(budget: number, feeRateBp: number | null): PaymentAmounts {
+  if (feeRateBp === null) return { budget, currency: '', feeRateBp: null, feeAmount: null, totalDue: null };
+  const feeAmount = Math.round((budget * feeRateBp) / 10_000);
+  return { budget, currency: '', feeRateBp, feeAmount, totalDue: budget + feeAmount };
+}
+
+@Injectable()
+export class PaymentsService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly settings: SettingsService,
+  ) {}
+
+  /** The fee rate, or null when the platform has not set one. */
+  private async feeRateBp(): Promise<number | null> {
+    const billing = await this.settings.get('billing');
+    return billing.feeRateBp;
+  }
+
+  private async campaign(campaignId: string, brand: BrandContext) {
+    const [row] = await this.db
+      .select()
+      .from(schema.campaigns)
+      .where(and(eq(schema.campaigns.id, campaignId), eq(schema.campaigns.brandId, brand.brandId)));
+    if (!row) throw new NotFoundException('Campaign not found');
+    return row;
+  }
+
+  /** What a brand owes for a campaign, plus where to transfer it, in one read. */
+  async summary(campaignId: string, brand: BrandContext) {
+    const campaign = await this.campaign(campaignId, brand);
+    const rate = await this.feeRateBp();
+    const amounts = computePayment(campaign.budget ?? 0, rate);
+    const billing = await this.settings.get('billing');
+    const [latest] = await this.db
+      .select()
+      .from(schema.campaignPayments)
+      .where(eq(schema.campaignPayments.campaignId, campaignId))
+      .orderBy(desc(schema.campaignPayments.submittedAt))
+      .limit(1);
+    const bankConfigured = Boolean(billing.bank.bankName && billing.bank.accountName && billing.bank.iban);
+    return {
+      campaignId,
+      state: campaign.status as CampaignStatusValue,
+      currency: campaign.currency,
+      budget: campaign.budget ?? 0,
+      feeRateBp: amounts.feeRateBp,
+      feeAmount: amounts.feeAmount,
+      totalDue: amounts.totalDue,
+      // A brand must never be shown an amount to transfer that a fee will later change.
+      payable: amounts.totalDue !== null && bankConfigured,
+      bank: bankConfigured ? billing.bank : null,
+      payment: latest
+        ? {
+            id: latest.id,
+            amount: latest.amount,
+            currency: latest.currency,
+            status: latest.status,
+            reference: latest.reference,
+            submittedAt: latest.submittedAt,
+            reviewedAt: latest.reviewedAt,
+            reviewNote: latest.reviewNote,
+          }
+        : null,
+    };
+  }
+
+  /** A brand submits its transfer receipt. The amount comes from the server's arithmetic. */
+  async submit(campaignId: string, brand: BrandContext, userId: string, body: z.infer<typeof submitReceiptSchema>) {
+    const campaign = await this.campaign(campaignId, brand);
+    const rate = await this.feeRateBp();
+    if (rate === null) throw new BadRequestException('The payment amount is not configured yet');
+    const billing = await this.settings.get('billing');
+    if (!billing.bank.iban) throw new BadRequestException('The transfer account is not configured yet');
+    const amounts = computePayment(campaign.budget ?? 0, rate);
+    if (amounts.totalDue === null) throw new BadRequestException('The payment amount is not configured yet');
+
+    return this.db.transaction(async (tx) => {
+      assertCampaignTransition(campaign.status as CampaignStatusValue, 'AWAITING_PAYMENT');
+      const [payment] = await tx
+        .insert(schema.campaignPayments)
+        .values({
+          campaignId,
+          amount: amounts.totalDue as number,
+          currency: campaign.currency,
+          feeRateBp: rate,
+          receiptKey: body.receiptKey,
+          reference: body.reference ?? null,
+          submittedByUserId: userId,
+        })
+        .returning();
+      await tx
+        .update(schema.campaigns)
+        .set({ status: 'AWAITING_PAYMENT', updatedAt: new Date() })
+        .where(eq(schema.campaigns.id, campaignId));
+      return payment;
+    });
+  }
+
+  /**
+   * The step between a brand finishing its brief and it being billed: an admin accepts the campaign
+   * into awaiting payment, or sends it back to draft. Nothing charges a brand before this runs.
+   */
+  async reviewSubmission(campaignId: string, adminUserId: string, decision: 'APPROVED' | 'REJECTED') {
+    return this.db.transaction(async (tx) => {
+      const [campaign] = await tx.select().from(schema.campaigns).where(eq(schema.campaigns.id, campaignId));
+      if (!campaign) throw new NotFoundException('Campaign not found');
+      const next: CampaignStatusValue = decision === 'APPROVED' ? 'AWAITING_PAYMENT' : 'DRAFT';
+      assertCampaignTransition(campaign.status as CampaignStatusValue, next);
+      const [updated] = await tx
+        .update(schema.campaigns)
+        .set({ status: next, updatedAt: new Date() })
+        .where(eq(schema.campaigns.id, campaignId))
+        .returning();
+      return { id: updated.id, status: updated.status, reviewedBy: adminUserId };
+    });
+  }
+
+  async queue(status?: string) {
+    const rows = await this.db
+      .select({
+        id: schema.campaignPayments.id,
+        campaignId: schema.campaignPayments.campaignId,
+        campaignName: schema.campaigns.name,
+        brandName: schema.brands.name,
+        amount: schema.campaignPayments.amount,
+        currency: schema.campaignPayments.currency,
+        feeRateBp: schema.campaignPayments.feeRateBp,
+        reference: schema.campaignPayments.reference,
+        status: schema.campaignPayments.status,
+        submittedAt: schema.campaignPayments.submittedAt,
+        reviewedAt: schema.campaignPayments.reviewedAt,
+        reviewNote: schema.campaignPayments.reviewNote,
+      })
+      .from(schema.campaignPayments)
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.campaignPayments.campaignId))
+      .innerJoin(schema.brands, eq(schema.brands.id, schema.campaigns.brandId))
+      .where(status ? eq(schema.campaignPayments.status, status as 'SUBMITTED') : undefined)
+      .orderBy(desc(schema.campaignPayments.submittedAt))
+      .limit(200);
+    return rows;
+  }
+
+  /** Approval is the only path from a paid campaign to an active one, and it is one transaction. */
+  async review(paymentId: string, adminUserId: string, decision: 'APPROVED' | 'REJECTED', note?: string) {
+    return this.db.transaction(async (tx) => {
+      const [payment] = await tx
+        .select()
+        .from(schema.campaignPayments)
+        .where(eq(schema.campaignPayments.id, paymentId));
+      if (!payment) throw new NotFoundException('Payment not found');
+      if (payment.status !== 'SUBMITTED') throw new ConflictException('This payment was already reviewed');
+      const [campaign] = await tx.select().from(schema.campaigns).where(eq(schema.campaigns.id, payment.campaignId));
+      if (!campaign) throw new NotFoundException('Campaign not found');
+      const next: CampaignStatusValue = decision === 'APPROVED' ? 'ACTIVE' : 'DRAFT';
+      assertCampaignTransition(campaign.status as CampaignStatusValue, next);
+      const [updated] = await tx
+        .update(schema.campaignPayments)
+        .set({ status: decision, reviewedByUserId: adminUserId, reviewedAt: new Date(), reviewNote: note ?? null })
+        .where(eq(schema.campaignPayments.id, paymentId))
+        .returning();
+      await tx.update(schema.campaigns).set({ status: next, updatedAt: new Date() }).where(eq(schema.campaigns.id, payment.campaignId));
+      return updated;
+    });
+  }
+}

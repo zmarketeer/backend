@@ -1,0 +1,149 @@
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
+import { z } from 'zod';
+import { Roles, RolesGuard } from '../../common/roles.guard.js';
+import { ZodApi } from '../../common/openapi.js';
+import { ZodPipe } from '../../common/zod.js';
+import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
+import { PaymentsService, reviewSchema, submitReceiptSchema } from './payments.service.js';
+
+const bankSchema = z
+  .object({ bankName: z.string(), accountName: z.string(), iban: z.string() })
+  .nullable();
+
+const paymentSummarySchema = z.object({
+  campaignId: z.string().uuid(),
+  state: z.string(),
+  currency: z.string().length(3),
+  budget: z.number().int(),
+  feeRateBp: z.number().int().nullable(),
+  feeAmount: z.number().int().nullable(),
+  totalDue: z.number().int().nullable(),
+  payable: z.boolean(),
+  bank: bankSchema,
+  payment: z
+    .object({
+      id: z.string().uuid(),
+      amount: z.number().int(),
+      currency: z.string().length(3),
+      status: z.string(),
+      reference: z.string().nullable(),
+      submittedAt: z.coerce.date(),
+      reviewedAt: z.coerce.date().nullable(),
+      reviewNote: z.string().nullable(),
+    })
+    .nullable(),
+});
+
+const paymentRowSchema = z.object({
+  id: z.string().uuid(),
+  campaignId: z.string().uuid(),
+  campaignName: z.string(),
+  brandName: z.string(),
+  amount: z.number().int(),
+  currency: z.string().length(3),
+  feeRateBp: z.number().int(),
+  reference: z.string().nullable(),
+  status: z.string(),
+  submittedAt: z.coerce.date(),
+  reviewedAt: z.coerce.date().nullable(),
+  reviewNote: z.string().nullable(),
+});
+
+/** A brand reads what it owes and submits its transfer receipt. */
+@ApiTags('brand')
+@ApiBearerAuth()
+@ApiHeader({ name: 'X-Brand-Id', required: true })
+@UseGuards(BrandWorkspaceGuard)
+@Controller('v1/brand/campaigns')
+export class BrandPaymentsController {
+  constructor(private readonly payments: PaymentsService) {}
+
+  @ZodApi({ summary: 'What this campaign costs and where to transfer it', response: paymentSummarySchema })
+  @Get(':id/payment')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  summary(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.payments.summary(id, req.brand);
+  }
+
+  @ZodApi({ summary: 'Submit a bank transfer receipt', body: submitReceiptSchema, response: paymentRowSchema.partial() })
+  @Post(':id/payment')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  submit(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(submitReceiptSchema)) body: z.infer<typeof submitReceiptSchema>,
+  ) {
+    return this.payments.submit(id, req.brand, req.user.id, body);
+  }
+}
+
+/** An admin accepts a submitted campaign into awaiting payment, or sends it back to draft. */
+@ApiTags('admin')
+@ApiBearerAuth()
+@UseGuards(RolesGuard)
+@Roles('PLATFORM_ADMIN')
+@Controller('v1/admin/campaigns')
+export class AdminCampaignReviewController {
+  constructor(private readonly payments: PaymentsService) {}
+
+  @ZodApi({
+    summary: 'Accept a submitted campaign into awaiting payment',
+    body: z.object({ note: z.string().max(1000).optional() }),
+    response: z.object({ id: z.string().uuid(), status: z.string(), reviewedBy: z.string().uuid() }),
+  })
+  @Post(':id/approve')
+  approve(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.payments.reviewSubmission(id, req.user.id, 'APPROVED');
+  }
+
+  @ZodApi({
+    summary: 'Send a submitted campaign back to draft',
+    body: z.object({ note: z.string().max(1000).optional() }),
+    response: z.object({ id: z.string().uuid(), status: z.string(), reviewedBy: z.string().uuid() }),
+  })
+  @Post(':id/reject')
+  reject(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.payments.reviewSubmission(id, req.user.id, 'REJECTED');
+  }
+}
+
+/** The admin's transfer queue, and the decision that activates a campaign. */
+@ApiTags('admin')
+@ApiBearerAuth()
+@UseGuards(RolesGuard)
+@Roles('PLATFORM_ADMIN')
+@Controller('v1/admin/payments')
+export class AdminPaymentsController {
+  constructor(private readonly payments: PaymentsService) {}
+
+  @ZodApi({
+    summary: 'Bank transfer receipts awaiting review',
+    query: z.object({ status: z.enum(['SUBMITTED', 'APPROVED', 'REJECTED']).optional() }),
+    response: { schema: paymentRowSchema, isArray: true },
+  })
+  @Get()
+  queue(@Query('status') status?: string) {
+    return this.payments.queue(status);
+  }
+
+  @ZodApi({ summary: 'Approve a receipt, which activates its campaign', body: reviewSchema, response: paymentRowSchema })
+  @Post(':id/approve')
+  approve(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(reviewSchema)) body: z.infer<typeof reviewSchema>,
+  ) {
+    return this.payments.review(id, req.user.id, 'APPROVED', body.note);
+  }
+
+  @ZodApi({ summary: 'Reject a receipt, which returns its campaign to draft', body: reviewSchema, response: paymentRowSchema })
+  @Post(':id/reject')
+  reject(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(reviewSchema)) body: z.infer<typeof reviewSchema>,
+  ) {
+    return this.payments.review(id, req.user.id, 'REJECTED', body.note);
+  }
+}
