@@ -17,7 +17,7 @@ const downloadSchema = presignedSchema.extend({ public: z.boolean() });
 
 const uploadSchema = z.object({
   fileName: z.string().min(1),
-  contentType: z.enum(['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/quicktime']),
+  contentType: z.enum(['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'video/mp4', 'video/quicktime']),
 });
 
 @ApiTags('brand')
