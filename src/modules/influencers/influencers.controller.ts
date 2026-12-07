@@ -85,6 +85,10 @@ const influencerDetailSchema = influencerCardSchema.extend({
     }),
   ),
   workedWithBrandCampaigns: z.number().int(),
+  // Null when the profile sits outside every configured band, or has no channels at all.
+  followerBand: z
+    .object({ name: z.string(), labelAr: z.string(), minFollowers: z.number().int(), maxFollowers: z.number().int().nullable() })
+    .nullable(),
 });
 
 @ApiTags('brand')

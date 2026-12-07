@@ -19,6 +19,25 @@ export const settingsSchemas = {
   taxonomies: taxonomySchema,
   // The platform's fee, in basis points, and the account brands transfer to. A null rate means the
   // fee is not configured, and nothing may show a total until it is.
+  // The follower bands a profile's الفئة comes from. Admin-editable like the commission rate, so
+  // the boundaries can move without a deploy. maxFollowers null means the band is open-ended.
+  followerBands: z
+    .array(
+      z.object({
+        name: z.string().min(1),
+        labelAr: z.string().min(1),
+        minFollowers: z.number().int().min(0),
+        maxFollowers: z.number().int().min(1).nullable(),
+        sortOrder: z.number().int().min(0),
+      }),
+    )
+    .min(1)
+    .refine((rows) => rows.every((r) => r.maxFollowers === null || r.maxFollowers > r.minFollowers), 'A band must end above where it starts')
+    .refine((rows) => new Set(rows.map((r) => r.name)).size === rows.length, 'Duplicate band name')
+    .refine((rows) => {
+      const sorted = [...rows].sort((a, b) => a.minFollowers - b.minFollowers);
+      return sorted.every((row, i) => i === 0 || row.minFollowers >= (sorted[i - 1].maxFollowers ?? Infinity));
+    }, 'Bands may not overlap'),
   // The fixed list behind the brand's sector. Codes are Latin and stable, labels are what a person
   // reads; a brand stores the code so a filter chip can never be a typo.
   industries: z
@@ -56,6 +75,12 @@ export const DEFAULT_SETTINGS = {
   // Ten percent, the rate the reference shows, so a drawer has a working value out of the box. The
   // admin owns it from there; the bank fields start empty and must be filled before a brand can pay.
   billing: { feeRateBp: 1000, bank: { bankName: '', accountName: '', iban: '' } },
+  followerBands: [
+    { name: 'NANO', labelAr: 'نانو', minFollowers: 1000, maxFollowers: 10000, sortOrder: 0 },
+    { name: 'MICRO', labelAr: 'مايكرو', minFollowers: 10000, maxFollowers: 100000, sortOrder: 1 },
+    { name: 'MACRO', labelAr: 'ماكرو', minFollowers: 100000, maxFollowers: 500000, sortOrder: 2 },
+    { name: 'MEGA', labelAr: 'ميجا', minFollowers: 500000, maxFollowers: null, sortOrder: 3 },
+  ],
   industries: [
     { code: 'FURNITURE_HOME', labelAr: 'أثاث ومنزل' },
     { code: 'FOOD_BEVERAGE', labelAr: 'أغذية ومشروبات' },

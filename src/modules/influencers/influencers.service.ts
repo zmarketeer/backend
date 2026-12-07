@@ -3,6 +3,7 @@ import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
+import { SettingsService } from '../platform/settings.service.js';
 import { compileFilter, filterNodeSchema } from './filters.js';
 import { linearForecast } from './forecast.js';
 
@@ -42,7 +43,21 @@ const publicColumns = {
 
 @Injectable()
 export class InfluencersService {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly settings: SettingsService,
+  ) {}
+
+  /**
+   * The follower band a profile falls in, from its largest channel. A follower count outside every
+   * configured band returns null: the nearest band would be a guess about a person's size.
+   */
+  async followerBand(followers: number | null) {
+    if (followers === null) return null;
+    const bands = await this.settings.get('followerBands');
+    const match = bands.find((band) => followers >= band.minFollowers && (band.maxFollowers === null || followers < band.maxFollowers));
+    return match ? { name: match.name, labelAr: match.labelAr, minFollowers: match.minFollowers, maxFollowers: match.maxFollowers } : null;
+  }
 
   async search(ctx: BrandContext, input: SearchInput) {
     const visible = eq(schema.influencers.isVisible, true);
@@ -164,7 +179,15 @@ export class InfluencersService {
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
       .where(and(eq(schema.invitations.influencerId, id), eq(schema.campaigns.brandId, ctx.brandId)));
 
-    return { ...influencer, accounts, charts, lookalikes, workedWithBrandCampaigns: worked.count };
+    const largest = accounts.length ? Math.max(...accounts.map((a) => a.followers)) : null;
+    return {
+      ...influencer,
+      accounts,
+      charts,
+      lookalikes,
+      workedWithBrandCampaigns: worked.count,
+      followerBand: await this.followerBand(largest),
+    };
   }
 
   /** Resolves the influencer row behind an INFLUENCER account, or refuses. */
