@@ -217,6 +217,30 @@ describe('reviewing a receipt', () => {
     expect(res.status).toBe(404);
   });
 
+  it('carries the receipt key so the queue can offer the receipt', async () => {
+    const { paymentId } = await submitted('Queue receipt');
+    const queue = await request(ctx.http()).get('/v1/admin/payments?status=SUBMITTED').set(admin());
+    const row = queue.body.find((r: { id: string }) => r.id === paymentId);
+    expect(row.receiptKey).toBe('receipts/review.pdf');
+  });
+
+  it('signs a link to the receipt, and refuses an unknown payment', async () => {
+    const { paymentId } = await submitted('Receipt link');
+    const res = await request(ctx.http()).get(`/v1/admin/payments/${paymentId}/receipt`).set(admin());
+    expect(res.status).toBe(200);
+    expect(res.body.url).toContain('receipts/review.pdf');
+    expect(res.body.expiresAt === null || typeof res.body.expiresAt === 'number').toBe(true);
+
+    const missing = await request(ctx.http()).get('/v1/admin/payments/00000000-0000-4000-8000-000000000000/receipt').set(admin());
+    expect(missing.status).toBe(404);
+  });
+
+  it('keeps the receipt link away from brands', async () => {
+    const { paymentId } = await submitted('Receipt link guard');
+    const res = await request(ctx.http()).get(`/v1/admin/payments/${paymentId}/receipt`).set(brand());
+    expect(res.status).toBe(403);
+  });
+
   it('keeps the queue away from brands', async () => {
     const res = await request(ctx.http()).get('/v1/admin/payments').set(brand());
     expect(res.status).toBe(403);

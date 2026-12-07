@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { SettingsService } from '../platform/settings.service.js';
+import { StorageService } from '../storage/storage.service.js';
 import { assertCampaignTransition, type CampaignStatusValue } from './state.js';
 
 export const submitReceiptSchema = z.object({
@@ -37,6 +38,7 @@ export class PaymentsService {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly settings: SettingsService,
+    private readonly storage: StorageService,
   ) {}
 
   /** The fee rate, or null when the platform has not set one. */
@@ -152,6 +154,17 @@ export class PaymentsService {
     });
   }
 
+  /** A link to the receipt itself, so an admin can look before deciding. */
+  async receipt(id: string) {
+    const [row] = await this.db
+      .select({ receiptKey: schema.campaignPayments.receiptKey })
+      .from(schema.campaignPayments)
+      .where(eq(schema.campaignPayments.id, id));
+    if (!row) throw new NotFoundException('Payment not found');
+    const link = this.storage.download(row.receiptKey);
+    return { url: link.url, expiresAt: typeof link.expiresAt === 'number' ? link.expiresAt : null };
+  }
+
   async queue(status?: string) {
     const rows = await this.db
       .select({
@@ -162,6 +175,7 @@ export class PaymentsService {
         amount: schema.campaignPayments.amount,
         currency: schema.campaignPayments.currency,
         feeRateBp: schema.campaignPayments.feeRateBp,
+        receiptKey: schema.campaignPayments.receiptKey,
         reference: schema.campaignPayments.reference,
         status: schema.campaignPayments.status,
         submittedAt: schema.campaignPayments.submittedAt,
