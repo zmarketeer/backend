@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
@@ -71,8 +71,26 @@ export class TeamController {
 export class InviteAcceptController {
   constructor(private readonly team: TeamService) {}
 
+  @ZodApi({
+    summary: 'What an invite is for, before accepting it',
+    response: z.object({
+      email: z.string().email(),
+      role: roleSchema,
+      brandName: z.string(),
+      organizationName: z.string(),
+      expiresAt: z.coerce.date(),
+      acceptedAt: z.coerce.date().nullable(),
+      expired: z.boolean(),
+      used: z.boolean(),
+    }),
+  })
+  @Public() @Get(':token')
+  preview(@Param('token') token: string) {
+    return this.team.previewInvite(token);
+  }
+
   @ZodApi({ summary: 'Accept a team invite and sign in', body: acceptSchema, response: signupResponseSchema, status: 200 })
-  @Public() @Post(':token/accept')
+  @Public() @Post(':token/accept') @HttpCode(200)
   accept(@Req() req: any, @Body(new ZodPipe(acceptSchema)) body: any) {
     return this.team.accept(req.params.token, body);
   }

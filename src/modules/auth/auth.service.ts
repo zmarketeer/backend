@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -36,6 +36,9 @@ export const signupResponseSchema = tokenPairSchema.extend({ brandId: z.string()
 export const currentUserSchema = z.object({
   id: z.string().uuid(),
   role: z.enum(['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'INFLUENCER', 'PLATFORM_ADMIN']),
+  email: z.string().email(),
+  fullName: z.string(),
+  mobile: z.string().nullable(),
 });
 export type SignupInput = z.infer<typeof signupSchema>;
 
@@ -50,6 +53,19 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly brands: BrandsService,
   ) {}
+
+  /**
+   * The signed-in person's own record. The token carries the id and the role only, so the account
+   * screen reads the name, email and mobile from here rather than printing a dash for its own user.
+   */
+  async profile(userId: string) {
+    const [row] = await this.db
+      .select({ id: schema.users.id, role: schema.users.role, email: schema.users.email, fullName: schema.users.fullName, mobile: schema.users.mobile })
+      .from(schema.users)
+      .where(eq(schema.users.id, userId));
+    if (!row) throw new NotFoundException('User not found');
+    return row;
+  }
 
   /** Self-serve brand signup: user, organization, brand and the default branch. */
   async signup(input: SignupInput) {
