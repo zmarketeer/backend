@@ -36,6 +36,13 @@
       "when": 1796673388115,
       "tag": "0004_brand_social_handle",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796673752722,
+      "tag": "0005_visit_windows",
+      "breakpoints": true
     }
   ]
 }

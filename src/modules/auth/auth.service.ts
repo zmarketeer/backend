@@ -13,7 +13,8 @@ export const signupSchema = z.object({
   password: z.string().min(8),
   fullName: z.string().min(1),
   organizationName: z.string().min(1),
-  brandName: z.string().min(1),
+  // Optional: an institution signs up with its own name, and its first brand takes that name.
+  brandName: z.string().min(1).optional(),
   countryCode: z.string().length(2).default('EG'),
   // Kept loose on purpose: the same number is stored in several formats across the two countries.
   mobile: z.string().min(6).max(24).optional(),
@@ -59,7 +60,9 @@ export class AuthService {
     const created = await this.db.transaction(async (tx) => {
       const [user] = await tx.insert(schema.users).values({ email: input.email, passwordHash, fullName: input.fullName, mobile: input.mobile ?? null, role: 'ORG_OWNER' }).returning();
       const [org] = await tx.insert(schema.organizations).values({ name: input.organizationName, ownerUserId: user.id }).returning();
-      const brand = await this.brands.createBrandWithDefaultBranch(tx as unknown as Db, { organizationId: org.id, name: input.brandName, countryCode: input.countryCode });
+      // The default is applied here, before the brand row is written, so a caller that sends only the
+      // institution name still gets a brand with a real name rather than an empty one.
+      const brand = await this.brands.createBrandWithDefaultBranch(tx as unknown as Db, { organizationId: org.id, name: input.brandName ?? input.organizationName, countryCode: input.countryCode });
       await tx.insert(schema.brandMembers).values({ userId: user.id, brandId: brand.id, role: 'ORG_OWNER' });
       return { user, brandId: brand.id };
     });
