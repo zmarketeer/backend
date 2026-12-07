@@ -74,6 +74,18 @@ describe('payment summary', () => {
     expect(at15.body).toMatchObject({ feeRateBp: 1500, feeAmount: 7500, totalDue: 57500 });
   });
 
+  it('keeps quoting the rate stored on a submitted receipt after the setting changes', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    const id = await awaitingPayment('Quoted at ten');
+    await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/quoted.pdf' });
+
+    // The platform raises its rate after the brand has already transferred at the old one.
+    await billing().set('billing', { feeRateBp: 1500, bank: { ...BANK } });
+    const res = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+    expect(res.body).toMatchObject({ feeRateBp: 1000, feeAmount: 5000, totalDue: 55000 });
+    expect(res.body.payment).toMatchObject({ feeRateBp: 1000, amount: 55000, status: 'SUBMITTED' });
+  });
+
   it('is not payable until a transfer account exists', async () => {
     const id = await awaitingPayment('No bank');
     const res = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());

@@ -57,8 +57,6 @@ export class PaymentsService {
   /** What a brand owes for a campaign, plus where to transfer it, in one read. */
   async summary(campaignId: string, brand: BrandContext) {
     const campaign = await this.campaign(campaignId, brand);
-    const rate = await this.feeRateBp();
-    const amounts = computePayment(campaign.budget ?? 0, rate);
     const billing = await this.settings.get('billing');
     const [latest] = await this.db
       .select()
@@ -66,6 +64,10 @@ export class PaymentsService {
       .where(eq(schema.campaignPayments.campaignId, campaignId))
       .orderBy(desc(schema.campaignPayments.submittedAt))
       .limit(1);
+    // A receipt already submitted was quoted at the rate stored on it. Reading today's rate here
+    // would move the breakdown under a number the brand has already paid against.
+    const rate = latest ? latest.feeRateBp : await this.feeRateBp();
+    const amounts = computePayment(campaign.budget ?? 0, rate);
     const bankConfigured = Boolean(billing.bank.bankName && billing.bank.accountName && billing.bank.iban);
     return {
       campaignId,
@@ -83,6 +85,7 @@ export class PaymentsService {
             id: latest.id,
             amount: latest.amount,
             currency: latest.currency,
+            feeRateBp: latest.feeRateBp,
             status: latest.status,
             reference: latest.reference,
             submittedAt: latest.submittedAt,
