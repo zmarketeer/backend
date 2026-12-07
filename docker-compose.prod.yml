@@ -38,16 +38,6 @@ services:
     volumes: ['./infra/centrifugo/config.json:/centrifugo/config.json:ro']
     restart: unless-stopped
 
-  minio:
-    # minio/minio was removed from Docker Hub; quay.io still serves the community releases.
-    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
-    profiles: [infra]
-    command: ['server', '/data', '--console-address', ':9001']
-    environment:
-      MINIO_ROOT_USER: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY}
-      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
-    volumes: [miniodata:/data]
-    restart: unless-stopped
 
   migrate:
     image: ghcr.io/zmarketeer/backend:${IMAGE_TAG:-latest}
@@ -69,10 +59,14 @@ services:
       REDIS_URL: redis://redis:6379
       CENTRIFUGO_API_URL: http://centrifugo:8000/api
       CENTRIFUGO_API_KEY: ${CENTRIFUGO_API_KEY}
-      S3_ENDPOINT: http://minio:9000
-      S3_BUCKET: ${S3_BUCKET:-zmarketeer}
-      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
-      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      # Object storage is external (Cloudflare R2).
+      S3_ENDPOINT: ${S3_ENDPOINT:?set S3_ENDPOINT}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_BUCKET: ${S3_BUCKET:?set S3_BUCKET}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      S3_PUBLIC_BASE_URL: ${S3_PUBLIC_BASE_URL:-}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
     restart: unless-stopped
     depends_on:
@@ -99,4 +93,3 @@ services:
 volumes:
   pgdata:
   redisdata:
-  miniodata:

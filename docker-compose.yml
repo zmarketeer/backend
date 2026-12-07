@@ -43,17 +43,6 @@ services:
     volumes: ['./infra/centrifugo/config.json:/centrifugo/config.json:ro']
     restart: unless-stopped
 
-  minio:
-    # minio/minio was removed from Docker Hub; quay.io still serves the community releases.
-    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
-    profiles: [infra]
-    command: ['server', '/data', '--console-address', ':9001']
-    environment:
-      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-minioadmin}
-    ports: ['9000:9000', '9001:9001']
-    volumes: [miniodata:/data]
-    restart: unless-stopped
 
   migrate:
     image: ghcr.io/zmarketeer/backend:${IMAGE_TAG:-latest}
@@ -77,7 +66,14 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-zmarketeer}:${POSTGRES_PASSWORD:-zmarketeer}@postgres:5432/${POSTGRES_DB:-zmarketeer}
       REDIS_URL: redis://redis:6379
       CENTRIFUGO_API_URL: http://centrifugo:8000/api
-      S3_ENDPOINT: http://minio:9000
+      # Object storage is external (Cloudflare R2); these come from .env.
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      S3_PUBLIC_BASE_URL: ${S3_PUBLIC_BASE_URL:-}
     ports: ['${PORT:-3000}:3000']
     restart: unless-stopped
     depends_on:
@@ -107,4 +103,3 @@ services:
 volumes:
   pgdata:
   redisdata:
-  miniodata:

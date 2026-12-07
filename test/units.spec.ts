@@ -1,6 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { linearForecast } from '../src/modules/influencers/forecast.js';
-import { presignUrl } from '../src/modules/storage/presign.js';
+import { objectUrl, presignUrl } from '../src/modules/storage/presign.js';
 import { assertCampaignTransition, assertInvitationTransition } from '../src/modules/campaigns/state.js';
 
 describe('forecast', () => {
@@ -42,6 +42,25 @@ describe('presigned uploads', () => {
     const signature = (u: string) => u.split('X-Amz-Signature=')[1];
     expect(signature(put)).not.toBe(signature(get));
     expect(signature(put)).not.toBe(signature(other));
+  });
+});
+
+describe('object urls', () => {
+  it('has no public url without a public host', () => {
+    expect(objectUrl({ publicBaseUrl: '' }, 'brands/a/file.jpg')).toBeNull();
+    expect(objectUrl({ publicBaseUrl: undefined }, 'brands/a/file.jpg')).toBeNull();
+  });
+
+  it('joins the public host and the key without doubling the slash', () => {
+    expect(objectUrl({ publicBaseUrl: 'https://cdn.example.com/' }, 'brands/a/file.jpg')).toBe(
+      'https://cdn.example.com/brands/a/file.jpg',
+    );
+  });
+
+  it('encodes a key that carries spaces', () => {
+    expect(objectUrl({ publicBaseUrl: 'https://cdn.example.com' }, 'brands/a/story cover.jpg')).toBe(
+      'https://cdn.example.com/brands/a/story%20cover.jpg',
+    );
   });
 });
 

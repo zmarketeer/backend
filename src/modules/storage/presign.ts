@@ -6,6 +6,17 @@ export interface PresignConfig {
   bucket: string;
   accessKey: string;
   secretKey: string;
+  /** R2 and most S3-compatible stores address the bucket in the path, not the host. */
+  forcePathStyle?: boolean;
+  /** When set, objects are read straight from this host instead of a signed URL. */
+  publicBaseUrl?: string;
+}
+
+/** The object's public URL, or null when no public host is configured. */
+export function objectUrl(cfg: Pick<PresignConfig, 'publicBaseUrl'>, key: string): string | null {
+  const base = cfg.publicBaseUrl?.trim().replace(/\/+$/, '');
+  if (!base) return null;
+  return `${base}/${key.split('/').map(uriEncode).join('/')}`;
 }
 
 const sha256Hex = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -13,7 +24,7 @@ const hmac = (key: Buffer | string, value: string) => createHmac('sha256', key).
 const uriEncode = (value: string) =>
   encodeURIComponent(value).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
-/** AWS SigV4 query presign, path style, for Cloudflare R2 / MinIO / S3. */
+/** AWS SigV4 query presign, path style, for any S3-compatible store (Cloudflare R2 included). */
 export function presignUrl(
   cfg: PresignConfig,
   method: 'PUT' | 'GET',
