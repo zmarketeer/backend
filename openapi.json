@@ -7,12 +7,20 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthController_check_Response"
+                }
+              }
+            }
           }
         },
         "tags": [
           "health"
-        ]
+        ],
+        "summary": "Liveness probe; no database access"
       }
     },
     "/v1/auth/signup": {
@@ -141,15 +149,45 @@
     "/v1/auth/invites/{token}/accept": {
       "post": {
         "operationId": "InviteAcceptController_accept",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteAcceptController_accept_Response"
+                }
+              }
+            }
+          },
           "201": {
             "description": ""
           }
         },
         "tags": [
           "auth"
-        ]
+        ],
+        "summary": "Accept a team invite and sign in",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteAcceptController_accept_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/public/countries": {
@@ -158,12 +196,23 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CountriesController_list_Response"
+                  }
+                }
+              }
+            }
           }
         },
         "tags": [
           "public"
-        ]
+        ],
+        "summary": "Countries where campaigns can run"
       }
     },
     "/v1/public/currencies": {
@@ -172,12 +221,20 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CountriesController_currencies_Response"
+                }
+              }
+            }
           }
         },
         "tags": [
           "public"
-        ]
+        ],
+        "summary": "Currencies derived from the enabled countries"
       }
     },
     "/v1/public/taxonomy": {
@@ -186,12 +243,20 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaxonomyController_list_Response"
+                }
+              }
+            }
           }
         },
         "tags": [
           "public"
-        ]
+        ],
+        "summary": "Category and content-profile codes with their Arabic labels"
       }
     },
     "/v1/track/{code}": {
@@ -200,8 +265,8 @@
         "parameters": [
           {
             "name": "code",
-            "required": true,
             "in": "path",
+            "required": true,
             "schema": {
               "type": "string"
             }
@@ -209,12 +274,20 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackingController_track_Response"
+                }
+              }
+            }
           }
         },
         "tags": [
           "public"
-        ]
+        ],
+        "summary": "Count the click and forward to the landing page"
       }
     },
     "/v1/admin/stats": {
@@ -223,7 +296,14 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminController_stats_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -233,7 +313,8 @@
         ],
         "tags": [
           "admin"
-        ]
+        ],
+        "summary": "Platform counters, the same numbers the console tiles read"
       }
     },
     "/v1/admin/organizations": {
@@ -242,7 +323,17 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminController_organizations_Response"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -252,7 +343,8 @@
         ],
         "tags": [
           "admin"
-        ]
+        ],
+        "summary": "Every organization with its brand and branch counts"
       }
     },
     "/v1/admin/brands": {
@@ -261,7 +353,17 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminController_brands_Response"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -271,7 +373,8 @@
         ],
         "tags": [
           "admin"
-        ]
+        ],
+        "summary": "Every brand"
       }
     },
     "/v1/admin/branches": {
@@ -280,7 +383,17 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminController_branches_Response"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -290,7 +403,8 @@
         ],
         "tags": [
           "admin"
-        ]
+        ],
+        "summary": "Every branch"
       }
     },
     "/v1/admin/influencers": {
@@ -299,7 +413,14 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminController_influencers_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -309,7 +430,8 @@
         ],
         "tags": [
           "admin"
-        ]
+        ],
+        "summary": "Influencer directory, paged and filterable"
       }
     },
     "/v1/admin/influencers/{id}": {
@@ -318,16 +440,24 @@
         "parameters": [
           {
             "name": "id",
-            "required": true,
             "in": "path",
+            "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminController_updateInfluencer_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -337,7 +467,18 @@
         ],
         "tags": [
           "admin"
-        ]
+        ],
+        "summary": "Verify, license or hide an influencer",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminController_updateInfluencer_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/admin/campaigns": {
@@ -346,8 +487,8 @@
         "parameters": [
           {
             "name": "status",
-            "required": true,
             "in": "query",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -355,7 +496,17 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminController_campaigns_Response"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -365,7 +516,8 @@
         ],
         "tags": [
           "admin"
-        ]
+        ],
+        "summary": "Every campaign with its invitation and pending-coverage counts"
       }
     },
     "/v1/admin/coverages": {
@@ -374,16 +526,16 @@
         "parameters": [
           {
             "name": "status",
-            "required": true,
             "in": "query",
+            "required": false,
             "schema": {
               "type": "string"
             }
           },
           {
             "name": "platform",
-            "required": true,
             "in": "query",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -391,7 +543,17 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminController_coverages_Response"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -401,7 +563,8 @@
         ],
         "tags": [
           "admin"
-        ]
+        ],
+        "summary": "Coverage moderation queue"
       }
     },
     "/v1/admin/coverages/{id}": {
@@ -410,16 +573,24 @@
         "parameters": [
           {
             "name": "id",
-            "required": true,
             "in": "path",
+            "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminController_reviewCoverage_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -429,7 +600,18 @@
         ],
         "tags": [
           "admin"
-        ]
+        ],
+        "summary": "Moderate a coverage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminController_reviewCoverage_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/admin/matrix": {
@@ -438,7 +620,14 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminController_matrix_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -448,14 +637,22 @@
         ],
         "tags": [
           "admin"
-        ]
+        ],
+        "summary": "Country and platform matrix"
       },
       "put": {
         "operationId": "AdminController_setMatrix",
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminController_setMatrix_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -465,7 +662,18 @@
         ],
         "tags": [
           "admin"
-        ]
+        ],
+        "summary": "Replace the country and platform matrix",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminController_setMatrix_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/admin/taxonomies": {
@@ -474,7 +682,14 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminController_taxonomies_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -484,14 +699,22 @@
         ],
         "tags": [
           "admin"
-        ]
+        ],
+        "summary": "Enabled taxonomy codes"
       },
       "put": {
         "operationId": "AdminController_setTaxonomies",
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminController_setTaxonomies_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -501,7 +724,18 @@
         ],
         "tags": [
           "admin"
-        ]
+        ],
+        "summary": "Replace the enabled taxonomy codes",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminController_setTaxonomies_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/admin/settings": {
@@ -510,7 +744,14 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminController_all_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -520,7 +761,8 @@
         ],
         "tags": [
           "admin"
-        ]
+        ],
+        "summary": "Every platform setting"
       }
     },
     "/v1/admin/settings/{key}": {
@@ -529,8 +771,8 @@
         "parameters": [
           {
             "name": "key",
-            "required": true,
             "in": "path",
+            "required": true,
             "schema": {
               "type": "string"
             }
@@ -538,7 +780,14 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminController_set_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -548,7 +797,18 @@
         ],
         "tags": [
           "admin"
-        ]
+        ],
+        "summary": "Replace one platform setting",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminController_set_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/admin/countries": {
@@ -557,7 +817,17 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminController_countriesList_Response"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -567,7 +837,8 @@
         ],
         "tags": [
           "admin"
-        ]
+        ],
+        "summary": "Every country with its campaign toggle"
       }
     },
     "/v1/admin/countries/{code}": {
@@ -576,8 +847,8 @@
         "parameters": [
           {
             "name": "code",
-            "required": true,
             "in": "path",
+            "required": true,
             "schema": {
               "type": "string"
             }
@@ -585,7 +856,14 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminController_updateCountry_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -595,25 +873,37 @@
         ],
         "tags": [
           "admin"
-        ]
+        ],
+        "summary": "Toggle campaigns or rename a country",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminController_updateCountry_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/brand/branches": {
       "get": {
         "operationId": "BrandsController_list",
-        "parameters": [
-          {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BrandsController_list_Response"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -623,23 +913,22 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "Branches of this brand"
       },
       "post": {
         "operationId": "BrandsController_create",
-        "parameters": [
-          {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "201": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandsController_create_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -649,7 +938,18 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "Create a branch; the currency comes from its country",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrandsController_create_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/brand/branches/{id}": {
@@ -657,25 +957,25 @@
         "operationId": "BrandsController_update",
         "parameters": [
           {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "id",
-            "required": true,
             "in": "path",
+            "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandsController_update_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -685,7 +985,18 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "Update a branch",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrandsController_update_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/brand/branches/{id}/working-hours": {
@@ -693,25 +1004,28 @@
         "operationId": "BrandsController_hours",
         "parameters": [
           {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "id",
-            "required": true,
             "in": "path",
+            "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BrandsController_hours_Response"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -721,25 +1035,34 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "Replace the opening and visit hours of a branch",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrandsController_hours_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/brand/stats": {
       "get": {
         "operationId": "BrandsController_stats",
-        "parameters": [
-          {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandsController_stats_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -749,25 +1072,27 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "Brand-level participation figures"
       }
     },
     "/v1/brand/budget-by-currency": {
       "get": {
         "operationId": "BrandsController_budget",
-        "parameters": [
-          {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BrandsController_budget_Response"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -777,7 +1102,8 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "Committed budget per currency, never summed across currencies"
       }
     },
     "/v1/me/brands": {
@@ -786,7 +1112,17 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MeController_brandsForUser_Response"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -796,25 +1132,27 @@
         ],
         "tags": [
           "me"
-        ]
+        ],
+        "summary": "Every brand the caller can open"
       }
     },
     "/v1/brand/team/members": {
       "get": {
         "operationId": "TeamController_members",
-        "parameters": [
-          {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TeamController_members_Response"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -824,25 +1162,27 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "Everyone on the brand team"
       }
     },
     "/v1/brand/team/invites": {
       "get": {
         "operationId": "TeamController_invites",
-        "parameters": [
-          {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TeamController_invites_Response"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -852,23 +1192,22 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "Pending team invites"
       },
       "post": {
         "operationId": "TeamController_invite",
-        "parameters": [
-          {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "201": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamController_invite_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -878,25 +1217,37 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "Invite someone to the brand team",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamController_invite_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/brand/influencers/filters": {
       "get": {
         "operationId": "BrandInfluencersController_filters",
-        "parameters": [
-          {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BrandInfluencersController_filters_Response"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -906,25 +1257,24 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "The filter catalog discovery is built from"
       }
     },
     "/v1/brand/influencers/search": {
       "post": {
         "operationId": "BrandInfluencersController_search",
-        "parameters": [
-          {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "201": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandInfluencersController_search_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -934,7 +1284,18 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "Search influencers with a filter AST",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrandInfluencersController_search_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/brand/influencers/{id}": {
@@ -942,25 +1303,25 @@
         "operationId": "BrandInfluencersController_detail",
         "parameters": [
           {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "id",
-            "required": true,
             "in": "path",
+            "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandInfluencersController_detail_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -970,7 +1331,8 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "Full profile: accounts, 15-day series, forecast and lookalikes"
       }
     },
     "/v1/influencer/me": {
@@ -979,7 +1341,14 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerMeController_me_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -989,14 +1358,22 @@
         ],
         "tags": [
           "influencer"
-        ]
+        ],
+        "summary": "The signed-in influencer profile"
       },
       "patch": {
         "operationId": "InfluencerMeController_update",
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerMeController_update_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1006,7 +1383,18 @@
         ],
         "tags": [
           "influencer"
-        ]
+        ],
+        "summary": "Update the signed-in influencer profile",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InfluencerMeController_update_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/brand/campaigns": {
@@ -1014,25 +1402,34 @@
         "operationId": "CampaignsController_list",
         "parameters": [
           {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "status",
-            "required": true,
             "in": "query",
+            "required": false,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "DRAFT",
+                "ACTIVE",
+                "PAUSED",
+                "COMPLETED",
+                "CANCELED"
+              ]
             }
           }
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CampaignsController_list_Response"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1042,23 +1439,22 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "Campaigns of this brand"
       },
       "post": {
         "operationId": "CampaignsController_create",
-        "parameters": [
-          {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "201": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignsController_create_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1068,7 +1464,18 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "Create a campaign",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignsController_create_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/brand/campaigns/{id}": {
@@ -1076,25 +1483,25 @@
         "operationId": "CampaignsController_detail",
         "parameters": [
           {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "id",
-            "required": true,
             "in": "path",
+            "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignsController_detail_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1104,31 +1511,32 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "One campaign with its branches and invitations"
       },
       "patch": {
         "operationId": "CampaignsController_update",
         "parameters": [
           {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "id",
-            "required": true,
             "in": "path",
+            "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignsController_update_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1138,7 +1546,18 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "Update a campaign",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignsController_update_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/brand/campaigns/{id}/status": {
@@ -1146,25 +1565,25 @@
         "operationId": "CampaignsController_transition",
         "parameters": [
           {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "id",
-            "required": true,
             "in": "path",
+            "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
         "responses": {
           "201": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CampaignsController_transition_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1174,7 +1593,18 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "Move a campaign through its state machine",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignsController_transition_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/brand/campaigns/{id}/invitations": {
@@ -1182,25 +1612,28 @@
         "operationId": "CampaignsController_invite",
         "parameters": [
           {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "id",
-            "required": true,
             "in": "path",
+            "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
         "responses": {
           "201": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CampaignsController_invite_Response"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1210,25 +1643,34 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "Invite influencers to a campaign",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignsController_invite_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/brand/checkin": {
       "post": {
         "operationId": "BranchOpsController_checkIn",
-        "parameters": [
-          {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "201": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchOpsController_checkIn_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1238,25 +1680,34 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "Check a booked visit in by its code, on the day it was booked",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchOpsController_checkIn_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/brand/coupons/redeem": {
       "post": {
         "operationId": "BranchOpsController_redeem",
-        "parameters": [
-          {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "201": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchOpsController_redeem_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1266,7 +1717,18 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "Redeem a coupon at the branch",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchOpsController_redeem_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/influencer/invitations": {
@@ -1405,17 +1867,33 @@
         "operationId": "BrandCoveragesController_hub",
         "parameters": [
           {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
+            "name": "status",
+            "in": "query",
+            "required": false,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "APPROVED",
+                "REVISION_REQUESTED",
+                "REJECTED"
+              ]
             }
           }
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BrandCoveragesController_hub_Response"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1425,7 +1903,8 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "Coverage review queue, optionally filtered by status"
       }
     },
     "/v1/brand/coverages/{id}": {
@@ -1433,25 +1912,25 @@
         "operationId": "BrandCoveragesController_review",
         "parameters": [
           {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "id",
-            "required": true,
             "in": "path",
+            "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandCoveragesController_review_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1461,7 +1940,18 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "Approve, request a revision or reject a coverage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrandCoveragesController_review_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/influencer/invitations/{id}/coverages": {
@@ -1470,16 +1960,24 @@
         "parameters": [
           {
             "name": "id",
-            "required": true,
             "in": "path",
+            "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
         "responses": {
           "201": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerCoveragesController_submit_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1489,23 +1987,45 @@
         ],
         "tags": [
           "influencer"
-        ]
+        ],
+        "summary": "Submit a published content URL for an accepted invitation",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InfluencerCoveragesController_submit_Body"
+              }
+            }
+          }
+        }
       },
       "get": {
         "operationId": "InfluencerCoveragesController_list",
         "parameters": [
           {
             "name": "id",
-            "required": true,
             "in": "path",
+            "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InfluencerCoveragesController_list_Response"
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1515,7 +2035,8 @@
         ],
         "tags": [
           "influencer"
-        ]
+        ],
+        "summary": "Coverages of one invitation, with review feedback"
       }
     },
     "/v1/brand/campaigns/{id}/report": {
@@ -1523,25 +2044,25 @@
         "operationId": "ReportsController_campaign",
         "parameters": [
           {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "id",
-            "required": true,
             "in": "path",
+            "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           }
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportsController_campaign_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1551,25 +2072,24 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "KPIs, daily series, funnel and leaderboard for one campaign"
       }
     },
     "/v1/brand/uploads/presign": {
       "post": {
         "operationId": "StorageController_presign",
-        "parameters": [
-          {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "201": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageController_presign_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1579,33 +2099,34 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "A presigned PUT for coverage media",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StorageController_presign_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/brand/uploads/download": {
       "get": {
         "operationId": "StorageController_download",
-        "parameters": [
-          {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "key",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageController_download_Response"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1615,7 +2136,8 @@
         ],
         "tags": [
           "brand"
-        ]
+        ],
+        "summary": "A URL a screen can render for a stored object"
       }
     }
   },
@@ -1636,6 +2158,19 @@
       }
     },
     "schemas": {
+      "HealthController_check_Response": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false
+      },
       "AuthController_signup_Body": {
         "type": "object",
         "properties": {
@@ -1803,6 +2338,4558 @@
         "required": [
           "id",
           "role"
+        ],
+        "additionalProperties": false
+      },
+      "InviteAcceptController_accept_Body": {
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8
+          }
+        },
+        "required": [
+          "fullName"
+        ],
+        "additionalProperties": false
+      },
+      "InviteAcceptController_accept_Response": {
+        "type": "object",
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "refreshToken": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "brandId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "accessToken",
+          "refreshToken",
+          "expiresIn",
+          "brandId"
+        ],
+        "additionalProperties": false
+      },
+      "CountriesController_list_Response": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "campaignsEnabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "nameAr",
+          "nameEn",
+          "currency",
+          "campaignsEnabled"
+        ],
+        "additionalProperties": false
+      },
+      "CountriesController_currencies_Response": {
+        "type": "object",
+        "properties": {
+          "currencies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 3
+            }
+          }
+        },
+        "required": [
+          "currencies"
+        ],
+        "additionalProperties": false
+      },
+      "TaxonomyController_list_Response": {
+        "type": "object",
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "labelAr": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "labelAr"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "contentProfiles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "labelAr": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "labelAr"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "categories",
+          "contentProfiles"
+        ],
+        "additionalProperties": false
+      },
+      "TrackingController_track_Response": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "landingUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "landingUrl"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_stats_Response": {
+        "type": "object",
+        "properties": {
+          "organizations": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "brands": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "active_branches": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "influencers": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "verified_influencers": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "licensed_influencers": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "active_campaigns": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "invitations": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "pending_coverages": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "pending_verifications": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "organizations",
+          "brands",
+          "active_branches",
+          "influencers",
+          "verified_influencers",
+          "licensed_influencers",
+          "active_campaigns",
+          "invitations",
+          "pending_coverages",
+          "pending_verifications"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_organizations_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "createdAt": {},
+          "brandCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "branchCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "createdAt",
+          "brandCount",
+          "branchCount"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_brands_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "industry": {
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "organizationName": {
+            "type": "string"
+          },
+          "branchCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "campaignCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "currencies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 3
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "industry",
+          "organizationId",
+          "organizationName",
+          "branchCount",
+          "campaignCount",
+          "currencies"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_branches_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "countryCode": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "brandName": {
+            "type": "string"
+          },
+          "organizationName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "city",
+          "countryCode",
+          "currency",
+          "isDefault",
+          "isActive",
+          "brandName",
+          "organizationName"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_influencers_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "displayName": {
+                  "type": "string"
+                },
+                "countryCode": {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 2
+                },
+                "city": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "categories": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "contentProfile": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "credibilityScore": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "tier": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "licenseStatus": {
+                  "type": "string"
+                },
+                "licenseNumber": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "isVerified": {
+                  "type": "boolean"
+                },
+                "isVisible": {
+                  "type": "boolean"
+                },
+                "ratePerCampaignNet": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "rateCurrency": {
+                  "type": "string",
+                  "minLength": 3,
+                  "maxLength": 3
+                },
+                "followers": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "createdAt": {},
+                "accounts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "platform": {
+                        "type": "string"
+                      },
+                      "handle": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "platform",
+                      "handle"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "displayName",
+                "countryCode",
+                "city",
+                "categories",
+                "contentProfile",
+                "credibilityScore",
+                "tier",
+                "licenseStatus",
+                "licenseNumber",
+                "isVerified",
+                "isVisible",
+                "ratePerCampaignNet",
+                "rateCurrency",
+                "followers",
+                "createdAt",
+                "accounts"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "total": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_updateInfluencer_Body": {
+        "type": "object",
+        "properties": {
+          "isVerified": {
+            "type": "boolean"
+          },
+          "isVisible": {
+            "type": "boolean"
+          },
+          "licenseStatus": {
+            "type": "string",
+            "enum": [
+              "NONE",
+              "PENDING",
+              "VERIFIED",
+              "REJECTED",
+              "EXPIRED"
+            ]
+          },
+          "licenseNumber": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tier": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "credibilityScore": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "AdminController_updateInfluencer_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "countryCode": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "contentProfile": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "credibilityScore": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "tier": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseStatus": {
+            "type": "string"
+          },
+          "licenseNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "isVerified": {
+            "type": "boolean"
+          },
+          "isVisible": {
+            "type": "boolean"
+          },
+          "ratePerCampaignNet": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rateCurrency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "followers": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "createdAt": {},
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "platform": {
+                  "type": "string"
+                },
+                "handle": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "platform",
+                "handle"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "displayName",
+          "countryCode",
+          "city",
+          "categories",
+          "contentProfile",
+          "credibilityScore",
+          "tier",
+          "licenseStatus",
+          "licenseNumber",
+          "isVerified",
+          "isVisible",
+          "ratePerCampaignNet",
+          "rateCurrency",
+          "followers",
+          "createdAt",
+          "accounts"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_campaigns_Query": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AdminController_campaigns_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "budget": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "startsOn": {
+            "type": "string"
+          },
+          "endsOn": {
+            "type": "string"
+          },
+          "brandName": {
+            "type": "string"
+          },
+          "organizationName": {
+            "type": "string"
+          },
+          "invitationCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "pendingCoverages": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "budget",
+          "currency",
+          "startsOn",
+          "endsOn",
+          "brandName",
+          "organizationName",
+          "invitationCount",
+          "pendingCoverages"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_coverages_Query": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AdminController_coverages_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "feedback": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {},
+          "reviewedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "influencerName": {
+            "type": "string"
+          },
+          "campaignName": {
+            "type": "string"
+          },
+          "brandName": {
+            "type": "string"
+          },
+          "branchName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "platform",
+          "format",
+          "url",
+          "status",
+          "feedback",
+          "createdAt",
+          "reviewedAt",
+          "influencerName",
+          "campaignName",
+          "brandName",
+          "branchName"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_reviewCoverage_Body": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "APPROVED",
+              "REVISION_REQUESTED",
+              "REJECTED"
+            ]
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_reviewCoverage_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "feedback": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {},
+          "reviewedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "influencerName": {
+            "type": "string"
+          },
+          "campaignName": {
+            "type": "string"
+          },
+          "brandName": {
+            "type": "string"
+          },
+          "branchName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "platform",
+          "format",
+          "url",
+          "status",
+          "feedback",
+          "createdAt",
+          "reviewedAt",
+          "influencerName",
+          "campaignName",
+          "brandName",
+          "branchName"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_matrix_Response": {
+        "type": "object",
+        "properties": {
+          "countries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 2
+                },
+                "platforms": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "code",
+                "platforms"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "countries"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_setMatrix_Body": {
+        "type": "object",
+        "properties": {
+          "countries": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 2
+                },
+                "platforms": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "INSTAGRAM",
+                      "TIKTOK",
+                      "SNAPCHAT",
+                      "YOUTUBE",
+                      "X",
+                      "FACEBOOK"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "code",
+                "platforms"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "countries"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_setMatrix_Response": {
+        "type": "object",
+        "properties": {
+          "countries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 2
+                },
+                "platforms": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "code",
+                "platforms"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "countries"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_taxonomies_Response": {
+        "type": "object",
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "contentProfiles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "genders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "categories",
+          "contentProfiles",
+          "platforms",
+          "genders"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_setTaxonomies_Body": {
+        "type": "object",
+        "properties": {
+          "categories": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "contentProfiles": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "platforms": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "INSTAGRAM",
+                "TIKTOK",
+                "SNAPCHAT",
+                "YOUTUBE",
+                "X",
+                "FACEBOOK"
+              ]
+            }
+          },
+          "genders": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "FEMALE",
+                "MALE",
+                "OTHER"
+              ]
+            }
+          }
+        },
+        "required": [
+          "categories",
+          "contentProfiles",
+          "platforms",
+          "genders"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_setTaxonomies_Response": {
+        "type": "object",
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "contentProfiles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "genders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "categories",
+          "contentProfiles",
+          "platforms",
+          "genders"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_all_Response": {
+        "type": "object",
+        "properties": {
+          "matrix": {},
+          "taxonomies": {},
+          "tiers": {},
+          "features": {},
+          "discovery": {}
+        },
+        "required": [
+          "matrix",
+          "taxonomies",
+          "tiers",
+          "features",
+          "discovery"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_set_Body": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {}
+      },
+      "AdminController_set_Response": {
+        "type": "object",
+        "properties": {
+          "matrix": {},
+          "taxonomies": {},
+          "tiers": {},
+          "features": {},
+          "discovery": {}
+        },
+        "required": [
+          "matrix",
+          "taxonomies",
+          "tiers",
+          "features",
+          "discovery"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_countriesList_Response": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "campaignsEnabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "nameAr",
+          "nameEn",
+          "currency",
+          "campaignsEnabled"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_updateCountry_Body": {
+        "type": "object",
+        "properties": {
+          "campaignsEnabled": {
+            "type": "boolean"
+          },
+          "nameAr": {
+            "type": "string",
+            "minLength": 1
+          },
+          "nameEn": {
+            "type": "string",
+            "minLength": 1
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          }
+        },
+        "additionalProperties": false
+      },
+      "AdminController_updateCountry_Response": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "campaignsEnabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "nameAr",
+          "nameEn",
+          "currency",
+          "campaignsEnabled"
+        ],
+        "additionalProperties": false
+      },
+      "BrandsController_list_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "brandId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "countryCode": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2
+          },
+          "city": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "latitude": {
+            "type": [
+              "string",
+              "number",
+              "null"
+            ]
+          },
+          "longitude": {
+            "type": [
+              "string",
+              "number",
+              "null"
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "createdAt": {},
+          "updatedAt": {}
+        },
+        "required": [
+          "id",
+          "brandId",
+          "name",
+          "countryCode",
+          "city",
+          "address",
+          "latitude",
+          "longitude",
+          "currency",
+          "isDefault",
+          "isActive",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "BrandsController_create_Body": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "countryCode": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2
+          },
+          "city": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          }
+        },
+        "required": [
+          "name",
+          "countryCode"
+        ],
+        "additionalProperties": false
+      },
+      "BrandsController_create_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "brandId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "countryCode": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2
+          },
+          "city": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "latitude": {
+            "type": [
+              "string",
+              "number",
+              "null"
+            ]
+          },
+          "longitude": {
+            "type": [
+              "string",
+              "number",
+              "null"
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "createdAt": {},
+          "updatedAt": {}
+        },
+        "required": [
+          "id",
+          "brandId",
+          "name",
+          "countryCode",
+          "city",
+          "address",
+          "latitude",
+          "longitude",
+          "currency",
+          "isDefault",
+          "isActive",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "BrandsController_update_Body": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "countryCode": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2
+          },
+          "city": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          }
+        },
+        "additionalProperties": false
+      },
+      "BrandsController_update_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "brandId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "countryCode": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2
+          },
+          "city": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          },
+          "latitude": {
+            "type": [
+              "string",
+              "number",
+              "null"
+            ]
+          },
+          "longitude": {
+            "type": [
+              "string",
+              "number",
+              "null"
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "createdAt": {},
+          "updatedAt": {}
+        },
+        "required": [
+          "id",
+          "brandId",
+          "name",
+          "countryCode",
+          "city",
+          "address",
+          "latitude",
+          "longitude",
+          "currency",
+          "isDefault",
+          "isActive",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "BrandsController_hours_Body": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "dayOfWeek": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "kind": {
+              "default": "OPENING",
+              "type": "string",
+              "enum": [
+                "OPENING",
+                "VISIT"
+              ]
+            },
+            "isClosed": {
+              "default": false,
+              "type": "boolean"
+            },
+            "opensAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "closesAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "dayOfWeek",
+            "kind",
+            "isClosed"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "BrandsController_hours_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "OPENING",
+              "VISIT"
+            ]
+          },
+          "dayOfWeek": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6
+          },
+          "isClosed": {
+            "type": "boolean"
+          },
+          "opensAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "closesAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "branchId",
+          "kind",
+          "dayOfWeek",
+          "isClosed",
+          "opensAt",
+          "closesAt"
+        ],
+        "additionalProperties": false
+      },
+      "BrandsController_stats_Response": {
+        "type": "object",
+        "properties": {
+          "participatingInfluencers": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "avgEngagementRate": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "participatingInfluencers",
+          "avgEngagementRate"
+        ],
+        "additionalProperties": false
+      },
+      "BrandsController_budget_Response": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "totalBudget": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "currency",
+          "totalBudget"
+        ],
+        "additionalProperties": false
+      },
+      "MeController_brandsForUser_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "industry": {
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "organizationName": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "ORG_OWNER",
+              "BRAND_MANAGER",
+              "BRANCH_STAFF",
+              "INFLUENCER",
+              "PLATFORM_ADMIN"
+            ]
+          },
+          "currencies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 3
+            }
+          },
+          "branchCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "defaultBranchId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "industry",
+          "organizationId",
+          "organizationName",
+          "role",
+          "currencies",
+          "branchCount",
+          "defaultBranchId"
+        ],
+        "additionalProperties": false
+      },
+      "TeamController_members_Response": {
+        "type": "object",
+        "properties": {
+          "memberId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "ORG_OWNER",
+              "BRAND_MANAGER",
+              "BRANCH_STAFF",
+              "INFLUENCER",
+              "PLATFORM_ADMIN"
+            ]
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "memberId",
+          "userId",
+          "email",
+          "fullName",
+          "role",
+          "isActive"
+        ],
+        "additionalProperties": false
+      },
+      "TeamController_invites_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "ORG_OWNER",
+              "BRAND_MANAGER",
+              "BRANCH_STAFF",
+              "INFLUENCER",
+              "PLATFORM_ADMIN"
+            ]
+          },
+          "branchIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "expiresAt": {},
+          "acceptedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "role",
+          "branchIds",
+          "expiresAt",
+          "acceptedAt"
+        ],
+        "additionalProperties": false
+      },
+      "TeamController_invite_Body": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "BRAND_MANAGER",
+              "BRANCH_STAFF",
+              "ORG_OWNER"
+            ]
+          },
+          "branchIds": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        },
+        "required": [
+          "email",
+          "role",
+          "branchIds"
+        ],
+        "additionalProperties": false
+      },
+      "TeamController_invite_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "ORG_OWNER",
+              "BRAND_MANAGER",
+              "BRANCH_STAFF",
+              "INFLUENCER",
+              "PLATFORM_ADMIN"
+            ]
+          },
+          "expiresAt": {},
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "role",
+          "expiresAt",
+          "token"
+        ],
+        "additionalProperties": false
+      },
+      "BrandInfluencersController_filters_Response": {
+        "type": "object",
+        "properties": {
+          "group": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "values": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "ops": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "field",
+                "kind",
+                "label",
+                "ops"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "group",
+          "fields"
+        ],
+        "additionalProperties": false
+      },
+      "__schema0": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "condition"
+              },
+              "field": {
+                "type": "string"
+              },
+              "op": {
+                "type": "string",
+                "enum": [
+                  "eq",
+                  "in",
+                  "gte",
+                  "lte",
+                  "includesAny"
+                ]
+              },
+              "value": {}
+            },
+            "required": [
+              "type",
+              "field",
+              "op",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "and"
+              },
+              "children": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/__schema0"
+                }
+              }
+            },
+            "required": [
+              "type",
+              "children"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "or"
+              },
+              "children": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/__schema0"
+                }
+              }
+            },
+            "required": [
+              "type",
+              "children"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "not"
+              },
+              "child": {
+                "$ref": "#/components/schemas/__schema0"
+              }
+            },
+            "required": [
+              "type",
+              "child"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "BrandInfluencersController_search_Body": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "$ref": "#/components/schemas/__schema0"
+          },
+          "page": {
+            "default": 1,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "pageSize": {
+            "default": 20,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "sort": {
+            "default": "CREDIBILITY",
+            "type": "string",
+            "enum": [
+              "CREDIBILITY",
+              "FOLLOWERS",
+              "ENGAGEMENT"
+            ]
+          }
+        },
+        "required": [
+          "page",
+          "pageSize",
+          "sort"
+        ],
+        "additionalProperties": false
+      },
+      "BrandInfluencersController_search_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "displayName": {
+                  "type": "string"
+                },
+                "countryCode": {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 2
+                },
+                "city": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "gender": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "categories": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "contentProfile": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "isVerified": {
+                  "type": "boolean"
+                },
+                "credibilityScore": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "tier": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "licenseStatus": {
+                  "type": "string"
+                },
+                "ratePerCampaignNet": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "rateCurrency": {
+                  "type": "string",
+                  "minLength": 3,
+                  "maxLength": 3
+                },
+                "followers": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "engagementRate": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "displayName",
+                "countryCode",
+                "city",
+                "gender",
+                "categories",
+                "contentProfile",
+                "isVerified",
+                "credibilityScore",
+                "tier",
+                "licenseStatus",
+                "ratePerCampaignNet",
+                "rateCurrency",
+                "followers",
+                "engagementRate"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "total": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "additionalProperties": false
+      },
+      "BrandInfluencersController_detail_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "countryCode": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gender": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "contentProfile": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "isVerified": {
+            "type": "boolean"
+          },
+          "credibilityScore": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "tier": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseStatus": {
+            "type": "string"
+          },
+          "ratePerCampaignNet": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rateCurrency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "followers": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "engagementRate": {
+            "type": "number"
+          },
+          "userId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "bio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "birthYear": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "isVisible": {
+            "type": "boolean"
+          },
+          "licenseNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "influencerId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "platform": {
+                  "type": "string"
+                },
+                "handle": {
+                  "type": "string"
+                },
+                "followers": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "engagementRate": {
+                  "type": "number"
+                },
+                "createdAt": {}
+              },
+              "required": [
+                "id",
+                "influencerId",
+                "platform",
+                "handle",
+                "followers",
+                "engagementRate",
+                "createdAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "charts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "accountId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "platform": {
+                  "type": "string"
+                },
+                "handle": {
+                  "type": "string"
+                },
+                "series": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "day": {
+                        "type": "string"
+                      },
+                      "followers": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "avgViews": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "avgLikes": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "avgComments": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "day",
+                      "followers",
+                      "avgViews",
+                      "avgLikes",
+                      "avgComments"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "forecast": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "day": {
+                        "type": "string"
+                      },
+                      "followers": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "day",
+                      "followers"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "accountId",
+                "platform",
+                "handle",
+                "series",
+                "forecast"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "lookalikes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "displayName": {
+                  "type": "string"
+                },
+                "credibilityScore": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "categories": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "displayName",
+                "credibilityScore",
+                "categories"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "workedWithBrandCampaigns": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "displayName",
+          "countryCode",
+          "city",
+          "gender",
+          "categories",
+          "contentProfile",
+          "isVerified",
+          "credibilityScore",
+          "tier",
+          "licenseStatus",
+          "ratePerCampaignNet",
+          "rateCurrency",
+          "followers",
+          "engagementRate",
+          "userId",
+          "bio",
+          "birthYear",
+          "isVisible",
+          "licenseNumber",
+          "accounts",
+          "charts",
+          "lookalikes",
+          "workedWithBrandCampaigns"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerMeController_me_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "userId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "countryCode": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gender": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "birthYear": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "contentProfile": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "isVerified": {
+            "type": "boolean"
+          },
+          "isVisible": {
+            "type": "boolean"
+          },
+          "credibilityScore": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "tier": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseStatus": {
+            "type": "string"
+          },
+          "licenseNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ratePerCampaignNet": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rateCurrency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "createdAt": {},
+          "updatedAt": {},
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "influencerId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "platform": {
+                  "type": "string"
+                },
+                "handle": {
+                  "type": "string"
+                },
+                "followers": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "engagementRate": {
+                  "type": "number"
+                },
+                "createdAt": {}
+              },
+              "required": [
+                "id",
+                "influencerId",
+                "platform",
+                "handle",
+                "followers",
+                "engagementRate",
+                "createdAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "userId",
+          "displayName",
+          "countryCode",
+          "city",
+          "gender",
+          "bio",
+          "birthYear",
+          "categories",
+          "contentProfile",
+          "isVerified",
+          "isVisible",
+          "credibilityScore",
+          "tier",
+          "licenseStatus",
+          "licenseNumber",
+          "ratePerCampaignNet",
+          "rateCurrency",
+          "createdAt",
+          "updatedAt",
+          "accounts"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerMeController_update_Body": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "city": {
+            "type": "string"
+          },
+          "bio": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "categories": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "contentProfile": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "MALE",
+              "FEMALE"
+            ]
+          },
+          "birthYear": {
+            "type": "integer",
+            "minimum": 1940,
+            "maximum": 2010
+          },
+          "isVisible": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "InfluencerMeController_update_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "userId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "countryCode": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gender": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "birthYear": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "contentProfile": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "isVerified": {
+            "type": "boolean"
+          },
+          "isVisible": {
+            "type": "boolean"
+          },
+          "credibilityScore": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "tier": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseStatus": {
+            "type": "string"
+          },
+          "licenseNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ratePerCampaignNet": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rateCurrency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "createdAt": {},
+          "updatedAt": {},
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "influencerId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "platform": {
+                  "type": "string"
+                },
+                "handle": {
+                  "type": "string"
+                },
+                "followers": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "engagementRate": {
+                  "type": "number"
+                },
+                "createdAt": {}
+              },
+              "required": [
+                "id",
+                "influencerId",
+                "platform",
+                "handle",
+                "followers",
+                "engagementRate",
+                "createdAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "userId",
+          "displayName",
+          "countryCode",
+          "city",
+          "gender",
+          "bio",
+          "birthYear",
+          "categories",
+          "contentProfile",
+          "isVerified",
+          "isVisible",
+          "credibilityScore",
+          "tier",
+          "licenseStatus",
+          "licenseNumber",
+          "ratePerCampaignNet",
+          "rateCurrency",
+          "createdAt",
+          "updatedAt",
+          "accounts"
+        ],
+        "additionalProperties": false
+      },
+      "CampaignsController_list_Query": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "ACTIVE",
+              "PAUSED",
+              "COMPLETED",
+              "CANCELED"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "CampaignsController_list_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "brandId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "brief": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "budget": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "status": {
+            "type": "string"
+          },
+          "startsOn": {
+            "type": "string"
+          },
+          "endsOn": {
+            "type": "string"
+          },
+          "landingUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {},
+          "updatedAt": {}
+        },
+        "required": [
+          "id",
+          "brandId",
+          "name",
+          "brief",
+          "budget",
+          "currency",
+          "status",
+          "startsOn",
+          "endsOn",
+          "landingUrl",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "CampaignsController_create_Body": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "brief": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "landingUrl": {
+            "type": "string",
+            "format": "uri"
+          },
+          "startsOn": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "endsOn": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "budget": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "branchIds": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "startsOn",
+          "endsOn"
+        ],
+        "additionalProperties": false
+      },
+      "CampaignsController_create_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "brandId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "brief": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "budget": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "status": {
+            "type": "string"
+          },
+          "startsOn": {
+            "type": "string"
+          },
+          "endsOn": {
+            "type": "string"
+          },
+          "landingUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {},
+          "updatedAt": {}
+        },
+        "required": [
+          "id",
+          "brandId",
+          "name",
+          "brief",
+          "budget",
+          "currency",
+          "status",
+          "startsOn",
+          "endsOn",
+          "landingUrl",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "CampaignsController_detail_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "brandId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "brief": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "budget": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "status": {
+            "type": "string"
+          },
+          "startsOn": {
+            "type": "string"
+          },
+          "endsOn": {
+            "type": "string"
+          },
+          "landingUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {},
+          "updatedAt": {},
+          "branchIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "invitations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "campaignId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "influencerId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "branchId": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "type": "string"
+                },
+                "offerNet": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "visitAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "qrToken": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "checkedInAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "trackingCode": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "expiresAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "couponCode": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "createdAt": {},
+                "updatedAt": {}
+              },
+              "required": [
+                "id",
+                "campaignId",
+                "influencerId",
+                "branchId",
+                "status",
+                "offerNet",
+                "visitAt",
+                "qrToken",
+                "checkedInAt",
+                "trackingCode",
+                "expiresAt",
+                "couponCode",
+                "createdAt",
+                "updatedAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "brandId",
+          "name",
+          "brief",
+          "budget",
+          "currency",
+          "status",
+          "startsOn",
+          "endsOn",
+          "landingUrl",
+          "createdAt",
+          "updatedAt",
+          "branchIds",
+          "invitations"
+        ],
+        "additionalProperties": false
+      },
+      "CampaignsController_update_Body": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "brief": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "landingUrl": {
+            "type": "string",
+            "format": "uri"
+          },
+          "startsOn": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "endsOn": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "budget": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "branchIds": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "CampaignsController_update_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "brandId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "brief": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "budget": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "status": {
+            "type": "string"
+          },
+          "startsOn": {
+            "type": "string"
+          },
+          "endsOn": {
+            "type": "string"
+          },
+          "landingUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {},
+          "updatedAt": {}
+        },
+        "required": [
+          "id",
+          "brandId",
+          "name",
+          "brief",
+          "budget",
+          "currency",
+          "status",
+          "startsOn",
+          "endsOn",
+          "landingUrl",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "CampaignsController_transition_Body": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "PAUSED",
+              "COMPLETED",
+              "CANCELED"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "CampaignsController_transition_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "brandId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "brief": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "budget": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "status": {
+            "type": "string"
+          },
+          "startsOn": {
+            "type": "string"
+          },
+          "endsOn": {
+            "type": "string"
+          },
+          "landingUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {},
+          "updatedAt": {}
+        },
+        "required": [
+          "id",
+          "brandId",
+          "name",
+          "brief",
+          "budget",
+          "currency",
+          "status",
+          "startsOn",
+          "endsOn",
+          "landingUrl",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "CampaignsController_invite_Body": {
+        "type": "object",
+        "properties": {
+          "influencerIds": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "offerNet": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "expiresInDays": {
+            "default": 7,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60
+          }
+        },
+        "required": [
+          "influencerIds",
+          "expiresInDays"
+        ],
+        "additionalProperties": false
+      },
+      "CampaignsController_invite_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "campaignId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "influencerId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "branchId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "offerNet": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "visitAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "qrToken": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checkedInAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trackingCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expiresAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "couponCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {},
+          "updatedAt": {}
+        },
+        "required": [
+          "id",
+          "campaignId",
+          "influencerId",
+          "branchId",
+          "status",
+          "offerNet",
+          "visitAt",
+          "qrToken",
+          "checkedInAt",
+          "trackingCode",
+          "expiresAt",
+          "couponCode",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "BranchOpsController_checkIn_Body": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 8
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "additionalProperties": false
+      },
+      "BranchOpsController_checkIn_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "campaignId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "influencerId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "branchId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "offerNet": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "visitAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "qrToken": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checkedInAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trackingCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expiresAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "couponCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {},
+          "updatedAt": {}
+        },
+        "required": [
+          "id",
+          "campaignId",
+          "influencerId",
+          "branchId",
+          "status",
+          "offerNet",
+          "visitAt",
+          "qrToken",
+          "checkedInAt",
+          "trackingCode",
+          "expiresAt",
+          "couponCode",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "BranchOpsController_redeem_Body": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 2
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "additionalProperties": false
+      },
+      "BranchOpsController_redeem_Response": {
+        "type": "object",
+        "properties": {
+          "campaignId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "couponCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "campaignId",
+          "couponCode"
+        ],
+        "additionalProperties": false
+      },
+      "BrandCoveragesController_hub_Query": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REVISION_REQUESTED",
+              "REJECTED"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "BrandCoveragesController_hub_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "invitationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "influencerId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "influencerName": {
+            "type": "string"
+          },
+          "campaignId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "campaignName": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "feedback": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {}
+        },
+        "required": [
+          "id",
+          "invitationId",
+          "influencerId",
+          "influencerName",
+          "campaignId",
+          "campaignName",
+          "platform",
+          "format",
+          "url",
+          "status",
+          "feedback",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "BrandCoveragesController_review_Body": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "APPROVED",
+              "REVISION_REQUESTED",
+              "REJECTED"
+            ]
+          },
+          "feedback": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "BrandCoveragesController_review_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "invitationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "influencerId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "influencerName": {
+            "type": "string"
+          },
+          "campaignId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "campaignName": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "feedback": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {}
+        },
+        "required": [
+          "id",
+          "invitationId",
+          "influencerId",
+          "influencerName",
+          "campaignId",
+          "campaignName",
+          "platform",
+          "format",
+          "url",
+          "status",
+          "feedback",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerCoveragesController_submit_Body": {
+        "type": "object",
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": [
+              "INSTAGRAM",
+              "TIKTOK",
+              "SNAPCHAT",
+              "YOUTUBE",
+              "X",
+              "FACEBOOK"
+            ]
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "POST",
+              "STORY",
+              "REEL",
+              "VIDEO",
+              "TWEET"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "mediaKey": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "platform",
+          "format"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerCoveragesController_submit_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "invitationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mediaKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "feedback": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reviewedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewedBy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {}
+        },
+        "required": [
+          "id",
+          "invitationId",
+          "platform",
+          "format",
+          "url",
+          "mediaKey",
+          "status",
+          "feedback",
+          "reviewedAt",
+          "reviewedBy",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerCoveragesController_list_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "invitationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mediaKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "feedback": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reviewedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewedBy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {}
+        },
+        "required": [
+          "id",
+          "invitationId",
+          "platform",
+          "format",
+          "url",
+          "mediaKey",
+          "status",
+          "feedback",
+          "reviewedAt",
+          "reviewedBy",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "ReportsController_campaign_Response": {
+        "type": "object",
+        "properties": {
+          "campaign": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "currency": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 3
+              },
+              "budget": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "status",
+              "currency",
+              "budget"
+            ],
+            "additionalProperties": false
+          },
+          "kpis": {
+            "type": "object",
+            "properties": {
+              "reach": {
+                "type": "number"
+              },
+              "clicks": {
+                "type": "number"
+              },
+              "couponRedemptions": {
+                "type": "number"
+              },
+              "visits": {
+                "type": "number"
+              },
+              "ctr": {
+                "type": "number"
+              },
+              "redemptionRate": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "reach",
+              "clicks",
+              "couponRedemptions",
+              "visits",
+              "ctr",
+              "redemptionRate"
+            ],
+            "additionalProperties": false
+          },
+          "funnel": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "status",
+                "count"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "daily": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string"
+                },
+                "reach": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "clicks": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "couponRedemptions": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "visits": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "day",
+                "reach",
+                "clicks",
+                "couponRedemptions",
+                "visits"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "topInfluencers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "influencerId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "displayName": {
+                  "type": "string"
+                },
+                "approvedCoverages": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "platforms": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "influencerId",
+                "displayName",
+                "approvedCoverages",
+                "platforms"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "brandSnapshots": {
+            "type": "object",
+            "properties": {
+              "before": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string"
+                      },
+                      "followers": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "engagementRate": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "followers",
+                      "engagementRate"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "after": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string"
+                      },
+                      "followers": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "engagementRate": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "followers",
+                      "engagementRate"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "before",
+              "after"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "campaign",
+          "kpis",
+          "funnel",
+          "daily",
+          "topInfluencers",
+          "brandSnapshots"
+        ],
+        "additionalProperties": false
+      },
+      "StorageController_presign_Body": {
+        "type": "object",
+        "properties": {
+          "fileName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "contentType": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp",
+              "video/mp4",
+              "video/quicktime"
+            ]
+          }
+        },
+        "required": [
+          "fileName",
+          "contentType"
+        ],
+        "additionalProperties": false
+      },
+      "StorageController_presign_Response": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "url",
+          "key",
+          "method",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      },
+      "StorageController_download_Response": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "public": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "url",
+          "key",
+          "method",
+          "expiresAt",
+          "public"
         ],
         "additionalProperties": false
       }

@@ -45,6 +45,11 @@ const VERBS: Record<number, string> = {
   [RequestMethod.DELETE]: 'delete',
 };
 
+/** Nest's ':id' is OpenAPI's '{id}', and a bare route decorator carries a trailing slash. */
+function normalize(path: string): string {
+  return path.replace(/:([A-Za-z0-9_]+)/g, '{$1}').replace(/^\/+|\/+$/g, '');
+}
+
 function rewriteRefs(node: unknown): unknown {
   return JSON.parse(JSON.stringify(node).replaceAll('#/$defs/', '#/components/schemas/'));
 }
@@ -107,7 +112,7 @@ export function applyZodApi(app: INestApplication, doc: OpenAPIObject): OpenAPIO
     for (const wrapper of module.controllers.values()) {
       const { instance, metatype } = wrapper;
       if (!instance || !metatype) continue;
-      const controllerPath = String(Reflect.getMetadata(PATH_METADATA, metatype) ?? '');
+      const controllerPath = normalize(String(Reflect.getMetadata(PATH_METADATA, metatype) ?? ''));
       const prototype = Object.getPrototypeOf(instance) as object;
 
       for (const methodName of scanner.getAllMethodNames(prototype)) {
@@ -117,7 +122,7 @@ export function applyZodApi(app: INestApplication, doc: OpenAPIObject): OpenAPIO
 
         const verb = VERBS[Reflect.getMetadata(METHOD_METADATA, handler)];
         const methodPath = String(Reflect.getMetadata(PATH_METADATA, handler) ?? '');
-        const fullPath = `/${[controllerPath, methodPath].filter(Boolean).join('/')}`.replace(/\/+/g, '/');
+        const fullPath = `/${[controllerPath, normalize(methodPath)].filter(Boolean).join('/')}`;
         const pathItem = doc.paths?.[fullPath] as Record<string, OperationObject> | undefined;
         const operation = pathItem?.[verb];
         if (!operation) continue;
