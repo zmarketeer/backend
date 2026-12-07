@@ -1,4 +1,4 @@
-import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
@@ -57,6 +57,66 @@ export class InfluencersService {
     const bands = await this.settings.get('followerBands');
     const match = bands.find((band) => followers >= band.minFollowers && (band.maxFollowers === null || followers < band.maxFollowers));
     return match ? { name: match.name, labelAr: match.labelAr, minFollowers: match.minFollowers, maxFollowers: match.maxFollowers } : null;
+  }
+
+  /**
+   * The advertiser rating: the average of the ratings real brands left, and how many there are. An
+   * unrated influencer has no rows at all, so the average is null with a count of zero rather than
+   * a zero score.
+   */
+  async advertiserRating(influencerId: string) {
+    const [row] = await this.db
+      .select({
+        count: sql<number>`count(*)::int`,
+        average: sql<string | null>`avg(${schema.influencerRatings.score})`,
+      })
+      .from(schema.influencerRatings)
+      .where(eq(schema.influencerRatings.influencerId, influencerId));
+    const count = row?.count ?? 0;
+    const average = row?.average === null || row?.average === undefined ? null : Number(Number(row.average).toFixed(1));
+    return { average: count > 0 ? average : null, count };
+  }
+
+  /**
+   * One brand's rating of one influencer for one campaign. The triple is unique, so a second rating
+   * corrects the first instead of stacking another. Only a brand that actually invited this person
+   * to that campaign may rate them: a rating needs a collaboration behind it.
+   */
+  async rate(ctx: BrandContext, influencerId: string, input: { campaignId: string; score: number; comment?: string }) {
+    const [influencer] = await this.db
+      .select({ id: schema.influencers.id })
+      .from(schema.influencers)
+      .where(and(eq(schema.influencers.id, influencerId), eq(schema.influencers.isVisible, true)));
+    if (!influencer) throw new NotFoundException('Influencer not found');
+
+    const [worked] = await this.db
+      .select({ id: schema.invitations.id })
+      .from(schema.invitations)
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .where(
+        and(
+          eq(schema.invitations.influencerId, influencerId),
+          eq(schema.invitations.campaignId, input.campaignId),
+          eq(schema.campaigns.brandId, ctx.brandId),
+        ),
+      );
+    if (!worked) throw new BadRequestException('This influencer was not invited to that campaign');
+
+    const [row] = await this.db
+      .insert(schema.influencerRatings)
+      .values({
+        brandId: ctx.brandId,
+        campaignId: input.campaignId,
+        influencerId,
+        score: input.score,
+        comment: input.comment,
+      })
+      .onConflictDoUpdate({
+        target: [schema.influencerRatings.brandId, schema.influencerRatings.campaignId, schema.influencerRatings.influencerId],
+        set: { score: input.score, comment: input.comment, updatedAt: new Date() },
+      })
+      .returning();
+    return { ...row, rating: await this.advertiserRating(influencerId) };
   }
 
   async search(ctx: BrandContext, input: SearchInput) {
@@ -187,6 +247,7 @@ export class InfluencersService {
       lookalikes,
       workedWithBrandCampaigns: worked.count,
       followerBand: await this.followerBand(largest),
+      advertiserRating: await this.advertiserRating(id),
     };
   }
 
