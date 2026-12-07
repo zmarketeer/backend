@@ -23,7 +23,8 @@ export const refreshSchema = z.object({ refreshToken: z.string().min(1) });
 export const tokenPairSchema = z.object({
   accessToken: z.string(),
   refreshToken: z.string(),
-  expiresIn: z.number().int(),
+  // A bounded integer: an unbounded one renders in the swagger UI as 9007199254740991.
+  expiresIn: z.number().int().min(0).max(31_536_000),
 });
 
 export const signupResponseSchema = tokenPairSchema.extend({ brandId: z.string().uuid() });
