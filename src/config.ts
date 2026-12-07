@@ -45,6 +45,22 @@ export function describeEnvIssues(error: z.ZodError, env: NodeJS.ProcessEnv): st
     .join(', ');
 }
 
+const databaseSchema = schema.pick({ DATABASE_URL: true, DATABASE_POOL_MAX: true });
+export type DatabaseConfig = z.infer<typeof databaseSchema>;
+
+/**
+ * The migrate and seed scripts talk to Postgres and nothing else, so they validate only what they
+ * need. Without this they handed `undefined` to pg and pg answered with a SASL error, which reads
+ * like a password problem rather than a missing variable.
+ */
+export function loadDatabaseConfig(env: NodeJS.ProcessEnv = process.env): DatabaseConfig {
+  const result = databaseSchema.safeParse(env);
+  if (result.success) return result.data;
+  throw new Error(
+    `Invalid environment: ${describeEnvIssues(result.error, env)}. Set DATABASE_URL in the repo-root .env file, or export it before starting.`,
+  );
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const result = schema.safeParse(env);
   if (result.success) return result.data;
