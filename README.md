@@ -2,15 +2,48 @@
 
 NestJS modular monolith (strict TypeScript, ESM), PostgreSQL + Drizzle, Redis + BullMQ (separate api and worker entrypoints), Centrifugo, MinIO / Cloudflare R2.
 
-## Run
-```
+## Getting started
+
+Node 22 is what this repo is built and tested against: the `engines` field allows
+`>=22.0.0 <23`, the Dockerfile uses `node:22-bookworm-slim` and CI runs Node 22. A
+different major prints an install warning and is not verified. pnpm is pinned to
+`pnpm@12.26.0`, so run `corepack enable` once before `pnpm install`.
+
+From a fresh clone:
+
+```bash
 cp .env.example .env
-docker compose --profile infra up -d                    # Postgres, Redis, Centrifugo, MinIO
-pnpm install && pnpm db:migrate && pnpm db:seed
-pnpm build && pnpm start:api                            # Swagger at /docs, spec at /openapi.json
-pnpm start:worker
-docker compose --profile infra --profile api up -d --build   # everything in containers
+corepack enable
+pnpm install
+docker compose --profile infra up -d          # Postgres, Redis, Centrifugo, MinIO
+pnpm db:migrate
+pnpm db:seed
+pnpm build                                    # required: the start scripts run dist/
+pnpm start:api                                # Swagger at /docs, spec at /openapi.json
+pnpm start:worker                             # second terminal
 ```
+
+`pnpm start:api` is `node dist/main.api.js`, so it fails with `MODULE_NOT_FOUND`
+until `pnpm build` has run. That is the most common first-clone error.
+
+### Watch mode
+
+```bash
+pnpm start:api:dev        # nest start --watch, restarts on save
+pnpm start:worker:dev     # same for the worker
+```
+
+Watch mode runs through the Nest CLI because these services rely on decorator
+metadata, which `tsx`/`esbuild` do not emit. Running the TypeScript entrypoint
+directly with `tsx` starts the app and then fails on dependency injection, so
+use the two dev scripts above instead.
+
+### Everything in containers
+
+```bash
+docker compose --profile infra --profile api up -d --build
+```
+
 `pnpm openapi` writes `openapi.json` (consumed by the client-portal `sync:api`).
 
 ## What the API covers
