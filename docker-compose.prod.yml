@@ -3,7 +3,6 @@
 services:
   postgres:
     image: postgres:16-alpine
-    profiles: [infra]
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
@@ -18,7 +17,6 @@ services:
 
   redis:
     image: redis:7-alpine
-    profiles: [infra]
     command: ['redis-server', '--appendonly', 'yes']
     volumes: [redisdata:/data]
     restart: unless-stopped
@@ -30,7 +28,6 @@ services:
 
   centrifugo:
     image: centrifugo/centrifugo:v5
-    profiles: [infra]
     command: ['centrifugo', '--config=/centrifugo/config.json']
     environment:
       CENTRIFUGO_TOKEN_HMAC_SECRET_KEY: ${CENTRIFUGO_TOKEN_SECRET:?set CENTRIFUGO_TOKEN_SECRET}
@@ -41,7 +38,6 @@ services:
 
   migrate:
     image: ghcr.io/zmarketeer/backend:${IMAGE_TAG:-latest}
-    profiles: [api]
     command: ['node', 'dist/db/migrate.js']
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-zmarketeer}
@@ -51,7 +47,6 @@ services:
 
   api:
     image: ghcr.io/zmarketeer/backend:${IMAGE_TAG:-latest}
-    profiles: [api]
     command: ['node', 'dist/main.api.js']
     environment: &appenv
       NODE_ENV: production
@@ -75,21 +70,12 @@ services:
 
   worker:
     image: ghcr.io/zmarketeer/backend:${IMAGE_TAG:-latest}
-    profiles: [api]
     command: ['node', 'dist/main.worker.js']
     environment: *appenv
     restart: unless-stopped
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
-
-  client-portal:
-    image: ghcr.io/zmarketeer/client-portal:${IMAGE_TAG:-latest}
-    profiles: [frontend]
-    environment:
-      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?set NEXT_PUBLIC_API_URL}
-    restart: unless-stopped
-
 volumes:
   pgdata:
   redisdata:
