@@ -74,6 +74,38 @@ describe('campaigns', () => {
     expect(locked.status).toBe(409);
   });
 
+  it('returns the selected branches on the campaign detail so the edit form can preselect them', async () => {
+    const created = await createCampaign({ name: 'Detail branches' });
+    expect(created.status).toBe(201);
+    const detail = await request(ctx.http()).get(`/v1/brand/campaigns/${created.body.id}`).set(brand());
+    expect(detail.status).toBe(200);
+    expect(detail.body.branchIds).toEqual(created.body.branchIds);
+    expect(detail.body.branchIds.length).toBeGreaterThan(0);
+  });
+
+  it('replaces the branch links when a draft is moved to another branch', async () => {
+    const created = await createCampaign({ name: 'Rebranch' });
+    const target = seed.branchIds[seed.branchIds.length - 1];
+    const patched = await request(ctx.http())
+      .patch(`/v1/brand/campaigns/${created.body.id}`)
+      .set(brand())
+      .send({ branchIds: [target] });
+    expect(patched.status).toBe(200);
+    const detail = await request(ctx.http()).get(`/v1/brand/campaigns/${created.body.id}`).set(brand());
+    expect(detail.body.branchIds).toEqual([target]);
+  });
+
+  it('refuses a branch change that would switch the campaign currency', async () => {
+    const created = await createCampaign({ name: 'Currency swap' });
+    const patched = await request(ctx.http())
+      .patch(`/v1/brand/campaigns/${created.body.id}`)
+      .set(brand())
+      .send({ branchIds: seed.mixedCurrencyBranchIds });
+    expect(patched.status).toBe(400);
+    const detail = await request(ctx.http()).get(`/v1/brand/campaigns/${created.body.id}`).set(brand());
+    expect(detail.body.branchIds).toEqual(created.body.branchIds);
+  });
+
   it('only invites from an active campaign and skips duplicates', async () => {
     const draft = await createCampaign({ name: 'Invite draft' });
     const tooEarly = await request(ctx.http())

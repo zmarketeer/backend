@@ -115,7 +115,11 @@ export class CampaignsService {
       .from(schema.invitations)
       .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
       .where(eq(schema.invitations.campaignId, id));
-    return { ...campaign, invitations };
+    const branches = await this.db
+      .select({ id: schema.campaignBranches.branchId })
+      .from(schema.campaignBranches)
+      .where(eq(schema.campaignBranches.campaignId, id));
+    return { ...campaign, branchIds: branches.map((row) => row.id), invitations };
   }
 
   async update(ctx: BrandContext, id: string, patch: z.infer<typeof updateCampaignSchema>) {
