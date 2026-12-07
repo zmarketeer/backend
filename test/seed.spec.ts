@@ -1,0 +1,70 @@
+import { eq, sql } from 'drizzle-orm';
+import { createTestApp, seedDemo, type TestCtx } from './helpers.js';
+import { schema } from '../src/db/db.js';
+
+let ctx: TestCtx;
+beforeAll(async () => {
+  ctx = await createTestApp();
+}, 120000);
+afterAll(async () => {
+  await ctx.close();
+});
+
+describe('demo seed', () => {
+  it('produces demo-ready data with 200+ varied influencers', async () => {
+    const result = await seedDemo(ctx.db);
+
+    const [influencerCount] = await ctx.db.select({ count: sql<number>`count(*)::int` }).from(schema.influencers);
+    expect(influencerCount.count).toBeGreaterThanOrEqual(200);
+    expect(result.influencers).toBe(influencerCount.count);
+
+    const countries = await ctx.db.select().from(schema.countries);
+    expect(countries.map((c) => c.code).sort()).toEqual(['EG', 'SA']);
+    expect(countries.every((c) => c.campaignsEnabled)).toBe(true);
+    expect([...new Set(countries.map((c) => c.currency))].sort()).toEqual(['EGP', 'SAR']);
+
+    const [brandCount] = await ctx.db.select({ count: sql<number>`count(*)::int` }).from(schema.brands);
+    expect(brandCount.count).toBeGreaterThanOrEqual(3);
+    const [campaignCount] = await ctx.db.select({ count: sql<number>`count(*)::int` }).from(schema.campaigns);
+    expect(campaignCount.count).toBeGreaterThanOrEqual(6);
+    const [inviteCount] = await ctx.db.select({ count: sql<number>`count(*)::int` }).from(schema.invitations);
+    expect(inviteCount.count).toBeGreaterThan(30);
+    const [coverageCount] = await ctx.db.select({ count: sql<number>`count(*)::int` }).from(schema.coverages);
+    expect(coverageCount.count).toBeGreaterThan(0);
+    const [metricCount] = await ctx.db.select({ count: sql<number>`count(*)::int` }).from(schema.campaignDailyMetrics);
+    expect(metricCount.count).toBeGreaterThan(50);
+
+    const settings = await ctx.db.select().from(schema.platformSettings);
+    expect(settings.map((s) => s.key).sort()).toEqual(['discovery', 'features', 'tiers']);
+    expect(settings.find((s) => s.key === 'features')?.value).toMatchObject({ chat: false, supportTicketSystem: false });
+
+    // Variety: both countries, both genders, several categories, mixed verification and licensing.
+    const variety = await ctx.db
+      .select({
+        countries: sql<number>`count(distinct country_code)::int`,
+        genders: sql<number>`count(distinct gender)::int`,
+        licenses: sql<number>`count(distinct license_status)::int`,
+        verified: sql<number>`count(*) filter (where is_verified)::int`,
+      })
+      .from(schema.influencers);
+    expect(variety[0].countries).toBe(2);
+    expect(variety[0].genders).toBe(2);
+    expect(variety[0].licenses).toBeGreaterThanOrEqual(2);
+    expect(variety[0].verified).toBeGreaterThan(0);
+
+    // 15 days of history per account, so the profile chart and forecast have real data.
+    const [account] = await ctx.db.select().from(schema.influencerAccounts).limit(1);
+    const history = await ctx.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(schema.metricSnapshots)
+      .where(eq(schema.metricSnapshots.accountId, account.id));
+    expect(history[0].count).toBe(15);
+  }, 120000);
+
+  it('is repeatable without duplicating data', async () => {
+    const before = await ctx.db.select({ count: sql<number>`count(*)::int` }).from(schema.influencers);
+    await seedDemo(ctx.db);
+    const after = await ctx.db.select({ count: sql<number>`count(*)::int` }).from(schema.influencers);
+    expect(after[0].count).toBe(before[0].count);
+  }, 120000);
+});

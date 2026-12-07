@@ -120,6 +120,9 @@ export const influencers = pgTable('influencers', {
   categories: jsonb('categories').$type<string[]>().notNull().default([]),
   isVerified: boolean('is_verified').notNull().default(false),
   credibilityScore: integer('credibility_score'),
+  tier: text('tier'),
+  birthYear: integer('birth_year'),
+  contentProfile: jsonb('content_profile').$type<string[]>().notNull().default([]),
   // Licensing, rate and visibility live on the influencer profile.
   licenseStatus: licenseStatus('license_status').notNull().default('NONE'),
   licenseNumber: text('license_number'),
@@ -167,6 +170,7 @@ export const campaigns = pgTable('campaigns', {
   currency: varchar('currency', { length: 3 }).notNull(),
   budget: integer('budget'),
   brief: text('brief'),
+  landingUrl: text('landing_url'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [index('campaigns_brand_idx').on(t.brandId)]);
@@ -187,6 +191,7 @@ export const invitations = pgTable('invitations', {
   qrToken: text('qr_token'),
   checkedInAt: timestamp('checked_in_at', { withTimezone: true }),
   trackingCode: text('tracking_code'),
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
   couponCode: text('coupon_code'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -222,3 +227,17 @@ export const brandSnapshots = pgTable('brand_snapshots', {
   followers: integer('followers'),
   capturedAt: timestamp('captured_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+// Key/value platform settings: tier thresholds, discovery defaults, country toggles live in countries.
+export const platformSettings = pgTable('platform_settings', {
+  key: text('key').primaryKey(),
+  value: jsonb('value').notNull(),
+  updatedAt: updatedAt(),
+});
+
+export const inviteAcceptances = pgTable('invite_acceptances', {
+  id: id(),
+  inviteId: uuid('invite_id').notNull().references(() => teamInvites.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  acceptedAt: createdAt(),
+}, (t) => [uniqueIndex('invite_acceptances_uq').on(t.inviteId)]);

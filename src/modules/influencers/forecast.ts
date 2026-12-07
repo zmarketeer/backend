@@ -1,0 +1,24 @@
+export interface SnapshotPoint {
+  day: string;
+  followers: number;
+}
+
+/** Ordinary least squares on day index. Returns a flat projection when there is no usable trend. */
+export function linearForecast(points: SnapshotPoint[], horizonDays = 7): { day: string; followers: number }[] {
+  const clean = points
+    .map((p, i) => ({ x: i, y: p.followers, day: p.day }))
+    .filter((p) => Number.isFinite(p.y));
+  if (clean.length < 2) return [];
+  const n = clean.length;
+  const meanX = clean.reduce((s, p) => s + p.x, 0) / n;
+  const meanY = clean.reduce((s, p) => s + p.y, 0) / n;
+  const denom = clean.reduce((s, p) => s + (p.x - meanX) ** 2, 0);
+  const slope = denom === 0 ? 0 : clean.reduce((s, p) => s + (p.x - meanX) * (p.y - meanY), 0) / denom;
+  const intercept = meanY - slope * meanX;
+  const lastDay = new Date(`${clean[clean.length - 1].day}T00:00:00Z`).getTime();
+  return Array.from({ length: horizonDays }, (_, i) => {
+    const x = n + i;
+    const day = new Date(lastDay + (i + 1) * 86_400_000).toISOString().slice(0, 10);
+    return { day, followers: Math.max(0, Math.round(intercept + slope * x)) };
+  });
+}

@@ -1,12 +1,372 @@
+import { sql } from 'drizzle-orm';
+import { hashPassword } from '../common/password.js';
+import { DEFAULT_SETTINGS } from '../modules/platform/settings.service.js';
 import { schema, type Db } from './db.js';
 
-export async function seedCountries(db: Db) {
+const DEMO_PASSWORD = 'Demo12345!';
+
+function mulberry32(seed: number) {
+  return () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const pick = <T>(rnd: () => number, list: readonly T[]): T => list[Math.floor(rnd() * list.length)];
+const between = (rnd: () => number, min: number, max: number) => Math.floor(min + rnd() * (max - min));
+const dayOffset = (days: number) => {
+  const d = new Date();
+  d.setUTCHours(0, 0, 0, 0);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d;
+};
+const isoDay = (d: Date) => d.toISOString().slice(0, 10);
+
+const FIRST_NAMES = ['Ahmed', 'Mona', 'Youssef', 'Salma', 'Omar', 'Nour', 'Karim', 'Hana', 'Tarek', 'Dina', 'Faisal', 'Reem', 'Khaled', 'Aya', 'Mostafa', 'Yara', 'Hassan', 'Mariam', 'Amr', 'Laila'];
+const LAST_NAMES = ['Zidan', 'Hassan', 'Ibrahim', 'El-Sayed', 'Fahmy', 'Mostafa', 'Kamal', 'Adel', 'Farouk', 'Sherif', 'Al-Qahtani', 'Al-Harbi', 'Al-Otaibi', 'Nasser', 'Sabry'];
+const CATEGORIES = ['FASHION', 'BEAUTY', 'FOOD', 'TRAVEL', 'TECH', 'FITNESS', 'PARENTING', 'AUTOMOTIVE', 'HOME', 'ENTERTAINMENT'] as const;
+const CONTENT_PROFILES = ['LIFESTYLE', 'REVIEWS', 'TUTORIALS', 'VLOG', 'COMEDY', 'PHOTOGRAPHY', 'UNBOXING', 'RECIPES'] as const;
+const PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
+const CITIES = {
+  EG: ['Cairo', 'Giza', 'Alexandria', 'Mansoura', 'Luxor'],
+  SA: ['Riyadh', 'Jeddah', 'Dammam', 'Mecca', 'Medina'],
+} as const;
+
+const chunk = <T>(rows: T[], size = 400): T[][] => {
+  const out: T[][] = [];
+  for (let i = 0; i < rows.length; i += size) out.push(rows.slice(i, i + size));
+  return out;
+};
+
+async function resetAll(db: Db) {
+  for (const table of [
+    schema.coverages,
+    schema.campaignDailyMetrics,
+    schema.brandSnapshots,
+    schema.invitations,
+    schema.campaignBranches,
+    schema.campaigns,
+    schema.metricSnapshots,
+    schema.influencerLookalikes,
+    schema.influencerAccounts,
+    schema.influencers,
+    schema.inviteAcceptances,
+    schema.teamInvites,
+    schema.brandMemberBranches,
+    schema.brandMembers,
+    schema.refreshTokens,
+    schema.branches,
+    schema.branchWorkingHours,
+    schema.brands,
+    schema.organizations,
+    schema.users,
+    schema.platformSettings,
+    schema.countries,
+  ]) {
+    await db.delete(table);
+  }
+}
+
+export interface SeedOptions {
+  reset?: boolean;
+  influencerCount?: number;
+  seed?: number;
+}
+
+/**
+ * Demo-ready seed: only the countries enabled for campaigns (Egypt and Saudi Arabia), platform
+ * settings, advertisers with brands and branches, 200+ varied influencers with 15-day history,
+ * campaigns across every state, invitations, coverages and daily metrics.
+ */
+export async function seedDemo(db: Db, options: SeedOptions = {}) {
+  const { reset = true, influencerCount = 210, seed = 20261207 } = options;
+  if (reset) await resetAll(db);
+  const rnd = mulberry32(seed);
+  const passwordHash = await hashPassword(DEMO_PASSWORD);
+
   await db
     .insert(schema.countries)
     .values([
       { code: 'EG', nameAr: 'مصر', nameEn: 'Egypt', currency: 'EGP', campaignsEnabled: true },
       { code: 'SA', nameAr: 'السعودية', nameEn: 'Saudi Arabia', currency: 'SAR', campaignsEnabled: true },
-      { code: 'AE', nameAr: 'الإمارات', nameEn: 'United Arab Emirates', currency: 'AED', campaignsEnabled: false },
     ])
     .onConflictDoNothing();
+
+  await db
+    .insert(schema.platformSettings)
+    .values(Object.entries(DEFAULT_SETTINGS).map(([key, value]) => ({ key, value: value as never })))
+    .onConflictDoNothing();
+
+  const [admin] = await db
+    .insert(schema.users)
+    .values({ email: 'admin@zmarketeer.com', passwordHash, fullName: 'Platform Admin', role: 'PLATFORM_ADMIN' })
+    .returning();
+
+  const advertisers = [
+    { org: 'Nile Retail Group', brand: 'Nile Home', industry: 'Home & living', branches: [{ name: 'Cairo Flagship', country: 'EG', city: 'Cairo' }, { name: 'Giza Mall', country: 'EG', city: 'Giza' }] },
+    { org: 'Riyadh Coffee Co', brand: 'Qahwa House', industry: 'Food & beverage', branches: [{ name: 'Olaya', country: 'SA', city: 'Riyadh' }, { name: 'Jeddah Corniche', country: 'SA', city: 'Jeddah' }] },
+    { org: 'Levant Beauty', brand: 'Glow Lab', industry: 'Beauty', branches: [{ name: 'Alexandria Branch', country: 'EG', city: 'Alexandria' }, { name: 'Dammam Branch', country: 'SA', city: 'Dammam' }] },
+  ] as const;
+
+  const brandRows: { id: string; branchIds: string[]; currencies: string[]; ownerId: string }[] = [];
+  for (const [index, advertiser] of advertisers.entries()) {
+    const [owner] = await db
+      .insert(schema.users)
+      .values({
+        email: `owner${index + 1}@zmarketeer.com`,
+        passwordHash,
+        fullName: `${advertiser.brand} Owner`,
+        role: 'ORG_OWNER',
+      })
+      .returning();
+    const [org] = await db.insert(schema.organizations).values({ name: advertiser.org, ownerUserId: owner.id }).returning();
+    const [brand] = await db
+      .insert(schema.brands)
+      .values({ organizationId: org.id, name: advertiser.brand, industry: advertiser.industry })
+      .returning();
+    const [member] = await db.insert(schema.brandMembers).values({ userId: owner.id, brandId: brand.id, role: 'ORG_OWNER' }).returning();
+
+    const branchIds: string[] = [];
+    for (const branch of advertiser.branches) {
+      const [row] = await db
+        .insert(schema.branches)
+        .values({
+          brandId: brand.id,
+          name: branch.name,
+          countryCode: branch.country,
+          city: branch.city,
+          currency: branch.country === 'EG' ? 'EGP' : 'SAR',
+          isDefault: branchIds.length === 0,
+        })
+        .returning();
+      branchIds.push(row.id);
+      await db.insert(schema.branchWorkingHours).values(
+        [0, 1, 2, 3, 4, 5, 6].map((dayOfWeek) => ({
+          branchId: row.id,
+          kind: 'OPENING',
+          dayOfWeek,
+          isClosed: dayOfWeek === 5,
+          opensAt: dayOfWeek === 5 ? null : '10:00',
+          closesAt: dayOfWeek === 5 ? null : '23:00',
+        })),
+      );
+    }
+
+    // Branch staff for the first branch, so QR check-in has a real account to use.
+    const [staff] = await db
+      .insert(schema.users)
+      .values({ email: `staff${index + 1}@zmarketeer.com`, passwordHash, fullName: `${advertiser.brand} Branch Staff`, role: 'BRANCH_STAFF' })
+      .returning();
+    const [staffMember] = await db.insert(schema.brandMembers).values({ userId: staff.id, brandId: brand.id, role: 'BRANCH_STAFF' }).returning();
+    await db.insert(schema.brandMemberBranches).values({ memberId: staffMember.id, branchId: branchIds[0] });
+
+    brandRows.push({
+      id: brand.id,
+      branchIds,
+      currencies: [...new Set(advertiser.branches.map((b) => (b.country === 'EG' ? 'EGP' : 'SAR')))],
+      ownerId: owner.id,
+    });
+  }
+
+  // Influencers: varied country, gender, category mix, platform mix, performance and licensing.
+  const influencerValues = Array.from({ length: influencerCount }, (_, i) => {
+    const country = rnd() < 0.62 ? 'EG' : 'SA';
+    const city = pick(rnd, CITIES[country]);
+    const credibility = between(rnd, 42, 98);
+    const categoryCount = between(rnd, 1, 3);
+    const categories = [...new Set(Array.from({ length: categoryCount }, () => pick(rnd, CATEGORIES)))];
+    const licenseRoll = rnd();
+    return {
+      displayName: `${pick(rnd, FIRST_NAMES)} ${pick(rnd, LAST_NAMES)}`,
+      countryCode: country,
+      city,
+      gender: (rnd() < 0.55 ? 'FEMALE' : 'MALE') as 'FEMALE' | 'MALE',
+      birthYear: between(rnd, 1980, 2003),
+      bio: `${pick(rnd, CONTENT_PROFILES)} creator from ${city}`,
+      categories,
+      contentProfile: [...new Set(Array.from({ length: between(rnd, 1, 3) }, () => pick(rnd, CONTENT_PROFILES)))],
+      isVerified: rnd() < 0.35,
+      credibilityScore: credibility,
+      tier: credibility >= 80 ? 'A' : credibility >= 60 ? 'B' : 'C',
+      licenseStatus: (licenseRoll < 0.45 ? 'VERIFIED' : licenseRoll < 0.7 ? 'PENDING' : 'NONE') as 'VERIFIED' | 'PENDING' | 'NONE',
+      ratePerCampaignNet: between(rnd, 3, 120) * 1000,
+      rateCurrency: country === 'EG' ? 'EGP' : 'SAR',
+      isVisible: true,
+      userId: null as string | null,
+    };
+  });
+
+  // A few influencer accounts can sign in, so the app has a working demo login.
+  for (let i = 0; i < Math.min(8, influencerValues.length); i += 1) {
+    const [user] = await db
+      .insert(schema.users)
+      .values({
+        email: `influencer${i + 1}@example.com`,
+        passwordHash,
+        fullName: influencerValues[i].displayName,
+        role: 'INFLUENCER',
+      })
+      .returning();
+    influencerValues[i].userId = user.id;
+  }
+
+  const influencers: { id: string; countryCode: string | null }[] = [];
+  for (const rows of chunk(influencerValues)) {
+    const inserted = await db.insert(schema.influencers).values(rows).returning({ id: schema.influencers.id, countryCode: schema.influencers.countryCode });
+    influencers.push(...inserted);
+  }
+
+  const accountValues: { influencerId: string; platform: string; handle: string; followers: number; engagementRate: number }[] = [];
+  for (const [index, influencer] of influencers.entries()) {
+    const platformCount = between(rnd, 1, 3);
+    const platforms = [...new Set(Array.from({ length: platformCount }, () => pick(rnd, PLATFORMS)))];
+    for (const platform of platforms) {
+      const followers = between(rnd, 5, 1800) * 1000;
+      accountValues.push({
+        influencerId: influencer.id,
+        platform,
+        handle: `creator_${index + 1}_${platform.toLowerCase()}`,
+        followers,
+        engagementRate: Number((0.4 + rnd() * 8.6).toFixed(2)),
+      });
+    }
+  }
+  const accounts: { id: string; followers: number; engagementRate: number | null }[] = [];
+  for (const rows of chunk(accountValues)) {
+    const inserted = await db
+      .insert(schema.influencerAccounts)
+      .values(rows as never)
+      .returning({ id: schema.influencerAccounts.id, followers: schema.influencerAccounts.followers, engagementRate: schema.influencerAccounts.engagementRate });
+    accounts.push(...inserted);
+  }
+
+  // 15 days of history per account, with a per-account growth trend.
+  const snapshotValues: { accountId: string; day: string; followers: number; avgViews: number; avgLikes: number; avgComments: number }[] = [];
+  for (const account of accounts) {
+    const dailyGrowth = Math.round(account.followers * (0.001 + rnd() * 0.004));
+    for (let d = 14; d >= 0; d -= 1) {
+      const followers = account.followers - dailyGrowth * d;
+      snapshotValues.push({
+        accountId: account.id,
+        day: isoDay(dayOffset(-d)),
+        followers: Math.max(0, followers),
+        avgViews: Math.round(followers * (0.08 + rnd() * 0.12)),
+        avgLikes: Math.round(followers * (0.02 + rnd() * 0.04)),
+        avgComments: Math.round(followers * (0.001 + rnd() * 0.003)),
+      });
+    }
+  }
+  for (const rows of chunk(snapshotValues, 800)) {
+    await db.insert(schema.metricSnapshots).values(rows).onConflictDoNothing();
+  }
+
+  // Lookalike pairs by shared category.
+  const lookalikePairs: { influencerId: string; lookalikeInfluencerId: string }[] = [];
+  for (let i = 0; i < Math.min(60, influencers.length - 1); i += 1) {
+    lookalikePairs.push({ influencerId: influencers[i].id, lookalikeInfluencerId: influencers[influencers.length - 1 - i].id });
+  }
+  await db.insert(schema.influencerLookalikes).values(lookalikePairs).onConflictDoNothing();
+
+  const campaignPlans = [
+    { name: 'Winter home refresh', status: 'ACTIVE', budget: 180000 },
+    { name: 'Ramadan gifting', status: 'COMPLETED', budget: 260000 },
+    { name: 'Coffee launch - Olaya', status: 'DRAFT', budget: 90000 },
+    { name: 'Glow Lab serum drop', status: 'ACTIVE', budget: 150000 },
+    { name: 'Branch opening - Jeddah', status: 'PAUSED', budget: 70000 },
+    { name: 'Back to school', status: 'COMPLETED', budget: 120000 },
+  ] as const;
+
+  const invitationStatuses = ['COMPLETED', 'CHECKED_IN', 'VISIT_BOOKED', 'ACCEPTED', 'PENDING', 'DECLINED', 'EXPIRED'] as const;
+
+  for (const [index, plan] of campaignPlans.entries()) {
+    const brand = brandRows[index % brandRows.length];
+    const branchId = brand.branchIds[0];
+    const [branch] = await db.select().from(schema.branches).where(sql`${schema.branches.id} = ${branchId}`);
+    const [campaign] = await db
+      .insert(schema.campaigns)
+      .values({
+        brandId: brand.id,
+        name: plan.name,
+        status: plan.status,
+        startsOn: isoDay(dayOffset(-20 + index)),
+        endsOn: isoDay(dayOffset(10 + index)),
+        currency: branch.currency,
+        budget: plan.budget,
+        brief: `${plan.name} campaign brief`,
+        landingUrl: 'https://example.com/campaign',
+      })
+      .returning();
+    await db.insert(schema.campaignBranches).values({ campaignId: campaign.id, branchId });
+
+    const inviteCount = Math.min(between(rnd, 10, 18), influencers.length);
+    const chosen = new Set<number>();
+    for (let attempt = 0; chosen.size < inviteCount && attempt < influencers.length * 20; attempt += 1) {
+      chosen.add(between(rnd, 0, influencers.length - 1));
+    }
+
+    const invites = [...chosen].map((idx, position) => {
+      const status = plan.status === 'COMPLETED' ? 'COMPLETED' : invitationStatuses[position % invitationStatuses.length];
+      const booked = ['VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'COMPLETED'].includes(status);
+      return {
+        campaignId: campaign.id,
+        influencerId: influencers[idx].id,
+        branchId,
+        status: status as never,
+        offerNet: 8500,
+        expiresAt: dayOffset(status === 'EXPIRED' ? -1 : 5),
+        visitAt: booked ? dayOffset(0) : null,
+        qrToken: booked ? `qr-${campaign.id.slice(0, 8)}-${position}` : null,
+        couponCode: booked ? `ZM-${campaign.id.slice(0, 4).toUpperCase()}${position}` : null,
+        trackingCode: booked ? `trk-${campaign.id.slice(0, 8)}-${position}` : null,
+        checkedInAt: ['CHECKED_IN', 'CONTENT_SUBMITTED', 'COMPLETED'].includes(status) ? dayOffset(0) : null,
+      };
+    });
+    const insertedInvites = await db.insert(schema.invitations).values(invites).onConflictDoNothing().returning();
+
+    const coverageRows = insertedInvites
+      .filter((i) => ['CHECKED_IN', 'CONTENT_SUBMITTED', 'COMPLETED'].includes(i.status))
+      .flatMap((invitation) => {
+        const status = pick(rnd, ['APPROVED', 'APPROVED', 'PENDING', 'REVISION_REQUESTED', 'REJECTED']);
+        return [
+          {
+            invitationId: invitation.id,
+            platform: pick(rnd, PLATFORMS),
+            format: pick(rnd, ['POST', 'STORY', 'REEL', 'VIDEO']),
+            url: 'https://example.com/coverage',
+            status: status as never,
+            feedback: status === 'APPROVED' ? null : 'Please adjust the caption and the brand tag',
+            reviewedAt: status === 'PENDING' ? null : new Date(),
+          },
+        ];
+      });
+    if (coverageRows.length) await db.insert(schema.coverages).values(coverageRows);
+
+    const metricRows = Array.from({ length: 14 }, (_, d) => ({
+      campaignId: campaign.id,
+      day: isoDay(dayOffset(-13 + d)),
+      reach: between(rnd, 2000, 45000),
+      clicks: between(rnd, 40, 1800),
+      couponRedemptions: between(rnd, 0, 60),
+      visits: between(rnd, 0, 45),
+    }));
+    await db.insert(schema.campaignDailyMetrics).values(metricRows).onConflictDoNothing();
+
+    await db.insert(schema.brandSnapshots).values([
+      { campaignId: campaign.id, kind: 'BEFORE', followers: between(rnd, 40000, 90000), capturedAt: dayOffset(-21) },
+      { campaignId: campaign.id, kind: 'AFTER', followers: between(rnd, 91000, 140000), capturedAt: dayOffset(-1) },
+    ]);
+  }
+
+  return {
+    countries: 2,
+    advertisers: brandRows.length,
+    influencers: influencers.length,
+    accounts: accounts.length,
+    campaigns: campaignPlans.length,
+    adminId: admin.id,
+    password: DEMO_PASSWORD,
+  };
 }

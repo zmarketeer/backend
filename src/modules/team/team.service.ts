@@ -1,0 +1,150 @@
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { and, eq, isNull, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import type { BrandContext, Role } from '../../common/auth.types.js';
+import { randomToken, sha256 } from '../../common/crypto.js';
+import { hashPassword } from '../../common/password.js';
+import { DB, schema, type Db } from '../../db/db.js';
+import { AuthService } from '../auth/auth.service.js';
+
+export const inviteSchema = z.object({
+  email: z.string().email(),
+  role: z.enum(['BRAND_MANAGER', 'BRANCH_STAFF', 'ORG_OWNER']),
+  branchIds: z.array(z.string().uuid()).default([]),
+});
+export const acceptSchema = z.object({
+  fullName: z.string().min(1),
+  password: z.string().min(8).optional(),
+});
+
+const INVITE_TTL_DAYS = 7;
+
+@Injectable()
+export class TeamService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly auth: AuthService,
+  ) {}
+
+  async invite(ctx: BrandContext, input: z.infer<typeof inviteSchema>) {
+    if (input.role === 'BRANCH_STAFF' && input.branchIds.length === 0) {
+      throw new BadRequestException('Branch staff must be scoped to at least one branch');
+    }
+    if (input.branchIds.length) {
+      const owned = await this.db
+        .select({ id: schema.branches.id })
+        .from(schema.branches)
+        .where(eq(schema.branches.brandId, ctx.brandId));
+      const ownedIds = new Set(owned.map((b) => b.id));
+      const unknown = input.branchIds.filter((id) => !ownedIds.has(id));
+      if (unknown.length) throw new BadRequestException({ message: 'Branches do not belong to this brand', unknown });
+    }
+    const [existingUser] = await this.db
+      .select({ id: schema.users.id })
+      .from(schema.users)
+      .where(sql`lower(${schema.users.email}) = lower(${input.email})`);
+    if (existingUser) {
+      const [member] = await this.db
+        .select({ id: schema.brandMembers.id })
+        .from(schema.brandMembers)
+        .where(and(eq(schema.brandMembers.userId, existingUser.id), eq(schema.brandMembers.brandId, ctx.brandId)));
+      if (member) throw new ConflictException('This person is already on the brand team');
+    }
+
+    const token = randomToken();
+    const [invite] = await this.db
+      .insert(schema.teamInvites)
+      .values({
+        brandId: ctx.brandId,
+        email: input.email.toLowerCase(),
+        role: input.role as Role,
+        branchIds: input.branchIds,
+        tokenHash: sha256(token),
+        expiresAt: new Date(Date.now() + INVITE_TTL_DAYS * 86_400_000),
+      })
+      .returning();
+    return { id: invite.id, email: invite.email, role: invite.role, expiresAt: invite.expiresAt, token };
+  }
+
+  listInvites(ctx: BrandContext) {
+    return this.db
+      .select({
+        id: schema.teamInvites.id,
+        email: schema.teamInvites.email,
+        role: schema.teamInvites.role,
+        branchIds: schema.teamInvites.branchIds,
+        expiresAt: schema.teamInvites.expiresAt,
+        acceptedAt: schema.teamInvites.acceptedAt,
+      })
+      .from(schema.teamInvites)
+      .where(eq(schema.teamInvites.brandId, ctx.brandId));
+  }
+
+  listMembers(ctx: BrandContext) {
+    return this.db
+      .select({
+        memberId: schema.brandMembers.id,
+        userId: schema.users.id,
+        email: schema.users.email,
+        fullName: schema.users.fullName,
+        role: schema.brandMembers.role,
+        isActive: schema.users.isActive,
+      })
+      .from(schema.brandMembers)
+      .innerJoin(schema.users, eq(schema.users.id, schema.brandMembers.userId))
+      .where(eq(schema.brandMembers.brandId, ctx.brandId));
+  }
+
+  /** Accepting an invite creates or reuses the user, then scopes them to the brand and branches. */
+  async accept(token: string, input: z.infer<typeof acceptSchema>) {
+    const [invite] = await this.db
+      .select()
+      .from(schema.teamInvites)
+      .where(and(eq(schema.teamInvites.tokenHash, sha256(token)), isNull(schema.teamInvites.acceptedAt)));
+    if (!invite) throw new NotFoundException('Invite not found or already used');
+    if (invite.expiresAt < new Date()) throw new ForbiddenException('Invite expired');
+
+    const [existing] = await this.db
+      .select()
+      .from(schema.users)
+      .where(sql`lower(${schema.users.email}) = lower(${invite.email})`);
+
+    const userId = await this.db.transaction(async (tx) => {
+      let id = existing?.id;
+      if (!existing) {
+        if (!input.password) throw new BadRequestException('Password is required for a new account');
+        const [created] = await tx
+          .insert(schema.users)
+          .values({
+            email: invite.email,
+            passwordHash: await hashPassword(input.password),
+            fullName: input.fullName,
+            role: invite.role,
+          })
+          .returning();
+        id = created.id;
+      }
+      const [member] = await tx
+        .insert(schema.brandMembers)
+        .values({ userId: id!, brandId: invite.brandId, role: invite.role })
+        .onConflictDoUpdate({
+          target: [schema.brandMembers.userId, schema.brandMembers.brandId],
+          set: { role: invite.role },
+        })
+        .returning();
+      const branchIds = invite.branchIds ?? [];
+      if (branchIds.length) {
+        await tx
+          .insert(schema.brandMemberBranches)
+          .values(branchIds.map((branchId) => ({ memberId: member.id, branchId })))
+          .onConflictDoNothing();
+      }
+      await tx.update(schema.teamInvites).set({ acceptedAt: new Date() }).where(eq(schema.teamInvites.id, invite.id));
+      await tx.insert(schema.inviteAcceptances).values({ inviteId: invite.id, userId: id! }).onConflictDoNothing();
+      return id!;
+    });
+
+    const [user] = await this.db.select().from(schema.users).where(eq(schema.users.id, userId));
+    return { ...(await this.auth.issueTokens(user.id, user.role)), brandId: invite.brandId };
+  }
+}
