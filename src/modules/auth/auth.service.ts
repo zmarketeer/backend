@@ -15,6 +15,8 @@ export const signupSchema = z.object({
   organizationName: z.string().min(1),
   brandName: z.string().min(1),
   countryCode: z.string().length(2).default('EG'),
+  // Kept loose on purpose: the same number is stored in several formats across the two countries.
+  mobile: z.string().min(6).max(24).optional(),
 });
 export const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1) });
 export const refreshSchema = z.object({ refreshToken: z.string().min(1) });
@@ -55,7 +57,7 @@ export class AuthService {
 
     const passwordHash = await hashPassword(input.password);
     const created = await this.db.transaction(async (tx) => {
-      const [user] = await tx.insert(schema.users).values({ email: input.email, passwordHash, fullName: input.fullName, role: 'ORG_OWNER' }).returning();
+      const [user] = await tx.insert(schema.users).values({ email: input.email, passwordHash, fullName: input.fullName, mobile: input.mobile ?? null, role: 'ORG_OWNER' }).returning();
       const [org] = await tx.insert(schema.organizations).values({ name: input.organizationName, ownerUserId: user.id }).returning();
       const brand = await this.brands.createBrandWithDefaultBranch(tx as unknown as Db, { organizationId: org.id, name: input.brandName, countryCode: input.countryCode });
       await tx.insert(schema.brandMembers).values({ userId: user.id, brandId: brand.id, role: 'ORG_OWNER' });

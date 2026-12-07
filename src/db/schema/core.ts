@@ -22,6 +22,8 @@ export const users = pgTable('users', {
   email: text('email').notNull(),
   passwordHash: text('password_hash').notNull(),
   fullName: text('full_name').notNull(),
+  // Nullable: a mobile is collected at signup, but a user created by an admin or a seed has none.
+  mobile: text('mobile'),
   role: userRole('role').notNull(),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: createdAt(),

@@ -22,6 +22,13 @@
       "when": 1796671655704,
       "tag": "0002_heavy_revanche",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796672906290,
+      "tag": "0003_users_mobile",
+      "breakpoints": true
     }
   ]
 }
