@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { createTestApp } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { DEFAULT_BRANCH_NAME } from '../src/modules/brands/brands.service.js';
@@ -91,6 +91,35 @@ describe('brand workspace guard and branches', () => {
     expect(res.body.find((r: any) => r.dayOfWeek === 5)).toMatchObject({ isClosed: true, opensAt: null });
     const bad = await request(http).put(`/v1/brand/branches/${branch.id}/working-hours`).set(h).send([{ dayOfWeek: 1, opensAt: '22:00', closesAt: '09:00' }]);
     expect(bad.status).toBe(400);
+  });
+
+  it('counts the open days, the branch staff and the active campaigns a card shows', async () => {
+    const a = await signup('counts@example.com');
+    const h = { Authorization: `Bearer ${a.body.accessToken}`, 'X-Brand-Id': a.body.brandId };
+    const http = ctx.app.getHttpServer();
+    const [branch] = (await request(http).get('/v1/brand/branches').set(h)).body;
+    // A branch nobody has set up yet is zero of each, which is a fact, not an unknown to dash out.
+    expect(branch).toMatchObject({ openDays: 0, staffCount: 0, activeCampaigns: 0 });
+
+    await request(http).put(`/v1/brand/branches/${branch.id}/working-hours`).set(h).send([
+      { dayOfWeek: 0, opensAt: '09:00', closesAt: '22:00' },
+      { dayOfWeek: 1, opensAt: '09:00', closesAt: '22:00' },
+      { dayOfWeek: 5, isClosed: true },
+    ]);
+    const [live] = await ctx.db.insert(schema.campaigns).values({ brandId: a.body.brandId, name: 'Live here', currency: 'EGP', budget: 100, status: 'ACTIVE' }).returning();
+    const [draft] = await ctx.db.insert(schema.campaigns).values({ brandId: a.body.brandId, name: 'Still a draft', currency: 'EGP', budget: 100 }).returning();
+    await ctx.db.insert(schema.campaignBranches).values([
+      { campaignId: live.id, branchId: branch.id },
+      { campaignId: draft.id, branchId: branch.id },
+    ]);
+    // The signup already made the owner a member; scoping that member to the branch is what a card counts.
+    const [user] = await ctx.db.select().from(schema.users).where(eq(schema.users.email, 'counts@example.com'));
+    const [member] = await ctx.db.select().from(schema.brandMembers).where(and(eq(schema.brandMembers.userId, user.id), eq(schema.brandMembers.brandId, a.body.brandId)));
+    await ctx.db.insert(schema.brandMemberBranches).values({ memberId: member.id, branchId: branch.id });
+
+    const [after] = (await request(http).get('/v1/brand/branches').set(h)).body;
+    // The closed Saturday is not an open day, and the draft campaign is not an active one.
+    expect(after).toMatchObject({ openDays: 2, staffCount: 1, activeCampaigns: 1 });
   });
 
   it('reports brand stats as null until there is something to measure', async () => {

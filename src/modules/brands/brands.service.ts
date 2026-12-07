@@ -145,11 +145,47 @@ export class BrandsService {
     return branch;
   }
 
+  /**
+   * The list a branch card is drawn from, with the three numbers the card shows. They are counted
+   * here rather than left as dashes on the screen: a dash where a number belongs reads as "we do not
+   * know", and zero reads as zero, which is the truth for a branch nobody is assigned to.
+   */
   async listBranches(ctx: BrandContext) {
     const where = ctx.branchIds.length
       ? and(eq(schema.branches.brandId, ctx.brandId), inArray(schema.branches.id, ctx.branchIds))
       : eq(schema.branches.brandId, ctx.brandId);
-    return this.db.select().from(schema.branches).where(where);
+    const rows = await this.db.select().from(schema.branches).where(where);
+    if (rows.length === 0) return [];
+    const ids = rows.map((row) => row.id);
+
+    const [days, staff, campaigns] = await Promise.all([
+      this.db
+        .select({ branchId: schema.branchWorkingHours.branchId, n: sql<number>`count(*)::int` })
+        .from(schema.branchWorkingHours)
+        .where(and(inArray(schema.branchWorkingHours.branchId, ids), eq(schema.branchWorkingHours.kind, 'OPENING'), eq(schema.branchWorkingHours.isClosed, false)))
+        .groupBy(schema.branchWorkingHours.branchId),
+      this.db
+        .select({ branchId: schema.brandMemberBranches.branchId, n: sql<number>`count(*)::int` })
+        .from(schema.brandMemberBranches)
+        .where(inArray(schema.brandMemberBranches.branchId, ids))
+        .groupBy(schema.brandMemberBranches.branchId),
+      this.db
+        .select({ branchId: schema.campaignBranches.branchId, n: sql<number>`count(*)::int` })
+        .from(schema.campaignBranches)
+        .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.campaignBranches.campaignId))
+        .where(and(inArray(schema.campaignBranches.branchId, ids), eq(schema.campaigns.status, 'ACTIVE')))
+        .groupBy(schema.campaignBranches.branchId),
+    ]);
+    const byBranch = (list: { branchId: string; n: number }[]) => new Map(list.map((r) => [r.branchId, r.n]));
+    const dayMap = byBranch(days);
+    const staffMap = byBranch(staff);
+    const campaignMap = byBranch(campaigns);
+    return rows.map((row) => ({
+      ...row,
+      openDays: dayMap.get(row.id) ?? 0,
+      staffCount: staffMap.get(row.id) ?? 0,
+      activeCampaigns: campaignMap.get(row.id) ?? 0,
+    }));
   }
 
   async createBranch(ctx: BrandContext, input: CreateBranchInput) {

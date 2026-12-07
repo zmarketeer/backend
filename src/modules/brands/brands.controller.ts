@@ -22,6 +22,13 @@ const branchSchema = z.object({
   updatedAt: z.coerce.date(),
 });
 
+/** The list adds the counts a branch card shows; create and update still answer with the bare row. */
+const branchListSchema = branchSchema.extend({
+  openDays: z.number().int(),
+  staffCount: z.number().int(),
+  activeCampaigns: z.number().int(),
+});
+
 const workingHourSchema = z.object({
   id: z.string().uuid(),
   branchId: z.string().uuid(),
@@ -52,7 +59,7 @@ const myBrandSchema = z.object({
 export class BrandsController {
   constructor(private readonly brands: BrandsService) {}
 
-  @ZodApi({ summary: 'Branches of this brand', response: { schema: branchSchema, isArray: true } })
+  @ZodApi({ summary: 'Branches of this brand, with the counts a branch card shows', response: { schema: branchListSchema, isArray: true } })
   @Get('branches')
   list(@Req() req: any) {
     return this.brands.listBranches(req.brand);
