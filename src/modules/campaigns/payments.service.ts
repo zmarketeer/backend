@@ -173,11 +173,14 @@ export class PaymentsService {
         campaignName: schema.campaigns.name,
         brandName: schema.brands.name,
         amount: schema.campaignPayments.amount,
+        // The brief's budget is what the fee was charged on; the receipt's amount is budget plus fee.
+        budget: schema.campaigns.budget,
         currency: schema.campaignPayments.currency,
         feeRateBp: schema.campaignPayments.feeRateBp,
         receiptKey: schema.campaignPayments.receiptKey,
         reference: schema.campaignPayments.reference,
         status: schema.campaignPayments.status,
+        campaignStatus: schema.campaigns.status,
         submittedAt: schema.campaignPayments.submittedAt,
         reviewedAt: schema.campaignPayments.reviewedAt,
         reviewNote: schema.campaignPayments.reviewNote,
@@ -188,7 +191,7 @@ export class PaymentsService {
       .where(status ? eq(schema.campaignPayments.status, status as 'SUBMITTED') : undefined)
       .orderBy(desc(schema.campaignPayments.submittedAt))
       .limit(200);
-    return rows;
+    return rows.map((row) => ({ ...row, feeAmount: row.budget === null ? null : row.amount - row.budget }));
   }
 
   /** Approval is the only path from a paid campaign to an active one, and it is one transaction. */

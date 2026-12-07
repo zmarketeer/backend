@@ -217,6 +217,15 @@ describe('reviewing a receipt', () => {
     expect(res.status).toBe(404);
   });
 
+  it('shows the fee and the campaign state on the queue row', async () => {
+    const { paymentId, campaignId } = await submitted('Queue fee');
+    const queue = await request(ctx.http()).get('/v1/admin/payments?status=SUBMITTED').set(admin());
+    const row = queue.body.find((r: { id: string }) => r.id === paymentId);
+    // 50,000 budget plus a 10% fee is the 55,000 the brand transferred.
+    expect(row).toMatchObject({ amount: 55000, budget: 50000, feeAmount: 5000, feeRateBp: 1000, campaignStatus: 'AWAITING_PAYMENT' });
+    expect(row.campaignId).toBe(campaignId);
+  });
+
   it('carries the receipt key so the queue can offer the receipt', async () => {
     const { paymentId } = await submitted('Queue receipt');
     const queue = await request(ctx.http()).get('/v1/admin/payments?status=SUBMITTED').set(admin());
