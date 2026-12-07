@@ -385,7 +385,8 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
         branchId,
         status: status as never,
         offerNet: 8500,
-        expiresAt: dayOffset(status === 'EXPIRED' ? -1 : 5),
+        // Each invitation expires on its own campaign's clock, so a card's countdown matches the dates it shows.
+        expiresAt: dayOffset(status === 'EXPIRED' ? -1 : 2 + index),
         visitAt: booked ? dayOffset(0) : null,
         qrToken: booked ? `qr-${campaign.id.slice(0, 8)}-${position}` : null,
         couponCode: booked ? `ZM-${campaign.id.slice(0, 4).toUpperCase()}${position}` : null,
