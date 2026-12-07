@@ -171,10 +171,13 @@ describe('invitation, check-in and coverage flow', () => {
     const created = await createCampaign({ name: 'Flow campaign' });
     campaignId = created.body.id;
     await activateAsPlatform(campaignId);
+    // The staff member who scans the QR belongs to one branch, so the invitation names it rather
+    // than taking the campaign's default and landing on the other one.
     const invited = await request(ctx.http())
       .post(`/v1/brand/campaigns/${campaignId}/invitations`)
       .set(brand())
-      .send({ influencerIds: [seed.influencerProfileId] });
+      .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0] });
+    expect(invited.status).toBe(201);
     invitationId = invited.body.invitations[0].id;
 
     const list = await request(ctx.http()).get('/v1/influencer/invitations').set(influencer());
