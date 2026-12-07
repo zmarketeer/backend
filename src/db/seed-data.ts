@@ -113,8 +113,8 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       brand: 'Nile Home',
       industry: 'أثاث ومنزل',
       branches: [
-        { name: 'Cairo Flagship', country: 'EG', city: 'القاهرة', address: '٥٦ شارع التسعين، القاهرة الجديدة' },
-        { name: 'Giza Mall', country: 'EG', city: 'الجيزة', address: 'مول العرب، طريق القاهرة الإسكندرية الصحراوي' },
+        { name: 'فرع القاهرة الرئيسي', country: 'EG', city: 'القاهرة', address: '٥٦ شارع التسعين، القاهرة الجديدة' },
+        { name: 'مول الجيزة', country: 'EG', city: 'الجيزة', address: 'مول العرب، طريق القاهرة الإسكندرية الصحراوي' },
       ],
     },
     {
@@ -122,8 +122,8 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       brand: 'Qahwa House',
       industry: 'أغذية ومشروبات',
       branches: [
-        { name: 'Olaya', country: 'SA', city: 'الرياض', address: 'طريق العليا العام، حي العليا' },
-        { name: 'Jeddah Corniche', country: 'SA', city: 'جدة', address: 'كورنيش جدة، حي الشاطئ' },
+        { name: 'فرع العليا', country: 'SA', city: 'الرياض', address: 'طريق العليا العام، حي العليا' },
+        { name: 'كورنيش جدة', country: 'SA', city: 'جدة', address: 'كورنيش جدة، حي الشاطئ' },
       ],
     },
     {
@@ -131,8 +131,8 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       brand: 'Glow Lab',
       industry: 'تجميل وعناية',
       branches: [
-        { name: 'Alexandria Branch', country: 'EG', city: 'الإسكندرية', address: '٢٧ شارع سعد زغلول، محطة الرمل' },
-        { name: 'Dammam Branch', country: 'SA', city: 'الدمام', address: 'شارع الأمير محمد بن فهد، حي الشاطئ' },
+        { name: 'فرع الإسكندرية', country: 'EG', city: 'الإسكندرية', address: '٢٧ شارع سعد زغلول، محطة الرمل' },
+        { name: 'فرع الدمام', country: 'SA', city: 'الدمام', address: 'شارع الأمير محمد بن فهد، حي الشاطئ' },
       ],
     },
   ] as const;
