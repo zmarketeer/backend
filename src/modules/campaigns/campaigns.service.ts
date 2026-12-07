@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { randomToken } from '../../common/crypto.js';
@@ -174,6 +174,45 @@ export class CampaignsService {
       .where(eq(schema.campaigns.id, id))
       .returning();
     return updated;
+  }
+
+  /**
+   * The campaign's daily figures, one row per day that has a reading. Nothing is filled in for a day
+   * with no row: an empty chart is honest, a flat zero line is not.
+   */
+  async series(ctx: BrandContext, id: string, days = 30) {
+    const [campaign] = await this.db
+      .select()
+      .from(schema.campaigns)
+      .where(and(eq(schema.campaigns.id, id), eq(schema.campaigns.brandId, ctx.brandId)));
+    if (!campaign) throw new NotFoundException('Campaign not found');
+
+    const from = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+    const rows = await this.db
+      .select()
+      .from(schema.campaignDailyMetrics)
+      .where(and(eq(schema.campaignDailyMetrics.campaignId, id), gte(schema.campaignDailyMetrics.day, from)))
+      .orderBy(asc(schema.campaignDailyMetrics.day));
+
+    const totals = rows.reduce(
+      (acc, row) => ({
+        reach: acc.reach + row.reach,
+        clicks: acc.clicks + row.clicks,
+        couponRedemptions: acc.couponRedemptions + row.couponRedemptions,
+        visits: acc.visits + row.visits,
+      }),
+      { reach: 0, clicks: 0, couponRedemptions: 0, visits: 0 },
+    );
+
+    return {
+      campaignId: id,
+      currency: campaign.currency,
+      windowDays: days,
+      days: rows.map((row) => ({ day: row.day, reach: row.reach, clicks: row.clicks, couponRedemptions: row.couponRedemptions, visits: row.visits })),
+      // Summed over distinct campaign days, so the total is the campaign's own reach, never a sum
+      // of overlapping campaigns.
+      totals: rows.length ? totals : null,
+    };
   }
 
   /** Invites influencers to a campaign. Only active campaigns take invitations. */

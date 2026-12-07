@@ -82,6 +82,8 @@ describe('openapi document', () => {
       'get /v1/admin/campaigns': ['status'],
       'get /v1/admin/coverages': ['status', 'platform'],
       'get /v1/admin/payments': ['status'],
+      'get /v1/brand/influencers/{id}/channels': ['days'],
+      'get /v1/brand/campaigns/{id}/series': ['days'],
     };
     const found: Record<string, string[]> = {};
     for (const { key, op } of operations(doc)) {

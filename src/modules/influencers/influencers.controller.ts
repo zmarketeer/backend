@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
@@ -118,12 +118,45 @@ export class BrandInfluencersController {
     return this.influencers.search(req.brand, body);
   }
 
+  @ZodApi({
+    summary: 'One row per channel with its averages over a window',
+    query: z.object({ days: z.coerce.number().int().min(1).max(365).optional() }),
+    response: {
+      schema: z.object({
+        accountId: z.string().uuid(),
+        platform: z.string(),
+        handle: z.string(),
+        followers: z.number().int(),
+        engagementRate: z.number().nullable(),
+        windowDays: z.number().int(),
+        samples: z.number().int(),
+        avgViews: z.number().int().nullable(),
+        avgLikes: z.number().int().nullable(),
+        avgComments: z.number().int().nullable(),
+      }),
+      isArray: true,
+    },
+  })
+  @Get(':id/channels')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  channels(@Param('id', ParseUUIDPipe) id: string, @Query('days') days?: string) {
+    return this.influencers.channels(id, parseWindow(days));
+  }
+
   @ZodApi({ summary: 'Full profile: accounts, 15-day series, forecast and lookalikes', response: influencerDetailSchema })
   @Get(':id')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   detail(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     return this.influencers.detail(req.brand, id);
   }
+}
+
+/** A window in days, refused outside the range the schemas document rather than silently clamped. */
+function parseWindow(raw?: string): number {
+  if (raw === undefined || raw === '') return 30;
+  const days = Number(raw);
+  if (!Number.isInteger(days) || days < 1 || days > 365) throw new BadRequestException('days must be a whole number from 1 to 365');
+  return days;
 }
 
 const profilePatch = z.object({
