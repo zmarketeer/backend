@@ -58,9 +58,11 @@ const chartSchema = z.object({
     z.object({
       day: z.string(),
       followers: z.number().int(),
-      avgViews: z.number().int(),
-      avgLikes: z.number().int(),
-      avgComments: z.number().int(),
+      // Nullable, because the columns are: a day with no reading is "no data", never a zero the
+      // chart would draw as a real measurement.
+      avgViews: z.number().int().nullable(),
+      avgLikes: z.number().int().nullable(),
+      avgComments: z.number().int().nullable(),
     }),
   ),
   forecast: z.array(z.object({ day: z.string(), followers: z.number().int() })),
