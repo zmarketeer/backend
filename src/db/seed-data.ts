@@ -30,9 +30,11 @@ const LAST_NAMES = ['Zidan', 'Hassan', 'Ibrahim', 'El-Sayed', 'Fahmy', 'Mostafa'
 const CATEGORIES = ['FASHION', 'BEAUTY', 'FOOD', 'TRAVEL', 'TECH', 'FITNESS', 'PARENTING', 'AUTOMOTIVE', 'HOME', 'ENTERTAINMENT'] as const;
 const CONTENT_PROFILES = ['LIFESTYLE', 'REVIEWS', 'TUTORIALS', 'VLOG', 'COMEDY', 'PHOTOGRAPHY', 'UNBOXING', 'RECIPES'] as const;
 const PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
+// City names are place names a person reads on screen, so they are Arabic.
+// Brand, person, platform and currency names stay Latin, as they would in a real account.
 const CITIES = {
-  EG: ['Cairo', 'Giza', 'Alexandria', 'Mansoura', 'Luxor'],
-  SA: ['Riyadh', 'Jeddah', 'Dammam', 'Mecca', 'Medina'],
+  EG: ['القاهرة', 'الجيزة', 'الإسكندرية', 'المنصورة', 'الأقصر'],
+  SA: ['الرياض', 'جدة', 'الدمام', 'مكة المكرمة', 'المدينة المنورة'],
 } as const;
 
 const chunk = <T>(rows: T[], size = 400): T[][] => {
@@ -102,13 +104,37 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
 
   const [admin] = await db
     .insert(schema.users)
-    .values({ email: 'admin@zmarketeer.com', passwordHash, fullName: 'Platform Admin', role: 'PLATFORM_ADMIN' })
+    .values({ email: 'admin@zmarketeer.com', passwordHash, fullName: 'مدير المنصة', role: 'PLATFORM_ADMIN' })
     .returning();
 
   const advertisers = [
-    { org: 'Nile Retail Group', brand: 'Nile Home', industry: 'Home & living', branches: [{ name: 'Cairo Flagship', country: 'EG', city: 'Cairo' }, { name: 'Giza Mall', country: 'EG', city: 'Giza' }] },
-    { org: 'Riyadh Coffee Co', brand: 'Qahwa House', industry: 'Food & beverage', branches: [{ name: 'Olaya', country: 'SA', city: 'Riyadh' }, { name: 'Jeddah Corniche', country: 'SA', city: 'Jeddah' }] },
-    { org: 'Levant Beauty', brand: 'Glow Lab', industry: 'Beauty', branches: [{ name: 'Alexandria Branch', country: 'EG', city: 'Alexandria' }, { name: 'Dammam Branch', country: 'SA', city: 'Dammam' }] },
+    {
+      org: 'Nile Retail Group',
+      brand: 'Nile Home',
+      industry: 'أثاث ومنزل',
+      branches: [
+        { name: 'Cairo Flagship', country: 'EG', city: 'القاهرة', address: '٥٦ شارع التسعين، القاهرة الجديدة' },
+        { name: 'Giza Mall', country: 'EG', city: 'الجيزة', address: 'مول العرب، طريق القاهرة الإسكندرية الصحراوي' },
+      ],
+    },
+    {
+      org: 'Riyadh Coffee Co',
+      brand: 'Qahwa House',
+      industry: 'أغذية ومشروبات',
+      branches: [
+        { name: 'Olaya', country: 'SA', city: 'الرياض', address: 'طريق العليا العام، حي العليا' },
+        { name: 'Jeddah Corniche', country: 'SA', city: 'جدة', address: 'كورنيش جدة، حي الشاطئ' },
+      ],
+    },
+    {
+      org: 'Levant Beauty',
+      brand: 'Glow Lab',
+      industry: 'تجميل وعناية',
+      branches: [
+        { name: 'Alexandria Branch', country: 'EG', city: 'الإسكندرية', address: '٢٧ شارع سعد زغلول، محطة الرمل' },
+        { name: 'Dammam Branch', country: 'SA', city: 'الدمام', address: 'شارع الأمير محمد بن فهد، حي الشاطئ' },
+      ],
+    },
   ] as const;
 
   const brandRows: { id: string; branchIds: string[]; currencies: string[]; ownerId: string }[] = [];
@@ -138,6 +164,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
           name: branch.name,
           countryCode: branch.country,
           city: branch.city,
+          address: branch.address,
           currency: branch.country === 'EG' ? 'EGP' : 'SAR',
           isDefault: branchIds.length === 0,
         })
@@ -270,13 +297,45 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
   }
   await db.insert(schema.influencerLookalikes).values(lookalikePairs).onConflictDoNothing();
 
+  // Campaign names are brand-authored marketing names and stay as the brand wrote them;
+  // the brief is free text a person reads, so it is Arabic.
   const campaignPlans = [
-    { name: 'Winter home refresh', status: 'ACTIVE', budget: 180000 },
-    { name: 'Ramadan gifting', status: 'COMPLETED', budget: 260000 },
-    { name: 'Coffee launch', status: 'DRAFT', budget: 90000 },
-    { name: 'Glow Lab serum drop', status: 'ACTIVE', budget: 150000 },
-    { name: 'Branch opening', status: 'PAUSED', budget: 70000 },
-    { name: 'Back to school', status: 'COMPLETED', budget: 120000 },
+    {
+      name: 'Winter home refresh',
+      status: 'ACTIVE',
+      budget: 180000,
+      brief: 'حملة تجديد المنزل الشتوية: ثلاث قطع أساسية من كل مجموعة، ومحتوى بصيغة ريل لكل مؤثر مع كود خصم خاص به.',
+    },
+    {
+      name: 'Ramadan gifting',
+      status: 'COMPLETED',
+      budget: 260000,
+      brief: 'هدايا رمضان: تصوير صندوق الهدايا قبل الإفطار، ومنشور واحد وصورة ستوري مع وسم العلامة والفرع.',
+    },
+    {
+      name: 'Coffee launch',
+      status: 'DRAFT',
+      budget: 90000,
+      brief: 'إطلاق نكهة القهوة الجديدة في فرع العليا: تغطية يوم الإطلاق ومراجعة صادقة للمذاق.',
+    },
+    {
+      name: 'Glow Lab serum drop',
+      status: 'ACTIVE',
+      budget: 150000,
+      brief: 'إطلاق سيروم الإشراق: فيديو تجربة أسبوعين مع قبل وبعد، وذكر أن النتيجة تختلف من شخص لآخر.',
+    },
+    {
+      name: 'Branch opening',
+      status: 'PAUSED',
+      budget: 70000,
+      brief: 'افتتاح الفرع الجديد: حضور يوم الافتتاح، تصوير المساحة، ودعوة المتابعين لزيارة الفرع.',
+    },
+    {
+      name: 'Back to school',
+      status: 'COMPLETED',
+      budget: 120000,
+      brief: 'العودة للمدارس: قائمة مستلزمات مختارة، ومحتوى مشترك مع أولياء الأمور.',
+    },
   ] as const;
 
   const invitationStatuses = ['COMPLETED', 'CHECKED_IN', 'VISIT_BOOKED', 'ACCEPTED', 'PENDING', 'DECLINED', 'EXPIRED'] as const;
@@ -296,7 +355,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
         endsOn: isoDay(dayOffset(10 + index)),
         currency: branch.currency,
         budget: plan.budget,
-        brief: `${plan.name} campaign brief`,
+        brief: plan.brief,
         landingUrl: 'https://example.com/campaign',
       })
       .returning();
@@ -347,7 +406,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
             format: pick(rnd, ['POST', 'STORY', 'REEL', 'VIDEO']),
             url: 'https://example.com/coverage',
             status: status as never,
-            feedback: status === 'APPROVED' ? null : 'Please adjust the caption and the brand tag',
+            feedback: status === 'APPROVED' ? null : 'عدّل الوصف ووسم العلامة والفرع ثم أعد الإرسال.',
             reviewedAt: status === 'PENDING' ? null : new Date(),
           },
         ];
@@ -372,6 +431,9 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
 
   return {
     countries: 2,
+    // Stable handles for tests: index order is the insertion order above, so a
+    // seed-language change never breaks a lookup.
+    brandIds: brandRows.map((row) => row.id),
     advertisers: brandRows.length,
     influencers: influencers.length,
     accounts: accounts.length,
