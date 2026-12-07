@@ -302,13 +302,22 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     await db.insert(schema.campaignBranches).values({ campaignId: campaign.id, branchId });
 
     const inviteCount = Math.min(between(rnd, 10, 18), influencers.length);
+    // The first eight influencers are the demo logins, so they always get invitations.
     const chosen = new Set<number>();
+    for (let i = 0; i < Math.min(8, influencers.length); i += 1) chosen.add(i);
     for (let attempt = 0; chosen.size < inviteCount && attempt < influencers.length * 20; attempt += 1) {
       chosen.add(between(rnd, 0, influencers.length - 1));
     }
 
     const invites = [...chosen].map((idx, position) => {
-      const status = plan.status === 'COMPLETED' ? 'COMPLETED' : invitationStatuses[position % invitationStatuses.length];
+      // The demo logins sit at positions 0-7, so the first three get an actionable offer.
+      const demoStatuses = ['PENDING', 'ACCEPTED', 'VISIT_BOOKED'] as const;
+      const status =
+        plan.status === 'COMPLETED'
+          ? 'COMPLETED'
+          : position < demoStatuses.length
+            ? demoStatuses[position]
+            : invitationStatuses[position % invitationStatuses.length];
       const booked = ['VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'COMPLETED'].includes(status);
       return {
         campaignId: campaign.id,
