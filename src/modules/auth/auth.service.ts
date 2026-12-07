@@ -17,6 +17,21 @@ export const signupSchema = z.object({
   countryCode: z.string().length(2).default('EG'),
 });
 export const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1) });
+export const refreshSchema = z.object({ refreshToken: z.string().min(1) });
+
+/** The wire shape of a signed-in session. Never built from the user row: passwordHash stays home. */
+export const tokenPairSchema = z.object({
+  accessToken: z.string(),
+  refreshToken: z.string(),
+  expiresIn: z.number().int(),
+});
+
+export const signupResponseSchema = tokenPairSchema.extend({ brandId: z.string().uuid() });
+
+export const currentUserSchema = z.object({
+  id: z.string().uuid(),
+  role: z.enum(['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'INFLUENCER', 'PLATFORM_ADMIN']),
+});
 export type SignupInput = z.infer<typeof signupSchema>;
 
 
