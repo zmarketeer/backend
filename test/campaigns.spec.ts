@@ -191,6 +191,18 @@ describe('invitation, check-in and coverage flow', () => {
     expect(booked.body.qrToken).toBeTruthy();
     expect(booked.body.couponCode).toMatch(/^ZM-/);
 
+    // The visit screen reads one invitation: branch, both sets of working hours, and a scannable QR.
+    const detail = await request(ctx.http()).get(`/v1/influencer/invitations/${invitationId}`).set(influencer());
+    expect(detail.status).toBe(200);
+    expect(detail.body.branch.name).toBeTruthy();
+    expect(Array.isArray(detail.body.hours.opening)).toBe(true);
+    expect(Array.isArray(detail.body.hours.visit)).toBe(true);
+    expect(detail.body.qrPng).toMatch(/^data:image\/png;base64,/);
+
+    // An invitation that is not his own is a 404, not someone else's visit data.
+    const missing = await request(ctx.http()).get('/v1/influencer/invitations/00000000-0000-4000-8000-000000000000').set(influencer());
+    expect(missing.status).toBe(404);
+
     // Another brand's staff cannot check this visit in.
     const wrongBrand = await request(ctx.http())
       .post('/v1/brand/checkin')
