@@ -1,21 +1,26 @@
 # syntax=docker/dockerfile:1
 # Multi-arch (linux/amd64, linux/arm64). bookworm-slim keeps glibc so native modules behave.
-FROM node:22-bookworm-slim AS base
+# TypeScript compiles once on the build platform: Node under QEMU-emulated arm64 can die with SIGILL.
+FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS base
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH
 RUN corepack enable
 
-FROM base AS deps
+FROM --platform=$BUILDPLATFORM base AS deps
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lockfile
 
-FROM deps AS build
+FROM --platform=$BUILDPLATFORM deps AS build
 COPY tsconfig.json tsconfig.build.json drizzle.config.ts ./
 COPY src ./src
 RUN pnpm build
 
-FROM base AS prod-deps
+# Production deps stay on the target architecture so node_modules match the runtime image.
+FROM node:22-bookworm-slim AS prod-deps
+ENV PNPM_HOME=/pnpm \
+    PATH=/pnpm:$PATH
+RUN corepack enable
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lockfile --prod
