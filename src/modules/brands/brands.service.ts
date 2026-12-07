@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -19,6 +19,29 @@ export const workingHoursSchema = z
     }).refine((d) => d.isClosed || (d.opensAt && d.closesAt && d.opensAt < d.closesAt), { message: 'Open days need opensAt before closesAt' }),
   )
   .refine((rows) => new Set(rows.map((r) => `${r.kind}:${r.dayOfWeek}`)).size === rows.length, { message: 'Duplicate day' });
+
+export const visitWindowSchema = z
+  .array(
+    z.object({
+      dayOfWeek: z.number().int().min(0).max(6),
+      startsAt: hhmm,
+      endsAt: hhmm,
+      maxVisitors: z.number().int().min(1).max(10_000),
+    }).refine((w) => w.startsAt < w.endsAt, { message: 'A window must end after it starts' }),
+  )
+  .refine((rows) => {
+    // Two windows on the same day may not overlap, or a booking would fit both and capacity would
+    // be counted twice.
+    const byDay = new Map<number, { startsAt: string; endsAt: string }[]>();
+    for (const row of rows) byDay.set(row.dayOfWeek, [...(byDay.get(row.dayOfWeek) ?? []), row]);
+    for (const windows of byDay.values()) {
+      const sorted = [...windows].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+      for (let i = 1; i < sorted.length; i += 1) {
+        if (sorted[i].startsAt < sorted[i - 1].endsAt) return false;
+      }
+    }
+    return true;
+  }, 'Windows on the same day may not overlap');
 
 export const createBranchSchema = z.object({
   name: z.string().min(1),
@@ -82,6 +105,44 @@ export class BrandsService {
     const [country] = await db.select().from(schema.countries).where(eq(schema.countries.code, code.toUpperCase()));
     if (!country || !country.campaignsEnabled) throw new ForbiddenException('Campaigns are not enabled in this country');
     return country;
+  }
+
+  /** The bookable windows of one branch, grouped by day for the modal that edits them. */
+  async visitWindows(ctx: BrandContext, branchId: string) {
+    await this.requireBranch(ctx, branchId);
+    return this.db
+      .select()
+      .from(schema.visitWindows)
+      .where(eq(schema.visitWindows.branchId, branchId))
+      .orderBy(asc(schema.visitWindows.dayOfWeek), asc(schema.visitWindows.startsAt));
+  }
+
+  /** Replaces every window of a branch in one write, so the modal saves what it shows. */
+  async setVisitWindows(ctx: BrandContext, branchId: string, rows: z.infer<typeof visitWindowSchema>) {
+    await this.requireBranch(ctx, branchId);
+    return this.db.transaction(async (tx) => {
+      await tx.delete(schema.visitWindows).where(eq(schema.visitWindows.branchId, branchId));
+      if (rows.length) {
+        await tx.insert(schema.visitWindows).values(
+          rows.map((row) => ({ branchId, dayOfWeek: row.dayOfWeek, startsAt: row.startsAt, endsAt: row.endsAt, maxVisitors: row.maxVisitors })),
+        );
+      }
+      return tx
+        .select()
+        .from(schema.visitWindows)
+        .where(eq(schema.visitWindows.branchId, branchId))
+        .orderBy(asc(schema.visitWindows.dayOfWeek), asc(schema.visitWindows.startsAt));
+    });
+  }
+
+  private async requireBranch(ctx: BrandContext, branchId: string) {
+    const [branch] = await this.db
+      .select()
+      .from(schema.branches)
+      .where(and(eq(schema.branches.id, branchId), eq(schema.branches.brandId, ctx.brandId)));
+    if (!branch) throw new NotFoundException('Branch not found');
+    if (ctx.branchIds.length && !ctx.branchIds.includes(branchId)) throw new ForbiddenException('Branch not in scope');
+    return branch;
   }
 
   async listBranches(ctx: BrandContext) {

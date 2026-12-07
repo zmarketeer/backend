@@ -87,6 +87,19 @@ export const branchWorkingHours = pgTable('branch_working_hours', {
   closesAt: time('closes_at'),
 }, (t) => [uniqueIndex('branch_hours_uq').on(t.branchId, t.kind, t.dayOfWeek)]);
 
+// Bookable visit windows, more than one per branch per day, each with its own capacity. Kept apart
+// from branch_working_hours because a booking asks "which window on this day still has room", and
+// the hours table is unique per branch, kind and day.
+export const visitWindows = pgTable('visit_windows', {
+  id: id(),
+  branchId: uuid('branch_id').notNull().references(() => branches.id, { onDelete: 'cascade' }),
+  dayOfWeek: integer('day_of_week').notNull(),
+  startsAt: time('starts_at').notNull(),
+  endsAt: time('ends_at').notNull(),
+  maxVisitors: integer('max_visitors').notNull(),
+  createdAt: createdAt(),
+}, (t) => [index('visit_windows_branch_day_idx').on(t.branchId, t.dayOfWeek)]);
+
 // Membership scopes a user to a brand, optionally to specific branches (branch staff).
 export const brandMembers = pgTable('brand_members', {
   id: id(),

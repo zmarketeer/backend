@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { BrandRoles, BrandWorkspaceGuard } from './brand-workspace.guard.js';
-import { BrandsService, createBranchSchema, updateBranchSchema, workingHoursSchema } from './brands.service.js';
+import { BrandsService, createBranchSchema, updateBranchSchema, visitWindowSchema, workingHoursSchema } from './brands.service.js';
 
 const branchSchema = z.object({
   id: z.string().uuid(),
@@ -100,6 +100,33 @@ export class BrandsController {
   ) {
     if (Object.keys(body).length === 0) throw new BadRequestException('Nothing to update');
     return this.brands.updateProfile(req.brand, body);
+  }
+
+  @ZodApi({
+    summary: 'The bookable visit windows of a branch',
+    response: {
+      schema: z.object({ id: z.string().uuid(), branchId: z.string().uuid(), dayOfWeek: z.number().int(), startsAt: z.string(), endsAt: z.string(), maxVisitors: z.number().int() }),
+      isArray: true,
+    },
+  })
+  @Get('branches/:id/visit-windows')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF')
+  visitWindows(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.brands.visitWindows(req.brand, id);
+  }
+
+  @ZodApi({
+    summary: 'Replace the bookable visit windows of a branch',
+    body: visitWindowSchema,
+    response: {
+      schema: z.object({ id: z.string().uuid(), branchId: z.string().uuid(), dayOfWeek: z.number().int(), startsAt: z.string(), endsAt: z.string(), maxVisitors: z.number().int() }),
+      isArray: true,
+    },
+  })
+  @Put('branches/:id/visit-windows')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  setVisitWindows(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(visitWindowSchema)) body: any) {
+    return this.brands.setVisitWindows(req.brand, id, body);
   }
 
   @ZodApi({
