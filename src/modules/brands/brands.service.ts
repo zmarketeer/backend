@@ -69,13 +69,19 @@ export class BrandsService {
   /** The brand's own record: sector from the fixed list, and its public handle. */
   async updateProfile(ctx: BrandContext, input: { industry?: string; socialHandle?: string | null }) {
     const list = await this.settings.get('industries');
-    if (input.industry !== undefined && !list.some((row) => row.code === input.industry)) {
+    // The column holds a code. A caller that sends the Arabic label instead is understood and
+    // stored as its code, so a screen reading a label back can never write one into the column.
+    const industry =
+      input.industry === undefined
+        ? undefined
+        : (list.find((row) => row.code === input.industry) ?? list.find((row) => row.labelAr === input.industry))?.code;
+    if (input.industry !== undefined && !industry) {
       throw new BadRequestException('Unknown industry');
     }
     const [updated] = await this.db
       .update(schema.brands)
       .set({
-        ...(input.industry !== undefined ? { industry: input.industry } : {}),
+        ...(industry !== undefined ? { industry } : {}),
         // A handle is stored without the @, so the screen can print it with one and never two.
         ...(input.socialHandle !== undefined ? { socialHandle: input.socialHandle?.replace(/^@+/, '') || null } : {}),
         updatedAt: new Date(),
