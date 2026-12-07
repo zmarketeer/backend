@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { loadConfig } from '../../config.js';
+import { localDir, localDownloadUrl, localUploadUrl } from './local-storage.js';
 import { objectUrl, presignUrl, type PresignConfig } from './presign.js';
 
 // A transfer receipt is usually a PDF, so the upload path has to take one.
@@ -24,7 +25,14 @@ export class StorageService {
   /** Presigned upload for coverage media. Keys are namespaced by brand and random suffix. */
   upload(brandId: string, input: { fileName: string; contentType: string }) {
     const cfg = this.cfg();
-    if (!cfg) throw new BadRequestException('Object storage is not configured');
+    if (!cfg) {
+      if (!localDir()) throw new BadRequestException('Object storage is not configured');
+      if (!ALLOWED.includes(input.contentType)) throw new BadRequestException(`Unsupported content type: ${input.contentType}`);
+      const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
+      const key = `brands/${brandId}/coverage/${Date.now()}-${Math.random().toString(36).slice(2, 10)}-${safeName}`;
+      const expiresAt = Date.now() + 900_000;
+      return { url: localUploadUrl(key, expiresAt), key, method: 'PUT' as const, expiresAt };
+    }
     if (!ALLOWED.includes(input.contentType)) throw new BadRequestException(`Unsupported content type: ${input.contentType}`);
     const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
     const key = `brands/${brandId}/coverage/${Date.now()}-${Math.random().toString(36).slice(2, 10)}-${safeName}`;
@@ -37,7 +45,11 @@ export class StorageService {
    */
   download(key: string) {
     const cfg = this.cfg();
-    if (!cfg) throw new BadRequestException('Object storage is not configured');
+    if (!cfg) {
+      if (!localDir()) throw new BadRequestException('Object storage is not configured');
+      const expiresAt = Date.now() + 300_000;
+      return { url: localDownloadUrl(key, expiresAt), key, method: 'GET' as const, expiresAt, public: false };
+    }
     const publicUrl = objectUrl(cfg, key);
     if (publicUrl) return { url: publicUrl, key, method: 'GET' as const, expiresAt: null, public: true };
     return { ...presignUrl(cfg, 'GET', key, 300), public: false };
