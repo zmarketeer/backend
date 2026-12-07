@@ -78,8 +78,8 @@ export class AdminController {
   }
 
   @Get('coverages')
-  coverages(@Query('status') status?: string) {
-    return this.admin.coverages(status);
+  coverages(@Query('status') status?: string, @Query('platform') platform?: string) {
+    return this.admin.coverages(status, platform);
   }
 
   @Patch('coverages/:id')

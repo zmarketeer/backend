@@ -174,8 +174,9 @@ export class AdminService {
     );
   }
 
-  async coverages(status?: string) {
+  async coverages(status?: string, platform?: string) {
     const filter = ['PENDING', 'APPROVED', 'REVISION_REQUESTED', 'REJECTED'].includes(status ?? '') ? status : 'PENDING';
+    const platformFilter = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'].includes(platform ?? '') ? platform : null;
     return rows(
       await this.db.execute(sql`
         select cv.id, cv.platform, cv.format, cv.url, cv.status, cv.feedback, cv.created_at as "createdAt",
@@ -189,6 +190,7 @@ export class AdminService {
         join brands b on b.id = c.brand_id
         left join branches br on br.id = i.branch_id
         where cv.status = ${filter}::coverage_status
+          and (${platformFilter}::text is null or cv.platform = ${platformFilter}::platform_key)
         order by cv.created_at asc
       `),
     );

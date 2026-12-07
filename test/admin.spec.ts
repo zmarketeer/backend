@@ -172,6 +172,20 @@ describe('platform admin console API', () => {
     expect(active.body.every((row: any) => row.status === 'ACTIVE')).toBe(true);
   });
 
+  it('filters the coverage queue by platform', async () => {
+    const all = await request(ctx.http()).get('/v1/admin/coverages').set(admin());
+    const platform = all.body[0].platform;
+
+    const filtered = await request(ctx.http()).get(`/v1/admin/coverages?platform=${platform}`).set(admin());
+    expect(filtered.status).toBe(200);
+    expect(filtered.body.length).toBeGreaterThan(0);
+    expect(filtered.body.every((row: any) => row.platform === platform)).toBe(true);
+
+    const unknown = await request(ctx.http()).get('/v1/admin/coverages?platform=MYSPACE').set(admin());
+    expect(unknown.status).toBe(200);
+    expect(unknown.body.length).toBe(all.body.length);
+  });
+
   it('moderates the coverage queue', async () => {
     const queue = await request(ctx.http()).get('/v1/admin/coverages').set(admin());
     expect(queue.status).toBe(200);
