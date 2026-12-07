@@ -58,7 +58,7 @@ export function headers(token: string, brandId: string) {
 
 /** Seeds demo data, then returns signed-in owners, admin, branch staff and an influencer. */
 export async function seededContext(ctx: TestCtx, influencerCount = 24) {
-  await seedDemo(ctx.db, { reset: true, influencerCount });
+  const manifest = await seedDemo(ctx.db, { reset: true, influencerCount });
 
   const owner = await login(ctx, 'owner1@zmarketeer.com');
   const admin = await login(ctx, 'admin@zmarketeer.com');
@@ -66,8 +66,9 @@ export async function seededContext(ctx: TestCtx, influencerCount = 24) {
   const staff = await login(ctx, 'staff1@zmarketeer.com');
   const glowOwner = await login(ctx, 'owner3@zmarketeer.com');
 
-  const [nile] = await ctx.db.select().from(schema.brands).where(eq(schema.brands.name, 'Nile Home'));
-  const [glow] = await ctx.db.select().from(schema.brands).where(eq(schema.brands.name, 'Glow Lab'));
+  // Brands are addressed by their seeded position, never by a display name.
+  const [nile] = await ctx.db.select().from(schema.brands).where(eq(schema.brands.id, manifest.brandIds[0]));
+  const [glow] = await ctx.db.select().from(schema.brands).where(eq(schema.brands.id, manifest.brandIds[2]));
   const nileBranches = await ctx.db.select().from(schema.branches).where(eq(schema.branches.brandId, nile.id));
   const glowBranches = await ctx.db.select().from(schema.branches).where(eq(schema.branches.brandId, glow.id));
   const [me] = await ctx.db.select().from(schema.influencers).where(eq(schema.influencers.userId, (
