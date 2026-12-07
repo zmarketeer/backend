@@ -62,8 +62,45 @@ describe('campaign series', () => {
     expect(res.status).toBe(200);
     expect(res.body.days).toHaveLength(2);
     expect(res.body.days[0]).toMatchObject({ reach: 100, clicks: 10, couponRedemptions: 1, visits: 5 });
-    expect(res.body.totals).toEqual({ reach: 250, clicks: 25, couponRedemptions: 3, visits: 12 });
+    expect(res.body.totals).toMatchObject({ reach: 250, clicks: 25, couponRedemptions: 3, visits: 12 });
+    // These two days carry no impressions or likes reading, so neither total is a zero.
+    expect(res.body.totals.impressions).toBeNull();
+    expect(res.body.totals.likes).toBeNull();
     expect(res.body.currency).toBe('EGP');
+  });
+
+  it('reports impressions and likes only for the days that carry a reading, and sums over those', async () => {
+    const created = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(brand())
+      .send({ name: 'Impressions campaign', startsOn: '2026-12-01', endsOn: '2026-12-31', budget: 20000, landingUrl: 'https://example.com/i' });
+    const id = created.body.id as string;
+    await ctx.db.insert(schema.campaignDailyMetrics).values([
+      { campaignId: id, day: '2026-12-02', reach: 100, impressions: 4000, likes: 320 },
+      { campaignId: id, day: '2026-12-03', reach: 150 },
+      { campaignId: id, day: '2026-12-04', reach: 90, impressions: 1800, likes: 140 },
+    ]);
+    const res = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/series?days=365`).set(brand());
+    expect(res.status).toBe(200);
+    const byDay = Object.fromEntries(res.body.days.map((day: any) => [day.day, day]));
+    expect(byDay['2026-12-02']).toMatchObject({ impressions: 4000, likes: 320 });
+    // The day in between was never reported: null, not zero, so the chart leaves a gap.
+    expect(byDay['2026-12-03'].impressions).toBeNull();
+    expect(byDay['2026-12-03'].likes).toBeNull();
+    expect(byDay['2026-12-04']).toMatchObject({ impressions: 1800, likes: 140 });
+    expect(res.body.totals.impressions).toBe(5800);
+    expect(res.body.totals.likes).toBe(460);
+    // The counters that are always reported keep summing every day.
+    expect(res.body.totals.reach).toBe(340);
+  });
+
+  it('reports no impressions or likes total at all when no day carries one, rather than zero', async () => {
+    const id = await campaignWithMetrics();
+    const res = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/series?days=365`).set(brand());
+    expect(res.body.days.every((day: any) => day.impressions === null && day.likes === null)).toBe(true);
+    expect(res.body.totals).not.toBeNull();
+    expect(res.body.totals.impressions).toBeNull();
+    expect(res.body.totals.likes).toBeNull();
   });
 
   it('reports no totals at all when there are no readings, rather than zeros', async () => {

@@ -276,6 +276,10 @@ export const campaignDailyMetrics = pgTable('campaign_daily_metrics', {
   clicks: integer('clicks').notNull().default(0),
   couponRedemptions: integer('coupon_redemptions').notNull().default(0),
   visits: integer('visits').notNull().default(0),
+  // Reported only by the platforms that publish them. Nullable with no default: a day nobody
+  // reported impressions for has no reading, which is not the same as zero impressions.
+  impressions: integer('impressions'),
+  likes: integer('likes'),
 }, (t) => [primaryKey({ columns: [t.campaignId, t.day] })]);
 
 export const brandSnapshots = pgTable('brand_snapshots', {
