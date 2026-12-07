@@ -35,6 +35,12 @@ export class BrandsController {
     return this.brands.setWorkingHours(req.brand, id, body);
   }
 
+  @Get('stats')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  stats(@Req() req: any) {
+    return this.brands.stats(req.brand);
+  }
+
   @Get('budget-by-currency')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   budget(@Req() req: any) {

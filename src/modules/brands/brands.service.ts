@@ -1,5 +1,5 @@
 import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -137,6 +137,36 @@ export class BrandsService {
   }
 
   /** Brand-level totals per currency. Never mixes currencies (no FX in Phase 1). */
+  /**
+   * The numbers the brand dashboard cannot get from the campaign list: how many
+   * influencers this brand has actually invited, and how their accounts perform.
+   * Both are null when there is nothing to measure, so the screen shows a dash
+   * instead of a zero that reads like a real result.
+   */
+  async stats(ctx: BrandContext) {
+    const result = await this.db.execute(sql`
+      select
+        (select count(*)::int from campaigns c where c.brand_id = ${ctx.brandId}::uuid) as campaigns,
+        (select count(distinct i.influencer_id)::int
+           from invitations i join campaigns c on c.id = i.campaign_id
+          where c.brand_id = ${ctx.brandId}::uuid) as participants,
+        (select avg((ms.avg_likes + ms.avg_comments)::numeric / nullif(ms.followers, 0))
+           from metric_snapshots ms
+           join influencer_accounts ia on ia.id = ms.account_id
+          where ms.day >= current_date - interval '15 days'
+            and ia.influencer_id in (
+              select i.influencer_id from invitations i join campaigns c on c.id = i.campaign_id
+               where c.brand_id = ${ctx.brandId}::uuid
+            )
+        ) as engagement
+    `);
+    const row = ((result as any).rows?.[0] ?? {}) as { campaigns?: number; participants?: number | null; engagement?: string | number | null };
+    const campaigns = Number(row.campaigns ?? 0);
+    const participants = campaigns === 0 ? null : Number(row.participants ?? 0);
+    const engagement = row.engagement === null || row.engagement === undefined ? null : Number(row.engagement);
+    return { participatingInfluencers: participants, avgEngagementRate: engagement };
+  }
+
   async budgetByCurrency(ctx: BrandContext) {
     const rows = await this.db.select({ currency: schema.campaigns.currency, budget: schema.campaigns.budget }).from(schema.campaigns).where(eq(schema.campaigns.brandId, ctx.brandId));
     const totals = new Map<string, number>();
