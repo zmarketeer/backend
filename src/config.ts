@@ -21,6 +21,12 @@ const schema = z.object({
   S3_FORCE_PATH_STYLE: z.string().default('true'),
   // Public object host (R2 custom domain or r2.dev). Empty means every read is a signed URL.
   S3_PUBLIC_BASE_URL: z.string().default(''),
+  // A filesystem driver for stacks with no object store: uploads land under this directory and are
+  // served back by the API itself through signed URLs. Production uses S3; this exists so the
+  // upload path can be run end to end locally instead of only typechecked.
+  STORAGE_LOCAL_DIR: z.string().default(''),
+  // Where this API is reachable, so a local-driver URL points back at the process that serves it.
+  API_PUBLIC_URL: z.string().default('http://127.0.0.1:3001'),
   // 8001 is the port compose publishes for a host-run API; inside the compose network the
   // service is reachable at http://centrifugo:8000/api and every compose file sets it explicitly.
   CENTRIFUGO_API_URL: z.string().default('http://localhost:8001/api'),

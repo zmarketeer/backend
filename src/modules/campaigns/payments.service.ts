@@ -107,7 +107,12 @@ export class PaymentsService {
     if (amounts.totalDue === null) throw new BadRequestException('The payment amount is not configured yet');
 
     return this.db.transaction(async (tx) => {
-      assertCampaignTransition(campaign.status as CampaignStatusValue, 'AWAITING_PAYMENT');
+      // A brand may transfer while its campaign waits for approval and after the platform has taken
+      // it: both mean money is outstanding. The old check demanded a transition into
+      // AWAITING_PAYMENT, which refused the very state the payment page lists.
+      if (!['AWAITING_APPROVAL', 'AWAITING_PAYMENT'].includes(campaign.status)) {
+        throw new ConflictException('This campaign is not waiting for a payment');
+      }
       const [payment] = await tx
         .insert(schema.campaignPayments)
         .values({
