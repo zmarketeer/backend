@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   boolean, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
 } from 'drizzle-orm/pg-core';
-import { campaignStatus, coverageStatus, invitationStatus, licenseStatus, platformKey, userRole } from './enums.js';
+import { campaignStatus, coverageStatus, invitationStatus, licenseStatus, paymentStatus, platformKey, userRole } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -193,9 +193,32 @@ export const invitations = pgTable('invitations', {
   trackingCode: text('tracking_code'),
   expiresAt: timestamp('expires_at', { withTimezone: true }),
   couponCode: text('coupon_code'),
+  // What the influencer asked for, in the campaign's currency. Null until he prices the offer.
+  proposedNet: integer('proposed_net'),
+  proposedAt: timestamp('proposed_at', { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [uniqueIndex('invitations_campaign_influencer_uq').on(t.campaignId, t.influencerId), uniqueIndex('invitations_qr_uq').on(t.qrToken)]);
+
+// One bank-transfer receipt a brand submits for a campaign. An admin approves or rejects it, and
+// approval is what activates the campaign, so the two rows move together in one transaction.
+export const campaignPayments = pgTable('campaign_payments', {
+  id: id(),
+  campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
+  amount: integer('amount').notNull(),
+  currency: varchar('currency', { length: 3 }).notNull(),
+  // The rate applied when this receipt was submitted, in basis points (1000 = 10%). Stored, never
+  // recomputed: changing the setting later must not rewrite what a brand was already quoted.
+  feeRateBp: integer('fee_rate_bp').notNull(),
+  receiptKey: text('receipt_key').notNull(),
+  reference: text('reference'),
+  status: paymentStatus('status').notNull().default('SUBMITTED'),
+  submittedByUserId: uuid('submitted_by_user_id').notNull().references(() => users.id),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }).notNull().defaultNow(),
+  reviewedByUserId: uuid('reviewed_by_user_id').references(() => users.id),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  reviewNote: text('review_note'),
+}, (t) => [index('campaign_payments_campaign_idx').on(t.campaignId), index('campaign_payments_status_idx').on(t.status)]);
 
 export const coverages = pgTable('coverages', {
   id: id(),
