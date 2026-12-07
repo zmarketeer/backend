@@ -12,7 +12,7 @@ export const QUEUES = { metricsSnapshot: 'metrics-snapshot', invitationExpiry: '
 async function main() {
   const cfg = loadConfig();
   const connection = new Redis(cfg.REDIS_URL, { maxRetriesPerRequest: null });
-  const db = drizzle(new Pool({ connectionString: cfg.DATABASE_URL }), { schema }) as any;
+  const db = drizzle(new Pool({ connectionString: cfg.DATABASE_URL, max: cfg.DATABASE_POOL_MAX }), { schema }) as any;
 
   const workers = [
     new Worker(QUEUES.metricsSnapshot, async () => runMetricsSnapshot(db), { connection }),

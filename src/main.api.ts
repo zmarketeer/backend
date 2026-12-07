@@ -7,7 +7,7 @@ import * as schema from './db/schema/index.js';
 
 async function main() {
   const cfg = loadConfig();
-  const db = drizzle(new Pool({ connectionString: cfg.DATABASE_URL }), { schema });
+  const db = drizzle(new Pool({ connectionString: cfg.DATABASE_URL, max: cfg.DATABASE_POOL_MAX }), { schema });
   const app = await createApp(db as any);
   await app.listen(cfg.PORT, '0.0.0.0');
 }
