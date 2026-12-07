@@ -975,7 +975,7 @@
         "tags": [
           "brand"
         ],
-        "summary": "Branches of this brand"
+        "summary": "Branches of this brand, with the counts a branch card shows"
       },
       "post": {
         "operationId": "BrandsController_create",
@@ -4866,7 +4866,22 @@
             "type": "boolean"
           },
           "createdAt": {},
-          "updatedAt": {}
+          "updatedAt": {},
+          "openDays": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "staffCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "activeCampaigns": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
         },
         "required": [
           "id",
@@ -4881,7 +4896,10 @@
           "isDefault",
           "isActive",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "openDays",
+          "staffCount",
+          "activeCampaigns"
         ],
         "additionalProperties": false
       },
