@@ -72,4 +72,12 @@ describe('industry taxonomy', () => {
     const res = await request(ctx.http()).patch('/v1/brand/profile').set(headers(seed.staffToken, seed.brandId)).send({ industry: 'FOOD_BEVERAGE' });
     expect(res.status).toBe(403);
   });
+
+  it('accepts the Arabic label as input and stores its code', async () => {
+    const res = await request(ctx.http()).patch('/v1/brand/profile').set(brand()).send({ industry: 'أغذية ومشروبات' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ industry: 'FOOD_BEVERAGE', industryLabelAr: 'أغذية ومشروبات' });
+    const [row] = await ctx.db.select().from(schema.brands).where(eq(schema.brands.id, seed.brandId));
+    expect(row.industry).toBe('FOOD_BEVERAGE');
+  });
 });
