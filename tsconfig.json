@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "module": "nodenext", "target": "ES2022", "moduleResolution": "nodenext",
+    "strict": true, "esModuleInterop": true, "skipLibCheck": true,
+    "experimentalDecorators": true, "emitDecoratorMetadata": true,
+    "outDir": "dist", "sourceMap": true, "incremental": false, "rootDir": ".",
+    "forceConsistentCasingInFileNames": true, "resolveJsonModule": true,
+    "strictPropertyInitialization": false, "types": ["node", "vitest/globals"]
+  },
+  "include": ["src", "test", "drizzle.config.ts", "vitest.config.ts"]
+}

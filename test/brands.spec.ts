@@ -1,0 +1,108 @@
+import request from 'supertest';
+import { eq } from 'drizzle-orm';
+import { createTestApp } from './helpers.js';
+import { schema } from '../src/db/db.js';
+import { DEFAULT_BRANCH_NAME } from '../src/modules/brands/brands.service.js';
+
+let ctx: Awaited<ReturnType<typeof createTestApp>>;
+beforeAll(async () => { ctx = await createTestApp(); });
+afterAll(async () => { await ctx.close(); });
+
+const signup = (email: string, countryCode = 'EG') =>
+  request(ctx.app.getHttpServer()).post('/v1/auth/signup').send({
+    email, password: 'password123', fullName: 'Test Owner', organizationName: 'Org', brandName: 'Brand', countryCode,
+  });
+
+describe('auth and brand signup', () => {
+  it('creates the default branch with the country currency', async () => {
+    const res = await signup('a@example.com');
+    expect(res.status).toBe(201);
+    const branches = await ctx.db.select().from(schema.branches).where(eq(schema.branches.brandId, res.body.brandId));
+    expect(branches).toHaveLength(1);
+    expect(branches[0]).toMatchObject({ name: DEFAULT_BRANCH_NAME, isDefault: true, currency: 'EGP', countryCode: 'EG' });
+  });
+
+  it('rejects countries where campaigns are not enabled', async () => {
+    expect((await signup('b@example.com', 'AE')).status).toBe(403);
+  });
+
+  it('rejects duplicate emails case-insensitively', async () => {
+    await signup('c@example.com');
+    expect((await signup('C@Example.com')).status).toBe(409);
+  });
+
+  it('logs in, refreshes once, and rejects a reused refresh token', async () => {
+    await signup('d@example.com');
+    const login = await request(ctx.app.getHttpServer()).post('/v1/auth/login').send({ email: 'd@example.com', password: 'password123' });
+    expect(login.status).toBe(200);
+    const r1 = await request(ctx.app.getHttpServer()).post('/v1/auth/refresh').send({ refreshToken: login.body.refreshToken });
+    expect(r1.status).toBe(200);
+    const r2 = await request(ctx.app.getHttpServer()).post('/v1/auth/refresh').send({ refreshToken: login.body.refreshToken });
+    expect(r2.status).toBe(401);
+  });
+
+  it('rejects a wrong password and unauthenticated access', async () => {
+    expect((await request(ctx.app.getHttpServer()).post('/v1/auth/login').send({ email: 'd@example.com', password: 'nope' })).status).toBe(401);
+    expect((await request(ctx.app.getHttpServer()).get('/v1/brand/branches')).status).toBe(401);
+  });
+});
+
+describe('brand workspace guard and branches', () => {
+  it('requires X-Brand-Id and membership', async () => {
+    const a = await signup('e1@example.com');
+    const b = await signup('e2@example.com');
+    const http = ctx.app.getHttpServer();
+    const auth = { Authorization: `Bearer ${a.body.accessToken}` };
+    expect((await request(http).get('/v1/brand/branches').set(auth)).status).toBe(400);
+    expect((await request(http).get('/v1/brand/branches').set(auth).set('X-Brand-Id', b.body.brandId)).status).toBe(403);
+    const ok = await request(http).get('/v1/brand/branches').set(auth).set('X-Brand-Id', a.body.brandId);
+    expect(ok.status).toBe(200);
+    expect(ok.body).toHaveLength(1);
+  });
+
+  it('derives branch currency from the country and keeps totals per currency', async () => {
+    const a = await signup('f@example.com');
+    const h = { Authorization: `Bearer ${a.body.accessToken}`, 'X-Brand-Id': a.body.brandId };
+    const http = ctx.app.getHttpServer();
+    const created = await request(http).post('/v1/brand/branches').set(h).send({ name: 'Riyadh', countryCode: 'SA', currency: 'EGP' });
+    expect(created.status).toBe(201);
+    expect(created.body.currency).toBe('SAR');
+    await ctx.db.insert(schema.campaigns).values([
+      { brandId: a.body.brandId, name: 'c1', currency: 'EGP', budget: 100 },
+      { brandId: a.body.brandId, name: 'c2', currency: 'EGP', budget: 50 },
+      { brandId: a.body.brandId, name: 'c3', currency: 'SAR', budget: 70 },
+    ]);
+    const res = await request(http).get('/v1/brand/budget-by-currency').set(h);
+    expect(res.body).toEqual(expect.arrayContaining([{ currency: 'EGP', totalBudget: 150 }, { currency: 'SAR', totalBudget: 70 }]));
+    expect(res.body).toHaveLength(2);
+  });
+
+  it('stores working hours per day with closed days', async () => {
+    const a = await signup('g@example.com');
+    const h = { Authorization: `Bearer ${a.body.accessToken}`, 'X-Brand-Id': a.body.brandId };
+    const http = ctx.app.getHttpServer();
+    const [branch] = (await request(http).get('/v1/brand/branches').set(h)).body;
+    const res = await request(http).put(`/v1/brand/branches/${branch.id}/working-hours`).set(h).send([
+      { dayOfWeek: 0, opensAt: '09:00', closesAt: '22:00' },
+      { dayOfWeek: 5, isClosed: true },
+    ]);
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveLength(2);
+    expect(res.body.find((r: any) => r.dayOfWeek === 5)).toMatchObject({ isClosed: true, opensAt: null });
+    const bad = await request(http).put(`/v1/brand/branches/${branch.id}/working-hours`).set(h).send([{ dayOfWeek: 1, opensAt: '22:00', closesAt: '09:00' }]);
+    expect(bad.status).toBe(400);
+  });
+
+  it('blocks branch staff from brand routes', async () => {
+    const a = await signup('h@example.com');
+    const http = ctx.app.getHttpServer();
+    const [branch] = await ctx.db.select().from(schema.branches).where(eq(schema.branches.brandId, a.body.brandId));
+    const [staff] = await ctx.db.insert(schema.users).values({ email: 'staff@example.com', passwordHash: 'x', fullName: 'Staff', role: 'BRANCH_STAFF' }).returning();
+    const [m] = await ctx.db.insert(schema.brandMembers).values({ userId: staff.id, brandId: a.body.brandId, role: 'BRANCH_STAFF' }).returning();
+    await ctx.db.insert(schema.brandMemberBranches).values({ memberId: m.id, branchId: branch.id });
+    const jwt = (await import('@nestjs/jwt')).JwtService;
+    const token = await ctx.app.get(jwt).signAsync({ sub: staff.id, role: 'BRANCH_STAFF' });
+    const res = await request(http).get('/v1/brand/branches').set({ Authorization: `Bearer ${token}`, 'X-Brand-Id': a.body.brandId });
+    expect(res.status).toBe(403);
+  });
+});

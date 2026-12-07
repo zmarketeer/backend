@@ -1,0 +1,6 @@
+{
+  "allowed_origins": ["*"],
+  "namespaces": [
+    { "name": "chat", "history_size": 100, "history_ttl": "720h", "allow_subscribe_for_client": false }
+  ]
+}

@@ -1,0 +1,114 @@
+import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { and, eq, inArray } from 'drizzle-orm';
+import { z } from 'zod';
+import type { BrandContext } from '../../common/auth.types.js';
+import { DB, schema, type Db } from '../../db/db.js';
+
+export const DEFAULT_BRANCH_NAME = 'الفرع الافتراضي';
+
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+export const workingHoursSchema = z
+  .array(
+    z.object({
+      dayOfWeek: z.number().int().min(0).max(6),
+      kind: z.enum(['OPENING', 'VISIT']).default('OPENING'),
+      isClosed: z.boolean().default(false),
+      opensAt: hhmm.nullish(),
+      closesAt: hhmm.nullish(),
+    }).refine((d) => d.isClosed || (d.opensAt && d.closesAt && d.opensAt < d.closesAt), { message: 'Open days need opensAt before closesAt' }),
+  )
+  .refine((rows) => new Set(rows.map((r) => `${r.kind}:${r.dayOfWeek}`)).size === rows.length, { message: 'Duplicate day' });
+
+export const createBranchSchema = z.object({
+  name: z.string().min(1),
+  countryCode: z.string().length(2),
+  city: z.string().optional(),
+  address: z.string().optional(),
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional(),
+});
+export const updateBranchSchema = createBranchSchema.partial();
+export type CreateBranchInput = z.infer<typeof createBranchSchema>;
+
+@Injectable()
+export class BrandsService {
+  constructor(@Inject(DB) private readonly db: Db) {}
+
+  /** Creates a brand plus its default branch. Currency comes from the (campaign-enabled) country. */
+  async createBrandWithDefaultBranch(db: Db, input: { organizationId: string; name: string; countryCode: string }) {
+    const country = await this.requireCampaignCountry(db, input.countryCode);
+    const [brand] = await db.insert(schema.brands).values({ organizationId: input.organizationId, name: input.name }).returning();
+    await db.insert(schema.branches).values({
+      brandId: brand.id,
+      name: DEFAULT_BRANCH_NAME,
+      countryCode: country.code,
+      currency: country.currency,
+      isDefault: true,
+    });
+    return brand;
+  }
+
+  /** Only countries where campaigns can be launched are allowed; their currency is the branch currency. */
+  async requireCampaignCountry(db: Db, code: string) {
+    const [country] = await db.select().from(schema.countries).where(eq(schema.countries.code, code.toUpperCase()));
+    if (!country || !country.campaignsEnabled) throw new ForbiddenException('Campaigns are not enabled in this country');
+    return country;
+  }
+
+  async listBranches(ctx: BrandContext) {
+    const where = ctx.branchIds.length
+      ? and(eq(schema.branches.brandId, ctx.brandId), inArray(schema.branches.id, ctx.branchIds))
+      : eq(schema.branches.brandId, ctx.brandId);
+    return this.db.select().from(schema.branches).where(where);
+  }
+
+  async createBranch(ctx: BrandContext, input: CreateBranchInput) {
+    const country = await this.requireCampaignCountry(this.db, input.countryCode);
+    const [branch] = await this.db
+      .insert(schema.branches)
+      .values({ ...input, countryCode: country.code, brandId: ctx.brandId, currency: country.currency })
+      .returning();
+    return branch;
+  }
+
+  async updateBranch(ctx: BrandContext, branchId: string, input: Partial<CreateBranchInput>) {
+    const patch: Record<string, unknown> = { ...input, updatedAt: new Date() };
+    if (input.countryCode) {
+      const country = await this.requireCampaignCountry(this.db, input.countryCode);
+      patch.countryCode = country.code;
+      patch.currency = country.currency;
+    }
+    const [row] = await this.db
+      .update(schema.branches)
+      .set(patch)
+      .where(and(eq(schema.branches.id, branchId), eq(schema.branches.brandId, ctx.brandId)))
+      .returning();
+    if (!row) throw new NotFoundException();
+    return row;
+  }
+
+  async setWorkingHours(ctx: BrandContext, branchId: string, rows: z.infer<typeof workingHoursSchema>) {
+    const [branch] = await this.db
+      .select({ id: schema.branches.id })
+      .from(schema.branches)
+      .where(and(eq(schema.branches.id, branchId), eq(schema.branches.brandId, ctx.brandId)));
+    if (!branch) throw new NotFoundException();
+    await this.db.transaction(async (tx) => {
+      await tx.delete(schema.branchWorkingHours).where(eq(schema.branchWorkingHours.branchId, branchId));
+      if (rows.length) {
+        await tx.insert(schema.branchWorkingHours).values(
+          rows.map((r) => ({ branchId, kind: r.kind, dayOfWeek: r.dayOfWeek, isClosed: r.isClosed, opensAt: r.isClosed ? null : r.opensAt ?? null, closesAt: r.isClosed ? null : r.closesAt ?? null })),
+        );
+      }
+    });
+    return this.db.select().from(schema.branchWorkingHours).where(eq(schema.branchWorkingHours.branchId, branchId));
+  }
+
+  /** Brand-level totals per currency. Never mixes currencies (no FX in Phase 1). */
+  async budgetByCurrency(ctx: BrandContext) {
+    const rows = await this.db.select({ currency: schema.campaigns.currency, budget: schema.campaigns.budget }).from(schema.campaigns).where(eq(schema.campaigns.brandId, ctx.brandId));
+    const totals = new Map<string, number>();
+    for (const r of rows) totals.set(r.currency, (totals.get(r.currency) ?? 0) + (r.budget ?? 0));
+    return [...totals].map(([currency, totalBudget]) => ({ currency, totalBudget }));
+  }
+}
