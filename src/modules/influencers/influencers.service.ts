@@ -1,5 +1,5 @@
 import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -60,6 +60,55 @@ export class InfluencersService {
       this.db.select({ count: sql<number>`count(*)::int` }).from(schema.influencers).where(where),
     ]);
     return { items: rows, total: count, page: input.page, pageSize: input.pageSize };
+  }
+
+  /**
+   * One row per channel, with the averages the profile's channel table shows. The averages come
+   * from the same daily snapshots the charts read, over a window, and stay null when a channel has
+   * no readings rather than pretending to be zero.
+   */
+  async channels(id: string, days = 30) {
+    const [influencer] = await this.db
+      .select({ id: schema.influencers.id })
+      .from(schema.influencers)
+      .where(and(eq(schema.influencers.id, id), eq(schema.influencers.isVisible, true)));
+    if (!influencer) throw new NotFoundException('Influencer not found');
+
+    const accounts = await this.db
+      .select()
+      .from(schema.influencerAccounts)
+      .where(eq(schema.influencerAccounts.influencerId, id))
+      .orderBy(desc(schema.influencerAccounts.followers));
+
+    const from = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+    const rows = await this.db
+      .select({
+        accountId: schema.metricSnapshots.accountId,
+        samples: sql<number>`count(*)::int`,
+        avgViews: sql<number | null>`round(avg(${schema.metricSnapshots.avgViews}))::int`,
+        avgLikes: sql<number | null>`round(avg(${schema.metricSnapshots.avgLikes}))::int`,
+        avgComments: sql<number | null>`round(avg(${schema.metricSnapshots.avgComments}))::int`,
+      })
+      .from(schema.metricSnapshots)
+      .innerJoin(schema.influencerAccounts, eq(schema.influencerAccounts.id, schema.metricSnapshots.accountId))
+      .where(and(eq(schema.influencerAccounts.influencerId, id), gte(schema.metricSnapshots.day, from)))
+      .groupBy(schema.metricSnapshots.accountId);
+
+    return accounts.map((account) => {
+      const stats = rows.find((r) => r.accountId === account.id);
+      return {
+        accountId: account.id,
+        platform: account.platform,
+        handle: account.handle,
+        followers: account.followers,
+        engagementRate: account.engagementRate,
+        windowDays: days,
+        samples: stats?.samples ?? 0,
+        avgViews: stats?.avgViews ?? null,
+        avgLikes: stats?.avgLikes ?? null,
+        avgComments: stats?.avgComments ?? null,
+      };
+    });
   }
 
   /** Full profile: accounts, 15-day snapshots, 7-day forecast and lookalikes. */

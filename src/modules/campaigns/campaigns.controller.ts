@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
@@ -6,6 +6,14 @@ import { ZodPipe } from '../../common/zod.js';
 import { AllowBranchStaff, BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
 import { CampaignsService, createCampaignSchema, inviteSchema, updateCampaignSchema } from './campaigns.service.js';
 import type { CampaignStatusValue } from './state.js';
+
+/** A window in days, refused outside the range the schemas document rather than silently clamped. */
+function parseWindow(raw?: string): number {
+  if (raw === undefined || raw === '') return 30;
+  const days = Number(raw);
+  if (!Number.isInteger(days) || days < 1 || days > 365) throw new BadRequestException('days must be a whole number from 1 to 365');
+  return days;
+}
 
 const transitionSchema = z.object({ status: z.enum(['AWAITING_APPROVAL', 'DRAFT', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELED']) });
 
@@ -91,6 +99,23 @@ export class CampaignsController {
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   transition(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(transitionSchema)) body: any) {
     return this.campaigns.transition(req.brand, id, body.status);
+  }
+
+  @ZodApi({
+    summary: "The campaign's daily figures over a window",
+    query: z.object({ days: z.coerce.number().int().min(1).max(365).optional() }),
+    response: z.object({
+      campaignId: z.string().uuid(),
+      currency: z.string().length(3),
+      windowDays: z.number().int(),
+      days: z.array(z.object({ day: z.string(), reach: z.number().int(), clicks: z.number().int(), couponRedemptions: z.number().int(), visits: z.number().int() })),
+      totals: z.object({ reach: z.number().int(), clicks: z.number().int(), couponRedemptions: z.number().int(), visits: z.number().int() }).nullable(),
+    }),
+  })
+  @Get(':id/series')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  series(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Query('days') days?: string) {
+    return this.campaigns.series(req.brand, id, parseWindow(days));
   }
 
   @ZodApi({ summary: 'Invite influencers to a campaign', body: inviteSchema, response: { schema: invitationSchema, isArray: true } })
