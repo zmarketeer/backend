@@ -6,6 +6,8 @@
     "build": "tsc -p tsconfig.build.json",
     "start:api": "node dist/main.api.js",
     "start:worker": "node dist/main.worker.js",
+    "start:api:dev": "nest start --watch",
+    "start:worker:dev": "nest start --watch --entryFile main.worker",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
@@ -33,6 +35,7 @@
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
     "@eslint/js": "^10.0.1",
+    "@nestjs/cli": "12.0.15",
     "@nestjs/testing": "^12.6.3",
     "@swc/core": "^1.16.30",
     "@types/express": "^5.0.6",
@@ -50,5 +53,8 @@
     "vitest": "^5.1.2"
   },
   "type": "module",
-  "packageManager": "pnpm@12.26.0"
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=22.0.0 <23"
+  }
 }
