@@ -111,7 +111,10 @@ export class TeamService {
       })
       .from(schema.brandMembers)
       .innerJoin(schema.users, eq(schema.users.id, schema.brandMembers.userId))
-      .where(eq(schema.brandMembers.brandId, ctx.brandId));
+      .where(eq(schema.brandMembers.brandId, ctx.brandId))
+      // A list that reorders itself between renders reads as someone joining or leaving: the owner
+      // stays first, everyone else follows by name.
+      .orderBy(sql`case when ${schema.brandMembers.role} = 'ORG_OWNER' then 0 else 1 end`, schema.users.fullName);
   }
 
   /** Accepting an invite creates or reuses the user, then scopes them to the brand and branches. */
