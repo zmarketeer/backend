@@ -2,7 +2,8 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { loadConfig } from '../../config.js';
 import { objectUrl, presignUrl, type PresignConfig } from './presign.js';
 
-const ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/quicktime'];
+// A transfer receipt is usually a PDF, so the upload path has to take one.
+const ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'video/mp4', 'video/quicktime'];
 
 @Injectable()
 export class StorageService {
