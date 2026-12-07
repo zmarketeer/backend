@@ -204,15 +204,31 @@ export class CampaignsService {
       }),
       { reach: 0, clicks: 0, couponRedemptions: 0, visits: 0 },
     );
+    // Impressions and likes are reported per platform, so they are summed over the days that carry
+    // a reading. A window where nobody reported them totals null, never zero.
+    const sumReported = (pick: (row: typeof rows[number]) => number | null) => {
+      const values = rows.map(pick).filter((value): value is number => value !== null);
+      return values.length ? values.reduce((a, b) => a + b, 0) : null;
+    };
 
     return {
       campaignId: id,
       currency: campaign.currency,
       windowDays: days,
-      days: rows.map((row) => ({ day: row.day, reach: row.reach, clicks: row.clicks, couponRedemptions: row.couponRedemptions, visits: row.visits })),
+      days: rows.map((row) => ({
+        day: row.day,
+        reach: row.reach,
+        clicks: row.clicks,
+        couponRedemptions: row.couponRedemptions,
+        visits: row.visits,
+        impressions: row.impressions,
+        likes: row.likes,
+      })),
       // Summed over distinct campaign days, so the total is the campaign's own reach, never a sum
       // of overlapping campaigns.
-      totals: rows.length ? totals : null,
+      totals: rows.length
+        ? { ...totals, impressions: sumReported((row) => row.impressions), likes: sumReported((row) => row.likes) }
+        : null,
     };
   }
 

@@ -108,8 +108,8 @@ export class CampaignsController {
       campaignId: z.string().uuid(),
       currency: z.string().length(3),
       windowDays: z.number().int(),
-      days: z.array(z.object({ day: z.string(), reach: z.number().int(), clicks: z.number().int(), couponRedemptions: z.number().int(), visits: z.number().int() })),
-      totals: z.object({ reach: z.number().int(), clicks: z.number().int(), couponRedemptions: z.number().int(), visits: z.number().int() }).nullable(),
+      days: z.array(z.object({ day: z.string(), reach: z.number().int(), clicks: z.number().int(), couponRedemptions: z.number().int(), visits: z.number().int(), impressions: z.number().int().nullable(), likes: z.number().int().nullable() })),
+      totals: z.object({ reach: z.number().int(), clicks: z.number().int(), couponRedemptions: z.number().int(), visits: z.number().int(), impressions: z.number().int().nullable(), likes: z.number().int().nullable() }).nullable(),
     }),
   })
   @Get(':id/series')
