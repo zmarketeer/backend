@@ -97,3 +97,7 @@ ghcr.io/zmarketeer/backend:<semver tag>   (only when a v* tag is pushed)
 ## Language
 
 Interface text is Arabic. Codes stay in the wire format (statuses, categories, platforms) and the screens map them to Arabic labels; brand names, person names, platform names, email addresses and the `EGP`/`SAR` currency codes stay Latin, as they would in a real account.
+
+## Deployment
+
+Production compose, every environment variable, bring-up order and the Coolify specifics: [docs/deploy.md](docs/deploy.md).
