@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { hashPassword } from '../common/password.js';
+import { statusForVisit } from '../common/visit-status.js';
 import { DEFAULT_SETTINGS } from '../modules/platform/settings.service.js';
 import { schema, type Db } from './db.js';
 
@@ -75,6 +76,13 @@ const coverageUrlFor = (platform: (typeof PLATFORMS)[number], rnd: () => number)
     default:
       return `https://www.facebook.com/creator/posts/${digits(16)}`;
   }
+};
+
+/** A visit lands inside the seeded VISIT window (16:00-19:00), never at a wire-looking midnight. */
+const visitSlot = (day: Date, hour: number): Date => {
+  const d = new Date(day);
+  d.setUTCHours(hour, 0, 0, 0);
+  return d;
 };
 
 const chunk = <T>(rows: T[], size = 400): T[][] => {
@@ -437,15 +445,19 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
             ? demoStatuses[position]
             : invitationStatuses[position % invitationStatuses.length];
       const booked = ['VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'COMPLETED'].includes(status);
+      // Some visits are behind us and some ahead, so both states exist in the demo.
+      const visitAt = booked ? visitSlot(dayOffset(between(rnd, -5, 6)), between(rnd, 16, 19)) : null;
+      // The status follows the visit date; it is never seeded as an independent claim.
+      const finalStatus = visitAt ? statusForVisit(visitAt, new Date()) : status;
       return {
         campaignId: campaign.id,
         influencerId: influencers[idx].id,
         branchId,
-        status: status as never,
+        status: finalStatus as never,
         offerNet: 8500,
         // Each invitation expires on its own campaign's clock, so a card's countdown matches the dates it shows.
         expiresAt: dayOffset(status === 'EXPIRED' ? -1 : 2 + index),
-        visitAt: booked ? dayOffset(0) : null,
+        visitAt,
         qrToken: booked ? `qr-${campaign.id.slice(0, 8)}-${position}` : null,
         couponCode: booked ? `ZM-${campaign.id.slice(0, 4).toUpperCase()}${position}` : null,
         trackingCode: booked ? `trk-${campaign.id.slice(0, 8)}-${position}` : null,
