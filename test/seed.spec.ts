@@ -35,7 +35,7 @@ describe('demo seed', () => {
     expect(metricCount.count).toBeGreaterThan(50);
 
     const settings = await ctx.db.select().from(schema.platformSettings);
-    expect(settings.map((s) => s.key).sort()).toEqual(['discovery', 'features', 'tiers']);
+    expect(settings.map((s) => s.key).sort()).toEqual(['discovery', 'features', 'matrix', 'taxonomies', 'tiers']);
     expect(settings.find((s) => s.key === 'features')?.value).toMatchObject({ chat: false, supportTicketSystem: false });
 
     // Variety: both countries, both genders, several categories, mixed verification and licensing.

@@ -21,6 +21,7 @@ import { HealthController } from './modules/health/health.controller.js';
 import { BrandInfluencersController, InfluencerMeController } from './modules/influencers/influencers.controller.js';
 import { InfluencersService } from './modules/influencers/influencers.service.js';
 import { AdminController } from './modules/platform/admin.controller.js';
+import { AdminService } from './modules/platform/admin.service.js';
 import { SettingsService } from './modules/platform/settings.service.js';
 import { ReportsController } from './modules/reports/reports.controller.js';
 import { ReportsService } from './modules/reports/reports.service.js';
@@ -69,6 +70,7 @@ export class AppModule {
         BrandsService,
         CountriesService,
         SettingsService,
+        AdminService,
         TeamService,
         InfluencersService,
         CampaignsService,
