@@ -245,11 +245,15 @@ export class CampaignsService {
     if (campaignBranches.length === 0) {
       throw new BadRequestException('Campaign has no branches, so there is nowhere to send the influencer');
     }
-    // The caller may name the branch, but only one the campaign actually targets. Otherwise the
-    // campaign's own first branch is used: arbitrary, but always inside the campaign, which is the
-    // difference between a choice someone can change and a visit recorded against the wrong place.
+    // The caller may name the branch, but only one the campaign actually targets. When the campaign
+    // targets more than one and the caller names none, the invitation is refused: picking one here
+    // would be a guess wearing a default's clothes, and the influencer is the one who has to turn up
+    // somewhere. One branch is unambiguous, so it is taken silently.
     if (input.branchId && !campaignBranches.some((branch) => branch.id === input.branchId)) {
       throw new BadRequestException('The branch is not one of the campaign branches');
+    }
+    if (!input.branchId && campaignBranches.length > 1) {
+      throw new BadRequestException('Campaign has several branches; choose the branch the influencer should visit');
     }
     const invitationBranchId = input.branchId ?? campaignBranches[0].id;
     const expiresAt = new Date(Date.now() + input.expiresInDays * 86_400_000);

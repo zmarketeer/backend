@@ -49,7 +49,7 @@ describe('the branch an invitation points at', () => {
     expect(res.body.invitations[0].branchId).toBe(branchId);
   });
 
-  it('never picks a branch outside the campaign when the campaign targets several', async () => {
+  it('refuses to guess when the campaign targets several branches and none is named', async () => {
     const campaignId = await activeCampaign(seed.branchIds, 'Multi branch invite');
     expect(seed.branchIds.length).toBeGreaterThan(1);
 
@@ -57,8 +57,14 @@ describe('the branch an invitation points at', () => {
       .post(`/v1/brand/campaigns/${campaignId}/invitations`)
       .set(brand())
       .send({ influencerIds: [seed.influencerProfileId] });
-    expect(res.status).toBe(201);
-    expect(seed.branchIds).toContain(res.body.invitations[0].branchId);
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain('several branches');
+
+    const rows = await ctx.db
+      .select({ id: schema.invitations.id })
+      .from(schema.invitations)
+      .where(eq(schema.invitations.campaignId, campaignId));
+    expect(rows).toHaveLength(0);
   });
 
   it('takes the branch the caller names, when it belongs to the campaign', async () => {
