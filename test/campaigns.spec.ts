@@ -161,6 +161,15 @@ describe('invitation, check-in and coverage flow', () => {
     expect(list.status).toBe(200);
     expect(list.body.some((i: any) => i.id === invitationId)).toBe(true);
 
+    // The app's offer card shows the brand line and picks its icon from the brand industry.
+    const [campaignRow] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, campaignId));
+    await ctx.db.update(schema.brands).set({ industry: 'FOOD' }).where(eq(schema.brands.id, campaignRow.brandId));
+    const withBrand = await request(ctx.http()).get('/v1/influencer/invitations').set(influencer());
+    const brandRow = withBrand.body.find((i: any) => i.id === invitationId);
+    expect(typeof brandRow.brandName).toBe('string');
+    expect(brandRow.brandName.length).toBeGreaterThan(0);
+    expect(brandRow.brandIndustry).toBe('FOOD');
+
     // Coverage before check-in is refused.
     const early = await request(ctx.http())
       .post(`/v1/influencer/invitations/${invitationId}/coverages`)

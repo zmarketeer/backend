@@ -35,6 +35,8 @@ export class InfluencerInvitationsController {
         couponCode: schema.invitations.couponCode,
         campaignId: schema.campaigns.id,
         campaignName: schema.campaigns.name,
+        brandName: schema.brands.name,
+        brandIndustry: schema.brands.industry,
         campaignStatus: schema.campaigns.status,
         startsOn: schema.campaigns.startsOn,
         endsOn: schema.campaigns.endsOn,
@@ -42,6 +44,7 @@ export class InfluencerInvitationsController {
       })
       .from(schema.invitations)
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .innerJoin(schema.brands, eq(schema.brands.id, schema.campaigns.brandId))
       .where(eq(schema.invitations.influencerId, me.id))
       .orderBy(desc(schema.invitations.createdAt));
   }
