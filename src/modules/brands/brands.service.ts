@@ -104,6 +104,38 @@ export class BrandsService {
     return this.db.select().from(schema.branchWorkingHours).where(eq(schema.branchWorkingHours.branchId, branchId));
   }
 
+  /** Brands the signed-in user belongs to, for the workspace switcher. */
+  async listMyBrands(userId: string) {
+    const rows = await this.db
+      .select({
+        id: schema.brands.id,
+        name: schema.brands.name,
+        industry: schema.brands.industry,
+        role: schema.brandMembers.role,
+        organizationId: schema.organizations.id,
+        organizationName: schema.organizations.name,
+      })
+      .from(schema.brandMembers)
+      .innerJoin(schema.brands, eq(schema.brands.id, schema.brandMembers.brandId))
+      .innerJoin(schema.organizations, eq(schema.organizations.id, schema.brands.organizationId))
+      .where(eq(schema.brandMembers.userId, userId));
+
+    return Promise.all(
+      rows.map(async (row) => {
+        const branches = await this.db
+          .select({ id: schema.branches.id, currency: schema.branches.currency, isDefault: schema.branches.isDefault })
+          .from(schema.branches)
+          .where(eq(schema.branches.brandId, row.id));
+        return {
+          ...row,
+          branchCount: branches.length,
+          currencies: [...new Set(branches.map((b) => b.currency))].sort(),
+          defaultBranchId: branches.find((b) => b.isDefault)?.id ?? branches[0]?.id ?? null,
+        };
+      }),
+    );
+  }
+
   /** Brand-level totals per currency. Never mixes currencies (no FX in Phase 1). */
   async budgetByCurrency(ctx: BrandContext) {
     const rows = await this.db.select({ currency: schema.campaigns.currency, budget: schema.campaigns.budget }).from(schema.campaigns).where(eq(schema.campaigns.brandId, ctx.brandId));

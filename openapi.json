@@ -389,6 +389,25 @@
         ]
       }
     },
+    "/v1/me/brands": {
+      "get": {
+        "operationId": "MeController_brandsForUser",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me"
+        ]
+      }
+    },
     "/v1/brand/team/members": {
       "get": {
         "operationId": "TeamController_members",

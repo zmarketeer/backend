@@ -41,3 +41,16 @@ export class BrandsController {
     return this.brands.budgetByCurrency(req.brand);
   }
 }
+
+@ApiTags('me')
+@ApiBearerAuth()
+@Controller('v1/me')
+export class MeController {
+  constructor(private readonly brands: BrandsService) {}
+
+  /** Workspace switcher data: every brand the caller can open, with its role and currencies. */
+  @Get('brands')
+  brandsForUser(@Req() req: any) {
+    return this.brands.listMyBrands(req.user.id);
+  }
+}
