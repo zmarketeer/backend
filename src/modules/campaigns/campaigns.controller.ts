@@ -45,6 +45,8 @@ const invitationSchema = z.object({
   trackingCode: z.string().nullable(),
   expiresAt: z.coerce.date().nullable(),
   couponCode: z.string().nullable(),
+  proposedNet: z.number().int().nullable(),
+  proposedAt: z.coerce.date().nullable(),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 });
@@ -118,7 +120,17 @@ export class CampaignsController {
     return this.campaigns.series(req.brand, id, parseWindow(days));
   }
 
-  @ZodApi({ summary: 'Invite influencers to a campaign', body: inviteSchema, response: { schema: invitationSchema, isArray: true } })
+  @ZodApi({
+    summary: 'Invite influencers to a campaign',
+    body: inviteSchema,
+    // The body is the batch result, not the raw rows: a repeat invitation of the same influencer
+    // creates nothing and reports it as skipped, so the caller can tell "sent" from "already invited".
+    response: z.object({
+      created: z.number().int(),
+      skipped: z.number().int(),
+      invitations: z.array(invitationSchema),
+    }),
+  })
   @Post(':id/invitations')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   invite(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(inviteSchema)) body: any) {
