@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
@@ -86,11 +86,20 @@ export class BrandsController {
     return this.brands.industries();
   }
 
-  @ZodApi({ summary: 'Set the brand sector from the configured list', body: z.object({ industry: z.string().min(1) }), response: z.object({ id: z.string().uuid(), industry: z.string().nullable(), industryLabelAr: z.string().nullable() }).passthrough() })
+  @ZodApi({
+    summary: 'Set the brand sector from the configured list, or its public handle',
+    body: z.object({ industry: z.string().min(1).optional(), socialHandle: z.string().max(60).nullable().optional() }),
+    response: z.object({ id: z.string().uuid(), industry: z.string().nullable(), industryLabelAr: z.string().nullable(), socialHandle: z.string().nullable() }).passthrough(),
+  })
   @Patch('profile')
   @BrandRoles('ORG_OWNER')
-  setIndustry(@Req() req: any, @Body(new ZodPipe(z.object({ industry: z.string().min(1) }))) body: { industry: string }) {
-    return this.brands.setIndustry(req.brand, body.industry);
+  updateProfile(
+    @Req() req: any,
+    @Body(new ZodPipe(z.object({ industry: z.string().min(1).optional(), socialHandle: z.string().max(60).nullable().optional() })))
+    body: { industry?: string; socialHandle?: string | null },
+  ) {
+    if (Object.keys(body).length === 0) throw new BadRequestException('Nothing to update');
+    return this.brands.updateProfile(req.brand, body);
   }
 
   @ZodApi({

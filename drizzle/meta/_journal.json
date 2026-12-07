@@ -29,6 +29,13 @@
       "when": 1796672906290,
       "tag": "0003_users_mobile",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796673388115,
+      "tag": "0004_brand_social_handle",
+      "breakpoints": true
     }
   ]
 }
