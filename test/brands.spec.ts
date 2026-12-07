@@ -93,6 +93,29 @@ describe('brand workspace guard and branches', () => {
     expect(bad.status).toBe(400);
   });
 
+  it('reports brand stats as null until there is something to measure', async () => {
+    const owner = await signup('stats@example.com');
+    const http = ctx.app.getHttpServer();
+    const empty = await request(http).get('/v1/brand/stats').set({ Authorization: `Bearer ${owner.body.accessToken}`, 'X-Brand-Id': owner.body.brandId });
+    expect(empty.status).toBe(200);
+    expect(empty.body).toEqual({ participatingInfluencers: null, avgEngagementRate: null });
+
+    const [campaign] = await ctx.db
+      .insert(schema.campaigns)
+      .values({ brandId: owner.body.brandId, name: 'حملة إحصاءات', status: 'ACTIVE', currency: 'EGP', budget: 1000 })
+      .returning();
+    const [influencer] = await ctx.db.insert(schema.influencers).values({ displayName: 'مؤثر اختبار' }).returning();
+    await ctx.db.insert(schema.invitations).values({ campaignId: campaign.id, influencerId: influencer.id, status: 'PENDING' });
+
+    const withData = await request(http).get('/v1/brand/stats').set({ Authorization: `Bearer ${owner.body.accessToken}`, 'X-Brand-Id': owner.body.brandId });
+    expect(withData.status).toBe(200);
+    expect(withData.body.participatingInfluencers).toBe(1);
+    expect(withData.body.avgEngagementRate === null || typeof withData.body.avgEngagementRate === 'number').toBe(true);
+
+    const forbidden = await request(http).get('/v1/brand/stats').set({ Authorization: `Bearer ${owner.body.accessToken}` });
+    expect([400, 403]).toContain(forbidden.status);
+  });
+
   it('blocks branch staff from brand routes', async () => {
     const a = await signup('h@example.com');
     const http = ctx.app.getHttpServer();
