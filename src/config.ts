@@ -1,3 +1,6 @@
+// Loads the repo-root .env before anything reads process.env. One place, resolved from this
+// module's own path, so it works from any working directory inside the repo.
+import './env.js';
 import { z } from 'zod';
 
 const schema = z.object({
@@ -18,13 +21,35 @@ const schema = z.object({
   S3_FORCE_PATH_STYLE: z.string().default('true'),
   // Public object host (R2 custom domain or r2.dev). Empty means every read is a signed URL.
   S3_PUBLIC_BASE_URL: z.string().default(''),
-  CENTRIFUGO_API_URL: z.string().default('http://localhost:8000/api'),
+  // 8001 is the port compose publishes for a host-run API; inside the compose network the
+  // service is reachable at http://centrifugo:8000/api and every compose file sets it explicitly.
+  CENTRIFUGO_API_URL: z.string().default('http://localhost:8001/api'),
   CENTRIFUGO_API_KEY: z.string().default(''),
   CENTRIFUGO_TOKEN_SECRET: z.string().default(''),
 });
 
 export type AppConfig = z.infer<typeof schema>;
 
+/**
+ * Turns zod's issue list into one sentence a person can act on. A variable that is simply
+ * absent is reported as missing by name; anything else keeps zod's own wording so a bad
+ * value (a short secret, a port that is not a number) still says what is wrong with it.
+ */
+export function describeEnvIssues(error: z.ZodError, env: NodeJS.ProcessEnv): string {
+  return error.issues
+    .map((issue) => {
+      const key = issue.path.join('.') || '(root)';
+      if (env[key] === undefined) return `${key} is missing`;
+      return `${key} is invalid (${issue.message})`;
+    })
+    .join(', ');
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
-  return schema.parse(env);
+  const result = schema.safeParse(env);
+  if (result.success) return result.data;
+  const detail = describeEnvIssues(result.error, env);
+  throw new Error(
+    `Invalid environment: ${detail}. Set these in the repo-root .env file, or export them before starting.`,
+  );
 }
