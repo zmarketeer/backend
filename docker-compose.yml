@@ -1,6 +1,7 @@
-# Profiles:
-#   docker compose --profile infra up -d          Postgres, Redis, Centrifugo, MinIO
-#   docker compose --profile infra --profile api up -d --build   plus API and worker
+# Local development compose. Images are also pullable from GHCR with ${IMAGE_TAG}.
+#   docker compose --profile infra up -d
+#   docker compose --profile infra --profile api up -d --build
+#   docker compose --profile infra --profile api --profile frontend up -d
 services:
   postgres:
     image: postgres:16-alpine
@@ -11,6 +12,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-zmarketeer}
     ports: ['5432:5432']
     volumes: [pgdata:/var/lib/postgresql/data]
+    restart: unless-stopped
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER:-zmarketeer}']
       interval: 5s
@@ -23,6 +25,7 @@ services:
     command: ['redis-server', '--appendonly', 'yes']
     ports: ['6379:6379']
     volumes: [redisdata:/data]
+    restart: unless-stopped
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']
       interval: 5s
@@ -38,6 +41,7 @@ services:
       CENTRIFUGO_API_KEY: ${CENTRIFUGO_API_KEY:-change-me}
     ports: ['8000:8000']
     volumes: ['./infra/centrifugo/config.json:/centrifugo/config.json:ro']
+    restart: unless-stopped
 
   minio:
     image: minio/minio:latest
@@ -48,8 +52,10 @@ services:
       MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-minioadmin}
     ports: ['9000:9000', '9001:9001']
     volumes: [miniodata:/data]
+    restart: unless-stopped
 
   migrate:
+    image: ghcr.io/zmarketeer/backend:${IMAGE_TAG:-latest}
     build: .
     profiles: [api]
     command: ['node', 'dist/db/migrate.js']
@@ -58,8 +64,10 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-zmarketeer}:${POSTGRES_PASSWORD:-zmarketeer}@postgres:5432/${POSTGRES_DB:-zmarketeer}
     depends_on:
       postgres: { condition: service_healthy }
+    restart: 'no'
 
   api:
+    image: ghcr.io/zmarketeer/backend:${IMAGE_TAG:-latest}
     build: .
     profiles: [api]
     command: ['node', 'dist/main.api.js']
@@ -70,19 +78,30 @@ services:
       CENTRIFUGO_API_URL: http://centrifugo:8000/api
       S3_ENDPOINT: http://minio:9000
     ports: ['${PORT:-3000}:3000']
+    restart: unless-stopped
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
 
   worker:
+    image: ghcr.io/zmarketeer/backend:${IMAGE_TAG:-latest}
     build: .
     profiles: [api]
     command: ['node', 'dist/main.worker.js']
     env_file: [.env]
     environment: *appenv
+    restart: unless-stopped
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
+
+  client-portal:
+    image: ghcr.io/zmarketeer/client-portal:${IMAGE_TAG:-latest}
+    profiles: [frontend]
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000}
+    ports: ['${PORTAL_PORT:-3001}:3000']
+    restart: unless-stopped
 
 volumes:
   pgdata:

@@ -127,7 +127,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       .insert(schema.brands)
       .values({ organizationId: org.id, name: advertiser.brand, industry: advertiser.industry })
       .returning();
-    const [member] = await db.insert(schema.brandMembers).values({ userId: owner.id, brandId: brand.id, role: 'ORG_OWNER' }).returning();
+    await db.insert(schema.brandMembers).values({ userId: owner.id, brandId: brand.id, role: 'ORG_OWNER' });
 
     const branchIds: string[] = [];
     for (const branch of advertiser.branches) {
@@ -172,7 +172,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
   }
 
   // Influencers: varied country, gender, category mix, platform mix, performance and licensing.
-  const influencerValues = Array.from({ length: influencerCount }, (_, i) => {
+  const influencerValues = Array.from({ length: influencerCount }, () => {
     const country = rnd() < 0.62 ? 'EG' : 'SA';
     const city = pick(rnd, CITIES[country]);
     const credibility = between(rnd, 42, 98);
