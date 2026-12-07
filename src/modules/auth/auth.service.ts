@@ -40,6 +40,20 @@ export const currentUserSchema = z.object({
   fullName: z.string(),
   mobile: z.string().nullable(),
 });
+export const updateMeSchema = z
+  .object({
+    fullName: z.string().trim().min(1).max(120).optional(),
+    // Spaces are stripped before the check, so "+20 100 000 0000" is accepted and stored without
+    // them; the leading + is kept so the country code survives.
+    mobile: z
+      .preprocess(
+        (value) => (typeof value === 'string' ? value.replace(/\s+/g, '') : value),
+        z.string().regex(/^\+?[0-9]{8,15}$/, 'mobile must be digits, optionally with a leading +').nullable(),
+      )
+      .optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, { message: 'Nothing to update' });
+
 export type SignupInput = z.infer<typeof signupSchema>;
 
 
@@ -63,6 +77,21 @@ export class AuthService {
       .select({ id: schema.users.id, role: schema.users.role, email: schema.users.email, fullName: schema.users.fullName, mobile: schema.users.mobile })
       .from(schema.users)
       .where(eq(schema.users.id, userId));
+    if (!row) throw new NotFoundException('User not found');
+    return row;
+  }
+
+  /** A person may change their own name and mobile. The email is the login and stays put. */
+  async updateOwnProfile(userId: string, input: { fullName?: string; mobile?: string | null }) {
+    const [row] = await this.db
+      .update(schema.users)
+      .set({
+        ...(input.fullName !== undefined ? { fullName: input.fullName.trim() } : {}),
+        ...(input.mobile !== undefined ? { mobile: input.mobile?.replace(/\s+/g, '') || null } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(schema.users.id, userId))
+      .returning({ id: schema.users.id, role: schema.users.role, email: schema.users.email, fullName: schema.users.fullName, mobile: schema.users.mobile });
     if (!row) throw new NotFoundException('User not found');
     return row;
   }
