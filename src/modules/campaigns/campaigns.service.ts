@@ -33,6 +33,7 @@ export const updateCampaignSchema = z.object({
 
 export const inviteSchema = z.object({
   influencerIds: z.array(z.string().uuid()).min(1).max(100),
+  branchId: z.string().uuid().optional(),
   offerNet: z.number().int().min(0).optional(),
   expiresInDays: z.number().int().min(1).max(60).default(7),
 });
@@ -232,10 +233,25 @@ export class CampaignsService {
       throw new BadRequestException('Some influencers are unknown or hidden');
     }
 
-    const [defaultBranch] = await this.db
-      .select({ id: schema.branches.id })
-      .from(schema.branches)
-      .where(eq(schema.branches.brandId, ctx.brandId));
+    // The invitation's branch comes from the campaign's own branches. Taking the brand's first
+    // branch instead put a visit against a branch the campaign never targeted whenever a brand had
+    // more than one: that is wrong data, not missing data, and it is invisible until someone reads
+    // the branch report.
+    const campaignBranches = await this.db
+      .select({ id: schema.campaignBranches.branchId })
+      .from(schema.campaignBranches)
+      .where(eq(schema.campaignBranches.campaignId, campaignId))
+      .orderBy(asc(schema.campaignBranches.branchId));
+    if (campaignBranches.length === 0) {
+      throw new BadRequestException('Campaign has no branches, so there is nowhere to send the influencer');
+    }
+    // The caller may name the branch, but only one the campaign actually targets. Otherwise the
+    // campaign's own first branch is used: arbitrary, but always inside the campaign, which is the
+    // difference between a choice someone can change and a visit recorded against the wrong place.
+    if (input.branchId && !campaignBranches.some((branch) => branch.id === input.branchId)) {
+      throw new BadRequestException('The branch is not one of the campaign branches');
+    }
+    const invitationBranchId = input.branchId ?? campaignBranches[0].id;
     const expiresAt = new Date(Date.now() + input.expiresInDays * 86_400_000);
 
     const inserted = await this.db
@@ -244,7 +260,7 @@ export class CampaignsService {
         input.influencerIds.map((influencerId) => ({
           campaignId,
           influencerId,
-          branchId: defaultBranch?.id,
+          branchId: invitationBranchId,
           offerNet: input.offerNet,
           expiresAt,
         })),
