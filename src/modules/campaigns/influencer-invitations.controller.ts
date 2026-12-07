@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
+import QRCode from 'qrcode';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -47,6 +48,82 @@ export class InfluencerInvitationsController {
       .innerJoin(schema.brands, eq(schema.brands.id, schema.campaigns.brandId))
       .where(eq(schema.invitations.influencerId, me.id))
       .orderBy(desc(schema.invitations.createdAt));
+  }
+
+  /**
+   * One invitation with everything the app's offer/visit screen shows: the brand, the branch with
+   * its opening and visit hours, and a scannable QR for the visit code.
+   */
+  @Get(':id')
+  async detail(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    const me = await this.influencers.requireByUserId(req.user.id);
+    const [row] = await this.db
+      .select({
+        id: schema.invitations.id,
+        status: schema.invitations.status,
+        offerNet: schema.invitations.offerNet,
+        currency: schema.campaigns.currency,
+        visitAt: schema.invitations.visitAt,
+        expiresAt: schema.invitations.expiresAt,
+        qrToken: schema.invitations.qrToken,
+        couponCode: schema.invitations.couponCode,
+        trackingCode: schema.invitations.trackingCode,
+        campaignId: schema.campaigns.id,
+        campaignName: schema.campaigns.name,
+        campaignBrief: schema.campaigns.brief,
+        campaignStatus: schema.campaigns.status,
+        startsOn: schema.campaigns.startsOn,
+        endsOn: schema.campaigns.endsOn,
+        brandName: schema.brands.name,
+        brandIndustry: schema.brands.industry,
+        branchId: schema.branches.id,
+        branchName: schema.branches.name,
+        branchAddress: schema.branches.address,
+        branchCity: schema.branches.city,
+        branchLatitude: schema.branches.latitude,
+        branchLongitude: schema.branches.longitude,
+      })
+      .from(schema.invitations)
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .innerJoin(schema.brands, eq(schema.brands.id, schema.campaigns.brandId))
+      .leftJoin(schema.branches, eq(schema.branches.id, schema.invitations.branchId))
+      .where(and(eq(schema.invitations.id, id), eq(schema.invitations.influencerId, me.id)));
+    if (!row) throw new NotFoundException('Invitation not found');
+
+    const hours = row.branchId
+      ? await this.db
+          .select({
+            kind: schema.branchWorkingHours.kind,
+            dayOfWeek: schema.branchWorkingHours.dayOfWeek,
+            isClosed: schema.branchWorkingHours.isClosed,
+            opensAt: schema.branchWorkingHours.opensAt,
+            closesAt: schema.branchWorkingHours.closesAt,
+          })
+          .from(schema.branchWorkingHours)
+          .where(eq(schema.branchWorkingHours.branchId, row.branchId))
+          .orderBy(schema.branchWorkingHours.dayOfWeek)
+      : [];
+
+    const { qrToken, ...rest } = row;
+    return {
+      ...rest,
+      branch: row.branchId
+        ? {
+            id: row.branchId,
+            name: row.branchName,
+            address: row.branchAddress,
+            city: row.branchCity,
+            latitude: row.branchLatitude,
+            longitude: row.branchLongitude,
+          }
+        : null,
+      hours: {
+        opening: hours.filter((h) => h.kind === 'OPENING'),
+        visit: hours.filter((h) => h.kind === 'VISIT'),
+      },
+      // The visit code is scanned at the branch; the string stays available as a fallback.
+      qrPng: qrToken ? await QRCode.toDataURL(qrToken, { margin: 1, width: 512, errorCorrectionLevel: 'M' }) : null,
+    };
   }
 
   @Post(':id/accept')
