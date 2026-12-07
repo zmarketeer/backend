@@ -1,7 +1,49 @@
 import { Controller, Get, Param, ParseUUIDPipe, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
+import { z } from 'zod';
+import { ZodApi } from '../../common/openapi.js';
 import { ReportsService } from './reports.service.js';
+
+const reportSchema = z.object({
+  campaign: z.object({
+    id: z.string().uuid(),
+    name: z.string(),
+    status: z.string(),
+    currency: z.string().length(3),
+    budget: z.number(),
+  }),
+  kpis: z.object({
+    reach: z.number(),
+    clicks: z.number(),
+    couponRedemptions: z.number(),
+    visits: z.number(),
+    ctr: z.number(),
+    redemptionRate: z.number(),
+  }),
+  funnel: z.array(z.object({ status: z.string(), count: z.number().int() })),
+  daily: z.array(
+    z.object({
+      day: z.string(),
+      reach: z.number().int(),
+      clicks: z.number().int(),
+      couponRedemptions: z.number().int(),
+      visits: z.number().int(),
+    }),
+  ),
+  topInfluencers: z.array(
+    z.object({
+      influencerId: z.string().uuid(),
+      displayName: z.string(),
+      approvedCoverages: z.number().int(),
+      platforms: z.array(z.string()),
+    }),
+  ),
+  brandSnapshots: z.object({
+    before: z.object({ kind: z.string(), followers: z.number().int(), engagementRate: z.number() }).nullable(),
+    after: z.object({ kind: z.string(), followers: z.number().int(), engagementRate: z.number() }).nullable(),
+  }),
+});
 
 @ApiTags('brand')
 @ApiBearerAuth()
@@ -11,6 +53,7 @@ import { ReportsService } from './reports.service.js';
 export class ReportsController {
   constructor(private readonly reports: ReportsService) {}
 
+  @ZodApi({ summary: 'KPIs, daily series, funnel and leaderboard for one campaign', response: reportSchema })
   @Get(':id/report')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   campaign(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {

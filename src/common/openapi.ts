@@ -1,0 +1,170 @@
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { RequestMethod } from '@nestjs/common';
+import { ModulesContainer } from '@nestjs/core';
+import { MetadataScanner } from '@nestjs/core/metadata-scanner';
+import type { INestApplication } from '@nestjs/common';
+import type { OpenAPIObject, OperationObject, ParameterObject, ReferenceObject, SchemaObject } from '@nestjs/swagger';
+
+type ComponentMap = Record<string, SchemaObject | ReferenceObject>;
+import { z } from 'zod';
+
+/**
+ * The DTOs in this project are zod, and they reach the handler through a parameter pipe, which
+ * @nestjs/swagger cannot see. `@ZodApi` puts the same schemas in front of the document generator,
+ * so a request body, a query string and a response are described by the object that already
+ * validates them: there is no second hand-written copy to drift.
+ *
+ * A response schema is a whitelist of what goes over the wire. It is declared here, beside the
+ * handler, and never generated from a table: a storage schema would publish every column,
+ * including the ones that must not leave the process.
+ */
+export type ZodApiMeta = {
+  summary?: string;
+  body?: z.ZodType;
+  query?: z.ZodType;
+  /** The 2xx body. An array response is `{ schema, isArray: true }`. */
+  response?: z.ZodType | { schema: z.ZodType; isArray: true };
+  /** Overrides the status derived from the HTTP method. */
+  status?: number;
+};
+
+const META_KEY = 'zmarketeer:zod-api';
+
+export function ZodApi(meta: ZodApiMeta): MethodDecorator {
+  return (target, propertyKey) => {
+    const previous: ZodApiMeta = Reflect.getMetadata(META_KEY, target, propertyKey) ?? {};
+    Reflect.defineMetadata(META_KEY, { ...previous, ...meta }, target, propertyKey);
+  };
+}
+
+const VERBS: Record<number, string> = {
+  [RequestMethod.GET]: 'get',
+  [RequestMethod.POST]: 'post',
+  [RequestMethod.PUT]: 'put',
+  [RequestMethod.PATCH]: 'patch',
+  [RequestMethod.DELETE]: 'delete',
+};
+
+/** Nest's ':id' is OpenAPI's '{id}', and a bare route decorator carries a trailing slash. */
+function normalize(path: string): string {
+  return path.replace(/:([A-Za-z0-9_]+)/g, '{$1}').replace(/^\/+|\/+$/g, '');
+}
+
+function rewriteRefs(node: unknown): unknown {
+  return JSON.parse(JSON.stringify(node).replaceAll('#/$defs/', '#/components/schemas/'));
+}
+
+/** Converts a zod schema to an OpenAPI schema, hoisting its $defs into components.schemas. */
+export function toOpenApiSchema(
+  schema: z.ZodType,
+  name: string,
+  components: ComponentMap,
+): SchemaObject {
+  const json = z.toJSONSchema(schema, { io: 'output', unrepresentable: 'any' }) as Record<string, unknown>;
+  const defs = (json.$defs ?? {}) as Record<string, SchemaObject>;
+  delete json.$defs;
+  delete json.$schema;
+  for (const [key, value] of Object.entries(defs)) {
+    if (!components[key]) components[key] = rewriteRefs(value) as SchemaObject;
+  }
+  const converted = rewriteRefs(json) as SchemaObject;
+  if (!components[name]) components[name] = converted;
+  return { $ref: `#/components/schemas/${name}` } as unknown as SchemaObject;
+}
+
+function parametersFromQuery(
+  query: z.ZodType,
+  name: string,
+  components: ComponentMap,
+): ParameterObject[] {
+  const ref = toOpenApiSchema(query, name, components) as unknown as { $ref: string };
+  const object = components[name] as SchemaObject & { properties?: Record<string, SchemaObject>; required?: string[] };
+  void ref;
+  return Object.entries(object.properties ?? {}).map(([key, property]) => ({
+    name: key,
+    in: 'query',
+    required: (object.required ?? []).includes(key),
+    schema: property,
+  })) as ParameterObject[];
+}
+
+function pathParameters(path: string): ParameterObject[] {
+  const names = [...path.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]);
+  return names.map((name) => ({
+    name,
+    in: 'path',
+    required: true,
+    schema: name === 'id' ? { type: 'string', format: 'uuid' } : { type: 'string' },
+  })) as ParameterObject[];
+}
+
+/**
+ * Walks every controller the app registered and writes the declared zod schemas into the document
+ * that @nestjs/swagger produced. Controllers are found through the module container, so a handler
+ * cannot be skipped by forgetting to register it anywhere.
+ */
+export function applyZodApi(app: INestApplication, doc: OpenAPIObject): OpenAPIObject {
+  const components = (doc.components ??= {}).schemas ?? ((doc.components as { schemas: ComponentMap }).schemas = {});
+  const modules = app.get(ModulesContainer);
+  const scanner = new MetadataScanner();
+
+  for (const module of modules.values()) {
+    for (const wrapper of module.controllers.values()) {
+      const { instance, metatype } = wrapper;
+      if (!instance || !metatype) continue;
+      const controllerPath = normalize(String(Reflect.getMetadata(PATH_METADATA, metatype) ?? ''));
+      const prototype = Object.getPrototypeOf(instance) as object;
+
+      for (const methodName of scanner.getAllMethodNames(prototype)) {
+        const handler = (prototype as Record<string, (...args: unknown[]) => unknown>)[methodName];
+        const meta: ZodApiMeta | undefined = Reflect.getMetadata(META_KEY, prototype, methodName);
+        if (!meta) continue;
+
+        const verb = VERBS[Reflect.getMetadata(METHOD_METADATA, handler)];
+        const methodPath = String(Reflect.getMetadata(PATH_METADATA, handler) ?? '');
+        const fullPath = `/${[controllerPath, normalize(methodPath)].filter(Boolean).join('/')}`;
+        const pathItem = doc.paths?.[fullPath] as Record<string, OperationObject> | undefined;
+        const operation = pathItem?.[verb];
+        if (!operation) continue;
+
+        const base = `${metatype.name}_${methodName}`;
+        if (meta.summary) operation.summary = meta.summary;
+        // Path parameters are ours; query parameters come from the zod schema when one is declared.
+        // Anything @nestjs/swagger found on its own (@Query('status'), @Headers()) is kept, so a
+        // parameter that has no zod schema yet is described rather than silently dropped.
+        const declared = new Map<string, ParameterObject>();
+        for (const parameter of pathParameters(fullPath)) declared.set(`path:${parameter.name}`, parameter);
+        for (const parameter of meta.query ? parametersFromQuery(meta.query, `${base}_Query`, components) : []) {
+          declared.set(`query:${parameter.name}`, parameter);
+        }
+        for (const parameter of (operation.parameters ?? []) as ParameterObject[]) {
+          const key = `${parameter.in}:${parameter.name}`;
+          if (!declared.has(key)) declared.set(key, parameter);
+        }
+        operation.parameters = [...declared.values()];
+
+        if (meta.body) {
+          operation.requestBody = {
+            required: true,
+            content: { 'application/json': { schema: toOpenApiSchema(meta.body, `${base}_Body`, components) } },
+          };
+        }
+
+        if (meta.response) {
+          const isArray = typeof meta.response === 'object' && 'isArray' in meta.response;
+          const schema = isArray ? (meta.response as { schema: z.ZodType }).schema : (meta.response as z.ZodType);
+          const ref = toOpenApiSchema(schema, `${base}_Response`, components);
+          const status = String(meta.status ?? (verb === 'post' ? 201 : 200));
+          operation.responses = {
+            ...operation.responses,
+            [status]: {
+              description: 'Success',
+              content: { 'application/json': { schema: isArray ? { type: 'array', items: ref } : ref } },
+            },
+          };
+        }
+      }
+    }
+  }
+  return doc;
+}

@@ -1,9 +1,40 @@
 import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
+import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { Public } from '../auth/jwt-auth.guard.js';
 import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
 import { acceptSchema, inviteSchema, TeamService } from './team.service.js';
+import { signupResponseSchema } from '../auth/auth.service.js';
+import { z } from 'zod';
+
+const roleSchema = z.enum(['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'INFLUENCER', 'PLATFORM_ADMIN']);
+
+const memberSchema = z.object({
+  memberId: z.string().uuid(),
+  userId: z.string().uuid(),
+  email: z.string().email(),
+  fullName: z.string(),
+  role: roleSchema,
+  isActive: z.boolean(),
+});
+
+const teamInviteSchema = z.object({
+  id: z.string().uuid(),
+  email: z.string().email(),
+  role: roleSchema,
+  branchIds: z.array(z.string().uuid()),
+  expiresAt: z.coerce.date(),
+  acceptedAt: z.coerce.date().nullable(),
+});
+
+const createdInviteSchema = z.object({
+  id: z.string().uuid(),
+  email: z.string().email(),
+  role: roleSchema,
+  expiresAt: z.coerce.date(),
+  token: z.string(),
+});
 
 @ApiTags('brand')
 @ApiBearerAuth()
@@ -13,18 +44,21 @@ import { acceptSchema, inviteSchema, TeamService } from './team.service.js';
 export class TeamController {
   constructor(private readonly team: TeamService) {}
 
+  @ZodApi({ summary: 'Everyone on the brand team', response: { schema: memberSchema, isArray: true } })
   @Get('members')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   members(@Req() req: any) {
     return this.team.listMembers(req.brand);
   }
 
+  @ZodApi({ summary: 'Pending team invites', response: { schema: teamInviteSchema, isArray: true } })
   @Get('invites')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   invites(@Req() req: any) {
     return this.team.listInvites(req.brand);
   }
 
+  @ZodApi({ summary: 'Invite someone to the brand team', body: inviteSchema, response: createdInviteSchema })
   @Post('invites')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   invite(@Req() req: any, @Body(new ZodPipe(inviteSchema)) body: any) {
@@ -37,6 +71,7 @@ export class TeamController {
 export class InviteAcceptController {
   constructor(private readonly team: TeamService) {}
 
+  @ZodApi({ summary: 'Accept a team invite and sign in', body: acceptSchema, response: signupResponseSchema, status: 200 })
   @Public() @Post(':token/accept')
   accept(@Req() req: any, @Body(new ZodPipe(acceptSchema)) body: any) {
     return this.team.accept(req.params.token, body);

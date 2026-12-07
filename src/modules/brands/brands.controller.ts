@@ -1,8 +1,48 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
+import { z } from 'zod';
+import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { BrandRoles, BrandWorkspaceGuard } from './brand-workspace.guard.js';
 import { BrandsService, createBranchSchema, updateBranchSchema, workingHoursSchema } from './brands.service.js';
+
+const branchSchema = z.object({
+  id: z.string().uuid(),
+  brandId: z.string().uuid(),
+  name: z.string(),
+  countryCode: z.string().length(2),
+  city: z.string(),
+  address: z.string(),
+  latitude: z.union([z.string(), z.number()]).nullable(),
+  longitude: z.union([z.string(), z.number()]).nullable(),
+  currency: z.string().length(3),
+  isDefault: z.boolean(),
+  isActive: z.boolean(),
+  createdAt: z.coerce.date(),
+  updatedAt: z.coerce.date(),
+});
+
+const workingHourSchema = z.object({
+  id: z.string().uuid(),
+  branchId: z.string().uuid(),
+  kind: z.enum(['OPENING', 'VISIT']),
+  dayOfWeek: z.number().int().min(0).max(6),
+  isClosed: z.boolean(),
+  opensAt: z.string().nullable(),
+  closesAt: z.string().nullable(),
+});
+
+const myBrandSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  industry: z.string(),
+  organizationId: z.string().uuid(),
+  organizationName: z.string(),
+  role: z.enum(['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'INFLUENCER', 'PLATFORM_ADMIN']),
+  currencies: z.array(z.string().length(3)),
+  branchCount: z.number().int(),
+  defaultBranchId: z.string().uuid().nullable(),
+});
 
 @ApiTags('brand')
 @ApiBearerAuth()
@@ -12,35 +52,47 @@ import { BrandsService, createBranchSchema, updateBranchSchema, workingHoursSche
 export class BrandsController {
   constructor(private readonly brands: BrandsService) {}
 
+  @ZodApi({ summary: 'Branches of this brand', response: { schema: branchSchema, isArray: true } })
   @Get('branches')
   list(@Req() req: any) {
     return this.brands.listBranches(req.brand);
   }
 
+  @ZodApi({ summary: 'Create a branch; the currency comes from its country', body: createBranchSchema, response: branchSchema })
   @Post('branches')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   create(@Req() req: any, @Body(new ZodPipe(createBranchSchema)) body: any) {
     return this.brands.createBranch(req.brand, body);
   }
 
+  @ZodApi({ summary: 'Update a branch', body: updateBranchSchema, response: branchSchema })
   @Patch('branches/:id')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   update(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(updateBranchSchema)) body: any) {
     return this.brands.updateBranch(req.brand, id, body);
   }
 
+  @ZodApi({ summary: 'Replace the opening and visit hours of a branch', body: workingHoursSchema, response: { schema: workingHourSchema, isArray: true } })
   @Put('branches/:id/working-hours')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   hours(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(workingHoursSchema)) body: any) {
     return this.brands.setWorkingHours(req.brand, id, body);
   }
 
+  @ZodApi({
+    summary: 'Brand-level participation figures',
+    response: z.object({ participatingInfluencers: z.number().int(), avgEngagementRate: z.number() }),
+  })
   @Get('stats')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   stats(@Req() req: any) {
     return this.brands.stats(req.brand);
   }
 
+  @ZodApi({
+    summary: 'Committed budget per currency, never summed across currencies',
+    response: { schema: z.object({ currency: z.string().length(3), totalBudget: z.number() }), isArray: true },
+  })
   @Get('budget-by-currency')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   budget(@Req() req: any) {
@@ -55,6 +107,7 @@ export class MeController {
   constructor(private readonly brands: BrandsService) {}
 
   /** Workspace switcher data: every brand the caller can open, with its role and currencies. */
+  @ZodApi({ summary: 'Every brand the caller can open', response: { schema: myBrandSchema, isArray: true } })
   @Get('brands')
   brandsForUser(@Req() req: any) {
     return this.brands.listMyBrands(req.user.id);

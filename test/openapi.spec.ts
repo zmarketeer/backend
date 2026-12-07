@@ -1,0 +1,135 @@
+import { describe, expect, it, beforeAll, afterAll } from 'vitest';
+import request from 'supertest';
+import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { buildDocument } from '../src/bootstrap.js';
+import { tokenPairSchema, signupResponseSchema } from '../src/modules/auth/auth.service.js';
+import { taxonomyResponse } from '../src/modules/platform/taxonomy.controller.js';
+
+type Op = Record<string, any>;
+
+const BODYLESS_POSTS = new Set(['post /v1/influencer/invitations/{id}/accept', 'post /v1/influencer/invitations/{id}/decline']);
+const VERBS = ['get', 'post', 'put', 'patch', 'delete'];
+
+function operations(doc: any): Array<{ key: string; path: string; verb: string; op: Op }> {
+  const out: Array<{ key: string; path: string; verb: string; op: Op }> = [];
+  for (const [path, item] of Object.entries(doc.paths ?? {}) as Array<[string, Record<string, Op>]>) {
+    for (const verb of VERBS) {
+      if (item[verb]) out.push({ key: `${verb} ${path}`, path, verb, op: item[verb] });
+    }
+  }
+  return out;
+}
+
+function successSchema(op: Op): any {
+  for (const [status, response] of Object.entries(op.responses ?? {}) as Array<[string, any]>) {
+    if (status.startsWith('2') && response?.content?.['application/json']?.schema) {
+      return response.content['application/json'].schema;
+    }
+  }
+  return null;
+}
+
+describe('openapi document', () => {
+  let ctx: TestCtx;
+  let doc: any;
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    await seededContext(ctx);
+    doc = buildDocument(ctx.app);
+  }, 60000);
+
+  afterAll(async () => {
+    await ctx?.close();
+  });
+
+  it('describes a response schema for every operation', () => {
+    const missing = operations(doc).filter((o) => !successSchema(o.op));
+    expect(missing.map((o) => o.key)).toEqual([]);
+  });
+
+  it('describes a request body for every operation that takes one', () => {
+    const missing = operations(doc)
+      .filter((o) => ['post', 'put', 'patch'].includes(o.verb))
+      .filter((o) => !BODYLESS_POSTS.has(o.key))
+      .filter((o) => !o.op.requestBody?.content?.['application/json']?.schema);
+    expect(missing.map((o) => o.key)).toEqual([]);
+  });
+
+  it('declares every path parameter the route carries', () => {
+    const problems: string[] = [];
+    for (const { key, path, op } of operations(doc)) {
+      const inPath = [...path.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]);
+      const declared = (op.parameters ?? []).filter((p: any) => p.in === 'path').map((p: any) => p.name);
+      for (const name of inPath) {
+        if (!declared.includes(name)) problems.push(`${key} is missing path parameter ${name}`);
+      }
+      for (const name of declared) {
+        if (!inPath.includes(name)) problems.push(`${key} declares a path parameter the route does not carry: ${name}`);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it('declares the query string of every operation that reads one', () => {
+    // These handlers read @Query; a query parameter that is not declared is a parameter the
+    // generated client cannot send, which is how the download endpoint lost its `key`.
+    const expected: Record<string, string[]> = {
+      'get /v1/brand/uploads/download': ['key'],
+      'get /v1/admin/influencers': ['page', 'pageSize', 'q', 'licenseStatus', 'isVerified'],
+      'get /v1/brand/campaigns': ['status'],
+      'get /v1/brand/coverages': ['status'],
+      'get /v1/admin/campaigns': ['status'],
+      'get /v1/admin/coverages': ['status', 'platform'],
+    };
+    const found: Record<string, string[]> = {};
+    for (const { key, op } of operations(doc)) {
+      const query = (op.parameters ?? []).filter((p: any) => p.in === 'query').map((p: any) => p.name);
+      if (query.length) found[key] = query.sort();
+    }
+    expect(found).toEqual(Object.fromEntries(Object.entries(expected).map(([k, v]) => [k, [...v].sort()])));
+  });
+
+  it('shows the login body as two required fields and never the password hash', () => {
+    const login = doc.paths['/v1/auth/login'].post;
+    const bodyRef = login.requestBody.content['application/json'].schema.$ref.split('/').pop();
+    const body = doc.components.schemas[bodyRef];
+    expect(Object.keys(body.properties).sort()).toEqual(['email', 'password']);
+    expect(body.required.sort()).toEqual(['email', 'password']);
+    expect(body.properties.email.format).toBe('email');
+
+    const responseRef = login.responses['200'].content['application/json'].schema.$ref.split('/').pop();
+    const response = doc.components.schemas[responseRef];
+    expect(Object.keys(response.properties).sort()).toEqual(['accessToken', 'expiresIn', 'refreshToken']);
+    expect(JSON.stringify(response)).not.toContain('passwordHash');
+  });
+
+  it('returns the login body the schema describes', async () => {
+    const res = await request(ctx.http()).post('/v1/auth/login').send({ email: 'owner1@zmarketeer.com', password: 'Demo12345!' });
+    expect(res.status).toBe(200);
+    expect(() => tokenPairSchema.parse(res.body)).not.toThrow();
+  });
+
+  it('returns the signup body the schema describes', async () => {
+    const res = await request(ctx.http())
+      .post('/v1/auth/signup')
+      .send({
+        email: `contract-${Date.now()}@example.com`,
+        password: 'Demo12345!',
+        fullName: 'Contract Check',
+        organizationName: 'Contract Org',
+        brandName: 'Contract Brand',
+        countryCode: 'EG',
+      });
+    expect(res.status).toBe(201);
+    expect(() => signupResponseSchema.parse(res.body)).not.toThrow();
+  });
+
+  it('returns the public taxonomy the schema describes', async () => {
+    const res = await request(ctx.http()).get('/v1/public/taxonomy');
+    expect(res.status).toBe(200);
+    expect(() => taxonomyResponse.parse(res.body)).not.toThrow();
+    // The codes are wire values; the labels are what a person reads, and both are present.
+    expect(res.body.categories[0]).toEqual({ code: expect.any(String), labelAr: expect.any(String) });
+  });
+});

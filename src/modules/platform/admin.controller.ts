@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
+import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { CountriesService } from '../countries/countries.service.js';
@@ -21,6 +22,107 @@ const countryPatch = z.object({
   nameAr: z.string().min(1).optional(),
   nameEn: z.string().min(1).optional(),
   currency: z.string().length(3).optional(),
+});
+
+
+/** Admin list rows. Each is a join of the tables the console reads, declared as the wire shape. */
+const organizationRow = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  createdAt: z.coerce.date(),
+  brandCount: z.number().int(),
+  branchCount: z.number().int(),
+});
+
+const brandRow = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  industry: z.string(),
+  organizationId: z.string().uuid(),
+  organizationName: z.string(),
+  branchCount: z.number().int(),
+  campaignCount: z.number().int(),
+  currencies: z.array(z.string().length(3)),
+});
+
+const branchRow = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  city: z.string(),
+  countryCode: z.string().length(2),
+  currency: z.string().length(3),
+  isDefault: z.boolean(),
+  isActive: z.boolean(),
+  brandName: z.string(),
+  organizationName: z.string(),
+});
+
+const adminCampaignRow = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  status: z.string(),
+  budget: z.number(),
+  currency: z.string().length(3),
+  startsOn: z.string(),
+  endsOn: z.string(),
+  brandName: z.string(),
+  organizationName: z.string(),
+  invitationCount: z.number().int(),
+  pendingCoverages: z.number().int(),
+});
+
+const adminCoverageRow = z.object({
+  id: z.string().uuid(),
+  platform: z.string(),
+  format: z.string(),
+  url: z.string().nullable(),
+  status: z.string(),
+  feedback: z.string().nullable(),
+  createdAt: z.coerce.date(),
+  reviewedAt: z.coerce.date().nullable(),
+  influencerName: z.string(),
+  campaignName: z.string(),
+  brandName: z.string(),
+  branchName: z.string().nullable(),
+});
+
+const adminInfluencerRow = z.object({
+  id: z.string().uuid(),
+  displayName: z.string(),
+  countryCode: z.string().length(2),
+  city: z.string().nullable(),
+  categories: z.array(z.string()),
+  contentProfile: z.array(z.string()),
+  credibilityScore: z.number().int(),
+  tier: z.string().nullable(),
+  licenseStatus: z.string(),
+  licenseNumber: z.string().nullable(),
+  isVerified: z.boolean(),
+  isVisible: z.boolean(),
+  ratePerCampaignNet: z.number().int().nullable(),
+  rateCurrency: z.string().length(3),
+  followers: z.number().int(),
+  createdAt: z.coerce.date(),
+  accounts: z.array(z.object({ platform: z.string(), handle: z.string() })),
+});
+
+const paged = (item: z.ZodType) =>
+  z.object({ items: z.array(item), page: z.number().int(), pageSize: z.number().int(), total: z.number().int() });
+
+const countryRow = z.object({
+  code: z.string().length(2),
+  nameAr: z.string(),
+  nameEn: z.string(),
+  currency: z.string().length(3),
+  campaignsEnabled: z.boolean(),
+});
+
+const settingsSchema = z.object({
+  matrix: z.unknown(),
+  taxonomies: z.unknown(),
+  tiers: z.unknown(),
+  features: z.unknown(),
+  discovery: z.unknown(),
 });
 
 const listQuery = pageQuerySchema.extend({
@@ -42,46 +144,77 @@ export class AdminController {
     @Inject(DB) private readonly db: Db,
   ) {}
 
+  @ZodApi({
+    summary: 'Platform counters, the same numbers the console tiles read',
+    response: z.object({
+      organizations: z.number().int(),
+      brands: z.number().int(),
+      active_branches: z.number().int(),
+      influencers: z.number().int(),
+      verified_influencers: z.number().int(),
+      licensed_influencers: z.number().int(),
+      active_campaigns: z.number().int(),
+      invitations: z.number().int(),
+      pending_coverages: z.number().int(),
+      pending_verifications: z.number().int(),
+    }),
+  })
   @Get('stats')
   stats() {
     return this.admin.stats();
   }
 
+  @ZodApi({ summary: 'Every organization with its brand and branch counts', response: { schema: organizationRow, isArray: true } })
   @Get('organizations')
   organizations() {
     return this.admin.organizations();
   }
 
+  @ZodApi({ summary: 'Every brand', response: { schema: brandRow, isArray: true } })
   @Get('brands')
   brands() {
     return this.admin.brands();
   }
 
+  @ZodApi({ summary: 'Every branch', response: { schema: branchRow, isArray: true } })
   @Get('branches')
   branches() {
     return this.admin.branches();
   }
 
+  @ZodApi({ summary: 'Influencer directory, paged and filterable', query: listQuery, response: paged(adminInfluencerRow) })
   @Get('influencers')
   influencers(@Query(new ZodPipe(listQuery)) query: z.infer<typeof listQuery>) {
     return this.admin.influencers(query);
   }
 
+  @ZodApi({ summary: 'Verify, license or hide an influencer', body: influencerPatchSchema, response: adminInfluencerRow })
   @Patch('influencers/:id')
   updateInfluencer(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(influencerPatchSchema)) body: z.infer<typeof influencerPatchSchema>) {
     return this.admin.updateInfluencer(id, body);
   }
 
+  @ZodApi({
+    summary: 'Every campaign with its invitation and pending-coverage counts',
+    query: z.object({ status: z.string().optional() }),
+    response: { schema: adminCampaignRow, isArray: true },
+  })
   @Get('campaigns')
   campaigns(@Query('status') status?: string) {
     return this.admin.campaigns(status);
   }
 
+  @ZodApi({
+    summary: 'Coverage moderation queue',
+    query: z.object({ status: z.string().optional(), platform: z.string().optional() }),
+    response: { schema: adminCoverageRow, isArray: true },
+  })
   @Get('coverages')
   coverages(@Query('status') status?: string, @Query('platform') platform?: string) {
     return this.admin.coverages(status, platform);
   }
 
+  @ZodApi({ summary: 'Moderate a coverage', body: coverageReviewSchema, response: adminCoverageRow })
   @Patch('coverages/:id')
   reviewCoverage(
     @Req() req: any,
@@ -91,41 +224,73 @@ export class AdminController {
     return this.admin.reviewCoverage(id, body, req.user.id);
   }
 
+  @ZodApi({
+    summary: 'Country and platform matrix',
+    response: z.object({ countries: z.array(z.object({ code: z.string().length(2), platforms: z.array(z.string()) })) }),
+  })
   @Get('matrix')
   matrix() {
     return this.settings.get('matrix');
   }
 
+  @ZodApi({
+    summary: 'Replace the country and platform matrix',
+    body: matrixSchema,
+    response: z.object({ countries: z.array(z.object({ code: z.string().length(2), platforms: z.array(z.string()) })) }),
+  })
   @Put('matrix')
   setMatrix(@Body(new ZodPipe(matrixSchema)) body: z.infer<typeof matrixSchema>) {
     return this.settings.set('matrix', body);
   }
 
+  @ZodApi({
+    summary: 'Enabled taxonomy codes',
+    response: z.object({
+      categories: z.array(z.string()),
+      contentProfiles: z.array(z.string()),
+      platforms: z.array(z.string()),
+      genders: z.array(z.string()),
+    }),
+  })
   @Get('taxonomies')
   taxonomies() {
     return this.settings.get('taxonomies');
   }
 
+  @ZodApi({
+    summary: 'Replace the enabled taxonomy codes',
+    body: taxonomySchema,
+    response: z.object({
+      categories: z.array(z.string()),
+      contentProfiles: z.array(z.string()),
+      platforms: z.array(z.string()),
+      genders: z.array(z.string()),
+    }),
+  })
   @Put('taxonomies')
   setTaxonomies(@Body(new ZodPipe(taxonomySchema)) body: z.infer<typeof taxonomySchema>) {
     return this.settings.set('taxonomies', body);
   }
 
+  @ZodApi({ summary: 'Every platform setting', response: settingsSchema })
   @Get('settings')
   all() {
     return this.settings.all();
   }
 
+  @ZodApi({ summary: 'Replace one platform setting', body: z.record(z.string(), z.unknown()), response: settingsSchema })
   @Put('settings/:key')
   set(@Param('key') key: string, @Body() body: unknown) {
     return this.settings.set(key, body);
   }
 
+  @ZodApi({ summary: 'Every country with its campaign toggle', response: { schema: countryRow, isArray: true } })
   @Get('countries')
   countriesList() {
     return this.countries.listAll();
   }
 
+  @ZodApi({ summary: 'Toggle campaigns or rename a country', body: countryPatch, response: countryRow })
   @Patch('countries/:code')
   async updateCountry(@Param('code') code: string, @Body(new ZodPipe(countryPatch)) body: z.infer<typeof countryPatch>) {
     if (Object.keys(body).length === 0) throw new BadRequestException('Nothing to update');
