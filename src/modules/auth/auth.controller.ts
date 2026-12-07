@@ -31,6 +31,6 @@ export class AuthController {
   @ZodApi({ summary: 'The signed-in user', response: currentUserSchema })
   @ApiBearerAuth() @Get('me')
   me(@Req() req: any) {
-    return req.user;
+    return this.auth.profile(req.user.id);
   }
 }

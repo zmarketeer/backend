@@ -51,6 +51,25 @@ export class TeamService {
       if (member) throw new ConflictException('This person is already on the brand team');
     }
 
+    // One live invite per address: two tokens for the same person means one dies the moment they
+    // use the other, and the second email looks broken.
+    const [pending] = await this.db
+      .select({ id: schema.teamInvites.id, email: schema.teamInvites.email, role: schema.teamInvites.role, expiresAt: schema.teamInvites.expiresAt })
+      .from(schema.teamInvites)
+      .where(
+        and(
+          eq(schema.teamInvites.brandId, ctx.brandId),
+          sql`lower(${schema.teamInvites.email}) = lower(${input.email})`,
+          isNull(schema.teamInvites.acceptedAt),
+        ),
+      );
+    if (pending) {
+      throw new ConflictException({
+        message: 'An invite for this address is already pending',
+        invite: { id: pending.id, email: pending.email, role: pending.role, expiresAt: pending.expiresAt },
+      });
+    }
+
     const token = randomToken();
     const [invite] = await this.db
       .insert(schema.teamInvites)
@@ -96,6 +115,27 @@ export class TeamService {
   }
 
   /** Accepting an invite creates or reuses the user, then scopes them to the brand and branches. */
+  /** What the accept screen shows before anyone types anything: who invited them, as what, and
+   * whether the token is still good. A used or expired invite answers with its own state rather
+   * than a blank page, because seven days will pass. */
+  async previewInvite(token: string) {
+    const [row] = await this.db
+      .select({
+        email: schema.teamInvites.email,
+        role: schema.teamInvites.role,
+        expiresAt: schema.teamInvites.expiresAt,
+        acceptedAt: schema.teamInvites.acceptedAt,
+        brandName: schema.brands.name,
+        organizationName: schema.organizations.name,
+      })
+      .from(schema.teamInvites)
+      .innerJoin(schema.brands, eq(schema.brands.id, schema.teamInvites.brandId))
+      .innerJoin(schema.organizations, eq(schema.organizations.id, schema.brands.organizationId))
+      .where(eq(schema.teamInvites.tokenHash, sha256(token)));
+    if (!row) throw new NotFoundException('Invite not found');
+    return { ...row, expired: row.expiresAt < new Date(), used: row.acceptedAt !== null };
+  }
+
   async accept(token: string, input: z.infer<typeof acceptSchema>) {
     const [invite] = await this.db
       .select()
