@@ -64,7 +64,10 @@ export class AdminService {
           (select count(*)::int from influencers where license_status = 'VERIFIED') as licensed_influencers,
           (select count(*)::int from campaigns where status = 'ACTIVE') as active_campaigns,
           (select count(*)::int from invitations) as invitations,
-          (select count(*)::int from coverages where status = 'PENDING') as pending_coverages
+          (select count(*)::int from coverages where status = 'PENDING') as pending_coverages,
+          -- There is no separate verification-request record yet: an influencer profile
+          -- that is not verified is one waiting on a platform decision.
+          (select count(*)::int from influencers where not is_verified) as pending_verifications
       `),
     );
     return row;

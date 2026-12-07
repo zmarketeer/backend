@@ -94,6 +94,8 @@ describe('platform admin console API', () => {
     expect(res.body.influencers).toBe(24);
     expect(res.body.brands).toBeGreaterThan(0);
     expect(res.body.active_branches).toBeGreaterThan(0);
+    expect(res.body.pending_verifications).toBeGreaterThanOrEqual(0);
+    expect(res.body.pending_verifications).toBeLessThanOrEqual(res.body.influencers);
     expect((await request(ctx.http()).get('/v1/admin/stats').set(headers(seed.ownerToken, seed.brandId))).status).toBe(403);
   });
 
