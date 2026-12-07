@@ -239,6 +239,7 @@ Notes that matter:
 
 - `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` are optional in the code: if bucket or keys are empty the storage service returns `null` and uploads are simply unavailable. In production set all three, plus the endpoint.
 - Object storage is **external**: Cloudflare R2 over the S3 API. There is no storage container in the compose stack and no local default endpoint. Create the bucket in the R2 dashboard (or with `wrangler r2 bucket create <name>`) before the first upload.
+- Uploads go straight from the browser to the bucket: the API only mints a presigned PUT (`POST /v1/brand/uploads/presign`). No screen has a file input yet, so there is nothing to configure today. The day one lands, the R2 bucket needs a CORS policy allowing `PUT` and `GET` with the `Content-Type` header from the portal and admin origins.
 - `S3_PUBLIC_BASE_URL` decides how objects are read. Empty: `GET /v1/brand/uploads/download?key=…` returns a signed URL valid for 300 seconds, which is all a private bucket can do. Set: the same endpoint returns the object's public URL from that host, which a screen or an email can hold on to.
 - The API calls `app.enableCors()` with no allow-list, so it accepts any origin and no credentials. That is why the portals work with a token in a cookie on the Next server side and a bearer token in the browser.
 - `CENTRIFUGO_TOKEN_SECRET` is parsed by the config but not used by the current backend build (chat is Phase 1-out). Set it to keep the service consistent, and expect no chat traffic yet.
