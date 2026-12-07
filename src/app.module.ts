@@ -7,7 +7,7 @@ import { AuthController } from './modules/auth/auth.controller.js';
 import { AuthService } from './modules/auth/auth.service.js';
 import { JwtAuthGuard } from './modules/auth/jwt-auth.guard.js';
 import { BrandWorkspaceGuard } from './modules/brands/brand-workspace.guard.js';
-import { BrandsController } from './modules/brands/brands.controller.js';
+import { BrandsController, MeController } from './modules/brands/brands.controller.js';
 import { BrandsService } from './modules/brands/brands.service.js';
 import { BranchOpsController, CampaignsController } from './modules/campaigns/campaigns.controller.js';
 import { CampaignsService } from './modules/campaigns/campaigns.service.js';
@@ -52,6 +52,7 @@ export class AppModule {
         TrackingController,
         AdminController,
         BrandsController,
+        MeController,
         TeamController,
         BrandInfluencersController,
         InfluencerMeController,

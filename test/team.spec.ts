@@ -100,3 +100,24 @@ describe('team and permissions', () => {
     expect(checkin.status).toBe(404);
   });
 });
+
+describe('workspace switcher', () => {
+  it('lists the brands a member can open', async () => {
+    const res = await request(ctx.http()).get('/v1/me/brands').set({ Authorization: `Bearer ${seed.ownerToken}` });
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveLength(1);
+    expect(res.body[0]).toMatchObject({ name: 'Nile Home', role: 'ORG_OWNER', branchCount: 2 });
+    expect(res.body[0].currencies).toEqual(['EGP']);
+    expect(res.body[0].defaultBranchId).toBeTruthy();
+  });
+
+  it('is empty for someone with no brand', async () => {
+    const res = await request(ctx.http()).get('/v1/me/brands').set({ Authorization: `Bearer ${seed.influencerToken}` });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([]);
+  });
+
+  it('requires authentication', async () => {
+    expect((await request(ctx.http()).get('/v1/me/brands')).status).toBe(401);
+  });
+});
