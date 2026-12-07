@@ -297,41 +297,41 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
   }
   await db.insert(schema.influencerLookalikes).values(lookalikePairs).onConflictDoNothing();
 
-  // Campaign names are brand-authored marketing names and stay as the brand wrote them;
-  // the brief is free text a person reads, so it is Arabic.
+  // Campaign names and briefs are what a person reads in the demo, so both are Arabic;
+  // only brand, person, platform and currency names stay Latin.
   const campaignPlans = [
     {
-      name: 'Winter home refresh',
+      name: 'تجديد المنزل الشتوي',
       status: 'ACTIVE',
       budget: 180000,
       brief: 'حملة تجديد المنزل الشتوية: ثلاث قطع أساسية من كل مجموعة، ومحتوى بصيغة ريل لكل مؤثر مع كود خصم خاص به.',
     },
     {
-      name: 'Ramadan gifting',
+      name: 'هدايا رمضان',
       status: 'COMPLETED',
       budget: 260000,
       brief: 'هدايا رمضان: تصوير صندوق الهدايا قبل الإفطار، ومنشور واحد وصورة ستوري مع وسم العلامة والفرع.',
     },
     {
-      name: 'Coffee launch',
+      name: 'إطلاق القهوة',
       status: 'DRAFT',
       budget: 90000,
       brief: 'إطلاق نكهة القهوة الجديدة في فرع العليا: تغطية يوم الإطلاق ومراجعة صادقة للمذاق.',
     },
     {
-      name: 'Glow Lab serum drop',
+      name: 'إطلاق سيروم Glow Lab',
       status: 'ACTIVE',
       budget: 150000,
       brief: 'إطلاق سيروم الإشراق: فيديو تجربة أسبوعين مع قبل وبعد، وذكر أن النتيجة تختلف من شخص لآخر.',
     },
     {
-      name: 'Branch opening',
+      name: 'افتتاح الفرع',
       status: 'PAUSED',
       budget: 70000,
       brief: 'افتتاح الفرع الجديد: حضور يوم الافتتاح، تصوير المساحة، ودعوة المتابعين لزيارة الفرع.',
     },
     {
-      name: 'Back to school',
+      name: 'العودة للمدارس',
       status: 'COMPLETED',
       budget: 120000,
       brief: 'العودة للمدارس: قائمة مستلزمات مختارة، ومحتوى مشترك مع أولياء الأمور.',
