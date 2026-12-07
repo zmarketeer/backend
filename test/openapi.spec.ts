@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { createTestApp, seededContext, type TestCtx } from './helpers.js';
@@ -28,6 +29,28 @@ function successSchema(op: Op): any {
   }
   return null;
 }
+
+describe('the committed document', () => {
+  let ctx: TestCtx;
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    await seededContext(ctx);
+  }, 60000);
+  afterAll(async () => {
+    await ctx.close();
+  });
+
+  /**
+   * `openapi.json` is what the admin app generates its types from, so a file that lags the routes is
+   * worse than no file: it looks authoritative and the screens silently miss whole endpoints. This
+   * fails when the file and the routes disagree; `pnpm openapi` rewrites it.
+   */
+  it('is what the routes say it is', () => {
+    const committed = JSON.parse(readFileSync(new URL('../openapi.json', import.meta.url), 'utf8'));
+    expect(committed).toEqual(buildDocument(ctx.app));
+  });
+});
 
 describe('openapi document', () => {
   let ctx: TestCtx;
