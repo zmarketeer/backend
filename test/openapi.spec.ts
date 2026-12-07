@@ -102,6 +102,10 @@ describe('openapi document', () => {
     const response = doc.components.schemas[responseRef];
     expect(Object.keys(response.properties).sort()).toEqual(['accessToken', 'expiresIn', 'refreshToken']);
     expect(JSON.stringify(response)).not.toContain('passwordHash');
+    // The swagger UI reads `example`, not the JSON-Schema `examples` array, so the hoist must
+    // reach the document; without it the field renders as the maximum, which reads like a bug.
+    expect(response.properties.expiresIn.example).toBe(900);
+    expect(response.properties.expiresIn.example).toBeLessThan(response.properties.expiresIn.maximum);
   });
 
   it('returns the login body the schema describes', async () => {

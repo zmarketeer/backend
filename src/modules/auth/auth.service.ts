@@ -23,8 +23,9 @@ export const refreshSchema = z.object({ refreshToken: z.string().min(1) });
 export const tokenPairSchema = z.object({
   accessToken: z.string(),
   refreshToken: z.string(),
-  // A bounded integer: an unbounded one renders in the swagger UI as 9007199254740991.
-  expiresIn: z.number().int().min(0).max(31_536_000),
+  // A bounded integer with a realistic example: unbounded renders as 9007199254740991 and
+  // bounded-but-exampleless renders as the ceiling, both of which read like a bug in the docs.
+  expiresIn: z.number().int().min(0).max(31_536_000).meta({ examples: [900] }),
 });
 
 export const signupResponseSchema = tokenPairSchema.extend({ brandId: z.string().uuid() });
