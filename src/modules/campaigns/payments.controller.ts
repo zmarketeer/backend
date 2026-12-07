@@ -44,12 +44,16 @@ const paymentRowSchema = z.object({
   campaignName: z.string(),
   brandName: z.string(),
   amount: z.number().int(),
+  // The brief's budget and the platform's cut on it, so an admin reads the fee instead of computing it.
+  budget: z.number().int().nullable(),
+  feeAmount: z.number().int().nullable(),
   currency: z.string().length(3),
   feeRateBp: z.number().int(),
   // The stored object key. An admin needs it to open the receipt they are being asked to approve.
   receiptKey: z.string(),
   reference: z.string().nullable(),
   status: z.string(),
+  campaignStatus: z.string(),
   submittedAt: z.coerce.date(),
   reviewedAt: z.coerce.date().nullable(),
   reviewNote: z.string().nullable(),
