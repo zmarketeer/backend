@@ -94,6 +94,8 @@ describe('platform admin console API', () => {
     expect(res.body.influencers).toBe(24);
     expect(res.body.brands).toBeGreaterThan(0);
     expect(res.body.active_branches).toBeGreaterThan(0);
+    expect(res.body.pending_verifications).toBeGreaterThanOrEqual(0);
+    expect(res.body.pending_verifications).toBeLessThanOrEqual(res.body.influencers);
     expect((await request(ctx.http()).get('/v1/admin/stats').set(headers(seed.ownerToken, seed.brandId))).status).toBe(403);
   });
 
@@ -168,6 +170,20 @@ describe('platform admin console API', () => {
 
     const active = await request(ctx.http()).get('/v1/admin/campaigns?status=ACTIVE').set(admin());
     expect(active.body.every((row: any) => row.status === 'ACTIVE')).toBe(true);
+  });
+
+  it('filters the coverage queue by platform', async () => {
+    const all = await request(ctx.http()).get('/v1/admin/coverages').set(admin());
+    const platform = all.body[0].platform;
+
+    const filtered = await request(ctx.http()).get(`/v1/admin/coverages?platform=${platform}`).set(admin());
+    expect(filtered.status).toBe(200);
+    expect(filtered.body.length).toBeGreaterThan(0);
+    expect(filtered.body.every((row: any) => row.platform === platform)).toBe(true);
+
+    const unknown = await request(ctx.http()).get('/v1/admin/coverages?platform=MYSPACE').set(admin());
+    expect(unknown.status).toBe(200);
+    expect(unknown.body.length).toBe(all.body.length);
   });
 
   it('moderates the coverage queue', async () => {

@@ -64,7 +64,10 @@ export class AdminService {
           (select count(*)::int from influencers where license_status = 'VERIFIED') as licensed_influencers,
           (select count(*)::int from campaigns where status = 'ACTIVE') as active_campaigns,
           (select count(*)::int from invitations) as invitations,
-          (select count(*)::int from coverages where status = 'PENDING') as pending_coverages
+          (select count(*)::int from coverages where status = 'PENDING') as pending_coverages,
+          -- There is no separate verification-request record yet: an influencer profile
+          -- that is not verified is one waiting on a platform decision.
+          (select count(*)::int from influencers where not is_verified) as pending_verifications
       `),
     );
     return row;
@@ -171,8 +174,9 @@ export class AdminService {
     );
   }
 
-  async coverages(status?: string) {
+  async coverages(status?: string, platform?: string) {
     const filter = ['PENDING', 'APPROVED', 'REVISION_REQUESTED', 'REJECTED'].includes(status ?? '') ? status : 'PENDING';
+    const platformFilter = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'].includes(platform ?? '') ? platform : null;
     return rows(
       await this.db.execute(sql`
         select cv.id, cv.platform, cv.format, cv.url, cv.status, cv.feedback, cv.created_at as "createdAt",
@@ -186,6 +190,7 @@ export class AdminService {
         join brands b on b.id = c.brand_id
         left join branches br on br.id = i.branch_id
         where cv.status = ${filter}::coverage_status
+          and (${platformFilter}::text is null or cv.platform = ${platformFilter}::platform_key)
         order by cv.created_at asc
       `),
     );
