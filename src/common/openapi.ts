@@ -129,7 +129,19 @@ export function applyZodApi(app: INestApplication, doc: OpenAPIObject): OpenAPIO
 
         const base = `${metatype.name}_${methodName}`;
         if (meta.summary) operation.summary = meta.summary;
-        operation.parameters = [...pathParameters(fullPath), ...(meta.query ? parametersFromQuery(meta.query, `${base}_Query`, components) : [])];
+        // Path parameters are ours; query parameters come from the zod schema when one is declared.
+        // Anything @nestjs/swagger found on its own (@Query('status'), @Headers()) is kept, so a
+        // parameter that has no zod schema yet is described rather than silently dropped.
+        const declared = new Map<string, ParameterObject>();
+        for (const parameter of pathParameters(fullPath)) declared.set(`path:${parameter.name}`, parameter);
+        for (const parameter of meta.query ? parametersFromQuery(meta.query, `${base}_Query`, components) : []) {
+          declared.set(`query:${parameter.name}`, parameter);
+        }
+        for (const parameter of (operation.parameters ?? []) as ParameterObject[]) {
+          const key = `${parameter.in}:${parameter.name}`;
+          if (!declared.has(key)) declared.set(key, parameter);
+        }
+        operation.parameters = [...declared.values()];
 
         if (meta.body) {
           operation.requestBody = {

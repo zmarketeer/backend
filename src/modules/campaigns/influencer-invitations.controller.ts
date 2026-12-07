@@ -4,10 +4,81 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
+import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { InfluencersService } from '../influencers/influencers.service.js';
 import { CampaignsService } from './campaigns.service.js';
+
+
+/** What the app's offers list shows for each invitation. */
+const offerRowSchema = z.object({
+  id: z.string().uuid(),
+  status: z.string(),
+  offerNet: z.number().int().nullable(),
+  currency: z.string().length(3),
+  visitAt: z.coerce.date().nullable(),
+  expiresAt: z.coerce.date().nullable(),
+  qrToken: z.string().nullable(),
+  couponCode: z.string().nullable(),
+  trackingCode: z.string().nullable(),
+  campaignId: z.string().uuid(),
+  campaignName: z.string(),
+  campaignStatus: z.string(),
+  startsOn: z.string(),
+  endsOn: z.string(),
+  brandName: z.string(),
+  brandIndustry: z.string(),
+  branchId: z.string().uuid().nullable(),
+});
+
+const workingHourSchema = z.object({
+  kind: z.string(),
+  dayOfWeek: z.number().int(),
+  isClosed: z.boolean(),
+  opensAt: z.string().nullable(),
+  closesAt: z.string().nullable(),
+});
+
+/** The offer/visit screen: brand, branch with its hours, and a scannable visit code. */
+const offerDetailSchema = offerRowSchema.omit({ qrToken: true }).extend({
+  campaignBrief: z.string().nullable(),
+  branchName: z.string().nullable(),
+  branchAddress: z.string().nullable(),
+  branchCity: z.string().nullable(),
+  branchLatitude: z.union([z.string(), z.number()]).nullable(),
+  branchLongitude: z.union([z.string(), z.number()]).nullable(),
+  branch: z
+    .object({
+      id: z.string().uuid(),
+      name: z.string().nullable(),
+      address: z.string().nullable(),
+      city: z.string().nullable(),
+      latitude: z.union([z.string(), z.number()]).nullable(),
+      longitude: z.union([z.string(), z.number()]).nullable(),
+    })
+    .nullable(),
+  hours: z.object({ opening: z.array(workingHourSchema), visit: z.array(workingHourSchema) }),
+  qrPng: z.string().nullable(),
+});
+
+/** The invitation row as the state machine returns it. */
+const invitationStateSchema = z.object({
+  id: z.string().uuid(),
+  campaignId: z.string().uuid(),
+  influencerId: z.string().uuid(),
+  branchId: z.string().uuid().nullable(),
+  status: z.string(),
+  offerNet: z.number().int().nullable(),
+  visitAt: z.coerce.date().nullable(),
+  qrToken: z.string().nullable(),
+  checkedInAt: z.coerce.date().nullable(),
+  trackingCode: z.string().nullable(),
+  expiresAt: z.coerce.date().nullable(),
+  couponCode: z.string().nullable(),
+  createdAt: z.coerce.date(),
+  updatedAt: z.coerce.date(),
+});
 
 @ApiTags('influencer')
 @ApiBearerAuth()
@@ -21,6 +92,7 @@ export class InfluencerInvitationsController {
     private readonly campaigns: CampaignsService,
   ) {}
 
+  @ZodApi({ summary: 'Invitations sent to the signed-in influencer', response: { schema: offerRowSchema, isArray: true } })
   @Get()
   async list(@Req() req: any) {
     const me = await this.influencers.requireByUserId(req.user.id);
@@ -56,6 +128,7 @@ export class InfluencerInvitationsController {
    * One invitation with everything the app's offer/visit screen shows: the brand, the branch with
    * its opening and visit hours, and a scannable QR for the visit code.
    */
+  @ZodApi({ summary: 'One invitation with its branch, hours and visit QR code', response: offerDetailSchema })
   @Get(':id')
   async detail(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     const me = await this.influencers.requireByUserId(req.user.id);
@@ -128,6 +201,7 @@ export class InfluencerInvitationsController {
     };
   }
 
+  @ZodApi({ summary: 'Accept an invitation', response: invitationStateSchema })
   @Post(':id/accept')
   async accept(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     const me = await this.influencers.requireByUserId(req.user.id);
@@ -135,6 +209,7 @@ export class InfluencerInvitationsController {
     return this.campaigns.setInvitationStatus(owned.id, 'ACCEPTED');
   }
 
+  @ZodApi({ summary: 'Decline an invitation', response: invitationStateSchema })
   @Post(':id/decline')
   async decline(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     const me = await this.influencers.requireByUserId(req.user.id);
@@ -142,6 +217,11 @@ export class InfluencerInvitationsController {
     return this.campaigns.setInvitationStatus(owned.id, 'DECLINED');
   }
 
+  @ZodApi({
+    summary: 'Book the branch visit; issues the visit code, coupon and tracking link',
+    body: z.object({ visitAt: z.string().datetime() }),
+    response: invitationStateSchema,
+  })
   @Post(':id/book-visit')
   async book(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(z.object({ visitAt: z.string().datetime() }))) body: any) {
     const me = await this.influencers.requireByUserId(req.user.id);

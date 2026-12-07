@@ -182,7 +182,7 @@ export class AdminController {
     return this.admin.branches();
   }
 
-  @ZodApi({ summary: 'Influencer directory, paged and filterable', response: paged(adminInfluencerRow) })
+  @ZodApi({ summary: 'Influencer directory, paged and filterable', query: listQuery, response: paged(adminInfluencerRow) })
   @Get('influencers')
   influencers(@Query(new ZodPipe(listQuery)) query: z.infer<typeof listQuery>) {
     return this.admin.influencers(query);
