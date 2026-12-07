@@ -54,6 +54,25 @@ function rewriteRefs(node: unknown): unknown {
   return JSON.parse(JSON.stringify(node).replaceAll('#/$defs/', '#/components/schemas/'));
 }
 
+/**
+ * OpenAPI 3.0, which @nestjs/swagger emits, carries one `example`; JSON Schema (and 3.1) carry an
+ * `examples` array, which the swagger UI ignores. Hoisting the first entry keeps a zod
+ * `.meta({ examples: [...] })` visible where a person reads the document.
+ */
+function hoistExamples(node: SchemaObject): SchemaObject {
+  if (Array.isArray((node as { examples?: unknown[] }).examples) && (node as { examples: unknown[] }).examples.length) {
+    (node as { example?: unknown }).example = (node as { examples: unknown[] }).examples[0];
+  }
+  for (const value of Object.values((node as { properties?: Record<string, SchemaObject> }).properties ?? {})) {
+    hoistExamples(value);
+  }
+  for (const key of ['items', 'additionalProperties'] as const) {
+    const child = (node as Record<string, unknown>)[key];
+    if (child && typeof child === 'object') hoistExamples(child as SchemaObject);
+  }
+  return node;
+}
+
 /** Converts a zod schema to an OpenAPI schema, hoisting its $defs into components.schemas. */
 export function toOpenApiSchema(
   schema: z.ZodType,
@@ -67,7 +86,7 @@ export function toOpenApiSchema(
   for (const [key, value] of Object.entries(defs)) {
     if (!components[key]) components[key] = rewriteRefs(value) as SchemaObject;
   }
-  const converted = rewriteRefs(json) as SchemaObject;
+  const converted = hoistExamples(rewriteRefs(json) as SchemaObject);
   if (!components[name]) components[name] = converted;
   return { $ref: `#/components/schemas/${name}` } as unknown as SchemaObject;
 }
