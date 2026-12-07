@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { hashPassword } from '../common/password.js';
+import { statusForVisit } from '../common/visit-status.js';
 import { DEFAULT_SETTINGS } from '../modules/platform/settings.service.js';
 import { schema, type Db } from './db.js';
 
@@ -444,17 +445,19 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
             ? demoStatuses[position]
             : invitationStatuses[position % invitationStatuses.length];
       const booked = ['VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'COMPLETED'].includes(status);
+      // Some visits are behind us and some ahead, so both states exist in the demo.
+      const visitAt = booked ? visitSlot(dayOffset(between(rnd, -5, 6)), between(rnd, 16, 19)) : null;
+      // The status follows the visit date; it is never seeded as an independent claim.
+      const finalStatus = visitAt ? statusForVisit(visitAt, new Date()) : status;
       return {
         campaignId: campaign.id,
         influencerId: influencers[idx].id,
         branchId,
-        status: status as never,
+        status: finalStatus as never,
         offerNet: 8500,
         // Each invitation expires on its own campaign's clock, so a card's countdown matches the dates it shows.
         expiresAt: dayOffset(status === 'EXPIRED' ? -1 : 2 + index),
-        // Each booked visit sits on its own day and in its own visit window, so a demo list is not
-        // five visits at the same hour.
-        visitAt: booked ? visitSlot(dayOffset(between(rnd, 1, 6)), between(rnd, 16, 19)) : null,
+        visitAt,
         qrToken: booked ? `qr-${campaign.id.slice(0, 8)}-${position}` : null,
         couponCode: booked ? `ZM-${campaign.id.slice(0, 4).toUpperCase()}${position}` : null,
         trackingCode: booked ? `trk-${campaign.id.slice(0, 8)}-${position}` : null,
