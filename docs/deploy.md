@@ -9,6 +9,99 @@ Every image name, port, env var, command and endpoint below is taken from the co
 
 ---
 
+## 0. A clean machine to a seeded database, in order
+
+This is the path a person follows on a laptop that has never run the project: clone, database,
+seed, API, then the three apps. Each step is one command and says what it prints when it worked.
+Everything here is for **local development**; production is sections 1 to 5.
+
+**Before the first command:** Node 22 (`node -v` prints v22.x - the backend's `engines` field
+allows `>=22.0.0 <23`), Docker with Compose for the database, cache and socket layer, and the four
+repos cloned side by side in one directory:
+
+```
+work/
+  backend/  client-portal/  admin/  influencer-app/
+```
+
+```bash
+# 1. pnpm, once per machine. Corepack is what pins the pnpm version the repos expect.
+corepack enable
+
+# 2. Dependencies. Run in each of the four directories.
+cd backend && pnpm install
+cd ../client-portal && pnpm install
+cd ../admin && pnpm install
+cd ../influencer-app && pnpm install
+
+# 3. The backend's environment file. Every entrypoint reads this file from the repo root itself,
+#    so there is no flag to pass and no export line to remember.
+cd ../backend && cp .env.example .env
+
+# 4. Postgres, Redis and Centrifugo. The compose file publishes 5432, 6379 and 8001 on 127.0.0.1.
+docker compose --profile infra up -d
+
+# 5. Schema, then demo data. Both validate the environment first and name the variable that is
+#    missing rather than failing inside the driver.
+pnpm db:migrate      # prints: migrations applied
+pnpm db:seed         # prints: seed complete {"countries":2,...,"influencers":210,...,"password":"Demo12345!"}
+
+# 6. Build, then start. The start scripts run dist/, so the build is not optional.
+pnpm build
+pnpm start:api       # prints: Nest application successfully started
+
+# 7. The worker, in a second terminal. It needs Redis from step 4.
+cd backend && pnpm start:worker
+
+# 8. The three apps, each in its own terminal. PORT is explicit because all three default to 3000,
+#    which the API is holding.
+cd client-portal && PORT=3001 pnpm dev    # http://localhost:3001
+cd admin && PORT=3002 pnpm dev            # http://localhost:3002
+cd influencer-app && pnpm build:web && PORT=3003 pnpm serve   # http://localhost:3003
+```
+
+What "working" looks like, in the order it is worth checking:
+
+| Check | Expected |
+| --- | --- |
+| `curl localhost:3000/health` | `{"status":"ok"}` |
+| `localhost:3000/docs` | the Swagger UI, every endpoint carrying its body and response schema |
+| `localhost:3000/v1/public/countries` | Egypt and Saudi Arabia only |
+| `localhost:3001/login` | brand portal; sign in as `owner1@zmarketeer.com` / `Demo12345!` |
+| `localhost:3002/login` | admin console; sign in as `admin@zmarketeer.com` / `Demo12345!` |
+| `localhost:3003` | influencer app; sign in as `influencer1@example.com` / `Demo12345!` |
+
+There is no global prefix: the API answers at `/health` and `/v1/...`, never at `/api/...`, so a
+404 from `localhost:3000/api/` is correct behaviour rather than a broken mount.
+
+Three details that cost time if they are discovered the hard way:
+
+- **The port flag.** `PORT=3001 pnpm dev` works. `pnpm dev -- -p 3001` does not: pnpm passes the
+  literal `--` through and Next reads `-p` as a project directory.
+- **The influencer app's port.** `pnpm serve` defaults to 3000, so the `PORT=3003` above is what
+  puts it on the port the README's table lists.
+- **The three apps read `NEXT_PUBLIC_API_URL`** (the influencer app reads `EXPO_PUBLIC_API_URL`),
+  each with `http://localhost:3000` as its built-in fallback, so a laptop running the API on 3000
+  needs no frontend env file at all.
+
+**Verified here, by running it:** steps 1 to 3, 5, 6 and the API rows of the table -
+`pnpm install` (lockfile up to date), `cp .env.example .env`, `pnpm db:migrate` printing
+`migrations applied`, `pnpm db:seed` printing `seed complete` with 2 countries, 3 advertisers,
+210 influencers and 6 campaigns, `pnpm build`, `pnpm start:api` reaching
+`Nest application successfully started`, and `/health`, `/docs`, `/v1/public/countries` and
+`/v1/public/taxonomy` answering. In step 8 all three apps were started and each answered its login
+page with 200. The database in those runs was a Postgres-compatible server standing in for the
+container, because the environment this was written in has no Docker daemon and no Postgres
+binaries; the connection string and the SQL are the same either way.
+
+**Not verified here, so watch these on a real machine:** `corepack enable`; step 4,
+`docker compose --profile infra up -d`, which is the only way to get Postgres, Redis and Centrifugo;
+step 7, the worker, which needs Redis and here stops at `ECONNREFUSED 127.0.0.1:6379`; signing in
+through the portal and admin in a browser (the headless browser in this environment would not render
+the Next dev pages, so those two rows of the table were checked at the HTTP level only - the API
+login itself returns a token pair); and anything that needs more than one database connection at
+once, which the stand-in server cannot do.
+
 ## 1. Production compose
 
 Save as `docker-compose.prod.yml` in the Coolify resource (or in `backend/` next to the existing file, which this replaces — it adds `admin`, `influencer-app`, the seed job and health checks).
