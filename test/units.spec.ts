@@ -68,7 +68,9 @@ describe('state machines', () => {
   it('refuses illegal campaign moves', () => {
     expect(() => assertCampaignTransition('DRAFT', 'COMPLETED')).toThrow(ConflictException);
     expect(() => assertCampaignTransition('COMPLETED', 'ACTIVE')).toThrow(ConflictException);
-    expect(() => assertCampaignTransition('DRAFT', 'ACTIVE')).not.toThrow();
+    // A draft goes to approval, never straight to active: activation is what payment buys.
+    expect(() => assertCampaignTransition('DRAFT', 'ACTIVE')).toThrow(ConflictException);
+    expect(() => assertCampaignTransition('DRAFT', 'AWAITING_APPROVAL')).not.toThrow();
   });
 
   it('refuses skipping invitation steps', () => {
