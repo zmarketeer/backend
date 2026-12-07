@@ -23,7 +23,7 @@ beforeAll(async () => {
     .select({ id: schema.influencers.id })
     .from(schema.influencers)
     .orderBy(asc(schema.influencers.createdAt))
-    .limit(6);
+    .limit(8);
   subjects = rows.map((row) => row.id);
 }, 120000);
 afterAll(async () => {
@@ -97,6 +97,20 @@ describe('advertiser rating', () => {
     const again = await rate(who, 4, campaignId);
     expect(again.status).toBe(201);
     expect(again.body.rating).toEqual({ average: 4, count: 1 });
+  });
+
+  it('shows the brand its own score on the invitation row, and null before it rates', async () => {
+    const who = subject();
+    const campaignId = await campaignWithInvitation('Rating on the row', who);
+    const before = await request(ctx.http()).get(`/v1/brand/campaigns/${campaignId}`).set(brand());
+    expect(before.status).toBe(200);
+    const row = () => before.body.invitations.find((invitation: any) => invitation.influencerId === who);
+    expect(row().myRating).toBeNull();
+
+    await rate(who, 4, campaignId, 'محتوى مرتب');
+    const after = await request(ctx.http()).get(`/v1/brand/campaigns/${campaignId}`).set(brand());
+    const rated = after.body.invitations.find((invitation: any) => invitation.influencerId === who);
+    expect(rated.myRating).toEqual({ score: 4, comment: 'محتوى مرتب' });
   });
 
   it('averages across campaigns, and the profile carries the same figure', async () => {

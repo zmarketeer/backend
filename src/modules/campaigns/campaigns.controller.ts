@@ -53,7 +53,13 @@ const invitationSchema = z.object({
 
 const campaignDetailSchema = campaignSchema.extend({
   branchIds: z.array(z.string().uuid()),
-  invitations: z.array(invitationSchema),
+  // myRating is this brand's own score for that influencer on this campaign, null until it rates.
+  invitations: z.array(
+    invitationSchema.extend({
+      influencerName: z.string(),
+      myRating: z.object({ score: z.number().int(), comment: z.string().nullable() }).nullable(),
+    }),
+  ),
 });
 
 @ApiTags('brand')
