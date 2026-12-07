@@ -27,6 +27,19 @@ pnpm start:worker                             # second terminal
 `pnpm start:api` is `node dist/main.api.js`, so it fails with `MODULE_NOT_FOUND`
 until `pnpm build` has run. That is the most common first-clone error.
 
+### Environment
+Every entrypoint (api, worker, `db:migrate`, `db:seed`) reads the `.env` at the repo root
+itself: `src/env.ts` walks up from its own file to the directory holding `package.json`, so
+the file is found whether you start from the repo root or from a subdirectory, and no
+`--env-file` flag or `export` line is needed. A variable already present in the shell or in a
+container's environment wins over the file. A missing `.env` is not an error: the process
+runs on whatever is exported and `loadConfig` names each variable it still needs.
+
+`CENTRIFUGO_API_URL` differs by where the API runs. A host-run API talks to the published
+port, `http://localhost:8001/api` (the `.env.example` value and the config default). Inside
+the compose network the API reaches the service directly at `http://centrifugo:8000/api`,
+which every compose file sets explicitly.
+
 ### Watch mode
 
 ```bash
