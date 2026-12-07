@@ -77,6 +77,13 @@ const coverageUrlFor = (platform: (typeof PLATFORMS)[number], rnd: () => number)
   }
 };
 
+/** A visit lands inside the seeded VISIT window (16:00-19:00), never at a wire-looking midnight. */
+const visitSlot = (day: Date, hour: number): Date => {
+  const d = new Date(day);
+  d.setUTCHours(hour, 0, 0, 0);
+  return d;
+};
+
 const chunk = <T>(rows: T[], size = 400): T[][] => {
   const out: T[][] = [];
   for (let i = 0; i < rows.length; i += size) out.push(rows.slice(i, i + size));
@@ -445,7 +452,9 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
         offerNet: 8500,
         // Each invitation expires on its own campaign's clock, so a card's countdown matches the dates it shows.
         expiresAt: dayOffset(status === 'EXPIRED' ? -1 : 2 + index),
-        visitAt: booked ? dayOffset(0) : null,
+        // Each booked visit sits on its own day and in its own visit window, so a demo list is not
+        // five visits at the same hour.
+        visitAt: booked ? visitSlot(dayOffset(between(rnd, 1, 6)), between(rnd, 16, 19)) : null,
         qrToken: booked ? `qr-${campaign.id.slice(0, 8)}-${position}` : null,
         couponCode: booked ? `ZM-${campaign.id.slice(0, 4).toUpperCase()}${position}` : null,
         trackingCode: booked ? `trk-${campaign.id.slice(0, 8)}-${position}` : null,
