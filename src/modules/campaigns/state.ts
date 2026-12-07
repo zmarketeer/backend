@@ -22,9 +22,10 @@ export type InvitationStatusValue =
   | 'CANCELED';
 
 export const CAMPAIGN_TRANSITIONS: Record<CampaignStatusValue, CampaignStatusValue[]> = {
-  // ACTIVE stays reachable straight from DRAFT until the payment endpoints land; once they do,
-  // activation goes through approval and the receipt, and this edge goes away.
-  DRAFT: ['ACTIVE', 'AWAITING_APPROVAL', 'CANCELED'],
+  // A draft is submitted for approval; it cannot jump straight to ACTIVE, because going live is
+  // what paying buys. The table mirrors what the service actually allows, so nobody reads it and
+  // believes a shortcut exists.
+  DRAFT: ['AWAITING_APPROVAL', 'CANCELED'],
   // Approval is the brand's decision over submitted requests; payment is what follows it.
   AWAITING_APPROVAL: ['AWAITING_PAYMENT', 'DRAFT', 'CANCELED'],
   // An admin approving the receipt is the only way a paid campaign goes live.

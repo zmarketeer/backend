@@ -165,12 +165,13 @@ export class CampaignsService {
       .from(schema.campaigns)
       .where(and(eq(schema.campaigns.id, id), eq(schema.campaigns.brandId, ctx.brandId)));
     if (!campaign) throw new NotFoundException('Campaign not found');
-    assertCampaignTransition(campaign.status, to);
-    // Going live is what paying buys. A brand cannot flip its own draft to active; only the
-    // platform can, and only the receipt approval path does it once the payment screen exists.
+    // Checked before the table so the refusal carries a reason a person can act on, rather than the
+    // generic "cannot move" message. Going live is what paying buys; only the receipt approval path
+    // activates a campaign, never the brand's own status call.
     if (campaign.status === 'DRAFT' && to === 'ACTIVE') {
       throw new ForbiddenException('A campaign goes live through payment, not by switching its status');
     }
+    assertCampaignTransition(campaign.status, to);
     const [updated] = await this.db
       .update(schema.campaigns)
       .set({ status: to, updatedAt: new Date() })
@@ -183,7 +184,10 @@ export class CampaignsService {
   async adminTransition(id: string, to: CampaignStatusValue) {
     const [campaign] = await this.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, id));
     if (!campaign) throw new NotFoundException('Campaign not found');
-    assertCampaignTransition(campaign.status, to);
+    // The platform may force a draft live, which is an override and not a step a brand has: the
+    // brand's own machine keeps activation behind approval and the receipt. Everything else goes
+    // through the same table, so the two paths cannot drift apart.
+    if (!(campaign.status === 'DRAFT' && to === 'ACTIVE')) assertCampaignTransition(campaign.status, to);
     const [updated] = await this.db
       .update(schema.campaigns)
       .set({ status: to, updatedAt: new Date() })
