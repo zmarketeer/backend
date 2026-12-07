@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { hashPassword } from '../common/password.js';
 import { statusForVisit } from '../common/visit-status.js';
+import { coverageStatusFor } from '../common/coverage-status.js';
 import { DEFAULT_SETTINGS } from '../modules/platform/settings.service.js';
 import { schema, type Db } from './db.js';
 
@@ -469,7 +470,8 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     const coverageRows = insertedInvites
       .filter((i) => ['CHECKED_IN', 'CONTENT_SUBMITTED', 'COMPLETED'].includes(i.status))
       .flatMap((invitation) => {
-        const status = pick(rnd, ['APPROVED', 'APPROVED', 'PENDING', 'REVISION_REQUESTED', 'REJECTED']);
+        // A closed campaign cannot leave a coverage undecided.
+        const status = coverageStatusFor(plan.status, rnd());
         const platform = pick(rnd, PLATFORMS);
         return [
           {
