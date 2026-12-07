@@ -2,10 +2,88 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Req, UseGuard
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
+import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
 import { filterCatalog } from './filters.js';
 import { InfluencersService, searchSchema } from './influencers.service.js';
+
+const filterGroupSchema = z.object({
+  group: z.string(),
+  fields: z.array(
+    z.object({
+      field: z.string(),
+      kind: z.string(),
+      label: z.string(),
+      values: z.array(z.string()).optional(),
+      ops: z.array(z.string()),
+    }),
+  ),
+});
+
+/** One row of the discovery list: what a brand sees before opening a profile. */
+const influencerCardSchema = z.object({
+  id: z.string().uuid(),
+  displayName: z.string(),
+  countryCode: z.string().length(2),
+  city: z.string().nullable(),
+  gender: z.string().nullable(),
+  categories: z.array(z.string()),
+  contentProfile: z.array(z.string()),
+  isVerified: z.boolean(),
+  credibilityScore: z.number().int(),
+  tier: z.string().nullable(),
+  licenseStatus: z.string(),
+  ratePerCampaignNet: z.number().int().nullable(),
+  rateCurrency: z.string().length(3),
+  followers: z.number().int(),
+  engagementRate: z.number(),
+});
+
+const accountSchema = z.object({
+  id: z.string().uuid(),
+  influencerId: z.string().uuid(),
+  platform: z.string(),
+  handle: z.string(),
+  followers: z.number().int(),
+  engagementRate: z.number(),
+  createdAt: z.coerce.date(),
+});
+
+const chartSchema = z.object({
+  accountId: z.string().uuid(),
+  platform: z.string(),
+  handle: z.string(),
+  series: z.array(
+    z.object({
+      day: z.string(),
+      followers: z.number().int(),
+      avgViews: z.number().int(),
+      avgLikes: z.number().int(),
+      avgComments: z.number().int(),
+    }),
+  ),
+  forecast: z.array(z.object({ day: z.string(), followers: z.number().int() })),
+});
+
+const influencerDetailSchema = influencerCardSchema.extend({
+  userId: z.string().uuid().nullable(),
+  bio: z.string().nullable(),
+  birthYear: z.number().int().nullable(),
+  isVisible: z.boolean(),
+  licenseNumber: z.string().nullable(),
+  accounts: z.array(accountSchema),
+  charts: z.array(chartSchema),
+  lookalikes: z.array(
+    z.object({
+      id: z.string().uuid(),
+      displayName: z.string(),
+      credibilityScore: z.number().int(),
+      categories: z.array(z.string()),
+    }),
+  ),
+  workedWithBrandCampaigns: z.number().int(),
+});
 
 @ApiTags('brand')
 @ApiBearerAuth()
@@ -15,18 +93,30 @@ import { InfluencersService, searchSchema } from './influencers.service.js';
 export class BrandInfluencersController {
   constructor(private readonly influencers: InfluencersService) {}
 
+  @ZodApi({ summary: 'The filter catalog discovery is built from', response: { schema: filterGroupSchema, isArray: true } })
   @Get('filters')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   filters() {
     return filterCatalog();
   }
 
+  @ZodApi({
+    summary: 'Search influencers with a filter AST',
+    body: searchSchema,
+    response: z.object({
+      items: z.array(influencerCardSchema),
+      page: z.number().int(),
+      pageSize: z.number().int(),
+      total: z.number().int(),
+    }),
+  })
   @Post('search')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   search(@Req() req: any, @Body(new ZodPipe(searchSchema)) body: any) {
     return this.influencers.search(req.brand, body);
   }
 
+  @ZodApi({ summary: 'Full profile: accounts, 15-day series, forecast and lookalikes', response: influencerDetailSchema })
   @Get(':id')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   detail(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
@@ -45,6 +135,30 @@ const profilePatch = z.object({
   isVisible: z.boolean().optional(),
 });
 
+const myProfileSchema = z.object({
+  id: z.string().uuid(),
+  userId: z.string().uuid().nullable(),
+  displayName: z.string(),
+  countryCode: z.string().length(2),
+  city: z.string().nullable(),
+  gender: z.string().nullable(),
+  bio: z.string().nullable(),
+  birthYear: z.number().int().nullable(),
+  categories: z.array(z.string()),
+  contentProfile: z.array(z.string()),
+  isVerified: z.boolean(),
+  isVisible: z.boolean(),
+  credibilityScore: z.number().int(),
+  tier: z.string().nullable(),
+  licenseStatus: z.string(),
+  licenseNumber: z.string().nullable(),
+  ratePerCampaignNet: z.number().int().nullable(),
+  rateCurrency: z.string().length(3),
+  createdAt: z.coerce.date(),
+  updatedAt: z.coerce.date(),
+  accounts: z.array(accountSchema),
+});
+
 @ApiTags('influencer')
 @ApiBearerAuth()
 @UseGuards(RolesGuard)
@@ -53,11 +167,13 @@ const profilePatch = z.object({
 export class InfluencerMeController {
   constructor(private readonly influencers: InfluencersService) {}
 
+  @ZodApi({ summary: 'The signed-in influencer profile', response: myProfileSchema })
   @Get('me')
   me(@Req() req: any) {
     return this.influencers.me(req.user.id);
   }
 
+  @ZodApi({ summary: 'Update the signed-in influencer profile', body: profilePatch, response: myProfileSchema })
   @Patch('me')
   update(@Req() req: any, @Body(new ZodPipe(profilePatch)) body: any) {
     return this.influencers.updateMe(req.user.id, body);
