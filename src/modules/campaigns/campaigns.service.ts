@@ -120,7 +120,22 @@ export class CampaignsService {
       .select({ id: schema.campaignBranches.branchId })
       .from(schema.campaignBranches)
       .where(eq(schema.campaignBranches.campaignId, id));
-    return { ...campaign, branchIds: branches.map((row) => row.id), invitations };
+    // This brand's own rating of each invited influencer for this campaign, so the invitation row
+    // can show the score it already gave instead of offering a form that looks unanswered.
+    const ratings = await this.db
+      .select({
+        influencerId: schema.influencerRatings.influencerId,
+        score: schema.influencerRatings.score,
+        comment: schema.influencerRatings.comment,
+      })
+      .from(schema.influencerRatings)
+      .where(and(eq(schema.influencerRatings.campaignId, id), eq(schema.influencerRatings.brandId, ctx.brandId)));
+    const byInfluencer = new Map(ratings.map((row) => [row.influencerId, { score: row.score, comment: row.comment }]));
+    return {
+      ...campaign,
+      branchIds: branches.map((row) => row.id),
+      invitations: invitations.map((invitation) => ({ ...invitation, myRating: byInfluencer.get(invitation.influencerId) ?? null })),
+    };
   }
 
   async update(ctx: BrandContext, id: string, patch: z.infer<typeof updateCampaignSchema>) {
