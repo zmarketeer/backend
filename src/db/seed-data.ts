@@ -25,8 +25,8 @@ const dayOffset = (days: number) => {
 };
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 
-const FIRST_NAMES = ['Ahmed', 'Mona', 'Youssef', 'Salma', 'Omar', 'Nour', 'Karim', 'Hana', 'Tarek', 'Dina', 'Faisal', 'Reem', 'Khaled', 'Aya', 'Mostafa', 'Yara', 'Hassan', 'Mariam', 'Amr', 'Laila'];
-const LAST_NAMES = ['Zidan', 'Hassan', 'Ibrahim', 'El-Sayed', 'Fahmy', 'Mostafa', 'Kamal', 'Adel', 'Farouk', 'Sherif', 'Al-Qahtani', 'Al-Harbi', 'Al-Otaibi', 'Nasser', 'Sabry'];
+const FIRST_NAMES = ['أحمد', 'منى', 'يوسف', 'سلمى', 'عمر', 'نور', 'كريم', 'هنا', 'طارق', 'دينا', 'فيصل', 'ريم', 'خالد', 'آية', 'مصطفى', 'يارا', 'حسن', 'مريم', 'عمرو', 'ليلى'];
+const LAST_NAMES = ['زيدان', 'حسن', 'إبراهيم', 'السيد', 'فهمي', 'مصطفى', 'كمال', 'عادل', 'فاروق', 'شريف', 'القحطاني', 'الحربي', 'العتيبي', 'ناصر', 'صبري'];
 const CATEGORIES = ['FASHION', 'BEAUTY', 'FOOD', 'TRAVEL', 'TECH', 'FITNESS', 'PARENTING', 'AUTOMOTIVE', 'HOME', 'ENTERTAINMENT'] as const;
 const CONTENT_PROFILES = ['LIFESTYLE', 'REVIEWS', 'TUTORIALS', 'VLOG', 'COMEDY', 'PHOTOGRAPHY', 'UNBOXING', 'RECIPES'] as const;
 const PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
@@ -36,6 +36,46 @@ const CITIES = {
   EG: ['القاهرة', 'الجيزة', 'الإسكندرية', 'المنصورة', 'الأقصر'],
   SA: ['الرياض', 'جدة', 'الدمام', 'مكة المكرمة', 'المدينة المنورة'],
 } as const;
+
+/** Bios are read on screen, so they are Arabic and never carry the wire code of a content profile. */
+const BIO_BY_PROFILE: Record<(typeof CONTENT_PROFILES)[number], string> = {
+  LIFESTYLE: 'محتوى أسلوب حياة من {city}: يوميات وأماكن وتجارب صغيرة.',
+  REVIEWS: 'مراجعات صادقة من {city} لتجارب ومنتجات أجرّبها بنفسي أولًا.',
+  TUTORIALS: 'شروحات قصيرة من {city} خطوة بخطوة.',
+  VLOG: 'فلوقات من {city} عن اليوم العادي وتفاصيله.',
+  COMEDY: 'محتوى كوميدي قصير من {city}.',
+  PHOTOGRAPHY: 'تصوير من {city} بتركيز على الضوء والتفاصيل.',
+  UNBOXING: 'فتح صناديق وتجربة أولى من {city}.',
+  RECIPES: 'وصفات سريعة من مطبخي في {city}.',
+};
+
+const bioFor = (profile: (typeof CONTENT_PROFILES)[number], city: string) => BIO_BY_PROFILE[profile].replace('{city}', city);
+
+/** A brand's own site, so a demo landing page is not example.com. */
+const brandSite = (brand: string) => `https://${brand.toLowerCase().replace(/[^a-z0-9]/g, '')}.com/offers`;
+
+/** Coverage links look like a real post on the platform they claim, so a reviewer reads a real URL shape. */
+const coverageUrlFor = (platform: (typeof PLATFORMS)[number], rnd: () => number): string => {
+  const digits = (n: number) => Array.from({ length: n }, () => between(rnd, 0, 9)).join('');
+  const token = (n: number) => {
+    const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+    return Array.from({ length: n }, () => alphabet[between(rnd, 0, alphabet.length)]).join('');
+  };
+  switch (platform) {
+    case 'INSTAGRAM':
+      return `https://www.instagram.com/p/C${token(9)}/`;
+    case 'TIKTOK':
+      return `https://www.tiktok.com/@creator/video/${digits(19)}`;
+    case 'SNAPCHAT':
+      return `https://www.snapchat.com/add/creator_${digits(4)}`;
+    case 'YOUTUBE':
+      return `https://www.youtube.com/watch?v=${token(11)}`;
+    case 'X':
+      return `https://x.com/creator/status/${digits(19)}`;
+    default:
+      return `https://www.facebook.com/creator/posts/${digits(16)}`;
+  }
+};
 
 const chunk = <T>(rows: T[], size = 400): T[][] => {
   const out: T[][] = [];
@@ -137,7 +177,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     },
   ] as const;
 
-  const brandRows: { id: string; branchIds: string[]; currencies: string[]; ownerId: string }[] = [];
+  const brandRows: { name: string; id: string; branchIds: string[]; currencies: string[]; ownerId: string }[] = [];
   for (const [index, advertiser] of advertisers.entries()) {
     const [owner] = await db
       .insert(schema.users)
@@ -201,6 +241,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     await db.insert(schema.brandMemberBranches).values({ memberId: staffMember.id, branchId: branchIds[0] });
 
     brandRows.push({
+      name: advertiser.brand,
       id: brand.id,
       branchIds,
       currencies: [...new Set(advertiser.branches.map((b) => (b.country === 'EG' ? 'EGP' : 'SAR')))],
@@ -222,7 +263,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       city,
       gender: (rnd() < 0.55 ? 'FEMALE' : 'MALE') as 'FEMALE' | 'MALE',
       birthYear: between(rnd, 1980, 2003),
-      bio: `${pick(rnd, CONTENT_PROFILES)} creator from ${city}`,
+      bio: bioFor(pick(rnd, CONTENT_PROFILES), city),
       categories,
       contentProfile: [...new Set(Array.from({ length: between(rnd, 1, 3) }, () => pick(rnd, CONTENT_PROFILES)))],
       isVerified: rnd() < 0.35,
@@ -312,36 +353,42 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
   const campaignPlans = [
     {
       name: 'تجديد المنزل الشتوي',
+      brand: 'Nile Home',
       status: 'ACTIVE',
       budget: 180000,
       brief: 'حملة تجديد المنزل الشتوية: ثلاث قطع أساسية من كل مجموعة، ومحتوى بصيغة ريل لكل مؤثر مع كود خصم خاص به.',
     },
     {
       name: 'هدايا رمضان',
+      brand: 'Qahwa House',
       status: 'COMPLETED',
       budget: 260000,
       brief: 'هدايا رمضان: تصوير صندوق الهدايا قبل الإفطار، ومنشور واحد وصورة ستوري مع وسم العلامة والفرع.',
     },
     {
       name: 'إطلاق القهوة',
+      brand: 'Qahwa House',
       status: 'DRAFT',
       budget: 90000,
       brief: 'إطلاق نكهة القهوة الجديدة في فرع العليا: تغطية يوم الإطلاق ومراجعة صادقة للمذاق.',
     },
     {
       name: 'إطلاق سيروم Glow Lab',
+      brand: 'Glow Lab',
       status: 'ACTIVE',
       budget: 150000,
       brief: 'إطلاق سيروم الإشراق: فيديو تجربة أسبوعين مع قبل وبعد، وذكر أن النتيجة تختلف من شخص لآخر.',
     },
     {
       name: 'افتتاح الفرع',
+      brand: 'Glow Lab',
       status: 'PAUSED',
       budget: 70000,
       brief: 'افتتاح الفرع الجديد: حضور يوم الافتتاح، تصوير المساحة، ودعوة المتابعين لزيارة الفرع.',
     },
     {
       name: 'العودة للمدارس',
+      brand: 'Nile Home',
       status: 'COMPLETED',
       budget: 120000,
       brief: 'العودة للمدارس: قائمة مستلزمات مختارة، ومحتوى مشترك مع أولياء الأمور.',
@@ -351,7 +398,8 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
   const invitationStatuses = ['COMPLETED', 'CHECKED_IN', 'VISIT_BOOKED', 'ACCEPTED', 'PENDING', 'DECLINED', 'EXPIRED'] as const;
 
   for (const [index, plan] of campaignPlans.entries()) {
-    const brand = brandRows[index % brandRows.length];
+    const brand = brandRows.find((row) => row.name === plan.brand);
+    if (!brand) throw new Error(`no seeded brand ${plan.brand}`);
     const branchId = brand.branchIds[0];
     const [branch] = await db.select().from(schema.branches).where(sql`${schema.branches.id} = ${branchId}`);
     const [campaign] = await db
@@ -366,7 +414,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
         currency: branch.currency,
         budget: plan.budget,
         brief: plan.brief,
-        landingUrl: 'https://example.com/campaign',
+        landingUrl: brandSite(brand.name),
       })
       .returning();
     await db.insert(schema.campaignBranches).values({ campaignId: campaign.id, branchId });
@@ -410,12 +458,13 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       .filter((i) => ['CHECKED_IN', 'CONTENT_SUBMITTED', 'COMPLETED'].includes(i.status))
       .flatMap((invitation) => {
         const status = pick(rnd, ['APPROVED', 'APPROVED', 'PENDING', 'REVISION_REQUESTED', 'REJECTED']);
+        const platform = pick(rnd, PLATFORMS);
         return [
           {
             invitationId: invitation.id,
-            platform: pick(rnd, PLATFORMS),
+            platform: platform,
             format: pick(rnd, ['POST', 'STORY', 'REEL', 'VIDEO']),
-            url: 'https://example.com/coverage',
+            url: coverageUrlFor(platform, rnd),
             status: status as never,
             feedback: status === 'APPROVED' ? null : 'عدّل الوصف ووسم العلامة والفرع ثم أعد الإرسال.',
             reviewedAt: status === 'PENDING' ? null : new Date(),
