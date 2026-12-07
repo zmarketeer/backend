@@ -46,6 +46,8 @@ const paymentRowSchema = z.object({
   amount: z.number().int(),
   currency: z.string().length(3),
   feeRateBp: z.number().int(),
+  // The stored object key. An admin needs it to open the receipt they are being asked to approve.
+  receiptKey: z.string(),
   reference: z.string().nullable(),
   status: z.string(),
   submittedAt: z.coerce.date(),
@@ -141,6 +143,15 @@ export class AdminPaymentsController {
   @Get()
   queue(@Query('status') status?: string) {
     return this.payments.queue(status);
+  }
+
+  @ZodApi({
+    summary: 'A short-lived link to the receipt behind a submitted payment',
+    response: z.object({ url: z.string(), expiresAt: z.number().int().nullable() }),
+  })
+  @Get(':id/receipt')
+  receipt(@Param('id', ParseUUIDPipe) id: string) {
+    return this.payments.receipt(id);
   }
 
   @ZodApi({ summary: 'Approve a receipt, which activates its campaign', body: reviewSchema, response: paymentRowSchema })
