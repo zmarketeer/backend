@@ -61,3 +61,39 @@ docker run ghcr.io/zmarketeer/backend:latest node dist/db/migrate.js
 - Schema and migrations live in `src/db/schema` and `drizzle/` (`pnpm db:generate`).
 - Currency is per branch, derived from the country (only campaign-enabled countries). Brand totals are per currency, no FX.
 - Tests: `pnpm test` (PGlite, no external services).
+
+## Demo accounts and ports
+
+Seed the demo data first (`pnpm db:seed` in the backend). It creates 240 influencers, 3 advertisers with 6 branches across Egypt and Saudi Arabia, 6 campaigns, invitations, coverages and tracking data.
+
+| Account | Password | Role |
+| --- | --- | --- |
+| admin@zmarketeer.com | Demo12345! | platform admin |
+| owner1@zmarketeer.com … owner3@zmarketeer.com | Demo12345! | brand owner (one per advertiser) |
+| staff1@zmarketeer.com … staff3@zmarketeer.com | Demo12345! | branch staff |
+| influencer1@example.com … influencer8@example.com | Demo12345! | influencer |
+
+| Service | Port |
+| --- | --- |
+| backend API (Swagger at `/docs`) | 3000 |
+| worker | no port (queue consumer) |
+
+Only Egypt (EGP) and Saudi Arabia (SAR) are enabled. Currency is per branch and per campaign, derived from the branch country: no conversion, and totals are never summed across currencies.
+
+## Images and deployment
+
+`.github/workflows/deploy.yml` lints, typechecks and builds, then builds a multi-arch image (linux/amd64, linux/arm64) with Buildx and QEMU and pushes it to GHCR:
+
+```
+ghcr.io/zmarketeer/backend:latest
+ghcr.io/zmarketeer/backend:sha-<short commit>
+ghcr.io/zmarketeer/backend:<semver tag>   (only when a v* tag is pushed)
+```
+
+`docker-compose.yml` runs the service locally; `docker-compose.prod.yml` pulls `ghcr.io/zmarketeer/*:${IMAGE_TAG:-latest}`. If the `COOLIFY_WEBHOOK_URL` and `COOLIFY_TOKEN` secrets are set, the workflow calls the Coolify deploy webhook after a successful push to `main`; without them that step skips cleanly, so the pipeline is green on a fresh fork with no secrets configured.
+
+**Caveat:** Docker and Docker Compose were never executed in the environment these repositories were built in. The multi-arch image build inside CI is the only validation of the container path, and the compose files have not been run end to end.
+
+## Language
+
+Interface text is Arabic. Codes stay in the wire format (statuses, categories, platforms) and the screens map them to Arabic labels; brand names, person names, platform names, email addresses and the `EGP`/`SAR` currency codes stay Latin, as they would in a real account.
