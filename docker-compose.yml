@@ -10,7 +10,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-zmarketeer}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-zmarketeer}
       POSTGRES_DB: ${POSTGRES_DB:-zmarketeer}
-    ports: ['5432:5432']
+    ports: ['127.0.0.1:5432:5432']
     volumes: [pgdata:/var/lib/postgresql/data]
     restart: unless-stopped
     healthcheck:
@@ -23,7 +23,7 @@ services:
     image: redis:7-alpine
     profiles: [infra]
     command: ['redis-server', '--appendonly', 'yes']
-    ports: ['6379:6379']
+    ports: ['127.0.0.1:6379:6379']
     volumes: [redisdata:/data]
     restart: unless-stopped
     healthcheck:
@@ -39,7 +39,9 @@ services:
     environment:
       CENTRIFUGO_TOKEN_HMAC_SECRET_KEY: ${CENTRIFUGO_TOKEN_SECRET:-change-me}
       CENTRIFUGO_API_KEY: ${CENTRIFUGO_API_KEY:-change-me}
-    ports: ['8000:8000']
+    # Published on 8001 for a host-run API only. 8000 is what a locally run API takes, and the
+    # API inside compose reaches Centrifugo at http://centrifugo:8000/api over the network.
+    ports: ['127.0.0.1:${CENTRIFUGO_PORT:-8001}:8000']
     volumes: ['./infra/centrifugo/config.json:/centrifugo/config.json:ro']
     restart: unless-stopped
 
@@ -74,7 +76,7 @@ services:
       S3_SECRET_KEY: ${S3_SECRET_KEY:-}
       S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
       S3_PUBLIC_BASE_URL: ${S3_PUBLIC_BASE_URL:-}
-    ports: ['${PORT:-3000}:3000']
+    ports: ['127.0.0.1:${API_PORT:-3000}:3000']
     restart: unless-stopped
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -97,7 +99,7 @@ services:
     profiles: [frontend]
     environment:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000}
-    ports: ['${PORTAL_PORT:-3001}:3000']
+    ports: ['127.0.0.1:${PORTAL_PORT:-3001}:3000']
     restart: unless-stopped
 
 volumes:

@@ -228,6 +228,7 @@ The API base URL is **read at runtime**, not baked. Set `API_URL` on the service
 | `CENTRIFUGO_API_KEY` | api, worker, centrifugo | server-to-server API key, **same value on both sides** | generated | `openssl rand -hex 24` |
 | `CENTRIFUGO_TOKEN_SECRET` | api, worker, centrifugo | HMAC secret for client tokens, same value on both sides | generated | `openssl rand -hex 32` |
 | `CENTRIFUGO_API_URL` | api, worker | where the backend posts | must be `http://centrifugo:8000/api` | same |
+| `CENTRIFUGO_PORT` | compose | host port Centrifugo is published on, for a locally run API | `8001` | any free port; 8000 belongs to the API |
 | `IMAGE_TAG` | all app services | which GHCR tag to run | chosen | `sha-1a2b3c4` or `latest` |
 | `API_URL` | client-portal, admin, influencer-app | public API base, read by the server at start-up | runtime env | `https://api.example.com` |
 | `NEXT_PUBLIC_API_URL` | client-portal, admin | build-time fallback, used only when `API_URL` is unset | build arg, optional | `https://api.example.com` |
