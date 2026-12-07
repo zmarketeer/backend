@@ -85,3 +85,161 @@ describe('platform admin', () => {
     expect(restored.body.currencies).toEqual(['EGP', 'SAR']);
   });
 });
+
+describe('platform admin console API', () => {
+  it('summarises platform activity for the dashboard', async () => {
+    const res = await request(ctx.http()).get('/v1/admin/stats').set(admin());
+    expect(res.status).toBe(200);
+    expect(res.body.organizations).toBeGreaterThan(0);
+    expect(res.body.influencers).toBe(24);
+    expect(res.body.brands).toBeGreaterThan(0);
+    expect(res.body.active_branches).toBeGreaterThan(0);
+    expect((await request(ctx.http()).get('/v1/admin/stats').set(headers(seed.ownerToken, seed.brandId))).status).toBe(403);
+  });
+
+  it('lists organizations, brands and branches with their counts', async () => {
+    const orgs = await request(ctx.http()).get('/v1/admin/organizations').set(admin());
+    expect(orgs.status).toBe(200);
+    expect(orgs.body.length).toBeGreaterThan(0);
+    expect(orgs.body[0]).toMatchObject({ name: expect.any(String), brandCount: expect.any(Number), branchCount: expect.any(Number) });
+
+    const brands = await request(ctx.http()).get('/v1/admin/brands').set(admin());
+    expect(brands.status).toBe(200);
+    expect(brands.body[0]).toMatchObject({ organizationName: expect.any(String), currencies: expect.any(Array) });
+
+    const branches = await request(ctx.http()).get('/v1/admin/branches').set(admin());
+    expect(branches.status).toBe(200);
+    expect(branches.body[0]).toMatchObject({ brandName: expect.any(String), countryCode: expect.any(String) });
+  });
+
+  it('pages and filters the influencer registry', async () => {
+    const page = await request(ctx.http()).get('/v1/admin/influencers?page=1&pageSize=5').set(admin());
+    expect(page.status).toBe(200);
+    expect(page.body.items).toHaveLength(5);
+    expect(page.body.total).toBe(24);
+
+    const verified = await request(ctx.http()).get('/v1/admin/influencers?isVerified=true&pageSize=100').set(admin());
+    expect(verified.status).toBe(200);
+    expect(verified.body.items.every((row: any) => row.isVerified === true)).toBe(true);
+
+    const licensed = await request(ctx.http()).get('/v1/admin/influencers?licenseStatus=VERIFIED&pageSize=100').set(admin());
+    expect(licensed.body.items.every((row: any) => row.licenseStatus === 'VERIFIED')).toBe(true);
+
+    const searched = await request(ctx.http()).get('/v1/admin/influencers?q=zzz-no-such-name').set(admin());
+    expect(searched.body.total).toBe(0);
+    expect(searched.body.items).toHaveLength(0);
+
+    const badQuery = await request(ctx.http()).get('/v1/admin/influencers?isVerified=maybe').set(admin());
+    expect(badQuery.status).toBe(400);
+  });
+
+  it('verifies an influencer and records licensing', async () => {
+    const list = await request(ctx.http()).get('/v1/admin/influencers?pageSize=1').set(admin());
+    const id = list.body.items[0].id;
+
+    const verified = await request(ctx.http()).patch(`/v1/admin/influencers/${id}`).set(admin()).send({ isVerified: true, licenseStatus: 'VERIFIED', licenseNumber: 'EG-12345' });
+    expect(verified.status).toBe(200);
+    expect(verified.body).toMatchObject({ isVerified: true, licenseStatus: 'VERIFIED', licenseNumber: 'EG-12345' });
+
+    const hidden = await request(ctx.http()).patch(`/v1/admin/influencers/${id}`).set(admin()).send({ isVisible: false });
+    expect(hidden.body.isVisible).toBe(false);
+
+    const empty = await request(ctx.http()).patch(`/v1/admin/influencers/${id}`).set(admin()).send({});
+    expect(empty.status).toBe(400);
+
+    const badStatus = await request(ctx.http()).patch(`/v1/admin/influencers/${id}`).set(admin()).send({ licenseStatus: 'MAYBE' });
+    expect(badStatus.status).toBe(400);
+
+    const badScore = await request(ctx.http()).patch(`/v1/admin/influencers/${id}`).set(admin()).send({ credibilityScore: 101 });
+    expect(badScore.status).toBe(400);
+
+    const missing = await request(ctx.http()).patch('/v1/admin/influencers/00000000-0000-4000-8000-000000000000').set(admin()).send({ isVerified: true });
+    expect(missing.status).toBe(404);
+
+    const forbidden = await request(ctx.http()).patch(`/v1/admin/influencers/${id}`).set(headers(seed.ownerToken, seed.brandId)).send({ isVerified: true });
+    expect(forbidden.status).toBe(403);
+  });
+
+  it('lists every campaign and filters by status', async () => {
+    const all = await request(ctx.http()).get('/v1/admin/campaigns').set(admin());
+    expect(all.status).toBe(200);
+    expect(all.body.length).toBeGreaterThan(0);
+    expect(all.body[0]).toMatchObject({ brandName: expect.any(String), invitationCount: expect.any(Number) });
+
+    const active = await request(ctx.http()).get('/v1/admin/campaigns?status=ACTIVE').set(admin());
+    expect(active.body.every((row: any) => row.status === 'ACTIVE')).toBe(true);
+  });
+
+  it('moderates the coverage queue', async () => {
+    const queue = await request(ctx.http()).get('/v1/admin/coverages').set(admin());
+    expect(queue.status).toBe(200);
+    expect(queue.body.length).toBeGreaterThan(0);
+    expect(queue.body.every((row: any) => row.status === 'PENDING')).toBe(true);
+
+    const target = queue.body[0];
+    const approved = await request(ctx.http()).patch(`/v1/admin/coverages/${target.id}`).set(admin()).send({ status: 'APPROVED', feedback: 'Looks good' });
+    expect(approved.status).toBe(200);
+    expect(approved.body).toMatchObject({ status: 'APPROVED', feedback: 'Looks good' });
+
+    const remaining = await request(ctx.http()).get('/v1/admin/coverages').set(admin());
+    expect(remaining.body.find((row: any) => row.id === target.id)).toBeUndefined();
+    expect((await request(ctx.http()).get('/v1/admin/coverages?status=APPROVED').set(admin())).body.some((row: any) => row.id === target.id)).toBe(true);
+
+    const badStatus = await request(ctx.http()).patch(`/v1/admin/coverages/${target.id}`).set(admin()).send({ status: 'PENDING' });
+    expect(badStatus.status).toBe(400);
+
+    const missing = await request(ctx.http()).patch('/v1/admin/coverages/00000000-0000-4000-8000-000000000000').set(admin()).send({ status: 'REJECTED' });
+    expect(missing.status).toBe(404);
+  });
+
+  it('stores the country and platform matrix', async () => {
+    const before = await request(ctx.http()).get('/v1/admin/matrix').set(admin());
+    expect(before.status).toBe(200);
+    expect(before.body.countries.map((c: any) => c.code)).toEqual(['EG', 'SA']);
+
+    const updated = await request(ctx.http()).put('/v1/admin/matrix').set(admin()).send({
+      countries: [
+        { code: 'EG', platforms: ['INSTAGRAM', 'TIKTOK'] },
+        { code: 'SA', platforms: ['SNAPCHAT'] },
+      ],
+    });
+    expect(updated.status).toBe(200);
+    const reread = await request(ctx.http()).get('/v1/admin/matrix').set(admin());
+    expect(reread.body.countries[0].platforms).toEqual(['INSTAGRAM', 'TIKTOK']);
+
+    const duplicate = await request(ctx.http()).put('/v1/admin/matrix').set(admin()).send({
+      countries: [
+        { code: 'EG', platforms: ['TIKTOK'] },
+        { code: 'EG', platforms: ['SNAPCHAT'] },
+      ],
+    });
+    expect(duplicate.status).toBe(400);
+
+    const unknownPlatform = await request(ctx.http()).put('/v1/admin/matrix').set(admin()).send({ countries: [{ code: 'EG', platforms: ['MYSPACE'] }] });
+    expect(unknownPlatform.status).toBe(400);
+  });
+
+  it('stores taxonomies and rejects unknown values', async () => {
+    const before = await request(ctx.http()).get('/v1/admin/taxonomies').set(admin());
+    expect(before.status).toBe(200);
+    expect(before.body.categories).toContain('BEAUTY');
+    expect(before.body.platforms).toContain('TIKTOK');
+
+    const updated = await request(ctx.http()).put('/v1/admin/taxonomies').set(admin()).send({
+      categories: ['BEAUTY', 'FASHION', 'PETS'],
+      contentProfiles: ['PHOTO', 'VIDEO'],
+      platforms: ['INSTAGRAM', 'TIKTOK'],
+      genders: ['FEMALE', 'MALE'],
+    });
+    expect(updated.status).toBe(200);
+    expect((await request(ctx.http()).get('/v1/admin/taxonomies').set(admin())).body.categories).toContain('PETS');
+
+    const bad = await request(ctx.http()).put('/v1/admin/taxonomies').set(admin()).send({
+      categories: [],
+      contentProfiles: ['PHOTO'],
+      platforms: ['MYSPACE'],
+      genders: ['FEMALE'],
+    });
+    expect(bad.status).toBe(400);
+  });
+});

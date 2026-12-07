@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, schema, type Db } from '../../db/db.js';
+import { CATEGORIES, CONTENT_PROFILES, GENDERS, PLATFORMS, matrixSchema, taxonomySchema } from './admin.service.js';
 
 export const tierSchema = z.object({
   name: z.string().min(1),
@@ -14,6 +15,8 @@ export const settingsSchemas = {
   tiers: z.array(tierSchema).min(1).refine((rows) => new Set(rows.map((r) => r.name)).size === rows.length, 'Duplicate tier name'),
   features: z.object({ chat: z.boolean(), supportTicketSystem: z.boolean(), supportContactUrl: z.string().url().nullable() }),
   discovery: z.object({ pageSize: z.number().int().min(1).max(100), defaultSort: z.enum(['CREDIBILITY', 'FOLLOWERS', 'ENGAGEMENT']) }),
+  matrix: matrixSchema,
+  taxonomies: taxonomySchema,
 } as const;
 
 export type SettingKey = keyof typeof settingsSchemas;
@@ -26,6 +29,18 @@ export const DEFAULT_SETTINGS = {
   ],
   features: { chat: false, supportTicketSystem: false, supportContactUrl: null },
   discovery: { pageSize: 20, defaultSort: 'CREDIBILITY' },
+  matrix: {
+    countries: [
+      { code: 'EG', platforms: [...PLATFORMS] },
+      { code: 'SA', platforms: [...PLATFORMS] },
+    ],
+  },
+  taxonomies: {
+    categories: [...CATEGORIES],
+    contentProfiles: [...CONTENT_PROFILES],
+    platforms: [...PLATFORMS],
+    genders: [...GENDERS],
+  },
 } as const;
 
 @Injectable()

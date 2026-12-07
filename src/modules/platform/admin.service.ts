@@ -1,0 +1,206 @@
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { DB, type Db } from '../../db/db.js';
+
+export const PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
+export const CATEGORIES = [
+  'FASHION', 'BEAUTY', 'FOOD', 'TRAVEL', 'TECH', 'FITNESS', 'PARENTING', 'AUTOMOTIVE', 'HOME', 'ENTERTAINMENT',
+] as const;
+export const CONTENT_PROFILES = ['PHOTO', 'VIDEO', 'STORY', 'REEL', 'LIVE', 'BLOG'] as const;
+export const GENDERS = ['FEMALE', 'MALE', 'OTHER'] as const;
+export const LICENSE_STATUSES = ['NONE', 'PENDING', 'VERIFIED', 'REJECTED', 'EXPIRED'] as const;
+
+export const matrixSchema = z.object({
+  countries: z
+    .array(z.object({ code: z.string().length(2), platforms: z.array(z.enum(PLATFORMS)) }))
+    .min(1)
+    .refine((rows) => new Set(rows.map((r) => r.code.toUpperCase())).size === rows.length, 'Duplicate country'),
+});
+
+export const taxonomySchema = z.object({
+  categories: z.array(z.string().min(1)).min(1),
+  contentProfiles: z.array(z.string().min(1)).min(1),
+  platforms: z.array(z.enum(PLATFORMS)).min(1),
+  genders: z.array(z.enum(GENDERS)).min(1),
+});
+
+export const influencerPatchSchema = z
+  .object({
+    isVerified: z.boolean().optional(),
+    isVisible: z.boolean().optional(),
+    licenseStatus: z.enum(LICENSE_STATUSES).optional(),
+    licenseNumber: z.string().max(64).nullable().optional(),
+    tier: z.string().max(8).nullable().optional(),
+    credibilityScore: z.number().int().min(0).max(100).nullable().optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
+
+export const coverageReviewSchema = z.object({
+  status: z.enum(['APPROVED', 'REVISION_REQUESTED', 'REJECTED']),
+  feedback: z.string().max(2000).nullable().optional(),
+});
+
+export const pageQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+});
+
+const rows = <T>(result: unknown): T[] => (((result as { rows?: T[] }).rows ?? result) as T[]);
+
+@Injectable()
+export class AdminService {
+  constructor(@Inject(DB) private readonly db: Db) {}
+
+  async stats() {
+    const [row] = rows<Record<string, number>>(
+      await this.db.execute(sql`
+        select
+          (select count(*)::int from organizations) as organizations,
+          (select count(*)::int from brands) as brands,
+          (select count(*)::int from branches where is_active) as active_branches,
+          (select count(*)::int from influencers) as influencers,
+          (select count(*)::int from influencers where is_verified) as verified_influencers,
+          (select count(*)::int from influencers where license_status = 'VERIFIED') as licensed_influencers,
+          (select count(*)::int from campaigns where status = 'ACTIVE') as active_campaigns,
+          (select count(*)::int from invitations) as invitations,
+          (select count(*)::int from coverages where status = 'PENDING') as pending_coverages
+      `),
+    );
+    return row;
+  }
+
+  async organizations() {
+    return rows(
+      await this.db.execute(sql`
+        select o.id, o.name, o.created_at as "createdAt",
+          (select count(*)::int from brands b where b.organization_id = o.id) as "brandCount",
+          (select count(*)::int from branches br join brands b on b.id = br.brand_id where b.organization_id = o.id) as "branchCount"
+        from organizations o order by o.created_at desc
+      `),
+    );
+  }
+
+  async brands() {
+    return rows(
+      await this.db.execute(sql`
+        select b.id, b.name, b.industry, o.name as "organizationName", o.id as "organizationId",
+          (select count(*)::int from branches br where br.brand_id = b.id) as "branchCount",
+          (select count(*)::int from campaigns c where c.brand_id = b.id) as "campaignCount",
+          (select coalesce(json_agg(distinct br.currency), '[]'::json) from branches br where br.brand_id = b.id) as currencies
+        from brands b join organizations o on o.id = b.organization_id
+        order by b.created_at desc
+      `),
+    );
+  }
+
+  async branches() {
+    return rows(
+      await this.db.execute(sql`
+        select br.id, br.name, br.country_code as "countryCode", br.city, br.currency,
+          br.is_default as "isDefault", br.is_active as "isActive",
+          b.name as "brandName", o.name as "organizationName"
+        from branches br join brands b on b.id = br.brand_id join organizations o on o.id = b.organization_id
+        order by o.name, b.name, br.name
+      `),
+    );
+  }
+
+  async influencers(query: { q?: string; licenseStatus?: string; isVerified?: string } & z.infer<typeof pageQuerySchema>) {
+    const { page, pageSize } = query;
+    const q = query.q?.trim() ? `%${query.q.trim()}%` : null;
+    const license = LICENSE_STATUSES.includes(query.licenseStatus as never) ? query.licenseStatus : null;
+    const verified = query.isVerified === 'true' ? true : query.isVerified === 'false' ? false : null;
+
+    const result = rows<Record<string, unknown>>(
+      await this.db.execute(sql`
+        select i.id, i.display_name as "displayName", i.country_code as "countryCode", i.city,
+          i.categories, i.content_profile as "contentProfile", i.is_verified as "isVerified",
+          i.credibility_score as "credibilityScore", i.tier, i.license_status as "licenseStatus",
+          i.license_number as "licenseNumber", i.rate_per_campaign_net as "ratePerCampaignNet",
+          i.rate_currency as "rateCurrency", i.is_visible as "isVisible", i.created_at as "createdAt",
+          (select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = i.id) as followers,
+          (select coalesce(json_agg(json_build_object('platform', a.platform, 'handle', a.handle, 'followers', a.followers)), '[]'::json)
+             from influencer_accounts a where a.influencer_id = i.id) as accounts,
+          count(*) over () as "total"
+        from influencers i
+        where (${q}::text is null or i.display_name ilike ${q})
+          and (${license}::text is null or i.license_status = ${license}::license_status)
+          and (${verified}::boolean is null or i.is_verified = ${verified})
+        order by i.created_at desc
+        limit ${pageSize} offset ${(page - 1) * pageSize}
+      `),
+    );
+    const total = Number(result[0]?.total ?? 0);
+    return { items: result.map(({ total: _t, ...rest }) => rest), total, page, pageSize };
+  }
+
+  async updateInfluencer(id: string, patch: z.infer<typeof influencerPatchSchema>) {
+    const sets = [];
+    if (patch.isVerified !== undefined) sets.push(sql`is_verified = ${patch.isVerified}`);
+    if (patch.isVisible !== undefined) sets.push(sql`is_visible = ${patch.isVisible}`);
+    if (patch.licenseStatus !== undefined) sets.push(sql`license_status = ${patch.licenseStatus}::license_status`);
+    if (patch.licenseNumber !== undefined) sets.push(sql`license_number = ${patch.licenseNumber}`);
+    if (patch.tier !== undefined) sets.push(sql`tier = ${patch.tier}`);
+    if (patch.credibilityScore !== undefined) sets.push(sql`credibility_score = ${patch.credibilityScore}`);
+    if (sets.length === 0) throw new BadRequestException('Nothing to update');
+    const updated = rows(
+      await this.db.execute(sql`
+        update influencers set ${sql.join(sets, sql`, `)}, updated_at = now()
+        where id = ${id}::uuid
+        returning id, display_name as "displayName", is_verified as "isVerified", is_visible as "isVisible",
+          license_status as "licenseStatus", license_number as "licenseNumber", tier, credibility_score as "credibilityScore"
+      `),
+    );
+    if (updated.length === 0) throw new NotFoundException('Influencer not found');
+    return updated[0];
+  }
+
+  async campaigns(status?: string) {
+    const filter = ['DRAFT', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELED'].includes(status ?? '') ? status : null;
+    return rows(
+      await this.db.execute(sql`
+        select c.id, c.name, c.status, c.starts_on as "startsOn", c.ends_on as "endsOn", c.currency, c.budget,
+          b.name as "brandName", o.name as "organizationName",
+          (select count(*)::int from invitations i where i.campaign_id = c.id) as "invitationCount",
+          (select count(*)::int from coverages cv join invitations i on i.id = cv.invitation_id where i.campaign_id = c.id and cv.status = 'PENDING') as "pendingCoverages"
+        from campaigns c join brands b on b.id = c.brand_id join organizations o on o.id = b.organization_id
+        where (${filter}::text is null or c.status = ${filter}::campaign_status)
+        order by c.created_at desc
+      `),
+    );
+  }
+
+  async coverages(status?: string) {
+    const filter = ['PENDING', 'APPROVED', 'REVISION_REQUESTED', 'REJECTED'].includes(status ?? '') ? status : 'PENDING';
+    return rows(
+      await this.db.execute(sql`
+        select cv.id, cv.platform, cv.format, cv.url, cv.status, cv.feedback, cv.created_at as "createdAt",
+          cv.reviewed_at as "reviewedAt",
+          inf.display_name as "influencerName", c.name as "campaignName", b.name as "brandName",
+          br.name as "branchName"
+        from coverages cv
+        join invitations i on i.id = cv.invitation_id
+        join influencers inf on inf.id = i.influencer_id
+        join campaigns c on c.id = i.campaign_id
+        join brands b on b.id = c.brand_id
+        left join branches br on br.id = i.branch_id
+        where cv.status = ${filter}::coverage_status
+        order by cv.created_at asc
+      `),
+    );
+  }
+
+  async reviewCoverage(id: string, body: z.infer<typeof coverageReviewSchema>, reviewerId: string) {
+    const updated = rows(
+      await this.db.execute(sql`
+        update coverages set status = ${body.status}::coverage_status, feedback = ${body.feedback ?? null},
+          reviewed_by = ${reviewerId}::uuid, reviewed_at = now()
+        where id = ${id}::uuid
+        returning id, status, feedback, reviewed_at as "reviewedAt"
+      `),
+    );
+    if (updated.length === 0) throw new NotFoundException('Coverage not found');
+    return updated[0];
+  }
+}
