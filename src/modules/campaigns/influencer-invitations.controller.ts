@@ -28,6 +28,7 @@ export class InfluencerInvitationsController {
         id: schema.invitations.id,
         status: schema.invitations.status,
         offerNet: schema.invitations.offerNet,
+        currency: schema.campaigns.currency,
         visitAt: schema.invitations.visitAt,
         expiresAt: schema.invitations.expiresAt,
         qrToken: schema.invitations.qrToken,
