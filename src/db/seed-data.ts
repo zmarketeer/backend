@@ -113,7 +113,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       brand: 'Nile Home',
       industry: 'أثاث ومنزل',
       branches: [
-        { name: 'فرع القاهرة الرئيسي', country: 'EG', city: 'القاهرة', address: '٥٦ شارع التسعين، القاهرة الجديدة' },
+        { name: 'فرع القاهرة الرئيسي', country: 'EG', city: 'القاهرة', address: '56 شارع التسعين، القاهرة الجديدة' },
         { name: 'مول الجيزة', country: 'EG', city: 'الجيزة', address: 'مول العرب، طريق القاهرة الإسكندرية الصحراوي' },
       ],
     },
@@ -131,7 +131,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       brand: 'Glow Lab',
       industry: 'تجميل وعناية',
       branches: [
-        { name: 'فرع الإسكندرية', country: 'EG', city: 'الإسكندرية', address: '٢٧ شارع سعد زغلول، محطة الرمل' },
+        { name: 'فرع الإسكندرية', country: 'EG', city: 'الإسكندرية', address: '27 شارع سعد زغلول، محطة الرمل' },
         { name: 'فرع الدمام', country: 'SA', city: 'الدمام', address: 'شارع الأمير محمد بن فهد، حي الشاطئ' },
       ],
     },
@@ -170,8 +170,9 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
         })
         .returning();
       branchIds.push(row.id);
-      await db.insert(schema.branchWorkingHours).values(
-        [0, 1, 2, 3, 4, 5, 6].map((dayOfWeek) => ({
+      // Opening hours for the branch, plus the influencer visit window inside them.
+      await db.insert(schema.branchWorkingHours).values([
+        ...[0, 1, 2, 3, 4, 5, 6].map((dayOfWeek) => ({
           branchId: row.id,
           kind: 'OPENING',
           dayOfWeek,
@@ -179,7 +180,16 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
           opensAt: dayOfWeek === 5 ? null : '10:00',
           closesAt: dayOfWeek === 5 ? null : '23:00',
         })),
-      );
+        ...[0, 1, 2, 3, 4, 6].map((dayOfWeek) => ({
+          branchId: row.id,
+          kind: 'VISIT',
+          dayOfWeek,
+          isClosed: false,
+          opensAt: '16:00',
+          closesAt: '19:00',
+        })),
+        { branchId: row.id, kind: 'VISIT', dayOfWeek: 5, isClosed: true, opensAt: null, closesAt: null },
+      ]);
     }
 
     // Branch staff for the first branch, so QR check-in has a real account to use.
