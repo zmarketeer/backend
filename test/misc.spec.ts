@@ -40,6 +40,33 @@ describe('coverage uploads', () => {
     expect(res.body.key).toContain(`brands/${seed.brandId}/coverage/`);
   });
 
+  it('serves a signed read while the bucket is private, and a public url once a host is set', async () => {
+    const key = `brands/${seed.brandId}/coverage/proof.jpg`;
+    const signed = await request(ctx.http())
+      .get('/v1/brand/uploads/download')
+      .query({ key })
+      .set(headers(seed.ownerToken, seed.brandId));
+    expect(signed.status).toBe(200);
+    expect(signed.body.url).toContain('X-Amz-Signature=');
+    expect(signed.body.public).toBe(false);
+
+    const previous = process.env.S3_PUBLIC_BASE_URL;
+    process.env.S3_PUBLIC_BASE_URL = 'https://cdn.example.com';
+    try {
+      const open = await request(ctx.http())
+        .get('/v1/brand/uploads/download')
+        .query({ key })
+        .set(headers(seed.ownerToken, seed.brandId));
+      expect(open.status).toBe(200);
+      expect(open.body.url).toBe(`https://cdn.example.com/${key}`);
+      expect(open.body.public).toBe(true);
+      expect(open.body.expiresAt).toBeNull();
+    } finally {
+      if (previous === undefined) delete process.env.S3_PUBLIC_BASE_URL;
+      else process.env.S3_PUBLIC_BASE_URL = previous;
+    }
+  });
+
   it('refuses an unsupported type', async () => {
     const res = await request(ctx.http())
       .post('/v1/brand/uploads/presign')

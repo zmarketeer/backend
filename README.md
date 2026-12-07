@@ -1,6 +1,6 @@
 # ZMarketeer backend
 
-NestJS modular monolith (strict TypeScript, ESM), PostgreSQL + Drizzle, Redis + BullMQ (separate api and worker entrypoints), Centrifugo, MinIO / Cloudflare R2.
+NestJS modular monolith (strict TypeScript, ESM), PostgreSQL + Drizzle, Redis + BullMQ (separate api and worker entrypoints), Centrifugo, and Cloudflare R2 for object storage over the S3 API.
 
 ## Getting started
 
@@ -15,7 +15,8 @@ From a fresh clone:
 cp .env.example .env
 corepack enable
 pnpm install
-docker compose --profile infra up -d          # Postgres, Redis, Centrifugo, MinIO
+docker compose --profile infra up -d          # Postgres, Redis, Centrifugo
+# Object storage is Cloudflare R2: fill the S3_* values in .env first.
 pnpm db:migrate
 pnpm db:seed
 pnpm build                                    # required: the start scripts run dist/

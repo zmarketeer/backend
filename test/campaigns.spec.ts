@@ -167,6 +167,7 @@ describe('invitation, check-in and coverage flow', () => {
     const withBrand = await request(ctx.http()).get('/v1/influencer/invitations').set(influencer());
     const brandRow = withBrand.body.find((i: any) => i.id === invitationId);
     expect(typeof brandRow.brandName).toBe('string');
+    expect(brandRow.trackingCode === null || typeof brandRow.trackingCode === 'string').toBe(true);
     expect(brandRow.brandName.length).toBeGreaterThan(0);
     expect(brandRow.brandIndustry).toBe('FOOD');
 

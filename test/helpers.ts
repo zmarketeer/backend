@@ -13,6 +13,7 @@ import { seedDemo } from '../src/db/seed-data.js';
 
 process.env.JWT_SECRET = 'test-secret-test-secret-123';
 process.env.DATABASE_URL = 'postgres://unused';
+process.env.S3_ENDPOINT = 'https://r2.test.example';
 process.env.S3_BUCKET = 'test-bucket';
 process.env.S3_ACCESS_KEY = 'test-key';
 process.env.S3_SECRET_KEY = 'test-secret';

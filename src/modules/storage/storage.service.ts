@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { loadConfig } from '../../config.js';
-import { presignUrl, type PresignConfig } from './presign.js';
+import { objectUrl, presignUrl, type PresignConfig } from './presign.js';
 
 const ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/quicktime'];
 
@@ -8,13 +8,15 @@ const ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/qu
 export class StorageService {
   private cfg(): PresignConfig | null {
     const env = loadConfig();
-    if (!env.S3_BUCKET || !env.S3_ACCESS_KEY || !env.S3_SECRET_KEY) return null;
+    if (!env.S3_ENDPOINT || !env.S3_BUCKET || !env.S3_ACCESS_KEY || !env.S3_SECRET_KEY) return null;
     return {
       endpoint: env.S3_ENDPOINT,
       region: env.S3_REGION,
       bucket: env.S3_BUCKET,
       accessKey: env.S3_ACCESS_KEY,
       secretKey: env.S3_SECRET_KEY,
+      forcePathStyle: env.S3_FORCE_PATH_STYLE !== 'false',
+      publicBaseUrl: env.S3_PUBLIC_BASE_URL,
     };
   }
 
@@ -28,9 +30,15 @@ export class StorageService {
     return presignUrl(cfg, 'PUT', key, 900);
   }
 
+  /**
+   * A URL a screen can render. With a public object host configured the object is served straight
+   * from it; without one every read is a short-lived signed URL, which is the private-bucket path.
+   */
   download(key: string) {
     const cfg = this.cfg();
     if (!cfg) throw new BadRequestException('Object storage is not configured');
-    return presignUrl(cfg, 'GET', key, 300);
+    const publicUrl = objectUrl(cfg, key);
+    if (publicUrl) return { url: publicUrl, key, method: 'GET' as const, expiresAt: null, public: true };
+    return { ...presignUrl(cfg, 'GET', key, 300), public: false };
   }
 }

@@ -44,21 +44,6 @@ services:
       timeout: 5s
       retries: 10
 
-  minio:
-    # minio/minio was removed from Docker Hub; quay.io still serves the community releases.
-    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
-    command: ['server', '/data', '--console-address', ':9001']
-    environment:
-      MINIO_ROOT_USER: ${S3_ACCESS_KEY}
-      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY}
-    volumes:
-      - miniodata:/data
-    restart: unless-stopped
-    healthcheck:
-      test: ['CMD', 'mc', 'ready', 'local']
-      interval: 15s
-      timeout: 5s
-      retries: 10
 
   # Optional for Phase 1: chat and tickets are switched off in the product, and the backend
   # does not sign Centrifugo tokens yet. Keep it only if you want the socket layer warm.
@@ -99,11 +84,14 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       JWT_ACCESS_TTL_SECONDS: ${JWT_ACCESS_TTL_SECONDS:-900}
       JWT_REFRESH_TTL_SECONDS: ${JWT_REFRESH_TTL_SECONDS:-2592000}
-      S3_ENDPOINT: http://minio:9000
+      # Object storage is external (Cloudflare R2 over the S3 API).
+      S3_ENDPOINT: ${S3_ENDPOINT}
       S3_REGION: ${S3_REGION:-auto}
-      S3_BUCKET: ${S3_BUCKET:-zmarketeer}
+      S3_BUCKET: ${S3_BUCKET}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_SECRET_KEY}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      S3_PUBLIC_BASE_URL: ${S3_PUBLIC_BASE_URL:-}
       CENTRIFUGO_API_URL: http://centrifugo:8000/api
       CENTRIFUGO_API_KEY: ${CENTRIFUGO_API_KEY}
       CENTRIFUGO_TOKEN_SECRET: ${CENTRIFUGO_TOKEN_SECRET}
@@ -200,7 +188,6 @@ services:
 volumes:
   pgdata:
   redisdata:
-  miniodata:
 ```
 
 `infra/centrifugo/config.json` already exists in the backend repo and is mounted above.
@@ -231,11 +218,13 @@ The API base URL is **read at runtime**, not baked. Set `API_URL` on the service
 | `JWT_SECRET` | api, worker | signs access and refresh tokens; **min 16 chars or the API refuses to boot** | generated, 48+ chars | `openssl rand -hex 32` |
 | `JWT_ACCESS_TTL_SECONDS` | api, worker | access token life | chosen | `900` |
 | `JWT_REFRESH_TTL_SECONDS` | api, worker | refresh token life | chosen | `2592000` |
-| `S3_ENDPOINT` | api, worker | object storage endpoint | must be `http://minio:9000` inside compose | `http://minio:9000` |
-| `S3_BUCKET` | api, worker | bucket name; **must exist in MinIO** | chosen | `zmarketeer` |
-| `S3_ACCESS_KEY` | api, worker, minio | MinIO root user / access key | generated | `zmarketeer-minio` |
-| `S3_SECRET_KEY` | api, worker, minio | MinIO root password / secret | generated, 16+ | `openssl rand -hex 24` |
-| `S3_REGION` | api, worker | signature region | chosen | `auto` |
+| `S3_ENDPOINT` | api, worker | object storage endpoint, plain S3 API | R2: `https://<account-id>.r2.cloudflarestorage.com` | same |
+| `S3_REGION` | api, worker | signature region | R2 requires `auto` | `auto` |
+| `S3_BUCKET` | api, worker | bucket name; **must exist in R2** | chosen | `zmarketeer` |
+| `S3_ACCESS_KEY` | api, worker | R2 access key id | generated in R2 | — |
+| `S3_SECRET_KEY` | api, worker | R2 secret access key | generated in R2 | — |
+| `S3_FORCE_PATH_STYLE` | api, worker | bucket in the path, not the host; R2 needs `true` | keep `true` | `true` |
+| `S3_PUBLIC_BASE_URL` | api, worker | public object host (R2 custom domain or `r2.dev`); **empty means every read is a signed URL** | chosen | `https://cdn.example.com` |
 | `CENTRIFUGO_API_KEY` | api, worker, centrifugo | server-to-server API key, **same value on both sides** | generated | `openssl rand -hex 24` |
 | `CENTRIFUGO_TOKEN_SECRET` | api, worker, centrifugo | HMAC secret for client tokens, same value on both sides | generated | `openssl rand -hex 32` |
 | `CENTRIFUGO_API_URL` | api, worker | where the backend posts | must be `http://centrifugo:8000/api` | same |
@@ -248,7 +237,10 @@ The API base URL is **read at runtime**, not baked. Set `API_URL` on the service
 
 Notes that matter:
 
-- `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` are optional in the code: if bucket or keys are empty the storage service returns `null` and uploads are simply unavailable. With MinIO in compose, set all three.
+- `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` are optional in the code: if bucket or keys are empty the storage service returns `null` and uploads are simply unavailable. In production set all three, plus the endpoint.
+- Object storage is **external**: Cloudflare R2 over the S3 API. There is no storage container in the compose stack and no local default endpoint. Create the bucket in the R2 dashboard (or with `wrangler r2 bucket create <name>`) before the first upload.
+- Uploads go straight from the browser to the bucket: the API only mints a presigned PUT (`POST /v1/brand/uploads/presign`). No screen has a file input yet, so there is nothing to configure today. The day one lands, the R2 bucket needs a CORS policy allowing `PUT` and `GET` with the `Content-Type` header from the portal and admin origins.
+- `S3_PUBLIC_BASE_URL` decides how objects are read. Empty: `GET /v1/brand/uploads/download?key=…` returns a signed URL valid for 300 seconds, which is all a private bucket can do. Set: the same endpoint returns the object's public URL from that host, which a screen or an email can hold on to.
 - The API calls `app.enableCors()` with no allow-list, so it accepts any origin and no credentials. That is why the portals work with a token in a cookie on the Next server side and a bearer token in the browser.
 - `CENTRIFUGO_TOKEN_SECRET` is parsed by the config but not used by the current backend build (chat is Phase 1-out). Set it to keep the service consistent, and expect no chat traffic yet.
 
@@ -258,13 +250,10 @@ Notes that matter:
 
 Run from the compose file with `IMAGE_TAG` set.
 
-1. **`docker compose up -d postgres redis minio`**
+1. **`docker compose up -d postgres redis centrifugo`**
    - Healthy when `docker compose ps` shows `healthy` on postgres and redis.
    - Logs: `docker compose logs postgres` ends with `database system is ready to accept connections`.
-2. **Create the bucket** (MinIO has no bucket on a fresh volume):
-   - `docker compose exec minio mc alias set local http://127.0.0.1:9000 "$S3_ACCESS_KEY" "$S3_SECRET_KEY"`
-   - `docker compose exec minio mc mb --ignore-existing local/$S3_BUCKET`
-   - Check: `mc ls local` lists `zmarketeer`.
+2. **Object storage** is R2, outside compose: the bucket must exist there before the first upload, and `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` must be set on the api and worker. Nothing to start locally.
 3. **`docker compose up migrate`** (one-shot, exits 0)
    - Logs: `migrations applied`. A non-zero exit here means the DB URL or the postgres health gate is wrong; fix before continuing.
 4. **`docker compose up -d api worker`**
@@ -317,7 +306,7 @@ Setup:
 1. **The portals load but every request fails / login does nothing.** `API_URL` is unset or still `http://localhost:3000`, so the server calls its own container. Fix: set `API_URL=https://api.<domain>` on the service and restart it, then confirm from inside the container: `docker compose exec admin node -e "fetch(process.env.API_URL+'/health').then(r=>console.log(r.status))"`.
 2. **`api` restarts in a loop with a Zod error.** `JWT_SECRET` shorter than 16 characters, or `DATABASE_URL` missing. The config parser throws at boot. Fix: set a 32+ char secret and the exact DSN; check `docker compose logs api`.
 3. **`migrate` exits non-zero, then `api` never starts** (`depends_on: service_completed_successfully`). Usually the DB password contains characters that were not URL-encoded in `DATABASE_URL` (`@`, `:`, `/`, `#`). Fix: URL-encode it, or use a generated alphanumeric password.
-4. **Uploads fail with a 500 while everything else works.** The MinIO bucket was never created, or `S3_ACCESS_KEY`/`S3_SECRET_KEY` differ between the api service and the minio service. Fix: run the `mc mb` step from §3.2 and confirm both services read the same values.
+4. **Uploads fail with a 500 while everything else works.** Either the R2 bucket does not exist, or the keys are wrong, or `S3_ENDPOINT` still points at a retired storage container. Fix: confirm the four `S3_*` values on the api service, and that the endpoint is the R2 account endpoint with `S3_FORCE_PATH_STYLE=true`. A presign succeeds without touching the bucket, so a bad bucket name only shows up on the upload itself.
 5. **Admin loads but every page redirects to `/login`.** The admin cookie is set by the Next server calling the API; if the API is unreachable from the admin container (wrong `API_URL`, or the DNS name does not resolve inside the compose network), `requireAdmin()` redirects instead of erroring. Fix: `docker compose exec admin node -e "fetch(process.env.API_URL+'/health').then(r=>console.log(r.status))"`.
 
 Two smaller ones worth knowing: `HOSTNAME` left unset in the Next standalone image binds to a container-internal name and the healthcheck fails; and `influencer-app` needs `PORT=3000` explicitly if the platform injects its own `PORT`.
