@@ -273,9 +273,9 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
   const campaignPlans = [
     { name: 'Winter home refresh', status: 'ACTIVE', budget: 180000 },
     { name: 'Ramadan gifting', status: 'COMPLETED', budget: 260000 },
-    { name: 'Coffee launch - Olaya', status: 'DRAFT', budget: 90000 },
+    { name: 'Coffee launch', status: 'DRAFT', budget: 90000 },
     { name: 'Glow Lab serum drop', status: 'ACTIVE', budget: 150000 },
-    { name: 'Branch opening - Jeddah', status: 'PAUSED', budget: 70000 },
+    { name: 'Branch opening', status: 'PAUSED', budget: 70000 },
     { name: 'Back to school', status: 'COMPLETED', budget: 120000 },
   ] as const;
 
@@ -289,7 +289,8 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       .insert(schema.campaigns)
       .values({
         brandId: brand.id,
-        name: plan.name,
+        // The city in the name always matches the branch, so the currency shown with it is right.
+        name: `${plan.name} - ${branch.city ?? branch.countryCode}`,
         status: plan.status,
         startsOn: isoDay(dayOffset(-20 + index)),
         endsOn: isoDay(dayOffset(10 + index)),
