@@ -2,12 +2,12 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from '@nes
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, type Db } from '../../db/db.js';
+import { categoryCodes, contentProfileCodes } from '../../common/taxonomy.js';
 
 export const PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
-export const CATEGORIES = [
-  'FASHION', 'BEAUTY', 'FOOD', 'TRAVEL', 'TECH', 'FITNESS', 'PARENTING', 'AUTOMOTIVE', 'HOME', 'ENTERTAINMENT',
-] as const;
-export const CONTENT_PROFILES = ['PHOTO', 'VIDEO', 'STORY', 'REEL', 'LIVE', 'BLOG'] as const;
+/** Codes come from the one taxonomy module, so a code cannot exist without an Arabic label. */
+export const CATEGORIES = categoryCodes as unknown as readonly [string, ...string[]];
+export const CONTENT_PROFILES = contentProfileCodes as unknown as readonly [string, ...string[]];
 export const GENDERS = ['FEMALE', 'MALE', 'OTHER'] as const;
 export const LICENSE_STATUSES = ['NONE', 'PENDING', 'VERIFIED', 'REJECTED', 'EXPIRED'] as const;
 
