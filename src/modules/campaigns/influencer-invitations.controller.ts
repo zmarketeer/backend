@@ -34,6 +34,8 @@ export class InfluencerInvitationsController {
         expiresAt: schema.invitations.expiresAt,
         qrToken: schema.invitations.qrToken,
         couponCode: schema.invitations.couponCode,
+        // The execution space shows the tracking link, so the list has to carry its code.
+        trackingCode: schema.invitations.trackingCode,
         campaignId: schema.campaigns.id,
         campaignName: schema.campaigns.name,
         brandName: schema.brands.name,
