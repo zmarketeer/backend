@@ -1,18 +1,36 @@
-FROM node:22-alpine AS build
-WORKDIR /app
+# syntax=docker/dockerfile:1
+# Multi-arch (linux/amd64, linux/arm64). bookworm-slim keeps glibc so native modules behave.
+FROM node:22-bookworm-slim AS base
+ENV PNPM_HOME=/pnpm \
+    PATH=/pnpm:$PATH
 RUN corepack enable
+
+FROM base AS deps
+WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN pnpm install --frozen-lockfile
-COPY . .
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lockfile
+
+FROM deps AS build
+COPY tsconfig.json tsconfig.build.json drizzle.config.ts ./
+COPY src ./src
 RUN pnpm build
 
-FROM node:22-alpine
+FROM base AS prod-deps
 WORKDIR /app
-ENV NODE_ENV=production
-RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN pnpm install --frozen-lockfile --prod
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lockfile --prod
+
+# One image runs either entrypoint: `node dist/main.api.js` or `node dist/main.worker.js`.
+FROM node:22-bookworm-slim AS runtime
+ENV NODE_ENV=production \
+    PORT=3000
+WORKDIR /app
+COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+COPY package.json ./
 COPY drizzle ./drizzle
+USER node
 EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "dist/main.api.js"]

@@ -30,6 +30,32 @@ docker compose --profile infra --profile api up -d --build   # everything in con
 Demo logins use `Demo12345!`: admin@zmarketeer.com, owner1..3@zmarketeer.com, staff1..3@zmarketeer.com,
 influencer1..8@example.com.
 
+## Images and deployment
+`ghcr.io/zmarketeer/backend` is published by `.github/workflows/deploy.yml` on every push to `main`
+and on `v*.*.*` tags, for `linux/amd64` and `linux/arm64`. Tags: `latest`, `sha-<short>`, and semver.
+Pull requests run lint, typecheck, tests and a single-architecture image build without pushing.
+
+The image runs either entrypoint, so the API and the worker share one build:
+```
+docker run ghcr.io/zmarketeer/backend:latest node dist/main.api.js
+docker run ghcr.io/zmarketeer/backend:latest node dist/main.worker.js
+docker run ghcr.io/zmarketeer/backend:latest node dist/db/migrate.js
+```
+
+`docker-compose.yml` is for local development (profiles `infra`, `api`, `frontend`).
+`docker-compose.prod.yml` pulls the published images and builds nothing, for Coolify on OCI.
+
+### GHCR and Coolify setup
+1. The workflow uses the repository `GITHUB_TOKEN` with `packages: write`; if the organization blocks package
+   creation by the default token, allow it under Organization settings -> Actions -> Workflow permissions, or add a
+   PAT with `write:packages` as `GHCR_TOKEN`.
+2. Packages inherit the repository's visibility. For a private repo the package is private, so Coolify needs a
+   registry credential: a GitHub PAT with `read:packages` (classic) or a fine-grained token with package read access.
+3. In Coolify, add the registry as `ghcr.io` with that token, create the resource from `docker-compose.prod.yml`,
+   and set `IMAGE_TAG`, `JWT_SECRET`, `POSTGRES_*`, `S3_*`, `CENTRIFUGO_*` and `NEXT_PUBLIC_API_URL` as secrets.
+4. Optional: set `COOLIFY_WEBHOOK_URL` and `COOLIFY_TOKEN` repository secrets and the workflow calls the deploy
+   webhook after a successful push. Without them the step is skipped and the run stays green.
+
 ## Conventions
 - English-only code, identifiers, comments, schemas and commits. Arabic is UI text only.
 - Schema and migrations live in `src/db/schema` and `drizzle/` (`pnpm db:generate`).
