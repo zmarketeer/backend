@@ -79,6 +79,20 @@ export class BrandsController {
     return this.brands.setWorkingHours(req.brand, id, body);
   }
 
+  @ZodApi({ summary: 'The fixed sector list, code and Arabic label', response: { schema: z.object({ code: z.string(), labelAr: z.string() }), isArray: true } })
+  @Get('industries')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  industries() {
+    return this.brands.industries();
+  }
+
+  @ZodApi({ summary: 'Set the brand sector from the configured list', body: z.object({ industry: z.string().min(1) }), response: z.object({ id: z.string().uuid(), industry: z.string().nullable(), industryLabelAr: z.string().nullable() }).passthrough() })
+  @Patch('profile')
+  @BrandRoles('ORG_OWNER')
+  setIndustry(@Req() req: any, @Body(new ZodPipe(z.object({ industry: z.string().min(1) }))) body: { industry: string }) {
+    return this.brands.setIndustry(req.brand, body.industry);
+  }
+
   @ZodApi({
     summary: 'Brand-level participation figures',
     response: z.object({ participatingInfluencers: z.number().int(), avgEngagementRate: z.number() }),
