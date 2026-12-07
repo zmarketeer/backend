@@ -1,0 +1,224 @@
+import { sql } from 'drizzle-orm';
+import {
+  boolean, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
+} from 'drizzle-orm/pg-core';
+import { campaignStatus, coverageStatus, invitationStatus, licenseStatus, platformKey, userRole } from './enums.js';
+
+const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
+const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
+const updatedAt = () => timestamp('updated_at', { withTimezone: true }).notNull().defaultNow();
+
+// Countries where campaigns can be launched. Currencies are derived from enabled countries.
+export const countries = pgTable('countries', {
+  code: varchar('code', { length: 2 }).primaryKey(),
+  nameAr: text('name_ar').notNull(),
+  nameEn: text('name_en').notNull(),
+  currency: varchar('currency', { length: 3 }).notNull(),
+  campaignsEnabled: boolean('campaigns_enabled').notNull().default(false),
+});
+
+export const users = pgTable('users', {
+  id: id(),
+  email: text('email').notNull(),
+  passwordHash: text('password_hash').notNull(),
+  fullName: text('full_name').notNull(),
+  role: userRole('role').notNull(),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [uniqueIndex('users_email_uq').on(sql`lower(${t.email})`)]);
+
+export const refreshTokens = pgTable('refresh_tokens', {
+  id: id(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('refresh_tokens_hash_uq').on(t.tokenHash)]);
+
+export const organizations = pgTable('organizations', {
+  id: id(),
+  name: text('name').notNull(),
+  ownerUserId: uuid('owner_user_id').notNull().references(() => users.id),
+  createdAt: createdAt(),
+});
+
+export const brands = pgTable('brands', {
+  id: id(),
+  organizationId: uuid('organization_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  logoUrl: text('logo_url'),
+  industry: text('industry'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index('brands_org_idx').on(t.organizationId)]);
+
+// Currency is per branch; brand-level totals are reported per currency (no FX in Phase 1).
+export const branches = pgTable('branches', {
+  id: id(),
+  brandId: uuid('brand_id').notNull().references(() => brands.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  countryCode: varchar('country_code', { length: 2 }).notNull().references(() => countries.code),
+  city: text('city'),
+  address: text('address'),
+  latitude: doublePrecision('latitude'),
+  longitude: doublePrecision('longitude'),
+  currency: varchar('currency', { length: 3 }).notNull(),
+  isDefault: boolean('is_default').notNull().default(false),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index('branches_brand_idx').on(t.brandId)]);
+
+// Working hours per day per branch. A closed day has is_closed = true and null times.
+// day_of_week: 0 = Sunday ... 6 = Saturday. kind separates opening hours from influencer visit hours.
+export const branchWorkingHours = pgTable('branch_working_hours', {
+  id: id(),
+  branchId: uuid('branch_id').notNull().references(() => branches.id, { onDelete: 'cascade' }),
+  kind: text('kind').notNull().default('OPENING'),
+  dayOfWeek: integer('day_of_week').notNull(),
+  isClosed: boolean('is_closed').notNull().default(false),
+  opensAt: time('opens_at'),
+  closesAt: time('closes_at'),
+}, (t) => [uniqueIndex('branch_hours_uq').on(t.branchId, t.kind, t.dayOfWeek)]);
+
+// Membership scopes a user to a brand, optionally to specific branches (branch staff).
+export const brandMembers = pgTable('brand_members', {
+  id: id(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  brandId: uuid('brand_id').notNull().references(() => brands.id, { onDelete: 'cascade' }),
+  role: userRole('role').notNull(),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('brand_members_uq').on(t.userId, t.brandId)]);
+
+export const brandMemberBranches = pgTable('brand_member_branches', {
+  memberId: uuid('member_id').notNull().references(() => brandMembers.id, { onDelete: 'cascade' }),
+  branchId: uuid('branch_id').notNull().references(() => branches.id, { onDelete: 'cascade' }),
+}, (t) => [primaryKey({ columns: [t.memberId, t.branchId] })]);
+
+export const teamInvites = pgTable('team_invites', {
+  id: id(),
+  brandId: uuid('brand_id').notNull().references(() => brands.id, { onDelete: 'cascade' }),
+  email: text('email').notNull(),
+  role: userRole('role').notNull(),
+  branchIds: jsonb('branch_ids').$type<string[]>().notNull().default([]),
+  tokenHash: text('token_hash').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('team_invites_token_uq').on(t.tokenHash)]);
+
+export const influencers = pgTable('influencers', {
+  id: id(),
+  userId: uuid('user_id').references(() => users.id),
+  displayName: text('display_name').notNull(),
+  countryCode: varchar('country_code', { length: 2 }).references(() => countries.code),
+  city: text('city'),
+  gender: text('gender'),
+  bio: text('bio'),
+  categories: jsonb('categories').$type<string[]>().notNull().default([]),
+  isVerified: boolean('is_verified').notNull().default(false),
+  credibilityScore: integer('credibility_score'),
+  // Licensing, rate and visibility live on the influencer profile.
+  licenseStatus: licenseStatus('license_status').notNull().default('NONE'),
+  licenseNumber: text('license_number'),
+  ratePerCampaignNet: integer('rate_per_campaign_net'),
+  rateCurrency: varchar('rate_currency', { length: 3 }),
+  isVisible: boolean('is_visible').notNull().default(true),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const influencerLookalikes = pgTable('influencer_lookalikes', {
+  influencerId: uuid('influencer_id').notNull().references(() => influencers.id, { onDelete: 'cascade' }),
+  lookalikeInfluencerId: uuid('lookalike_influencer_id').notNull().references(() => influencers.id, { onDelete: 'cascade' }),
+}, (t) => [primaryKey({ columns: [t.influencerId, t.lookalikeInfluencerId] })]);
+
+export const influencerAccounts = pgTable('influencer_accounts', {
+  id: id(),
+  influencerId: uuid('influencer_id').notNull().references(() => influencers.id, { onDelete: 'cascade' }),
+  platform: platformKey('platform').notNull(),
+  handle: text('handle').notNull(),
+  followers: integer('followers').notNull().default(0),
+  engagementRate: doublePrecision('engagement_rate'),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('influencer_accounts_uq').on(t.platform, t.handle)]);
+
+// One row per account per day; the profile chart reads the latest 15 days.
+export const metricSnapshots = pgTable('metric_snapshots', {
+  id: id(),
+  accountId: uuid('account_id').notNull().references(() => influencerAccounts.id, { onDelete: 'cascade' }),
+  day: date('day').notNull(),
+  followers: integer('followers').notNull(),
+  avgViews: integer('avg_views'),
+  avgLikes: integer('avg_likes'),
+  avgComments: integer('avg_comments'),
+}, (t) => [uniqueIndex('metric_snapshots_uq').on(t.accountId, t.day)]);
+
+export const campaigns = pgTable('campaigns', {
+  id: id(),
+  brandId: uuid('brand_id').notNull().references(() => brands.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  status: campaignStatus('status').notNull().default('DRAFT'),
+  startsOn: date('starts_on'),
+  endsOn: date('ends_on'),
+  // Budget is stored in the currency of the campaign's branches; a campaign targets one currency.
+  currency: varchar('currency', { length: 3 }).notNull(),
+  budget: integer('budget'),
+  brief: text('brief'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index('campaigns_brand_idx').on(t.brandId)]);
+
+export const campaignBranches = pgTable('campaign_branches', {
+  campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
+  branchId: uuid('branch_id').notNull().references(() => branches.id, { onDelete: 'cascade' }),
+}, (t) => [primaryKey({ columns: [t.campaignId, t.branchId] })]);
+
+export const invitations = pgTable('invitations', {
+  id: id(),
+  campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
+  influencerId: uuid('influencer_id').notNull().references(() => influencers.id),
+  branchId: uuid('branch_id').references(() => branches.id),
+  status: invitationStatus('status').notNull().default('PENDING'),
+  offerNet: integer('offer_net'),
+  visitAt: timestamp('visit_at', { withTimezone: true }),
+  qrToken: text('qr_token'),
+  checkedInAt: timestamp('checked_in_at', { withTimezone: true }),
+  trackingCode: text('tracking_code'),
+  couponCode: text('coupon_code'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [uniqueIndex('invitations_campaign_influencer_uq').on(t.campaignId, t.influencerId), uniqueIndex('invitations_qr_uq').on(t.qrToken)]);
+
+export const coverages = pgTable('coverages', {
+  id: id(),
+  invitationId: uuid('invitation_id').notNull().references(() => invitations.id, { onDelete: 'cascade' }),
+  platform: platformKey('platform').notNull(),
+  format: text('format').notNull(),
+  url: text('url'),
+  mediaKey: text('media_key'),
+  status: coverageStatus('status').notNull().default('PENDING'),
+  feedback: text('feedback'),
+  reviewedBy: uuid('reviewed_by').references(() => users.id),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+export const campaignDailyMetrics = pgTable('campaign_daily_metrics', {
+  campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
+  day: date('day').notNull(),
+  reach: integer('reach').notNull().default(0),
+  clicks: integer('clicks').notNull().default(0),
+  couponRedemptions: integer('coupon_redemptions').notNull().default(0),
+  visits: integer('visits').notNull().default(0),
+}, (t) => [primaryKey({ columns: [t.campaignId, t.day] })]);
+
+export const brandSnapshots = pgTable('brand_snapshots', {
+  id: id(),
+  campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
+  kind: text('kind').notNull(), // BEFORE or AFTER
+  followers: integer('followers'),
+  capturedAt: timestamp('captured_at', { withTimezone: true }).notNull().defaultNow(),
+});

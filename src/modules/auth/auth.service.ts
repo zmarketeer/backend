@@ -1,0 +1,79 @@
+import { ConflictException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { createHash, randomBytes } from 'node:crypto';
+import { and, eq, isNull, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { hashPassword, verifyPassword } from '../../common/password.js';
+import { loadConfig } from '../../config.js';
+import { DB, schema, type Db } from '../../db/db.js';
+import { BrandsService } from '../brands/brands.service.js';
+
+export const signupSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(8),
+  fullName: z.string().min(1),
+  organizationName: z.string().min(1),
+  brandName: z.string().min(1),
+  countryCode: z.string().length(2).default('EG'),
+});
+export const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1) });
+export type SignupInput = z.infer<typeof signupSchema>;
+
+const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
+
+@Injectable()
+export class AuthService {
+  private readonly cfg = loadConfig();
+
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly jwt: JwtService,
+    private readonly brands: BrandsService,
+  ) {}
+
+  /** Self-serve brand signup: user, organization, brand and the default branch. */
+  async signup(input: SignupInput) {
+    const [existing] = await this.db.select({ id: schema.users.id }).from(schema.users).where(sql`lower(${schema.users.email}) = lower(${input.email})`);
+    if (existing) throw new ConflictException('Email already registered');
+
+    const passwordHash = await hashPassword(input.password);
+    const created = await this.db.transaction(async (tx) => {
+      const [user] = await tx.insert(schema.users).values({ email: input.email, passwordHash, fullName: input.fullName, role: 'ORG_OWNER' }).returning();
+      const [org] = await tx.insert(schema.organizations).values({ name: input.organizationName, ownerUserId: user.id }).returning();
+      const brand = await this.brands.createBrandWithDefaultBranch(tx as unknown as Db, { organizationId: org.id, name: input.brandName, countryCode: input.countryCode });
+      await tx.insert(schema.brandMembers).values({ userId: user.id, brandId: brand.id, role: 'ORG_OWNER' });
+      return { user, brandId: brand.id };
+    });
+    return { ...(await this.issueTokens(created.user.id, created.user.role)), brandId: created.brandId };
+  }
+
+  async login(email: string, password: string) {
+    const [user] = await this.db.select().from(schema.users).where(sql`lower(${schema.users.email}) = lower(${email})`);
+    if (!user || !user.isActive || !(await verifyPassword(password, user.passwordHash))) throw new UnauthorizedException('Invalid credentials');
+    return this.issueTokens(user.id, user.role);
+  }
+
+  async refresh(refreshToken: string) {
+    const tokenHash = sha256(refreshToken);
+    const [row] = await this.db
+      .select()
+      .from(schema.refreshTokens)
+      .where(and(eq(schema.refreshTokens.tokenHash, tokenHash), isNull(schema.refreshTokens.revokedAt)));
+    if (!row || row.expiresAt < new Date()) throw new UnauthorizedException('Invalid refresh token');
+    await this.db.update(schema.refreshTokens).set({ revokedAt: new Date() }).where(eq(schema.refreshTokens.id, row.id));
+    const [user] = await this.db.select().from(schema.users).where(eq(schema.users.id, row.userId));
+    if (!user || !user.isActive) throw new UnauthorizedException('Invalid refresh token');
+    return this.issueTokens(user.id, user.role);
+  }
+
+  private async issueTokens(userId: string, role: string) {
+    const accessToken = await this.jwt.signAsync({ sub: userId, role }, { expiresIn: this.cfg.JWT_ACCESS_TTL_SECONDS });
+    const refreshToken = randomBytes(32).toString('hex');
+    await this.db.insert(schema.refreshTokens).values({
+      userId,
+      tokenHash: sha256(refreshToken),
+      expiresAt: new Date(Date.now() + this.cfg.JWT_REFRESH_TTL_SECONDS * 1000),
+    });
+    return { accessToken, refreshToken, expiresIn: this.cfg.JWT_ACCESS_TTL_SECONDS };
+  }
+}
