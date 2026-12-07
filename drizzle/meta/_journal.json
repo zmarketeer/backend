@@ -15,6 +15,13 @@
       "when": 1796625072718,
       "tag": "0001_slice2",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796671655704,
+      "tag": "0002_heavy_revanche",
+      "breakpoints": true
     }
   ]
 }

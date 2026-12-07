@@ -7,7 +7,7 @@ import { AllowBranchStaff, BrandRoles, BrandWorkspaceGuard } from '../brands/bra
 import { CampaignsService, createCampaignSchema, inviteSchema, updateCampaignSchema } from './campaigns.service.js';
 import type { CampaignStatusValue } from './state.js';
 
-const transitionSchema = z.object({ status: z.enum(['ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELED']) });
+const transitionSchema = z.object({ status: z.enum(['AWAITING_APPROVAL', 'DRAFT', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELED']) });
 
 const campaignSchema = z.object({
   id: z.string().uuid(),

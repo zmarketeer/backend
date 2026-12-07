@@ -123,6 +123,7 @@ const settingsSchema = z.object({
   tiers: z.unknown(),
   features: z.unknown(),
   discovery: z.unknown(),
+  billing: z.unknown(),
 });
 
 const listQuery = pageQuerySchema.extend({
