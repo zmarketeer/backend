@@ -1,8 +1,9 @@
-import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
+import { SettingsService } from '../platform/settings.service.js';
 
 export const DEFAULT_BRANCH_NAME = 'الفرع الافتراضي';
 
@@ -32,7 +33,28 @@ export type CreateBranchInput = z.infer<typeof createBranchSchema>;
 
 @Injectable()
 export class BrandsService {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly settings: SettingsService,
+  ) {}
+
+  /** The fixed sector list, with the Arabic label a screen renders. */
+  async industries() {
+    return this.settings.get('industries');
+  }
+
+  /** A brand's sector is one of the configured codes; anything else is refused rather than stored. */
+  async setIndustry(ctx: BrandContext, code: string) {
+    const list = await this.settings.get('industries');
+    if (!list.some((row) => row.code === code)) throw new BadRequestException('Unknown industry');
+    const [updated] = await this.db
+      .update(schema.brands)
+      .set({ industry: code, updatedAt: new Date() })
+      .where(eq(schema.brands.id, ctx.brandId))
+      .returning();
+    if (!updated) throw new NotFoundException('Brand not found');
+    return { ...updated, industryLabelAr: list.find((row) => row.code === code)?.labelAr ?? null };
+  }
 
   /** Creates a brand plus its default branch. Currency comes from the (campaign-enabled) country. */
   async createBrandWithDefaultBranch(db: Db, input: { organizationId: string; name: string; countryCode: string }) {
@@ -126,8 +148,10 @@ export class BrandsService {
           .select({ id: schema.branches.id, currency: schema.branches.currency, isDefault: schema.branches.isDefault })
           .from(schema.branches)
           .where(eq(schema.branches.brandId, row.id));
+        const industries = await this.settings.get('industries');
         return {
           ...row,
+          industryLabelAr: industries.find((i) => i.code === row.industry)?.labelAr ?? null,
           branchCount: branches.length,
           currencies: [...new Set(branches.map((b) => b.currency))].sort(),
           defaultBranchId: branches.find((b) => b.isDefault)?.id ?? branches[0]?.id ?? null,

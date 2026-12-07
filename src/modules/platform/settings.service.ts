@@ -19,6 +19,12 @@ export const settingsSchemas = {
   taxonomies: taxonomySchema,
   // The platform's fee, in basis points, and the account brands transfer to. A null rate means the
   // fee is not configured, and nothing may show a total until it is.
+  // The fixed list behind the brand's sector. Codes are Latin and stable, labels are what a person
+  // reads; a brand stores the code so a filter chip can never be a typo.
+  industries: z
+    .array(z.object({ code: z.string().regex(/^[A-Z][A-Z0-9_]*$/), labelAr: z.string().min(1) }))
+    .min(1)
+    .refine((rows) => new Set(rows.map((r) => r.code)).size === rows.length, 'Duplicate industry code'),
   billing: z.object({
     feeRateBp: z.number().int().min(0).max(10_000).nullable(),
     bank: z.object({ bankName: z.string(), accountName: z.string(), iban: z.string() }),
@@ -50,6 +56,11 @@ export const DEFAULT_SETTINGS = {
   // Ten percent, the rate the reference shows, so a drawer has a working value out of the box. The
   // admin owns it from there; the bank fields start empty and must be filled before a brand can pay.
   billing: { feeRateBp: 1000, bank: { bankName: '', accountName: '', iban: '' } },
+  industries: [
+    { code: 'FURNITURE_HOME', labelAr: 'أثاث ومنزل' },
+    { code: 'FOOD_BEVERAGE', labelAr: 'أغذية ومشروبات' },
+    { code: 'BEAUTY_CARE', labelAr: 'تجميل وعناية' },
+  ],
 } as const;
 
 @Injectable()

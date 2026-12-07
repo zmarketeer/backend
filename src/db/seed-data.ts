@@ -160,7 +160,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     {
       org: 'Nile Retail Group',
       brand: 'Nile Home',
-      industry: 'أثاث ومنزل',
+      industry: 'FURNITURE_HOME',
       branches: [
         { name: 'فرع القاهرة الرئيسي', country: 'EG', city: 'القاهرة', address: '56 شارع التسعين، القاهرة الجديدة' },
         { name: 'مول الجيزة', country: 'EG', city: 'الجيزة', address: 'مول العرب، طريق القاهرة الإسكندرية الصحراوي' },
@@ -169,7 +169,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     {
       org: 'Riyadh Coffee Co',
       brand: 'Qahwa House',
-      industry: 'أغذية ومشروبات',
+      industry: 'FOOD_BEVERAGE',
       branches: [
         { name: 'فرع العليا', country: 'SA', city: 'الرياض', address: 'طريق العليا العام، حي العليا' },
         { name: 'كورنيش جدة', country: 'SA', city: 'جدة', address: 'كورنيش جدة، حي الشاطئ' },
@@ -178,7 +178,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     {
       org: 'Levant Beauty',
       brand: 'Glow Lab',
-      industry: 'تجميل وعناية',
+      industry: 'BEAUTY_CARE',
       branches: [
         { name: 'فرع الإسكندرية', country: 'EG', city: 'الإسكندرية', address: '27 شارع سعد زغلول، محطة الرمل' },
         { name: 'فرع الدمام', country: 'SA', city: 'الدمام', address: 'شارع الأمير محمد بن فهد، حي الشاطئ' },
