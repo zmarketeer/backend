@@ -114,16 +114,21 @@ export class AdminService {
     return { items, page: query.page, pageSize: query.pageSize, total };
   }
 
-  async branches() {
-    return rows(
+  /** One page of branches, with the count the console shows. */
+  async branches(query: { page: number; pageSize: number }) {
+    const [{ total }] = rows<{ total: number }>(await this.db.execute(sql`select count(*)::int as total from branches`));
+    const items = rows(
       await this.db.execute(sql`
         select br.id, br.name, br.country_code as "countryCode", br.city, br.currency,
           br.is_default as "isDefault", br.is_active as "isActive",
           b.name as "brandName", o.name as "organizationName"
         from branches br join brands b on b.id = br.brand_id join organizations o on o.id = b.organization_id
-        order by o.name, b.name, br.name
+        -- A page boundary needs a stable order, and two branches of one brand can share a name.
+        order by o.name, b.name, br.name, br.id
+        limit ${query.pageSize} offset ${(query.page - 1) * query.pageSize}
       `),
     );
+    return { items, page: query.page, pageSize: query.pageSize, total };
   }
 
   async influencers(query: { q?: string; licenseStatus?: string; isVerified?: string } & z.infer<typeof pageQuerySchema>) {

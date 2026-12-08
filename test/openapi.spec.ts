@@ -116,6 +116,7 @@ describe('openapi document', () => {
       'get /v1/brand/coverages/search': ['status', 'campaignId', 'platform', 'page', 'pageSize'],
       'get /v1/admin/organizations': ['page', 'pageSize'],
       'get /v1/admin/brands': ['page', 'pageSize'],
+      'get /v1/admin/branches': ['page', 'pageSize'],
       'get /v1/admin/campaigns': ['status'],
       'get /v1/admin/coverages': ['status', 'platform'],
       'get /v1/admin/payments': ['status'],
