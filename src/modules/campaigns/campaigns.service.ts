@@ -446,8 +446,14 @@ export class CampaignsService {
       .where(and(eq(schema.campaignDailyMetrics.campaignId, campaignId), eq(schema.campaignDailyMetrics.day, d)));
   }
 
-  /** QR check-in by branch staff. Scoped to the caller's branches and to today's booked visit. */
-  async checkIn(ctx: BrandContext, token: string) {
+  /**
+   * QR check-in by branch staff. Scoped to the caller's branches and to today's booked visit.
+   *
+   * `branchId` binds the check-in to the branch the code was scanned at. Without it a brand-wide
+   * caller can check a visit in at any branch of the brand, which records the wrong place: the
+   * branch's own hours and capacity are what decide whether a visit was on time.
+   */
+  async checkIn(ctx: BrandContext, token: string, branchId?: string) {
     const [invitation] = await this.db
       .select({
         id: schema.invitations.id,
@@ -462,6 +468,9 @@ export class CampaignsService {
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
       .where(eq(schema.invitations.qrToken, token));
     if (!invitation || invitation.campaignBrandId !== ctx.brandId) throw new NotFoundException('Invalid check-in code');
+    if (branchId && invitation.branchId !== branchId) {
+      throw new ConflictException('This visit belongs to another branch');
+    }
     if (ctx.branchIds.length && invitation.branchId && !ctx.branchIds.includes(invitation.branchId)) {
       throw new ForbiddenException('This visit belongs to another branch');
     }

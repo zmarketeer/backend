@@ -196,8 +196,11 @@ export class BranchOpsController {
   })
   @Post('checkin')
   @AllowBranchStaff()
-  checkIn(@Req() req: any, @Body(new ZodPipe(z.object({ token: z.string().min(8) }))) body: any) {
-    return this.campaigns.checkIn(req.brand, body.token);
+  checkIn(
+    @Req() req: any,
+    @Body(new ZodPipe(z.object({ token: z.string().min(8), branchId: z.string().uuid().optional() }))) body: any,
+  ) {
+    return this.campaigns.checkIn(req.brand, body.token, body.branchId);
   }
 
   @ZodApi({
