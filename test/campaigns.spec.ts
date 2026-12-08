@@ -202,6 +202,19 @@ describe('invitation, check-in and coverage flow', () => {
     expect(detailRow.status).toBe(200);
     expect(detailRow.body.branch.branchCountry).toBe(brandRow.branchCountry);
 
+    // The picker reads the branch's windows and the places left on each day, counted the way the
+    // booking rule counts them, so a slot it offers can never be refused.
+    expect(detailRow.body.visitWindows.length).toBeGreaterThan(0);
+    expect(detailRow.body.visitAvailability.length).toBeGreaterThan(0);
+    for (const row of detailRow.body.visitAvailability) {
+      const window = detailRow.body.visitWindows.find((w: any) => w.dayOfWeek === row.dayOfWeek && w.startsAt === row.startsAt);
+      expect(window, `availability ${row.date} ${row.startsAt} names no window`).toBeDefined();
+      expect(row.remaining).toBeGreaterThanOrEqual(0);
+      expect(row.remaining).toBeLessThanOrEqual(window.maxVisitors);
+      // The date is the branch's own day, so the weekday it carries has to match the window's.
+      expect(new Date(`${row.date}T00:00:00Z`).getUTCDay()).toBe(row.dayOfWeek);
+    }
+
     // Coverage before check-in is refused.
     const early = await request(ctx.http())
       .post(`/v1/influencer/invitations/${invitationId}/coverages`)
