@@ -192,10 +192,10 @@ export class AdminController {
     return this.admin.brands(query);
   }
 
-  @ZodApi({ summary: 'Every branch', response: { schema: branchRow, isArray: true } })
+  @ZodApi({ summary: 'One page of branches, with the total', query: pageQuerySchema, response: paged(branchRow) })
   @Get('branches')
-  branches() {
-    return this.admin.branches();
+  branches(@Query(new ZodPipe(pageQuerySchema)) query: z.infer<typeof pageQuerySchema>) {
+    return this.admin.branches(query);
   }
 
   @ZodApi({ summary: 'Influencer directory, paged and filterable', query: listQuery, response: paged(adminInfluencerRow) })
