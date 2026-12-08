@@ -49,7 +49,10 @@ export class NotificationsService {
     try {
       await this.write(exec, rows);
     } catch (err) {
-      new Logger('notifications').error(`notification write failed: ${(err as Error).message}`);
+      // A stable marker plus the rows' identity, so a lost notification can be counted later
+      // instead of hunted for: this line is what a check watches when the deploy signal exists.
+      const ids = rows.map((r) => `${r.subjectType}:${r.subjectId ?? '-'}->${r.userId}`).join(',');
+      new Logger('notifications').error(`NOTIFICATION_WRITE_FAILED ${ids} :: ${(err as Error).message}`);
     }
   }
 

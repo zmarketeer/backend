@@ -142,3 +142,126 @@ export async function coverageReviewedRows(
     },
   ];
 }
+
+async function invitationContext(exec: Executor, invitationId: string) {
+  const [row] = await exec
+    .select({
+      campaignId: schema.campaigns.id,
+      campaignName: schema.campaigns.name,
+      currency: schema.campaigns.currency,
+      brandId: schema.campaigns.brandId,
+      brandName: schema.brands.name,
+      influencerId: schema.invitations.influencerId,
+      influencerName: schema.influencers.displayName,
+      offerNet: schema.invitations.offerNet,
+      proposedNet: schema.invitations.proposedNet,
+    })
+    .from(schema.invitations)
+    .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+    .innerJoin(schema.brands, eq(schema.brands.id, schema.campaigns.brandId))
+    .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
+    .where(eq(schema.invitations.id, invitationId));
+  return row ?? null;
+}
+
+/** The influencer named a number: the brand is the one that has to answer it. */
+export async function priceProposedRows(
+  exec: Executor,
+  invitationId: string,
+  net: number,
+): Promise<NotificationRow[]> {
+  const ctx = await invitationContext(exec, invitationId);
+  if (!ctx) return [];
+  const recipients = await brandRecipients(exec, ctx.brandId);
+  return recipients.map((userId) => ({
+    userId,
+    category: 'invitations',
+    title: 'عرض سعر جديد بانتظار موافقتك',
+    body: 'اقترحت {influencer} سعراً جديداً لحملة {campaign}.',
+    bodyParams: { influencer: ctx.influencerName, campaign: ctx.campaignName },
+    subjectType: 'invitation',
+    subjectId: invitationId,
+    subjectNames: { campaign: ctx.campaignName, brand: ctx.brandName, influencer: ctx.influencerName },
+    actorKind: 'influencer',
+    actorId: ctx.influencerId,
+    actorName: ctx.influencerName,
+    actorInitials: initials(ctx.influencerName),
+    status: 'amount',
+    statusLabel: 'بانتظار الموافقة',
+    // The number the person has to decide about, in the campaign's own currency. Never summed, never
+    // converted: two campaigns can run in two currencies and the row says which one this is.
+    amount: net,
+    currency: ctx.currency,
+    actionLabel: 'مراجعة العرض',
+    actionKind: 'primary',
+    actionTarget: `/campaigns/${ctx.campaignId}`,
+    icon: 'price',
+  }));
+}
+
+/** The brand agreed to the number: the influencer is the one who can act on that. */
+export async function priceApprovedRows(exec: Executor, invitationId: string): Promise<NotificationRow[]> {
+  const ctx = await invitationContext(exec, invitationId);
+  if (!ctx) return [];
+  const userId = await influencerUser(exec, ctx.influencerId);
+  if (!userId) return [];
+  return [
+    {
+      userId,
+      category: 'invitations',
+      title: 'تمت الموافقة على سعرك',
+      body: 'وافقت {brand} على السعر المقترح لحملة {campaign}.',
+      bodyParams: { brand: ctx.brandName, campaign: ctx.campaignName },
+      subjectType: 'invitation',
+      subjectId: invitationId,
+      subjectNames: { campaign: ctx.campaignName, brand: ctx.brandName, influencer: ctx.influencerName },
+      actorKind: 'brand',
+      actorId: ctx.brandId,
+      actorName: ctx.brandName,
+      actorInitials: initials(ctx.brandName),
+      status: 'amount',
+      statusLabel: 'تم التسعير',
+      amount: ctx.proposedNet ?? ctx.offerNet ?? null,
+      currency: ctx.currency,
+      actionLabel: 'عرض الاتفاق',
+      actionKind: 'primary',
+      actionTarget: `/invitations/${invitationId}`,
+      icon: 'price',
+    },
+  ];
+}
+
+/** The influencer answered the offer. Only the two answers a brand waits for are emitted. */
+export async function invitationAnsweredRows(
+  exec: Executor,
+  invitationId: string,
+  answer: 'ACCEPTED' | 'DECLINED',
+): Promise<NotificationRow[]> {
+  const ctx = await invitationContext(exec, invitationId);
+  if (!ctx) return [];
+  const recipients = await brandRecipients(exec, ctx.brandId);
+  const copy =
+    answer === 'ACCEPTED'
+      ? { title: 'قبلت {influencer} دعوتك', label: 'مقبولة' }
+      : { title: 'اعتذرت {influencer} عن الدعوة', label: 'معتذرة' };
+  return recipients.map((userId) => ({
+    userId,
+    category: 'invitations',
+    title: copy.title.replace('{influencer}', ctx.influencerName),
+    body: 'حملة {campaign}.',
+    bodyParams: { campaign: ctx.campaignName },
+    subjectType: 'invitation',
+    subjectId: invitationId,
+    subjectNames: { campaign: ctx.campaignName, brand: ctx.brandName, influencer: ctx.influencerName },
+    actorKind: 'influencer',
+    actorId: ctx.influencerId,
+    actorName: ctx.influencerName,
+    actorInitials: initials(ctx.influencerName),
+    status: 'none',
+    statusLabel: copy.label,
+    actionLabel: 'عرض الدعوة',
+    actionKind: 'secondary',
+    actionTarget: `/campaigns/${ctx.campaignId}`,
+    icon: 'invitation',
+  }));
+}

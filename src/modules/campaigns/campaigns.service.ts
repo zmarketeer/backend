@@ -14,6 +14,8 @@ import {
   OCCUPYING_EXECUTION,
   type CampaignStatusValue,
 } from './state.js';
+import { invitationAnsweredRows, priceApprovedRows, priceProposedRows } from '../notifications/emitters.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -94,6 +96,7 @@ export class CampaignsService {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly countries: CountriesService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /**
@@ -594,6 +597,7 @@ export class CampaignsService {
       .set({ status: 'PRICED', proposedNet: net, proposedAt: new Date(), updatedAt: new Date() })
       .where(eq(schema.invitations.id, invitationId))
       .returning();
+    await this.notifications.emit(this.db, await priceProposedRows(this.db, invitationId, net));
     return updated;
   }
 
@@ -621,6 +625,7 @@ export class CampaignsService {
       .set({ status: 'COMPLETED', priceApprovedAt: new Date(), updatedAt: new Date() })
       .where(eq(schema.invitations.id, invitationId))
       .returning();
+    await this.notifications.emit(this.db, await priceApprovedRows(this.db, invitationId));
     return updated;
   }
 
@@ -636,6 +641,9 @@ export class CampaignsService {
       .set({ status: to, ...(cancelExecution ? { executionStatus: 'CANCELED' as const } : {}), updatedAt: new Date() })
       .where(eq(schema.invitations.id, invitationId))
       .returning();
+    if (to === 'ACCEPTED' || to === 'DECLINED') {
+      await this.notifications.emit(this.db, await invitationAnsweredRows(this.db, invitationId, to));
+    }
     return updated;
   }
 }
