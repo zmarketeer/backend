@@ -10290,6 +10290,21 @@
           "format": {
             "type": "string"
           },
+          "deliverableKey": {
+            "type": "string"
+          },
+          "supersedesId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "url": {
             "type": [
               "string",
@@ -10316,6 +10331,8 @@
           "campaignName",
           "platform",
           "format",
+          "deliverableKey",
+          "supersedesId",
           "url",
           "status",
           "feedback",
@@ -10399,6 +10416,21 @@
                 "format": {
                   "type": "string"
                 },
+                "deliverableKey": {
+                  "type": "string"
+                },
+                "supersedesId": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "url": {
                   "type": [
                     "string",
@@ -10425,6 +10457,8 @@
                 "campaignName",
                 "platform",
                 "format",
+                "deliverableKey",
+                "supersedesId",
                 "url",
                 "status",
                 "feedback",
@@ -10513,6 +10547,21 @@
           "format": {
             "type": "string"
           },
+          "deliverableKey": {
+            "type": "string"
+          },
+          "supersedesId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "url": {
             "type": [
               "string",
@@ -10539,6 +10588,8 @@
           "campaignName",
           "platform",
           "format",
+          "deliverableKey",
+          "supersedesId",
           "url",
           "status",
           "feedback",
@@ -10577,6 +10628,11 @@
           "mediaKey": {
             "type": "string",
             "minLength": 1
+          },
+          "deliverableKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
           }
         },
         "required": [
@@ -10603,6 +10659,21 @@
           },
           "format": {
             "type": "string"
+          },
+          "deliverableKey": {
+            "type": "string"
+          },
+          "supersedesId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "url": {
             "type": [
@@ -10652,6 +10723,8 @@
           "invitationId",
           "platform",
           "format",
+          "deliverableKey",
+          "supersedesId",
           "url",
           "mediaKey",
           "status",
@@ -10681,6 +10754,21 @@
           "format": {
             "type": "string"
           },
+          "deliverableKey": {
+            "type": "string"
+          },
+          "supersedesId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "url": {
             "type": [
               "string",
@@ -10729,6 +10817,8 @@
           "invitationId",
           "platform",
           "format",
+          "deliverableKey",
+          "supersedesId",
           "url",
           "mediaKey",
           "status",

@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import { campaignStatus, coverageStatus, invitationExecutionStatus, invitationStatus, licenseStatus, paymentStatus, platformKey, userRole } from './enums.js';
 
@@ -266,6 +267,14 @@ export const coverages = pgTable('coverages', {
   invitationId: uuid('invitation_id').notNull().references(() => invitations.id, { onDelete: 'cascade' }),
   platform: platformKey('platform').notNull(),
   format: text('format').notNull(),
+  // What this row delivers, as a stable key: the platform and format by default, or a key the
+  // influencer supplies when the campaign owes more than one piece of the same shape. The key is what
+  // the publish gate counts, so a resubmission replaces a row instead of stacking a second decision
+  // onto the same piece of work.
+  deliverableKey: text('deliverable_key').notNull(),
+  // The row this submission replaces. A rejected row stays as history and is never the row that
+  // publishes: only the newest row for a key is read by the gate.
+  supersedesId: uuid('supersedes_id').references((): AnyPgColumn => coverages.id),
   url: text('url'),
   mediaKey: text('media_key'),
   status: coverageStatus('status').notNull().default('PENDING'),

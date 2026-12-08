@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, desc, eq, ne, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
@@ -11,6 +11,9 @@ export const submitSchema = z
     format: z.enum(['POST', 'STORY', 'REEL', 'VIDEO', 'TWEET']),
     url: z.string().url().optional(),
     mediaKey: z.string().min(1).optional(),
+    // Optional: a campaign that owes one story on Instagram and one reel on it needs no key, but a
+    // campaign that owes three stories does, or the three would share one identity.
+    deliverableKey: z.string().trim().min(1).max(60).optional(),
   })
   .refine((v) => Boolean(v.url || v.mediaKey), { message: 'Provide a published url or an uploaded media key' });
 
@@ -44,9 +47,33 @@ export class CoveragesService {
         .set({ executionStatus: 'CONTENT_SUBMITTED', updatedAt: new Date() })
         .where(eq(schema.invitations.id, invitationId));
     }
+    const deliverableKey = input.deliverableKey?.trim() || `${input.platform}:${input.format}`;
+    // A resubmission replaces the row it answers. Only a row the brand sent back can be replaced: a
+    // pending row is still being read, and an approved deliverable is finished.
+    const [previous] = await this.db
+      .select({ id: schema.coverages.id, status: schema.coverages.status })
+      .from(schema.coverages)
+      .where(and(eq(schema.coverages.invitationId, invitationId), eq(schema.coverages.deliverableKey, deliverableKey)))
+      .orderBy(desc(schema.coverages.createdAt))
+      .limit(1);
+    if (previous && !['REVISION_REQUESTED', 'REJECTED'].includes(previous.status)) {
+      throw new ConflictException(
+        previous.status === 'APPROVED'
+          ? 'This deliverable is already approved'
+          : 'This deliverable is still being reviewed',
+      );
+    }
     const [coverage] = await this.db
       .insert(schema.coverages)
-      .values({ invitationId, platform: input.platform, format: input.format, url: input.url, mediaKey: input.mediaKey })
+      .values({
+        invitationId,
+        platform: input.platform,
+        format: input.format,
+        deliverableKey,
+        supersedesId: previous?.id ?? null,
+        url: input.url,
+        mediaKey: input.mediaKey,
+      })
       .returning();
     return coverage;
   }
@@ -65,6 +92,14 @@ export class CoveragesService {
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
       .where(eq(schema.coverages.id, coverageId));
     if (!row || row.brandId !== ctx.brandId) throw new NotFoundException('Coverage not found');
+    // A row a resubmission replaced is history: deciding it would change nothing, and letting it read
+    // as the current row would put two answers on one deliverable.
+    const [successor] = await this.db
+      .select({ id: schema.coverages.id })
+      .from(schema.coverages)
+      .where(eq(schema.coverages.supersedesId, coverageId))
+      .limit(1);
+    if (successor) throw new ConflictException('This coverage was replaced by a resubmission');
     if (row.status === input.status) throw new BadRequestException(`Coverage is already ${input.status}`);
     const [updated] = await this.db
       .update(schema.coverages)
@@ -82,12 +117,16 @@ export class CoveragesService {
    * running or on anyone remembering to press something else.
    */
   private async publishIfEveryCoverageApproved(invitationId: string) {
-    const undecided = await this.db
-      .select({ id: schema.coverages.id })
+    const rows = await this.db
+      .select({ id: schema.coverages.id, status: schema.coverages.status, supersedesId: schema.coverages.supersedesId })
       .from(schema.coverages)
-      .where(and(eq(schema.coverages.invitationId, invitationId), ne(schema.coverages.status, 'APPROVED')))
-      .limit(1);
-    if (undecided.length) return;
+      .where(eq(schema.coverages.invitationId, invitationId));
+    // Only the newest row per deliverable decides. A row that a resubmission replaced is history, so a
+    // rejection it carried can no longer hold the invitation back, while a rejection nobody answered
+    // still does.
+    const replaced = new Set(rows.map((row) => row.supersedesId).filter((id): id is string => Boolean(id)));
+    const current = rows.filter((row) => !replaced.has(row.id));
+    if (!current.length || current.some((row) => row.status !== 'APPROVED')) return;
     const [invitation] = await this.db
       .select({ executionStatus: schema.invitations.executionStatus })
       .from(schema.invitations)
@@ -125,6 +164,8 @@ export class CoveragesService {
         status: schema.coverages.status,
         platform: schema.coverages.platform,
         format: schema.coverages.format,
+        deliverableKey: schema.coverages.deliverableKey,
+        supersedesId: schema.coverages.supersedesId,
         url: schema.coverages.url,
         feedback: schema.coverages.feedback,
         createdAt: schema.coverages.createdAt,

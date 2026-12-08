@@ -566,11 +566,13 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
             ? 'REVISION_REQUESTED'
             : coverageStatusFor(plan.status, rnd());
         const platform = pick(rnd, PLATFORMS);
+        const format = pick(rnd, ['POST', 'STORY', 'REEL', 'VIDEO']);
         return [
           {
             invitationId: invitation.id,
             platform: platform,
-            format: pick(rnd, ['POST', 'STORY', 'REEL', 'VIDEO']),
+            format,
+            deliverableKey: `${platform}:${format}`,
             url: coverageUrlFor(platform, rnd),
             status: status as never,
             feedback: status === 'APPROVED' ? null : 'عدّل الوصف ووسم العلامة والفرع ثم أعد الإرسال.',
