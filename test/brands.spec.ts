@@ -102,7 +102,7 @@ describe('brand workspace guard and branches', () => {
     expect(empty.status).toBe(200);
     expect(empty.body).toEqual([]);
     await request(http).put(`/v1/brand/branches/${branch.id}/working-hours`).set(h).send([
-      { dayOfWeek: 0, opensAt: '09:00', closesAt: '22:00' },
+      { dayOfWeek: 1, opensAt: '09:00', closesAt: '22:00' },
       { dayOfWeek: 1, kind: 'VISIT', opensAt: '11:00', closesAt: '16:00' },
     ]);
     const res = await request(http).get(`/v1/brand/branches/${branch.id}/working-hours`).set(h);
@@ -160,6 +160,35 @@ describe('brand workspace guard and branches', () => {
     expect(list.map((b: any) => b.id)).toContain(second.body.id);
     // Reopening works, and the last open branch still cannot be closed.
     expect((await request(http).patch(`/v1/brand/branches/${second.body.id}`).set(h).send({ isActive: true })).body.isActive).toBe(true);
+  });
+
+  it('refuses a visit window outside that day\'s opening hours, or on a day it does not open', async () => {
+    const a = await signup('hours@example.com');
+    const h = { Authorization: `Bearer ${a.body.accessToken}`, 'X-Brand-Id': a.body.brandId };
+    const http = ctx.app.getHttpServer();
+    const [branch] = (await request(http).get('/v1/brand/branches').set(h)).body;
+    const put = (rows: any[]) => request(http).put(`/v1/brand/branches/${branch.id}/working-hours`).set(h).send(rows);
+    const opening = { kind: 'OPENING', dayOfWeek: 2, opensAt: '10:00', closesAt: '23:00' };
+
+    const before = await put([opening, { kind: 'VISIT', dayOfWeek: 2, opensAt: '08:00', closesAt: '09:00' }]);
+    expect(before.status).toBe(400);
+    expect(before.body.message).toContain('داخل مواعيد العمل');
+
+    const afterHours = await put([opening, { kind: 'VISIT', dayOfWeek: 2, opensAt: '22:00', closesAt: '23:30' }]);
+    expect(afterHours.status).toBe(400);
+    expect(afterHours.body.message).toContain('داخل مواعيد العمل');
+
+    const shutDay = await put([opening, { kind: 'VISIT', dayOfWeek: 3, opensAt: '12:00', closesAt: '14:00' }]);
+    expect(shutDay.status).toBe(400);
+    expect(shutDay.body.message).toContain('تحتاج يوماً مفتوحاً');
+
+    const closedOpening = await put([{ kind: 'OPENING', dayOfWeek: 2, isClosed: true }, { kind: 'VISIT', dayOfWeek: 2, opensAt: '12:00', closesAt: '14:00' }]);
+    expect(closedOpening.status).toBe(400);
+    expect(closedOpening.body.message).toContain('تحتاج يوماً مفتوحاً');
+
+    const ok = await put([opening, { kind: 'VISIT', dayOfWeek: 2, opensAt: '10:00', closesAt: '23:00' }]);
+    expect(ok.status).toBe(200);
+    expect(ok.body.filter((r: any) => r.kind === 'VISIT')).toHaveLength(1);
   });
 
   it('counts the open days, the branch staff and the active campaigns a card shows', async () => {
