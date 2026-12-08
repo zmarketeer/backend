@@ -1,4 +1,5 @@
-import { and, eq, lt, sql } from 'drizzle-orm';
+import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { endOfDayInZone } from '../common/local-day.js';
 import { schema, type Db } from '../db/db.js';
 
 /** Copies the latest snapshot forward with a small deterministic daily drift when today's is missing. */
@@ -44,4 +45,42 @@ export async function expireInvitations(db: Db, now = new Date()) {
     .where(and(eq(schema.invitations.status, 'PENDING'), lt(schema.invitations.expiresAt, now)))
     .returning({ id: schema.invitations.id });
   return { expired: expired.length };
+}
+
+/**
+ * Booked visits that never happened. A booking whose day has ended in the branch's own country,
+ * with nobody checked in, becomes NO_SHOW: the slot goes back to the branch and the brand sees
+ * what happened instead of a booking that quietly never occurred. A row that was checked in is
+ * never touched, however old, because that visit did happen.
+ */
+export async function sweepNoShows(db: Db, now = new Date()) {
+  const candidates = await db
+    .select({
+      id: schema.invitations.id,
+      visitAt: schema.invitations.visitAt,
+      countryCode: schema.branches.countryCode,
+    })
+    .from(schema.invitations)
+    .leftJoin(schema.branches, eq(schema.branches.id, schema.invitations.branchId))
+    .where(and(eq(schema.invitations.executionStatus, 'BOOKED'), lt(schema.invitations.visitAt, now)));
+  const missed: string[] = [];
+  for (const row of candidates) {
+    if (!row.visitAt) continue;
+    // The day is the branch's, not the server's: a visit at 20:00 in Cairo is still ahead at 21:00
+    // in a server running on UTC, and marking it missed would take a slot the branch still holds.
+    let ended: boolean;
+    try {
+      ended = endOfDayInZone(row.countryCode ?? null, 0, new Date(row.visitAt)) < now;
+    } catch {
+      ended = new Date(row.visitAt).getTime() + 24 * 3600_000 < now.getTime();
+    }
+    if (ended) missed.push(row.id);
+  }
+  if (!missed.length) return { noShow: 0 };
+  const updated = await db
+    .update(schema.invitations)
+    .set({ executionStatus: 'NO_SHOW', updatedAt: now })
+    .where(inArray(schema.invitations.id, missed))
+    .returning({ id: schema.invitations.id });
+  return { noShow: updated.length };
 }

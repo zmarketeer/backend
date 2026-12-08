@@ -6,9 +6,9 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { loadConfig } from './config.js';
 import * as schema from './db/schema/index.js';
-import { expireInvitations, runMetricsSnapshot } from './worker/handlers.js';
+import { expireInvitations, runMetricsSnapshot, sweepNoShows } from './worker/handlers.js';
 
-export const QUEUES = { metricsSnapshot: 'metrics-snapshot', invitationExpiry: 'invitation-expiry' } as const;
+export const QUEUES = { metricsSnapshot: 'metrics-snapshot', invitationExpiry: 'invitation-expiry', noShowSweep: 'no-show-sweep' } as const;
 
 async function main() {
   const cfg = loadConfig();
@@ -18,11 +18,15 @@ async function main() {
   const workers = [
     new Worker(QUEUES.metricsSnapshot, async () => runMetricsSnapshot(db), { connection }),
     new Worker(QUEUES.invitationExpiry, async () => expireInvitations(db), { connection }),
+    new Worker(QUEUES.noShowSweep, async () => sweepNoShows(db), { connection }),
   ];
 
   for (const [name, every] of [
     [QUEUES.metricsSnapshot, 6 * 3600_000],
     [QUEUES.invitationExpiry, 3600_000],
+    // Hourly, because the state changes at the branch's midnight and an hour of lateness in the
+    // report is a booking the brand still believes in.
+    [QUEUES.noShowSweep, 3600_000],
   ] as const) {
     const queue = new Queue(name, { connection });
     await queue.upsertJobScheduler(name, { every }, { name, opts: { removeOnComplete: 100 } });
