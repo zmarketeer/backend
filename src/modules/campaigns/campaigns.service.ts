@@ -139,6 +139,10 @@ export class CampaignsService {
         status: schema.invitations.status,
         executionStatus: schema.invitations.executionStatus,
         offerNet: schema.invitations.offerNet,
+        // What she asked for instead, so the brand's row can show the number it is being asked to
+        // approve rather than only the state it is in.
+        proposedNet: schema.invitations.proposedNet,
+        proposedAt: schema.invitations.proposedAt,
         visitAt: schema.invitations.visitAt,
         branchId: schema.invitations.branchId,
         // The branch's country decides which day the visit belonged to, so lateness is read in
