@@ -57,7 +57,10 @@ function instant(country: string, dayOfWeek: number, hhmm: string): Date {
 async function openInvitation(branchId: string, index = 0): Promise<string> {
   const rows = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.branchId, branchId));
   const row = rows[index];
-  await ctx.db.update(schema.invitations).set({ status: 'ACCEPTED', visitAt: null }).where(eq(schema.invitations.id, row.id));
+  await ctx.db
+    .update(schema.invitations)
+    .set({ status: 'COMPLETED', executionStatus: 'NOT_BOOKED', visitAt: null })
+    .where(eq(schema.invitations.id, row.id));
   return row.id;
 }
 
@@ -67,7 +70,7 @@ describe('booking a visit', () => {
     await ctx.db.update(schema.visitWindows).set({ maxVisitors: 10 }).where(eq(schema.visitWindows.id, window.id));
     const invitationId = await openInvitation(branchId);
     const booked = await bookings.bookVisit(invitationId, instant(country, window.dayOfWeek, hhmmOf(window.startsAt)));
-    expect(booked.status).toBe('VISIT_BOOKED');
+    expect(booked.executionStatus).toBe('BOOKED');
   });
 
   it('refuses a visit before the window opens, and one at the moment it closes', async () => {
@@ -98,7 +101,7 @@ describe('booking a visit', () => {
     const firstId = await openInvitation(branchId, 0);
     const secondId = await openInvitation(branchId, 1);
     const first = await bookings.bookVisit(firstId, at);
-    expect(first.status).toBe('VISIT_BOOKED');
+    expect(first.executionStatus).toBe('BOOKED');
     await expect(bookings.bookVisit(secondId, at)).rejects.toThrow(/fully booked/);
   });
 });

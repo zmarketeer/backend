@@ -223,7 +223,7 @@ describe('invitation, check-in and coverage flow', () => {
     expect(early.status).toBe(403);
 
     const accepted = await request(ctx.http()).post(`/v1/influencer/invitations/${invitationId}/accept`).set(influencer());
-    expect(accepted.body.status).toBe('ACCEPTED');
+    expect(accepted.body.status).toBe('COMPLETED');
     const twice = await request(ctx.http()).post(`/v1/influencer/invitations/${invitationId}/accept`).set(influencer());
     expect(twice.status).toBe(409);
 
@@ -285,7 +285,7 @@ describe('invitation, check-in and coverage flow', () => {
     const occupyingId = occupyingInvite.body.invitations[0].id;
     await ctx.db
       .update(schema.invitations)
-      .set({ status: 'VISIT_BOOKED', visitAt: target })
+      .set({ status: 'COMPLETED', executionStatus: 'BOOKED', visitAt: target })
       .where(eq(schema.invitations.id, occupyingId));
     const full = await request(ctx.http())
       .post(`/v1/influencer/invitations/${invitationId}/book-visit`)
@@ -294,14 +294,17 @@ describe('invitation, check-in and coverage flow', () => {
     expect(full.status).toBe(409);
     expect(full.body.message).toMatch(/fully booked/i);
     // Clearing the occupied place lets the same booking through.
-    await ctx.db.update(schema.invitations).set({ status: 'ACCEPTED', visitAt: null }).where(eq(schema.invitations.id, occupyingId));
+    await ctx.db
+      .update(schema.invitations)
+      .set({ status: 'COMPLETED', executionStatus: 'NOT_BOOKED', visitAt: null })
+      .where(eq(schema.invitations.id, occupyingId));
 
     const booked = await request(ctx.http())
       .post(`/v1/influencer/invitations/${invitationId}/book-visit`)
       .set(influencer())
       .send({ visitAt: target.toISOString() });
     expect(booked.status).toBe(201);
-    expect(booked.body.status).toBe('VISIT_BOOKED');
+    expect(booked.body.executionStatus).toBe('BOOKED');
     expect(booked.body.qrToken).toBeTruthy();
     expect(booked.body.couponCode).toMatch(/^ZM-/);
 
@@ -346,7 +349,7 @@ describe('invitation, check-in and coverage flow', () => {
 
     const checked = await request(ctx.http()).post('/v1/brand/checkin').set(staff()).send({ token: booked.body.qrToken });
     expect(checked.status).toBe(201);
-    expect(checked.body.status).toBe('CHECKED_IN');
+    expect(checked.body.executionStatus).toBe('CHECKED_IN');
 
     const again = await request(ctx.http()).post('/v1/brand/checkin').set(staff()).send({ token: booked.body.qrToken });
     expect(again.status).toBe(409);
@@ -387,7 +390,7 @@ describe('invitation, check-in and coverage flow', () => {
       .send({ status: 'APPROVED' });
     expect(approved.body.status).toBe('APPROVED');
     const [stillReviewing] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
-    expect(stillReviewing.status).toBe('CONTENT_SUBMITTED');
+    expect(stillReviewing.executionStatus).toBe('CONTENT_SUBMITTED');
 
     const secondApproved = await request(ctx.http())
       .patch(`/v1/brand/coverages/${second.body.id}`)
@@ -395,7 +398,7 @@ describe('invitation, check-in and coverage flow', () => {
       .send({ status: 'APPROVED' });
     expect(secondApproved.body.status).toBe('APPROVED');
     const [published] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
-    expect(published.status).toBe('PUBLISHED');
+    expect(published.executionStatus).toBe('CONTENT_APPROVED');
 
     const hub = await request(ctx.http()).get('/v1/brand/coverages?status=APPROVED').set(brand());
     expect(hub.status).toBe(200);

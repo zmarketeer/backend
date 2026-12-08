@@ -99,6 +99,7 @@ const invitationStateSchema = z.object({
   influencerId: z.string().uuid(),
   branchId: z.string().uuid().nullable(),
   status: z.string(),
+  executionStatus: z.string(),
   offerNet: z.number().int().nullable(),
   visitAt: z.coerce.date().nullable(),
   qrToken: z.string().nullable(),
@@ -305,7 +306,9 @@ export class InfluencerInvitationsController {
   async accept(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     const me = await this.influencers.requireByUserId(req.user.id);
     const owned = await this.owned(me.id, id);
-    return this.campaigns.setInvitationStatus(owned.id, 'ACCEPTED');
+    // The campaign carries the offer, so accepting it settles the price and completes the agreement.
+    // A counter-offer is a separate move that goes to PRICED and waits for the brand.
+    return this.campaigns.setInvitationStatus(owned.id, 'COMPLETED');
   }
 
   @ZodApi({ summary: 'Decline an invitation', response: invitationStateSchema })

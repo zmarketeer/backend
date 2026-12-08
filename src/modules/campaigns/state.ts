@@ -86,7 +86,10 @@ export type ExecutionStatusValue =
 export const AGREEMENT_TRANSITIONS: Record<AgreementStatusValue, AgreementStatusValue[]> = {
   // A review with no price is agreed by accepting it; naming a price needs the brand's yes, and that
   // yes is what completes the agreement. Nothing moves to COMPLETED without one of those two paths.
-  PENDING: ['ACCEPTED', 'PRICED', 'DECLINED', 'EXPIRED', 'CANCELED'],
+  // Accepting the campaign's own offer settles the price on the spot, so acceptance is the agreement.
+  // PRICED is only for a counter-offer, and it waits for the brand's approval. ACCEPTED stays in the
+  // type for rows written before the split.
+  PENDING: ['ACCEPTED', 'PRICED', 'COMPLETED', 'DECLINED', 'EXPIRED', 'CANCELED'],
   ACCEPTED: ['COMPLETED', 'CANCELED'],
   PRICED: ['COMPLETED', 'CANCELED'],
   COMPLETED: [],

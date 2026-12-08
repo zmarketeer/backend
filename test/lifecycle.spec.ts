@@ -17,10 +17,11 @@ describe('invitation agreement axis', () => {
     expect(() => assertAgreementTransition('ACCEPTED', 'COMPLETED')).not.toThrow();
   });
 
-  it('completes a priced agreement only after the price was named', () => {
+  it('settles the campaign offer on acceptance, and a counter-offer only with the brand', () => {
+    expect(() => assertAgreementTransition('PENDING', 'COMPLETED')).not.toThrow();
     expect(() => assertAgreementTransition('PENDING', 'PRICED')).not.toThrow();
     expect(() => assertAgreementTransition('PRICED', 'COMPLETED')).not.toThrow();
-    expect(() => assertAgreementTransition('PENDING', 'COMPLETED')).toThrow(/cannot move/);
+    expect(() => assertAgreementTransition('PRICED', 'ACCEPTED')).toThrow(/cannot move/);
   });
 
   it('refuses the visit and content states on the agreement axis', () => {
