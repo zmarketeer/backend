@@ -539,6 +539,50 @@ describe('invitation, check-in and coverage flow', () => {
     expect(oversized.status).toBe(400);
   });
 
+  it('pages a set written in the same instant without repeating or dropping a row', async () => {
+    // Every row below shares one timestamp, so time alone cannot order them. Without a tiebreaker the
+    // database is free to answer each page in a different order, and a reader paging through sees one
+    // row twice and never sees another.
+    const [existing] = await ctx.db
+      .select({ invitationId: schema.coverages.invitationId, campaignId: schema.invitations.campaignId })
+      .from(schema.coverages)
+      .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .where(eq(schema.campaigns.brandId, seed.brandId))
+      .limit(1);
+    expect(existing).toBeTruthy();
+    const stamp = new Date(Date.now() - 60_000);
+    await ctx.db.insert(schema.coverages).values(
+      Array.from({ length: 6 }, (_, i) => ({
+        invitationId: existing.invitationId,
+        platform: 'INSTAGRAM' as const,
+        format: 'POST',
+        deliverableKey: `TIED:${i}`,
+        url: `https://example.com/tied-${i}`,
+        createdAt: stamp,
+      })),
+    );
+
+    const queue = await request(ctx.http())
+      .get(`/v1/brand/coverages/search?campaignId=${existing.campaignId}&pageSize=100`)
+      .set(brand());
+    const total: number = queue.body.total;
+    expect(total).toBeGreaterThanOrEqual(6);
+
+    // One row per page walks the whole list: every row once, no row twice.
+    const seen: string[] = [];
+    for (let page = 1; page <= total; page += 1) {
+      const one = await request(ctx.http())
+        .get(`/v1/brand/coverages/search?campaignId=${existing.campaignId}&page=${page}&pageSize=1`)
+        .set(brand());
+      expect(one.status).toBe(200);
+      expect(one.body.items).toHaveLength(1);
+      seen.push(one.body.items[0].id);
+    }
+    expect(seen).toHaveLength(total);
+    expect(new Set(seen).size).toBe(total);
+  });
+
   it('filters the coverage queue by channel and counts every channel in its facets', async () => {
     const [existing] = await ctx.db
       .select({ campaignId: schema.invitations.campaignId })
