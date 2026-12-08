@@ -964,54 +964,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.campaign_platforms": {
-      "name": "campaign_platforms",
-      "schema": "",
-      "columns": {
-        "campaign_id": {
-          "name": "campaign_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "platform": {
-          "name": "platform",
-          "type": "platform_key",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "campaign_platforms_campaign_id_campaigns_id_fk": {
-          "name": "campaign_platforms_campaign_id_campaigns_id_fk",
-          "tableFrom": "campaign_platforms",
-          "tableTo": "campaigns",
-          "columnsFrom": [
-            "campaign_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "campaign_platforms_campaign_id_platform_pk": {
-          "name": "campaign_platforms_campaign_id_platform_pk",
-          "columns": [
-            "campaign_id",
-            "platform"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.campaign_types": {
       "name": "campaign_types",
       "schema": "",

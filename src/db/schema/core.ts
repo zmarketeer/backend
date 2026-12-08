@@ -209,14 +209,6 @@ export const campaignTypes = pgTable('campaign_types', {
   type: campaignTypeKey('type').notNull(),
 }, (t) => [primaryKey({ columns: [t.campaignId, t.type] })]);
 
-// The platforms a campaign asks for. Stored, and used as a discovery pre-filter once discovery filters
-// exist; it does not reject a submitted coverage, because a preference picked at creation must not
-// invalidate work an influencer already did.
-export const campaignPlatforms = pgTable('campaign_platforms', {
-  campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
-  platform: platformKey('platform').notNull(),
-}, (t) => [primaryKey({ columns: [t.campaignId, t.platform] })]);
-
 // A gift a campaign offers instead of or beside money, as the design draws it: name, description,
 // quantity and a price. Its currency is the campaign's own, stored here so a later currency change
 // cannot rewrite what was already offered. The price is stored in the campaign's currency
