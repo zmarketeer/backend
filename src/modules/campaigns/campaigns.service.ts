@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { randomToken, readableCode } from '../../common/crypto.js';
-import { endOfDayInZone } from '../../common/local-day.js';
+import { endOfDayInZone, zonedVisitSlot } from '../../common/local-day.js';
 import { withLate } from './lateness.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { CountriesService } from '../countries/countries.service.js';
@@ -405,24 +405,65 @@ export class CampaignsService {
   }
 
   /** Booking a visit issues the QR token, coupon and tracking code in one step. */
+  /**
+   * Booking a visit holds a place in one of the branch's visit windows. A branch with no windows
+   * cannot take a booking at all, and a window that is at capacity refuses the next one: both
+   * refusals happen inside the transaction that writes the booking, with the window row locked, so
+   * two bookings cannot both take the last place. Capacity counts every invitation that still holds
+   * a place in that window on that day, whatever stage it has reached since.
+   */
   async bookVisit(invitationId: string, visitAt: Date) {
-    const [invitation] = await this.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
-    if (!invitation) throw new NotFoundException('Invitation not found');
-    assertInvitationTransition(invitation.status as never, 'VISIT_BOOKED');
     if (visitAt.getTime() < Date.now() - 86_400_000) throw new ConflictException('Visit date is in the past');
-    const [updated] = await this.db
-      .update(schema.invitations)
-      .set({
-        status: 'VISIT_BOOKED',
-        visitAt,
-        qrToken: invitation.qrToken ?? randomToken(16),
-        couponCode: invitation.couponCode ?? `ZM-${readableCode(6)}`,
-        trackingCode: invitation.trackingCode ?? randomToken(6),
-        updatedAt: new Date(),
-      })
-      .where(eq(schema.invitations.id, invitationId))
-      .returning();
-    return updated;
+    return this.db.transaction(async (tx) => {
+      const [invitation] = await tx.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId)).for('update');
+      if (!invitation) throw new NotFoundException('Invitation not found');
+      assertInvitationTransition(invitation.status as never, 'VISIT_BOOKED');
+      if (!invitation.branchId) throw new ConflictException('This invitation has no branch, so it has no visit windows');
+      const [branch] = await tx
+        .select({ countryCode: schema.branches.countryCode })
+        .from(schema.branches)
+        .where(eq(schema.branches.id, invitation.branchId));
+      if (!branch) throw new NotFoundException('Branch not found');
+      const slot = zonedVisitSlot(branch.countryCode, visitAt);
+      const windows = await tx
+        .select()
+        .from(schema.visitWindows)
+        .where(and(eq(schema.visitWindows.branchId, invitation.branchId), eq(schema.visitWindows.dayOfWeek, slot.dayOfWeek)));
+      if (!windows.length) throw new ConflictException('This branch has no visit windows, so no visit can be booked');
+      const window = windows.find((row) => row.startsAt <= slot.hhmm && slot.hhmm < row.endsAt);
+      if (!window) throw new ConflictException('The requested time is outside this branch visit windows');
+      // Lock the window itself: the capacity check and the write below must not interleave with
+      // another booking for the same window.
+      await tx.select({ id: schema.visitWindows.id }).from(schema.visitWindows).where(eq(schema.visitWindows.id, window.id)).for('update');
+      const held = await tx
+        .select({ visitAt: schema.invitations.visitAt })
+        .from(schema.invitations)
+        .where(
+          and(
+            eq(schema.invitations.branchId, invitation.branchId),
+            inArray(schema.invitations.status, ['VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'PUBLISHED', 'COMPLETED']),
+          ),
+        );
+      const taken = held.filter((row) => {
+        if (!row.visitAt) return false;
+        const other = zonedVisitSlot(branch.countryCode, new Date(row.visitAt));
+        return other.dateKey === slot.dateKey && other.hhmm >= window.startsAt && other.hhmm < window.endsAt;
+      }).length;
+      if (taken >= window.maxVisitors) throw new ConflictException('This visit window is fully booked');
+      const [updated] = await tx
+        .update(schema.invitations)
+        .set({
+          status: 'VISIT_BOOKED',
+          visitAt,
+          qrToken: invitation.qrToken ?? randomToken(16),
+          couponCode: invitation.couponCode ?? `ZM-${readableCode(6)}`,
+          trackingCode: invitation.trackingCode ?? randomToken(6),
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.invitations.id, invitationId))
+        .returning();
+      return updated;
+    });
   }
 
   async setInvitationStatus(invitationId: string, to: 'ACCEPTED' | 'DECLINED' | 'CANCELED' | 'COMPLETED') {

@@ -45,3 +45,24 @@ export function endOfDayInZone(countryCode: string | null | undefined, daysFromN
   instant = target - offsetMs(zone, new Date(instant));
   return new Date(instant);
 }
+
+/**
+ * The day and wall-clock time a visit falls on in the branch's own country. Bookings are held
+ * against the branch's visit windows, which are written as local days and local times, so an
+ * instant has to be read in that zone before it can be matched to one.
+ */
+export function zonedVisitSlot(
+  countryCode: string | null | undefined,
+  at: Date,
+): { dateKey: string; dayOfWeek: number; hhmm: string } {
+  const zone = countryCode ? COUNTRY_TIMEZONE[countryCode] : undefined;
+  if (!zone) {
+    throw new BadRequestException(`No timezone is configured for country ${countryCode ?? '(none)'}, so a visit time is undefined`);
+  }
+  const p = zonedParts(at, zone);
+  const dateKey = `${p.year}-${p.month}-${p.day}`;
+  const dayOfWeek = new Date(Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day))).getUTCDay();
+  // Some ICU builds report midnight as 24:00; a visit window is written from 00:00.
+  const hour = p.hour === '24' ? '00' : p.hour;
+  return { dateKey, dayOfWeek, hhmm: `${hour}:${p.minute}` };
+}
