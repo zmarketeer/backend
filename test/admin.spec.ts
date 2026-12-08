@@ -253,24 +253,51 @@ describe('platform admin console API', () => {
     expect(paying.body.total).toBe(paying.body.items.length);
   });
 
+  it('pages the coverage queue without repeating a row', async () => {
+    // The seed carries one pending coverage; a queue of one cannot show a second page, so the case
+    // adds a second submission of its own rather than passing on a list too short to page.
+    const [seeded] = await ctx.db.select().from(schema.coverages).where(eq(schema.coverages.status, 'PENDING'));
+    await ctx.db.insert(schema.coverages).values({
+      invitationId: seeded.invitationId,
+      platform: seeded.platform,
+      format: seeded.format,
+      deliverableKey: 'paging-second-piece',
+      url: seeded.url,
+      status: 'PENDING',
+    });
+
+    const first = await request(ctx.http()).get('/v1/admin/coverages?page=1&pageSize=1').set(admin());
+    expect(first.status).toBe(200);
+    expect(first.body.items).toHaveLength(1);
+    expect(first.body.total).toBeGreaterThan(1);
+
+    const second = await request(ctx.http()).get('/v1/admin/coverages?page=2&pageSize=1').set(admin());
+    // A queue reads oldest first, so the second page is the next submission, never the same one again:
+    // without the offset the reviewer decides the same row twice and never reaches the rest.
+    expect(second.body.items).toHaveLength(1);
+    expect(second.body.items[0].id).not.toBe(first.body.items[0].id);
+  });
+
   it('filters the coverage queue by platform', async () => {
     const all = await request(ctx.http()).get('/v1/admin/coverages').set(admin());
-    const platform = all.body[0].platform;
+    const platform = all.body.items[0].platform;
 
     const filtered = await request(ctx.http()).get(`/v1/admin/coverages?platform=${platform}`).set(admin());
     expect(filtered.status).toBe(200);
-    expect(filtered.body.length).toBeGreaterThan(0);
-    expect(filtered.body.every((row: any) => row.platform === platform)).toBe(true);
+    expect(filtered.body.items.length).toBeGreaterThan(0);
+    expect(filtered.body.items.every((row: any) => row.platform === platform)).toBe(true);
+    expect(filtered.body.total).toBe(filtered.body.items.length);
 
     const unknown = await request(ctx.http()).get('/v1/admin/coverages?platform=MYSPACE').set(admin());
     expect(unknown.status).toBe(200);
-    expect(unknown.body.length).toBe(all.body.length);
+    expect(unknown.body.total).toBe(all.body.total);
+    expect(unknown.body.items.length).toBe(all.body.items.length);
   });
 
   it('flags a replaced coverage and refuses to decide it', async () => {
     const queue = await request(ctx.http()).get('/v1/admin/coverages').set(admin());
     // The last row, so the case below still has its own decidable row to work with.
-    const target = queue.body[queue.body.length - 1];
+    const target = queue.body.items[queue.body.items.length - 1];
     const [original] = await ctx.db.select().from(schema.coverages).where(eq(schema.coverages.id, target.id));
     // A resubmission for the same deliverable, written the way the influencer's submit writes one.
     await ctx.db.insert(schema.coverages).values({
@@ -284,10 +311,10 @@ describe('platform admin console API', () => {
     });
 
     const after = await request(ctx.http()).get('/v1/admin/coverages').set(admin());
-    const replaced = after.body.find((row: any) => row.id === target.id);
+    const replaced = after.body.items.find((row: any) => row.id === target.id);
     expect(replaced?.superseded, 'the row a later submission replaced has to say so in the queue').toBe(true);
     // The replacement is the row that decides the deliverable, so it is the only one marked current.
-    expect(after.body.filter((row: any) => row.superseded).length).toBe(1);
+    expect(after.body.items.filter((row: any) => row.superseded).length).toBe(1);
 
     const refused = await request(ctx.http()).patch(`/v1/admin/coverages/${target.id}`).set(admin()).send({ status: 'APPROVED' });
     expect(refused.status, 'a replaced coverage must not be decidable, whatever the caller sends').toBe(409);
@@ -296,19 +323,20 @@ describe('platform admin console API', () => {
   it('moderates the coverage queue', async () => {
     const queue = await request(ctx.http()).get('/v1/admin/coverages').set(admin());
     expect(queue.status).toBe(200);
-    expect(queue.body.length).toBeGreaterThan(0);
-    expect(queue.body.every((row: any) => row.status === 'PENDING')).toBe(true);
+    expect(queue.body.items.length).toBeGreaterThan(0);
+    expect(queue.body.items.every((row: any) => row.status === 'PENDING')).toBe(true);
 
     // A row a later submission replaced is in this queue too, and it is not decidable: the case has to
     // pick a current row rather than whichever one the queue happens to list first.
-    const target = queue.body.find((row: any) => !row.superseded);
+    const target = queue.body.items.find((row: any) => !row.superseded);
     const approved = await request(ctx.http()).patch(`/v1/admin/coverages/${target.id}`).set(admin()).send({ status: 'APPROVED', feedback: 'Looks good' });
     expect(approved.status).toBe(200);
     expect(approved.body).toMatchObject({ status: 'APPROVED', feedback: 'Looks good' });
 
     const remaining = await request(ctx.http()).get('/v1/admin/coverages').set(admin());
-    expect(remaining.body.find((row: any) => row.id === target.id)).toBeUndefined();
-    expect((await request(ctx.http()).get('/v1/admin/coverages?status=APPROVED').set(admin())).body.some((row: any) => row.id === target.id)).toBe(true);
+    expect(remaining.body.items.find((row: any) => row.id === target.id)).toBeUndefined();
+    const approvedList = await request(ctx.http()).get('/v1/admin/coverages?status=APPROVED').set(admin());
+    expect(approvedList.body.items.some((row: any) => row.id === target.id)).toBe(true);
 
     const badStatus = await request(ctx.http()).patch(`/v1/admin/coverages/${target.id}`).set(admin()).send({ status: 'PENDING' });
     expect(badStatus.status).toBe(400);

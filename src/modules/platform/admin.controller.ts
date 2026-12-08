@@ -130,6 +130,8 @@ const settingsSchema = z.object({
 
 const campaignQuery = pageQuerySchema.extend({ status: z.string().optional() });
 
+const coverageQuery = pageQuerySchema.extend({ status: z.string().optional(), platform: z.string().optional() });
+
 const listQuery = pageQuerySchema.extend({
   q: z.string().max(120).optional(),
   licenseStatus: z.string().optional(),
@@ -218,14 +220,10 @@ export class AdminController {
     return this.admin.campaigns(query);
   }
 
-  @ZodApi({
-    summary: 'Coverage moderation queue',
-    query: z.object({ status: z.string().optional(), platform: z.string().optional() }),
-    response: { schema: adminCoverageRow, isArray: true },
-  })
+  @ZodApi({ summary: 'One page of the coverage moderation queue, with the total', query: coverageQuery, response: paged(adminCoverageRow) })
   @Get('coverages')
-  coverages(@Query('status') status?: string, @Query('platform') platform?: string) {
-    return this.admin.coverages(status, platform);
+  coverages(@Query(new ZodPipe(coverageQuery)) query: z.infer<typeof coverageQuery>) {
+    return this.admin.coverages(query);
   }
 
   @ZodApi({ summary: 'Moderate a coverage', body: coverageReviewSchema, response: adminCoverageRow })

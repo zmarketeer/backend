@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { DB, type Db } from '../../db/db.js';
 import { categoryCodes, contentProfileCodes } from '../../common/taxonomy.js';
 import { CoveragesService } from '../coverages/coverages.service.js';
-import { campaignStatus } from '../../db/schema/enums.js';
+import { campaignStatus, coverageStatus } from '../../db/schema/enums.js';
 
 export const PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
 /** Codes come from the one taxonomy module, so a code cannot exist without an Arabic label. */
@@ -214,10 +214,24 @@ export class AdminService {
     return { items, page, pageSize, total };
   }
 
-  async coverages(status?: string, platform?: string) {
-    const filter = ['PENDING', 'APPROVED', 'REVISION_REQUESTED', 'REJECTED'].includes(status ?? '') ? status : 'PENDING';
-    const platformFilter = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'].includes(platform ?? '') ? platform : null;
-    return rows(
+  /**
+   * One page of the moderation queue, with the count the console shows.
+   *
+   * An unknown or absent status falls back to PENDING, which is what the queue is for; the values
+   * themselves come from the column's own enum so a status cannot be added and missed here.
+   */
+  async coverages(query: { status?: string; platform?: string } & z.infer<typeof pageQuerySchema>) {
+    const { page, pageSize } = query;
+    const filter = coverageStatus.enumValues.includes(query.status as never) ? query.status : 'PENDING';
+    const platformFilter = PLATFORMS.includes(query.platform as never) ? query.platform : null;
+    const [{ total }] = rows<{ total: number }>(
+      await this.db.execute(sql`
+        select count(*)::int as total from coverages cv
+        where cv.status = ${filter}::coverage_status
+          and (${platformFilter}::text is null or cv.platform = ${platformFilter}::platform_key)
+      `),
+    );
+    const items = rows(
       await this.db.execute(sql`
         select cv.id, cv.platform, cv.format, cv.url, cv.status, cv.feedback, cv.created_at as "createdAt",
           cv.reviewed_at as "reviewedAt",
@@ -234,9 +248,12 @@ export class AdminService {
         left join branches br on br.id = i.branch_id
         where cv.status = ${filter}::coverage_status
           and (${platformFilter}::text is null or cv.platform = ${platformFilter}::platform_key)
-        order by cv.created_at asc
+        -- A moderation queue reads oldest first, and a page boundary needs a stable order.
+        order by cv.created_at asc, cv.id
+        limit ${pageSize} offset ${(page - 1) * pageSize}
       `),
     );
+    return { items, page, pageSize, total };
   }
 
   /**
