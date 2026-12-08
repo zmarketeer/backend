@@ -56,6 +56,8 @@ const offerDetailSchema = offerRowSchema.omit({ qrToken: true }).extend({
       city: z.string().nullable(),
       latitude: z.union([z.string(), z.number()]).nullable(),
       longitude: z.union([z.string(), z.number()]).nullable(),
+      // A closed branch keeps its history but must not offer visit slots.
+      isActive: z.boolean(),
     })
     .nullable(),
   hours: z.object({ opening: z.array(workingHourSchema), visit: z.array(workingHourSchema) }),
@@ -157,6 +159,7 @@ export class InfluencerInvitationsController {
         branchCity: schema.branches.city,
         branchLatitude: schema.branches.latitude,
         branchLongitude: schema.branches.longitude,
+        branchIsActive: schema.branches.isActive,
       })
       .from(schema.invitations)
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
@@ -190,6 +193,7 @@ export class InfluencerInvitationsController {
             city: row.branchCity,
             latitude: row.branchLatitude,
             longitude: row.branchLongitude,
+            isActive: row.branchIsActive ?? true,
           }
         : null,
       hours: {
