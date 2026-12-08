@@ -8,7 +8,14 @@ import { taxonomyResponse } from '../src/modules/platform/taxonomy.controller.js
 
 type Op = Record<string, any>;
 
-const BODYLESS_POSTS = new Set(['post /v1/influencer/invitations/{id}/accept', 'post /v1/influencer/invitations/{id}/decline']);
+// A POST with no body is a decision the call itself carries. Approving a price is the same shape as
+// accepting or declining: the number being approved is the one already stored on the invitation, so
+// there is nothing for the caller to send and nothing for it to disagree with.
+const BODYLESS_POSTS = new Set([
+  'post /v1/influencer/invitations/{id}/accept',
+  'post /v1/influencer/invitations/{id}/decline',
+  'post /v1/brand/campaigns/{id}/invitations/{invitationId}/approve-price',
+]);
 const VERBS = ['get', 'post', 'put', 'patch', 'delete'];
 
 function operations(doc: any): Array<{ key: string; path: string; verb: string; op: Op }> {
