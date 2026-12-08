@@ -220,4 +220,24 @@ describe('seeded workspace states', () => {
       }
     }
   }, 120000);
+
+  it('reaches the card states that only exist after a submission', async () => {
+    await seedDemo(ctx.db, { reset: true, influencerCount: 12 });
+    const campaigns = await ctx.db.select().from(schema.campaigns);
+    const pending = campaigns.find((row) => row.status === 'AWAITING_APPROVAL');
+    expect(pending, 'no campaign sits in AWAITING_APPROVAL, so that card state has never been rendered').toBeDefined();
+    // Two drafts exist on purpose: the older one has run its course through the demo states, and the
+    // one added here is the design's draft card, a list of invitations with nothing accepted yet.
+    const draft = campaigns.find((row) => row.name.startsWith('حملة الربيع'));
+    expect(draft, 'the draft card campaign is missing from the seed').toBeDefined();
+
+    for (const campaign of [pending!, draft!]) {
+      const invites = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.campaignId, campaign.id));
+      expect(invites.length, `campaign ${campaign.name} carries no invitations, so its card shows an empty list`).toBeGreaterThan(0);
+      expect(
+        invites.every((row) => row.status === 'PENDING' && !row.visitAt),
+        `campaign ${campaign.name} carries an accepted or booked invitation, so it is not the card state it exists for`,
+      ).toBe(true);
+    }
+  }, 120000);
 });
