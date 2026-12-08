@@ -21,6 +21,9 @@ export const invitationStatus = pgEnum('invitation_status', [
 export const invitationExecutionStatus = pgEnum('invitation_execution_status', [
   'NOT_BOOKED', 'BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'CONTENT_APPROVED', 'NO_SHOW', 'CANCELED',
 ]);
+// Who decided a coverage. Null is not a value here on purpose: "the brand decided" and "nobody
+// recorded who decided" must not share a representation, or an audit cannot tell them apart.
+export const coverageDeciderKind = pgEnum('coverage_decider_kind', ['BRAND', 'PLATFORM', 'UNKNOWN']);
 export const coverageStatus = pgEnum('coverage_status', ['PENDING', 'APPROVED', 'REVISION_REQUESTED', 'REJECTED']);
 // What a campaign asks influencers to do. Stored and shown, and gating nothing yet: only BRANCH_VISIT
 // and POST_SHARE have mechanics behind them today, and a type that promised a mechanic it does not

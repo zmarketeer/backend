@@ -3,7 +3,7 @@ import {
   boolean, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { campaignPaymentModel, campaignStatus, campaignTypeKey, coverageStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, userRole } from './enums.js';
+import { campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, userRole } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -318,6 +318,9 @@ export const coverages = pgTable('coverages', {
   mediaKey: text('media_key'),
   status: coverageStatus('status').notNull().default('PENDING'),
   feedback: text('feedback'),
+  // Who decided: the kind is the fact an audit asks for, and the id is the person when the request
+  // carried one. A decision with no identity is UNKNOWN, never assumed to be the brand.
+  deciderKind: coverageDeciderKind('decider_kind'),
   reviewedBy: uuid('reviewed_by').references(() => users.id),
   reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
   createdAt: createdAt(),
