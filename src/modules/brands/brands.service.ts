@@ -10,6 +10,14 @@ export const DEFAULT_BRANCH_NAME = 'الفرع الافتراضي';
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const DAY_NAMES = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
+/** 14:00 reads as 2:00 م, the way every screen writes it; a refusal is read by a person. */
+function timeAr(hhmm: string): string {
+  const [h, m] = hhmm.split(':').map(Number);
+  const suffix = h < 12 ? 'ص' : 'م';
+  const hour = h % 12 === 0 ? 12 : h % 12;
+  return `${hour}:${String(m).padStart(2, '0')} ${suffix}`;
+}
+
 export const workingHoursSchema = z
   .array(
     z.object({
@@ -299,7 +307,7 @@ export class BrandsService {
       }
       if (row.opensAt < opening.opensAt || row.closesAt > opening.closesAt) {
         throw new BadRequestException(
-          `مواعيد الزيارة يوم ${DAY_NAMES[row.dayOfWeek]} يجب أن تكون داخل مواعيد العمل (${opening.opensAt} إلى ${opening.closesAt})`,
+          `مواعيد الزيارة يوم ${DAY_NAMES[row.dayOfWeek]} يجب أن تكون داخل مواعيد العمل (${timeAr(opening.opensAt)} إلى ${timeAr(opening.closesAt)})`,
         );
       }
     }
