@@ -146,15 +146,19 @@ describe('the platform deciding a coverage', () => {
     expect(await execution(invitation.id)).toBe('CONTENT_APPROVED');
   });
 
-  it('records who decided: the platform when it decided, null when the brand did', async () => {
+  it('records who decided as a kind, and the person when the request carried one', async () => {
     const platformDecisionInvitation = await freshInvitation(7);
     const platformRow = await coverages.submit(platformDecisionInvitation.influencerId, platformDecisionInvitation.id, story);
     const byPlatform = await coverages.reviewAsPlatform(platformRow.id, { status: 'APPROVED' }, await platformUserId());
+    expect(byPlatform.deciderKind).toBe('PLATFORM');
     expect(byPlatform.reviewedBy).toBe(await platformUserId());
 
     const brandDecisionInvitation = await freshInvitation(8);
     const brandRow = await coverages.submit(brandDecisionInvitation.influencerId, brandDecisionInvitation.id, story);
+    // No user id passed: the kind still says the brand decided, and the missing identity is its own
+    // fact rather than being read as "no decision" or as somebody else's.
     const byBrand = await coverages.review(brand, brandRow.id, { status: 'APPROVED' });
+    expect(byBrand.deciderKind).toBe('BRAND');
     expect(byBrand.reviewedBy).toBeNull();
   });
 

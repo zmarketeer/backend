@@ -95,7 +95,7 @@ export class BrandCoveragesController {
   @Patch(':id')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   review(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(reviewSchema)) body: any) {
-    return this.coverages.review(req.brand, id, body);
+    return this.coverages.review(req.brand, id, body, req.user?.id);
   }
 }
 

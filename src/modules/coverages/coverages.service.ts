@@ -95,8 +95,8 @@ export class CoveragesService {
   }
 
   /** Brand review of a coverage. A revision request or rejection must say why. */
-  async review(ctx: BrandContext, coverageId: string, input: ReviewInput) {
-    return this.decide(coverageId, input, { brandId: ctx.brandId });
+  async review(ctx: BrandContext, coverageId: string, input: ReviewInput, decidedByUserId?: string) {
+    return this.decide(coverageId, input, { brandId: ctx.brandId, kind: 'BRAND', reviewerId: decidedByUserId });
   }
 
   /**
@@ -107,14 +107,18 @@ export class CoveragesService {
    * unadvanced with nobody able to see why. The platform keeps the override; it stops being a
    * different piece of code.
    *
-   * `reviewedBy` is what records who decided: set when the platform decided, null when the brand did,
-   * because a brand request carries no user identity.
+   * Who decided is two facts: `deciderKind` (BRAND or PLATFORM) and `reviewedBy`, the person when the
+   * request carried one. The kind is never inferred from whether an id happens to be present.
    */
   async reviewAsPlatform(coverageId: string, input: ReviewInput, reviewerId: string) {
-    return this.decide(coverageId, input, { reviewerId });
+    return this.decide(coverageId, input, { kind: 'PLATFORM', reviewerId });
   }
 
-  private async decide(coverageId: string, input: ReviewInput, who: { brandId?: string; reviewerId?: string }) {
+  private async decide(
+    coverageId: string,
+    input: ReviewInput,
+    who: { brandId?: string; kind: 'BRAND' | 'PLATFORM'; reviewerId?: string },
+  ) {
     const [row] = await this.db
       .select({
         id: schema.coverages.id,
@@ -150,6 +154,7 @@ export class CoveragesService {
         status: input.status,
         feedback: input.feedback ?? null,
         reviewedAt: new Date(),
+        deciderKind: who.kind,
         reviewedBy: who.reviewerId ?? null,
       })
       .where(eq(schema.coverages.id, coverageId))
