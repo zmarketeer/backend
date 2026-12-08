@@ -25,3 +25,26 @@ the same reason). Both are one-line failures that look like a wrong QR code.
 **What would settle it:** comparing the visit's date in the branch's timezone to
 today in the branch's timezone, the way lateness already does, and a test that
 books a visit at 00:30 local and checks in at 00:35 local.
+
+## Three tests fail on main, and none of them is about the visit windows
+
+**What:** a full `npx vitest run` on main reports three failing cases:
+
+- `test/openapi.spec.ts` > "is what the routes say it is"
+- `test/openapi.spec.ts` > "declares the query string of every operation that reads one"
+- `test/team.spec.ts` > "invites a manager, accepts the invite, and lists the new member"
+
+**What they assert:** the two openapi cases compare the generated OpenAPI
+document against a hand-kept expectation in the same file (which paths exist,
+and which query parameters each read operation declares). The team case expects
+`POST /v1/auth/invites/:token/accept` to answer 201; the route answers 200, so
+the invite is accepted and the test still fails on the status code.
+
+**Why it is not a regression:** all three fail identically at `11e3a4c` with the
+visit-window change stashed, so they were already failing on main before it.
+
+**What would settle it:** decide per case which side is right - regenerate the
+openapi expectation from the routes, or add the routes and query parameters the
+expectation names - and either return 201 from invite accept or change that test
+to 200. A suite that is red for reasons nobody wrote down is a suite where the
+next real failure goes unnoticed.
