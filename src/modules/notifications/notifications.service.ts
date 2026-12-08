@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { and, count, desc, eq, gte, ilike, isNull, lte, or, sql } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
 
@@ -36,6 +36,21 @@ export class NotificationsService {
   async write(exec: Executor, rows: NotificationRow[]) {
     if (rows.length === 0) return;
     await exec.insert(schema.notifications).values(rows);
+  }
+
+  /**
+   * The emitters' entry point. Best effort on purpose: the business event has already committed by
+   * the time a caller gets here, so a failed notification write must not turn a completed decline
+   * into a 500. A lost row is a gap somebody can see; a rolled-back invitation is a lie about what
+   * happened. The failure is logged rather than swallowed silently.
+   */
+  async emit(exec: Executor, rows: NotificationRow[]) {
+    if (rows.length === 0) return;
+    try {
+      await this.write(exec, rows);
+    } catch (err) {
+      new Logger('notifications').error(`notification write failed: ${(err as Error).message}`);
+    }
   }
 
   /**

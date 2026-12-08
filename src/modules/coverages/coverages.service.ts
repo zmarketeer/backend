@@ -4,6 +4,8 @@ import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { assertExecutionTransition } from '../campaigns/state.js';
+import { coverageReviewedRows, coverageSubmittedRows } from '../notifications/emitters.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 
 /** The channels a coverage can be published on. One list, so a filter cannot drift from the enum. */
 export const COVERAGE_PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
@@ -37,7 +39,10 @@ export const reviewSchema = z
 
 @Injectable()
 export class CoveragesService {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   /** Influencer submits coverage after the visit is checked in. */
   async submit(influencerId: string, invitationId: string, input: z.infer<typeof submitSchema>) {
@@ -84,6 +89,8 @@ export class CoveragesService {
         mediaKey: input.mediaKey,
       })
       .returning();
+    // Written where the submission committed, best effort: see NotificationsService.emit.
+    await this.notifications.emit(this.db, await coverageSubmittedRows(this.db, invitationId, coverage.id));
     return coverage;
   }
 
@@ -148,6 +155,7 @@ export class CoveragesService {
       .where(eq(schema.coverages.id, coverageId))
       .returning();
     await this.publishIfEveryCoverageApproved(row.invitationId);
+    await this.notifications.emit(this.db, await coverageReviewedRows(this.db, coverageId, input.status));
     return updated;
   }
 
