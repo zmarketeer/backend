@@ -206,10 +206,79 @@ describe('invitation, check-in and coverage flow', () => {
     const twice = await request(ctx.http()).post(`/v1/influencer/invitations/${invitationId}/accept`).set(influencer());
     expect(twice.status).toBe(409);
 
+    // A visit is booked into one of the branch's visit windows, so the branch has to have them.
+    const slotOf = (at: Date) => {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Africa/Cairo',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).formatToParts(at);
+      const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '00';
+      const hour = get('hour') === '24' ? '00' : get('hour');
+      const dayOfWeek = new Date(`${get('year')}-${get('month')}-${get('day')}T00:00:00Z`).getUTCDay();
+      return { dayOfWeek, hhmm: `${hour}:${get('minute')}`, minutes: Number(hour) * 60 + Number(get('minute')) };
+    };
+    const now = new Date();
+    await ctx.db.delete(schema.visitWindows).where(eq(schema.visitWindows.branchId, seed.branchIds[0]));
+
+    // No windows at all refuses rather than accepting any date.
+    const noWindows = await request(ctx.http())
+      .post(`/v1/influencer/invitations/${invitationId}/book-visit`)
+      .set(influencer())
+      .send({ visitAt: now.toISOString() });
+    expect(noWindows.status).toBe(409);
+    expect(noWindows.body.message).toMatch(/no visit windows/i);
+
+    // A window that does not cover the requested time refuses too, rather than taking the booking.
+    const tomorrow = new Date(now.getTime() + 24 * 3600_000);
+    const target = new Date(tomorrow.getTime() + (3 * 60 - slotOf(tomorrow).minutes) * 60_000);
+    const targetSlot = slotOf(target);
+    // A window on today's day that does not cover the moment being booked, so the refusal is about
+    // the time rather than about the branch having no windows that day.
+    const nowSlot = slotOf(now);
+    const narrow = nowSlot.minutes >= 60 ? { startsAt: '00:00', endsAt: '00:30' } : { startsAt: '12:00', endsAt: '13:00' };
+    await ctx.db
+      .insert(schema.visitWindows)
+      .values({ branchId: seed.branchIds[0], dayOfWeek: nowSlot.dayOfWeek, startsAt: narrow.startsAt, endsAt: narrow.endsAt, maxVisitors: 1 });
+    await ctx.db
+      .insert(schema.visitWindows)
+      .values({ branchId: seed.branchIds[0], dayOfWeek: targetSlot.dayOfWeek, startsAt: '02:00', endsAt: '04:00', maxVisitors: 1 });
+    const outside = await request(ctx.http())
+      .post(`/v1/influencer/invitations/${invitationId}/book-visit`)
+      .set(influencer())
+      .send({ visitAt: now.toISOString() });
+    expect(outside.status).toBe(409);
+    expect(outside.body.message).toMatch(/outside this branch visit windows/i);
+
+    // A full window refuses the next booking: the place is counted inside the booking transaction.
+    const occupying = await createCampaign({ name: 'Occupied window' });
+    await activateAsPlatform(occupying.body.id);
+    const occupyingInvite = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${occupying.body.id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0] });
+    const occupyingId = occupyingInvite.body.invitations[0].id;
+    await ctx.db
+      .update(schema.invitations)
+      .set({ status: 'VISIT_BOOKED', visitAt: target })
+      .where(eq(schema.invitations.id, occupyingId));
+    const full = await request(ctx.http())
+      .post(`/v1/influencer/invitations/${invitationId}/book-visit`)
+      .set(influencer())
+      .send({ visitAt: target.toISOString() });
+    expect(full.status).toBe(409);
+    expect(full.body.message).toMatch(/fully booked/i);
+    // Clearing the occupied place lets the same booking through.
+    await ctx.db.update(schema.invitations).set({ status: 'ACCEPTED', visitAt: null }).where(eq(schema.invitations.id, occupyingId));
+
     const booked = await request(ctx.http())
       .post(`/v1/influencer/invitations/${invitationId}/book-visit`)
       .set(influencer())
-      .send({ visitAt: new Date().toISOString() });
+      .send({ visitAt: target.toISOString() });
     expect(booked.status).toBe(201);
     expect(booked.body.status).toBe('VISIT_BOOKED');
     expect(booked.body.qrToken).toBeTruthy();

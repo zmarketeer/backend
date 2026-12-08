@@ -318,6 +318,22 @@ export class BrandsService {
           rows.map((r) => ({ branchId, kind: r.kind, dayOfWeek: r.dayOfWeek, isClosed: r.isClosed, opensAt: r.isClosed ? null : r.opensAt ?? null, closesAt: r.isClosed ? null : r.closesAt ?? null })),
         );
       }
+      // Bookings are held against visit windows, so a branch with visit hours but no windows could
+      // not be booked at all. A branch that has never had windows gets them from these hours in the
+      // same transaction: one per open visit day, capacity one. Windows a brand has already set are
+      // left alone, because they are the record bookings are counted against and an hours save must
+      // not silently reset a capacity or discard a second window on the same day.
+      const [existing] = await tx
+        .select({ id: schema.visitWindows.id })
+        .from(schema.visitWindows)
+        .where(eq(schema.visitWindows.branchId, branchId))
+        .limit(1);
+      if (!existing) {
+        const derived = rows
+          .filter((r) => r.kind === 'VISIT' && !r.isClosed && r.opensAt && r.closesAt)
+          .map((r) => ({ branchId, dayOfWeek: r.dayOfWeek, startsAt: r.opensAt as string, endsAt: r.closesAt as string, maxVisitors: 1 }));
+        if (derived.length) await tx.insert(schema.visitWindows).values(derived);
+      }
     });
     return this.db.select().from(schema.branchWorkingHours).where(eq(schema.branchWorkingHours.branchId, branchId));
   }
