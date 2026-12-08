@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, ne } from 'drizzle-orm';
+import { and, desc, eq, ne, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -100,17 +100,25 @@ export class CoveragesService {
       .where(eq(schema.invitations.id, invitationId));
   }
 
-  /** Coverage hub: every coverage in the brand, optionally narrowed to one status and one campaign. */
-  hub(
+  /**
+   * The rows behind the queue, optionally narrowed to one status and one campaign.
+   *
+   * The campaign filter exists so a brand can reach this queue from the campaign it is looking at,
+   * instead of hunting the whole brand's coverages for the rows that belong to it.
+   */
+  private hubFilters(
     ctx: BrandContext,
     status?: 'PENDING' | 'APPROVED' | 'REVISION_REQUESTED' | 'REJECTED',
     campaignId?: string,
-  ) {
-    // The campaign filter exists so a brand can reach this queue from the campaign it is looking at,
-    // instead of hunting the whole brand's coverages for the rows that belong to it.
-    const filters = [eq(schema.campaigns.brandId, ctx.brandId)];
+  ): SQL[] {
+    const filters: SQL[] = [eq(schema.campaigns.brandId, ctx.brandId)];
     if (status) filters.push(eq(schema.coverages.status, status));
     if (campaignId) filters.push(eq(schema.campaigns.id, campaignId));
+    return filters;
+  }
+
+  /** The columns the queue shows: who, which campaign, what was published. */
+  private hubRows(filters: SQL[]) {
     return this.db
       .select({
         id: schema.coverages.id,
@@ -130,8 +138,44 @@ export class CoveragesService {
       .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
       .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
-      .where(and(...filters))
-      .orderBy(desc(schema.coverages.createdAt));
+      .where(and(...filters));
+  }
+
+  /** Coverage hub: every coverage in the brand, optionally narrowed to one status and one campaign. */
+  hub(
+    ctx: BrandContext,
+    status?: 'PENDING' | 'APPROVED' | 'REVISION_REQUESTED' | 'REJECTED',
+    campaignId?: string,
+  ) {
+    return this.hubRows(this.hubFilters(ctx, status, campaignId)).orderBy(desc(schema.coverages.createdAt));
+  }
+
+  /**
+   * One page of the queue, with the count the filter matches rather than the count of rows returned.
+   *
+   * The array route above answers the coverage screen, which loads the whole queue in one response.
+   * A list that loads as the reader scrolls needs the total up front and a bounded payload, so the
+   * report table asks here instead: same filters, same rows, same order, one page at a time.
+   */
+  async hubPage(
+    ctx: BrandContext,
+    paging: { page: number; pageSize: number },
+    status?: 'PENDING' | 'APPROVED' | 'REVISION_REQUESTED' | 'REJECTED',
+    campaignId?: string,
+  ) {
+    const filters = this.hubFilters(ctx, status, campaignId);
+    const [counted] = await this.db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(schema.coverages)
+      .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
+      .where(and(...filters));
+    const items = await this.hubRows(filters)
+      .orderBy(desc(schema.coverages.createdAt))
+      .limit(paging.pageSize)
+      .offset((paging.page - 1) * paging.pageSize);
+    return { items, total: Number(counted?.total ?? 0), page: paging.page, pageSize: paging.pageSize };
   }
 
   async listForInvitation(influencerId: string, invitationId: string) {

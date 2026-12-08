@@ -416,6 +416,63 @@ describe('invitation, check-in and coverage flow', () => {
     expect(completed.status).toBe(409);
   });
 
+  it('pages the coverage queue and reports the total the filter matches', async () => {
+    // A campaign of this brand that already has coverages, plus two more rows on one of its
+    // invitations written seconds apart, so each page boundary has a row on both sides.
+    const [existing] = await ctx.db
+      .select({ invitationId: schema.coverages.invitationId, campaignId: schema.invitations.campaignId })
+      .from(schema.coverages)
+      .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .where(eq(schema.campaigns.brandId, seed.brandId))
+      .limit(1);
+    expect(existing).toBeTruthy();
+    const stamp = Date.now();
+    await ctx.db.insert(schema.coverages).values([
+      { invitationId: existing.invitationId, platform: 'INSTAGRAM', format: 'POST', url: 'https://example.com/paged-a', createdAt: new Date(stamp - 3000) },
+      { invitationId: existing.invitationId, platform: 'TIKTOK', format: 'VIDEO', url: 'https://example.com/paged-b', createdAt: new Date(stamp - 2000) },
+    ]);
+
+    // The coverage screen still reads the whole queue as a bare array; that shape is not changed here.
+    const queue = await request(ctx.http()).get(`/v1/brand/coverages?campaignId=${existing.campaignId}`).set(brand());
+    expect(queue.status).toBe(200);
+    expect(Array.isArray(queue.body)).toBe(true);
+    const total = queue.body.length;
+    expect(total).toBeGreaterThanOrEqual(3);
+
+    const first = await request(ctx.http())
+      .get(`/v1/brand/coverages/search?campaignId=${existing.campaignId}&page=1&pageSize=2`)
+      .set(brand());
+    expect(first.status).toBe(200);
+    expect(first.body.page).toBe(1);
+    expect(first.body.pageSize).toBe(2);
+    // The count is the filter's, not the page's: two rows came back out of a larger total.
+    expect(first.body.total).toBe(total);
+    expect(first.body.items).toHaveLength(2);
+    expect(first.body.items.every((row: any) => row.campaignId === existing.campaignId)).toBe(true);
+    // Same columns as the queue, so the table does not have to treat a page differently.
+    expect(first.body.items[0].influencerName).toBeTruthy();
+
+    const second = await request(ctx.http())
+      .get(`/v1/brand/coverages/search?campaignId=${existing.campaignId}&page=2&pageSize=2`)
+      .set(brand());
+    expect(second.body.total).toBe(total);
+    const firstIds = first.body.items.map((row: any) => row.id);
+    expect(second.body.items.some((row: any) => firstIds.includes(row.id))).toBe(false);
+
+    // Past the end the total still tells the truth: the list is finished, the filter is not empty.
+    const past = await request(ctx.http())
+      .get(`/v1/brand/coverages/search?campaignId=${existing.campaignId}&page=99&pageSize=2`)
+      .set(brand());
+    expect(past.status).toBe(200);
+    expect(past.body.items).toHaveLength(0);
+    expect(past.body.total).toBe(total);
+
+    // A page size outside the bound is refused rather than silently clamped to the whole brand.
+    const oversized = await request(ctx.http()).get('/v1/brand/coverages/search?pageSize=5000').set(brand());
+    expect(oversized.status).toBe(400);
+  });
+
   it('counts tracking clicks and coupon redemptions', async () => {
     const [invitation] = await ctx.db
       .select()

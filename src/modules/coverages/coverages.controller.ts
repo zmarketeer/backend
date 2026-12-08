@@ -24,6 +24,25 @@ const reviewQueueItemSchema = z.object({
   createdAt: z.coerce.date(),
 });
 
+/**
+ * The queue's filters plus the page. `page` and `pageSize` are bounded here, so a caller cannot ask
+ * for the whole brand in one response and call it a page.
+ */
+const coveragePageQuery = z.object({
+  status: z.enum(['PENDING', 'APPROVED', 'REVISION_REQUESTED', 'REJECTED']).optional(),
+  campaignId: z.string().uuid().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+/** One page of the queue. `total` counts every row the filter matches, not the rows in `items`. */
+const coveragePageSchema = z.object({
+  items: z.array(reviewQueueItemSchema),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  total: z.number().int(),
+});
+
 /** A coverage as the influencer sees it, with the reviewer's decision and feedback. */
 const influencerCoverageSchema = z.object({
   id: z.string().uuid(),
@@ -59,6 +78,17 @@ export class BrandCoveragesController {
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   hub(@Req() req: any, @Query('status') status?: any, @Query('campaignId') campaignId?: string) {
     return this.coverages.hub(req.brand, status, campaignId);
+  }
+
+  @ZodApi({
+    summary: 'One page of the coverage queue, with the total the filter matches',
+    query: coveragePageQuery,
+    response: coveragePageSchema,
+  })
+  @Get('search')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  hubPage(@Req() req: any, @Query(new ZodPipe(coveragePageQuery)) query: z.infer<typeof coveragePageQuery>) {
+    return this.coverages.hubPage(req.brand, { page: query.page, pageSize: query.pageSize }, query.status, query.campaignId);
   }
 
   @ZodApi({ summary: 'Approve, request a revision or reject a coverage', body: reviewSchema, response: reviewQueueItemSchema })
