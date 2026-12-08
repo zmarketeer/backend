@@ -43,7 +43,7 @@ describe('team and permissions', () => {
     expect(invite.body.token).toHaveLength(64);
 
     const listed = await request(ctx.http()).get('/v1/brand/team/invites').set(h());
-    expect(listed.body.some((i: any) => i.email === 'manager@example.com')).toBe(true);
+    expect(listed.body.items.some((i: any) => i.email === 'manager@example.com')).toBe(true);
 
     const accepted = await request(ctx.http())
       .post(`/v1/auth/invites/${invite.body.token}/accept`)
@@ -53,7 +53,7 @@ describe('team and permissions', () => {
     expect(accepted.body.accessToken).toBeTruthy();
 
     const members = await request(ctx.http()).get('/v1/brand/team/members').set(h());
-    expect(members.body.some((m: any) => m.email === 'manager@example.com' && m.role === 'BRAND_MANAGER')).toBe(true);
+    expect(members.body.items.some((m: any) => m.email === 'manager@example.com' && m.role === 'BRAND_MANAGER')).toBe(true);
 
     // The accepted member can use the brand workspace.
     const asMember = await request(ctx.http())
@@ -98,6 +98,29 @@ describe('team and permissions', () => {
     expect((await request(ctx.http()).get('/v1/brand/branches').set(staffHeaders)).status).toBe(403);
     const checkin = await request(ctx.http()).post('/v1/brand/checkin').set(staffHeaders).send({ token: 'not-a-real-token' });
     expect(checkin.status).toBe(404);
+  });
+
+  it('counts and pages only the invites the screen asked for', async () => {
+    // manager@example.com was accepted earlier in this file. A pending list that still counts it
+    // tells the screen there is one more invitation to chase than there is.
+    const pending = await request(ctx.http()).get('/v1/brand/team/invites?status=pending&pageSize=50').set(h());
+    expect(pending.status).toBe(200);
+    expect(pending.body.items.every((i: any) => i.acceptedAt === null)).toBe(true);
+    expect(pending.body.items.some((i: any) => i.email === 'manager@example.com')).toBe(false);
+    expect(pending.body.total).toBe(pending.body.items.length);
+
+    const accepted = await request(ctx.http()).get('/v1/brand/team/invites?status=accepted&pageSize=50').set(h());
+    expect(accepted.body.items.map((i: any) => i.email)).toContain('manager@example.com');
+
+    const all = await request(ctx.http()).get('/v1/brand/team/invites?pageSize=50').set(h());
+    expect(all.body.total).toBe(pending.body.total + accepted.body.total);
+
+    // A page is a page: the second one is a different row, and the total describes the whole list.
+    const first = await request(ctx.http()).get('/v1/brand/team/invites?status=all&pageSize=1&page=1').set(h());
+    const second = await request(ctx.http()).get('/v1/brand/team/invites?status=all&pageSize=1&page=2').set(h());
+    expect(first.body.total).toBe(all.body.total);
+    expect(first.body.items).toHaveLength(1);
+    expect(second.body.items[0].id).not.toBe(first.body.items[0].id);
   });
 });
 
