@@ -64,6 +64,13 @@
       "when": 1796677600000,
       "tag": "0008_industry_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796715339811,
+      "tag": "0009_invitation_lifecycle",
+      "breakpoints": true
     }
   ]
 }
