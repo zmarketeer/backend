@@ -14,7 +14,7 @@ import {
   OCCUPYING_EXECUTION,
   type CampaignStatusValue,
 } from './state.js';
-import { invitationAnsweredRows, priceApprovedRows, priceProposedRows } from '../notifications/emitters.js';
+import { campaignStatusChangedRows, invitationAnsweredRows, priceApprovedRows, priceProposedRows } from '../notifications/emitters.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -302,6 +302,7 @@ export class CampaignsService {
       .set({ status: to, updatedAt: new Date() })
       .where(eq(schema.campaigns.id, id))
       .returning();
+    await this.notifications.emit(this.db, await campaignStatusChangedRows(this.db, id, to));
     return updated;
   }
 

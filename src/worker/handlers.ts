@@ -1,5 +1,7 @@
 import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import { endOfDayInZone } from '../common/local-day.js';
+import { NotificationsService } from '../modules/notifications/notifications.service.js';
+import { noShowRows } from '../modules/notifications/emitters.js';
 import { schema, type Db } from '../db/db.js';
 
 /** Copies the latest snapshot forward with a small deterministic daily drift when today's is missing. */
@@ -82,5 +84,8 @@ export async function sweepNoShows(db: Db, now = new Date()) {
     .set({ executionStatus: 'NO_SHOW', updatedAt: now })
     .where(inArray(schema.invitations.id, missed))
     .returning({ id: schema.invitations.id });
+  // The brand held that slot for nothing, so it hears about it here, where the state changed.
+  const notifications = new NotificationsService(db);
+  await notifications.emit(db, await noShowRows(db, updated.map((row) => row.id)));
   return { noShow: updated.length };
 }

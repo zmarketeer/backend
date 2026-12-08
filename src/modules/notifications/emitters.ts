@@ -265,3 +265,86 @@ export async function invitationAnsweredRows(
     icon: 'invitation',
   }));
 }
+
+/** Words for the platform's own campaign moves. Only the moves a brand cannot make itself are here. */
+const CAMPAIGN_STATUS_COPY: Partial<Record<string, { title: string; label: string; status: 'none' | 'requires_action' }>> = {
+  ACTIVE: { title: 'حملتك أصبحت نشطة', label: 'نشطة', status: 'none' },
+  PAUSED: { title: 'تم إيقاف حملتك مؤقتاً', label: 'متوقفة مؤقتاً', status: 'none' },
+  COMPLETED: { title: 'اكتملت الحملة', label: 'مكتملة', status: 'none' },
+  REJECTED: { title: 'تم رفض الحملة', label: 'مرفوضة', status: 'requires_action' },
+  CANCELED: { title: 'أُلغيت الحملة', label: 'ملغاة', status: 'none' },
+};
+
+/**
+ * The platform moved a campaign. Emitted only for the moves a brand did not make itself: a brand
+ * pausing its own campaign is not news to the brand, and telling it would train people to ignore the
+ * bell. Unknown statuses write nothing rather than a sentence nobody wrote.
+ */
+export async function campaignStatusChangedRows(
+  exec: Executor,
+  campaignId: string,
+  to: string,
+): Promise<NotificationRow[]> {
+  const copy = CAMPAIGN_STATUS_COPY[to];
+  if (!copy) return [];
+  const [campaign] = await exec
+    .select({ name: schema.campaigns.name, brandId: schema.campaigns.brandId, brandName: schema.brands.name })
+    .from(schema.campaigns)
+    .innerJoin(schema.brands, eq(schema.brands.id, schema.campaigns.brandId))
+    .where(eq(schema.campaigns.id, campaignId));
+  if (!campaign) return [];
+  const recipients = await brandRecipients(exec, campaign.brandId);
+  return recipients.map((userId) => ({
+    userId,
+    category: 'campaigns',
+    title: copy.title,
+    body: 'حملة {campaign}.',
+    bodyParams: { campaign: campaign.name },
+    subjectType: 'campaign',
+    subjectId: campaignId,
+    subjectNames: { campaign: campaign.name, brand: campaign.brandName },
+    actorKind: 'staff',
+    actorId: null,
+    actorName: null,
+    actorInitials: null,
+    status: copy.status,
+    statusLabel: copy.label,
+    actionLabel: 'عرض الحملة',
+    actionKind: 'secondary',
+    actionTarget: `/campaigns/${campaignId}`,
+    icon: 'campaign',
+  }));
+}
+
+/** A booked visit the influencer never turned up for: the brand held that slot for nothing. */
+export async function noShowRows(exec: Executor, invitationIds: string[]): Promise<NotificationRow[]> {
+  const rows: NotificationRow[] = [];
+  for (const invitationId of invitationIds) {
+    const ctx = await invitationContext(exec, invitationId);
+    if (!ctx) continue;
+    const recipients = await brandRecipients(exec, ctx.brandId);
+    for (const userId of recipients) {
+      rows.push({
+        userId,
+        category: 'branches_visits',
+        title: 'لم يحضر المؤثر الزيارة',
+        body: 'لم تُسجّل زيارة {influencer} في حملة {campaign}، وأُتيح الموعد لغيره.',
+        bodyParams: { influencer: ctx.influencerName, campaign: ctx.campaignName },
+        subjectType: 'invitation',
+        subjectId: invitationId,
+        subjectNames: { campaign: ctx.campaignName, brand: ctx.brandName, influencer: ctx.influencerName },
+        actorKind: 'influencer',
+        actorId: ctx.influencerId,
+        actorName: ctx.influencerName,
+        actorInitials: initials(ctx.influencerName),
+        status: 'none',
+        statusLabel: 'عدم حضور',
+        actionLabel: 'عرض الدعوة',
+        actionKind: 'secondary',
+        actionTarget: `/campaigns/${ctx.campaignId}`,
+        icon: 'visit',
+      });
+    }
+  }
+  return rows;
+}
