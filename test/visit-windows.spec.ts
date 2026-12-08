@@ -19,6 +19,9 @@ afterAll(async () => {
 
 describe('visit windows', () => {
   it('starts empty and stores several windows on the same day with their own capacity', async () => {
+    // The demo seed now ships visit windows for every branch, so a branch that starts with none is a
+    // state this test has to create rather than assume.
+    await ctx.db.delete(schema.visitWindows).where(eq(schema.visitWindows.branchId, branchId()));
     const before = await request(ctx.http()).get(url()).set(brand());
     expect(before.status).toBe(200);
     expect(before.body).toEqual([]);
