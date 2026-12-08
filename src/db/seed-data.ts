@@ -2,7 +2,7 @@ import { eq, sql } from 'drizzle-orm';
 import { hashPassword } from '../common/password.js';
 import { statusForVisit } from '../common/visit-status.js';
 import { coverageStatusFor } from '../common/coverage-status.js';
-import { asHHMM, instantInZone, zonedVisitSlot } from '../common/local-day.js';
+import { asHHMM, endOfDayInZone, instantInZone, zonedVisitSlot } from '../common/local-day.js';
 import { DEFAULT_SETTINGS } from '../modules/platform/settings.service.js';
 import { schema, type Db } from './db.js';
 
@@ -488,7 +488,9 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
         status: finalStatus as never,
         offerNet: 8500,
         // Each invitation expires on its own campaign's clock, so a card's countdown matches the dates it shows.
-        expiresAt: dayOffset(status === 'EXPIRED' ? -1 : 2 + index),
+        // The deadline is the end of a day on the branch's clock, the way the campaign service writes
+        // it. A bare midnight UTC here read as two in the morning in Cairo, which is a different day.
+        expiresAt: endOfDayInZone(visitCountry ?? null, status === 'EXPIRED' ? -1 : 2 + index),
         visitAt,
         qrToken: booked ? `qr-${campaign.id.slice(0, 8)}-${position}` : null,
         couponCode: booked ? `ZM-${campaign.id.slice(0, 4).toUpperCase()}${position}` : null,

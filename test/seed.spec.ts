@@ -144,3 +144,20 @@ describe('seeded visits', () => {
     expect(openable.length, 'the full branch has no invitation left to open, so the picker all-full notice is unreachable').toBeGreaterThan(0);
   }, 120000);
 });
+
+describe('seeded reply deadlines', () => {
+  it('writes every reply deadline as the end of a day on the branch clock', async () => {
+    // A deadline at midnight UTC reads as two in the morning in Cairo, which is the next day, so the
+    // card would name a day the influencer no longer has.
+    await seedDemo(ctx.db, { reset: true, influencerCount: 12 });
+    const branches = await ctx.db.select().from(schema.branches);
+    const country = new Map(branches.map((row) => [row.id, row.countryCode]));
+    const invitations = await ctx.db.select().from(schema.invitations);
+    const dated = invitations.filter((row) => row.expiresAt && row.branchId);
+    expect(dated.length).toBeGreaterThan(0);
+    for (const row of dated) {
+      const slot = zonedVisitSlot(country.get(row.branchId as string) ?? null, new Date(row.expiresAt as Date));
+      expect(slot.hhmm, `invitation ${row.id} expires at ${slot.hhmm} on the branch clock, not the end of its day`).toBe('23:59');
+    }
+  }, 120000);
+});
