@@ -2,6 +2,7 @@ import { eq, sql } from 'drizzle-orm';
 import { createTestApp, seedDemo, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { asHHMM, zonedVisitSlot } from '../src/common/local-day.js';
+import { FIRST_NAMES_FEMALE, FIRST_NAMES_MALE } from '../src/db/seed-data.js';
 
 let ctx: TestCtx;
 beforeAll(async () => {
@@ -158,6 +159,21 @@ describe('seeded reply deadlines', () => {
     for (const row of dated) {
       const slot = zonedVisitSlot(country.get(row.branchId as string) ?? null, new Date(row.expiresAt as Date));
       expect(slot.hhmm, `invitation ${row.id} expires at ${slot.hhmm} on the branch clock, not the end of its day`).toBe('23:59');
+    }
+  }, 120000);
+});
+
+describe('seeded influencer identity', () => {
+  it('gives every influencer a first name that matches their gender', async () => {
+    // The demo account is the first influencer, and a profile whose name and gender disagree is the
+    // first thing a client reads on that screen.
+    await seedDemo(ctx.db, { reset: true, influencerCount: 40 });
+    const rows = await ctx.db.select().from(schema.influencers);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      const first = (row.displayName ?? '').trim().split(' ')[0];
+      const list = row.gender === 'FEMALE' ? FIRST_NAMES_FEMALE : FIRST_NAMES_MALE;
+      expect(list, `${row.displayName} is ${row.gender} but "${first}" is not in that list`).toContain(first);
     }
   }, 120000);
 });
