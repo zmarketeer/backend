@@ -63,7 +63,7 @@ export class CoveragesService {
       .select({ id: schema.coverages.id, status: schema.coverages.status })
       .from(schema.coverages)
       .where(and(eq(schema.coverages.invitationId, invitationId), eq(schema.coverages.deliverableKey, deliverableKey)))
-      .orderBy(desc(schema.coverages.createdAt))
+      .orderBy(desc(schema.coverages.createdAt), desc(schema.coverages.id))
       .limit(1);
     if (previous && !['REVISION_REQUESTED', 'REJECTED'].includes(previous.status)) {
       throw new ConflictException(
@@ -250,8 +250,11 @@ export class CoveragesService {
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
       .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
       .where(and(...filters));
+    // The order has to be total, not just by time: rows written in the same instant would otherwise
+    // be free to come back in a different order on each page, and a reader paging through would see
+    // one row twice and miss another. Every other paged list here breaks ties on the id the same way.
     const items = await this.hubRows(filters)
-      .orderBy(desc(schema.coverages.createdAt))
+      .orderBy(desc(schema.coverages.createdAt), desc(schema.coverages.id))
       .limit(paging.pageSize)
       .offset((paging.page - 1) * paging.pageSize);
     const facetRows = await this.db

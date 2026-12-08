@@ -133,7 +133,8 @@ export class InfluencersService {
         .select(publicColumns)
         .from(schema.influencers)
         .where(where)
-        .orderBy(SORTS[input.sort]())
+        // The sort key alone ties (equal credibility, followers or engagement), so the id settles it.
+        .orderBy(SORTS[input.sort](), schema.influencers.id)
         .limit(input.pageSize)
         .offset((input.page - 1) * input.pageSize),
       this.db.select({ count: sql<number>`count(*)::int` }).from(schema.influencers).where(where),
