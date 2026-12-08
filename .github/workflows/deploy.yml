@@ -71,7 +71,7 @@ jobs:
     steps:
       - name: Call Coolify webhook
         env:
-          COOLIFY_WEBHOOK_URL: ${{ secrets.COOLIFY_WEBHOOK_URL }}
+          COOLIFY_WEBHOOK_URL: ${{ vars.COOLIFY_WEBHOOK_URL }}
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
         if: env.COOLIFY_WEBHOOK_URL != ''
         run: |
@@ -80,6 +80,6 @@ jobs:
             -H "Content-Type: application/json"
       - name: Skip notice
         env:
-          COOLIFY_WEBHOOK_URL: ${{ secrets.COOLIFY_WEBHOOK_URL }}
+          COOLIFY_WEBHOOK_URL: ${{ vars.COOLIFY_WEBHOOK_URL }}
         if: env.COOLIFY_WEBHOOK_URL == ''
         run: echo "COOLIFY_WEBHOOK_URL is not set; skipping the Coolify deploy trigger."
