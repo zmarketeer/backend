@@ -194,14 +194,14 @@ describe('seeded workspace states', () => {
       .where(eq(schema.invitations.influencerId, demoInfluencer.id));
     const revision = rows.find((row) => row.coverage?.status === 'REVISION_REQUESTED');
     expect(revision, 'the demo login has no coverage in revision, so the workspace revision chip cannot be shown').toBeDefined();
-    expect(revision!.invitation.status).toBe('CONTENT_SUBMITTED');
+    expect(revision!.invitation.executionStatus).toBe('CONTENT_SUBMITTED');
     expect(revision!.coverage!.feedback?.trim(), 'a revision with no feedback tells the influencer nothing to fix').toBeTruthy();
 
     // The QR screen is the design's post-booking screen, so the demo login has to hold a visit that
     // is still ahead: without one that screen has nothing to show and the demo loses it silently.
     const upcoming = rows.filter((row) => row.invitation.visitAt && new Date(row.invitation.visitAt as Date).getTime() > Date.now());
     expect(upcoming.length, 'the demo login holds no visit still ahead, so the QR screen cannot be opened').toBeGreaterThan(0);
-    expect(upcoming.some((row) => row.invitation.status === 'VISIT_BOOKED')).toBe(true);
+    expect(upcoming.some((row) => row.invitation.executionStatus === 'BOOKED')).toBe(true);
 
     // A campaign marked completed cannot hold a visit that is still ahead: that is a state the
     // product never produces, and the app shows the closed campaign beside the upcoming visit.
