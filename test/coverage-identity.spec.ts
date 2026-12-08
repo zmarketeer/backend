@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { ConflictException } from '@nestjs/common';
 import { createTestApp, seededContext, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
