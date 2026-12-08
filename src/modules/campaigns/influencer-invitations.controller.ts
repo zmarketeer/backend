@@ -10,6 +10,7 @@ import { ZodPipe } from '../../common/zod.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { InfluencersService } from '../influencers/influencers.service.js';
 import { SettingsService } from '../platform/settings.service.js';
+import { withLate } from './lateness.js';
 import { CampaignsService } from './campaigns.service.js';
 
 
@@ -109,27 +110,6 @@ export class InfluencerInvitationsController {
     return rows.map((row) => ({ ...row, brandIndustryLabel: industries.find((i) => i.code === row.brandIndustry)?.labelAr ?? null }));
   }
 
-  /**
-   * A booked visit whose day has ended, with nothing submitted, reads as late. Day granularity in
-   * the branch's own country: a visit at 11:00 is not late at 11:01, it is late once that day is
-   * over there. A reading, not a state.
-   */
-  private withLate<T extends { status: string; visitAt: Date | string | null; countryCode?: string | null }>(rows: T[]) {
-    const now = new Date();
-    return rows.map(({ countryCode, ...row }) => {
-      let late = false;
-      if (row.status === 'VISIT_BOOKED' && row.visitAt != null) {
-        const visitAt = new Date(row.visitAt);
-        try {
-          late = endOfDayInZone(countryCode ?? null, 0, visitAt) < now;
-        } catch {
-          late = visitAt.getTime() + 24 * 3600_000 < now.getTime();
-        }
-      }
-      return { ...row, late };
-    });
-  }
-
   @ZodApi({ summary: 'Invitations sent to the signed-in influencer', response: { schema: offerRowSchema, isArray: true } })
   @Get()
   async list(@Req() req: any) {
@@ -163,7 +143,7 @@ export class InfluencerInvitationsController {
       .where(eq(schema.invitations.influencerId, me.id))
       .orderBy(desc(schema.invitations.createdAt));
     const labelled = await this.withIndustryLabel(rows);
-    return this.withLate(labelled);
+    return withLate(labelled);
   }
 
   /**
@@ -225,7 +205,7 @@ export class InfluencerInvitationsController {
 
     const { qrToken, ...rest } = row;
     const [labelled] = await this.withIndustryLabel([rest]);
-    const [late] = this.withLate([labelled]);
+    const [late] = withLate([labelled]);
     return {
       ...late,
       branch: row.branchId

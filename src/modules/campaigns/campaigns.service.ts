@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { randomToken, readableCode } from '../../common/crypto.js';
 import { endOfDayInZone } from '../../common/local-day.js';
+import { withLate } from './lateness.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { CountriesService } from '../countries/countries.service.js';
 import { assertCampaignTransition, assertInvitationTransition, type CampaignStatusValue } from './state.js';
@@ -113,9 +114,13 @@ export class CampaignsService {
         offerNet: schema.invitations.offerNet,
         visitAt: schema.invitations.visitAt,
         branchId: schema.invitations.branchId,
+        // The branch's country decides which day the visit belonged to, so lateness is read in
+        // the branch's own timezone rather than the server's.
+        countryCode: schema.branches.countryCode,
       })
       .from(schema.invitations)
       .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
+      .leftJoin(schema.branches, eq(schema.branches.id, schema.invitations.branchId))
       .where(eq(schema.invitations.campaignId, id));
     const branches = await this.db
       .select({ id: schema.campaignBranches.branchId })
@@ -135,7 +140,7 @@ export class CampaignsService {
     return {
       ...campaign,
       branchIds: branches.map((row) => row.id),
-      invitations: invitations.map((invitation) => ({ ...invitation, myRating: byInfluencer.get(invitation.influencerId) ?? null })),
+      invitations: withLate(invitations).map((invitation) => ({ ...invitation, myRating: byInfluencer.get(invitation.influencerId) ?? null })),
     };
   }
 

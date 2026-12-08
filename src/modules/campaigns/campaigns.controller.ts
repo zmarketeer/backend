@@ -57,6 +57,8 @@ const campaignDetailSchema = campaignSchema.extend({
   invitations: z.array(
     invitationSchema.extend({
       influencerName: z.string(),
+      // A booked visit whose day ended with nothing submitted. A reading, not a state.
+      late: z.boolean(),
       myRating: z.object({ score: z.number().int(), comment: z.string().nullable() }).nullable(),
     }),
   ),
