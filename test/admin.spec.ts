@@ -104,8 +104,9 @@ describe('platform admin console API', () => {
   it('lists organizations, brands and branches with their counts', async () => {
     const orgs = await request(ctx.http()).get('/v1/admin/organizations').set(admin());
     expect(orgs.status).toBe(200);
-    expect(orgs.body.length).toBeGreaterThan(0);
-    expect(orgs.body[0]).toMatchObject({ name: expect.any(String), brandCount: expect.any(Number), branchCount: expect.any(Number) });
+    expect(orgs.body.items.length).toBeGreaterThan(0);
+    expect(orgs.body.total).toBeGreaterThanOrEqual(orgs.body.items.length);
+    expect(orgs.body.items[0]).toMatchObject({ name: expect.any(String), brandCount: expect.any(Number), branchCount: expect.any(Number) });
 
     const brands = await request(ctx.http()).get('/v1/admin/brands').set(admin());
     expect(brands.status).toBe(200);
@@ -114,6 +115,20 @@ describe('platform admin console API', () => {
     const branches = await request(ctx.http()).get('/v1/admin/branches').set(admin());
     expect(branches.status).toBe(200);
     expect(branches.body[0]).toMatchObject({ brandName: expect.any(String), countryCode: expect.any(String) });
+  });
+
+  it('pages the organization list without repeating a row', async () => {
+    const all = await request(ctx.http()).get('/v1/admin/organizations?pageSize=100').set(admin());
+    const total = all.body.total;
+    expect(total).toBeGreaterThan(1);
+    const ids: string[] = [];
+    for (let page = 1; page <= total; page += 1) {
+      const res = await request(ctx.http()).get(`/v1/admin/organizations?pageSize=1&page=${page}`).set(admin());
+      expect(res.body.total).toBe(total);
+      expect(res.body.items).toHaveLength(1);
+      ids.push(res.body.items[0].id);
+    }
+    expect(new Set(ids).size).toBe(total);
   });
 
   it('pages and filters the influencer registry', async () => {
