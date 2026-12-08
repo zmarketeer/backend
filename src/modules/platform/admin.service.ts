@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, type Db } from '../../db/db.js';
 import { categoryCodes, contentProfileCodes } from '../../common/taxonomy.js';
+import { CoveragesService } from '../coverages/coverages.service.js';
 
 export const PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
 /** Codes come from the one taxonomy module, so a code cannot exist without an Arabic label. */
@@ -50,7 +51,10 @@ const rows = <T>(result: unknown): T[] => (((result as { rows?: T[] }).rows ?? r
 
 @Injectable()
 export class AdminService {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly coverageReview: CoveragesService,
+  ) {}
 
   async stats() {
     const [row] = rows<Record<string, number>>(
@@ -199,28 +203,12 @@ export class AdminService {
     );
   }
 
+  /**
+   * The platform moderating a coverage. It is the same decision the brand makes, through the same
+   * method, so the superseded guard and the chain that completes the invitation happen on either path;
+   * `reviewedBy` records that the platform, not the brand, was the decider.
+   */
   async reviewCoverage(id: string, body: z.infer<typeof coverageReviewSchema>, reviewerId: string) {
-    const updated = rows(
-      await this.db.execute(sql`
-        update coverages set status = ${body.status}::coverage_status, feedback = ${body.feedback ?? null},
-          reviewed_by = ${reviewerId}::uuid, reviewed_at = now()
-        where id = ${id}::uuid
-          and not exists (select 1 from coverages c2 where c2.supersedes_id = coverages.id)
-        returning id, status, feedback, reviewed_at as "reviewedAt"
-      `),
-    );
-    if (updated.length === 0) {
-      // Refusing here as well as hiding the control is the point: the reviewer is looking at a queue
-      // read a moment ago, and a replaced row must not be decidable by any route.
-      const existing = rows(
-        await this.db.execute(sql`
-          select exists (select 1 from coverages c2 where c2.supersedes_id = coverages.id) as "superseded"
-          from coverages where id = ${id}::uuid
-        `),
-      );
-      if ((existing[0] as { superseded?: boolean } | undefined)?.superseded) throw new ConflictException('This coverage was replaced by a later submission, so it can no longer be reviewed');
-      throw new NotFoundException('Coverage not found');
-    }
-    return updated[0];
+    return this.coverageReview.reviewAsPlatform(id, { status: body.status, feedback: body.feedback ?? undefined }, reviewerId);
   }
 }

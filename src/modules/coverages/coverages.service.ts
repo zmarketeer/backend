@@ -17,6 +17,8 @@ export const submitSchema = z
   })
   .refine((v) => Boolean(v.url || v.mediaKey), { message: 'Provide a published url or an uploaded media key' });
 
+export type ReviewInput = z.infer<typeof reviewSchema>;
+
 export const reviewSchema = z
   .object({
     status: z.enum(['APPROVED', 'REVISION_REQUESTED', 'REJECTED']),
@@ -79,7 +81,26 @@ export class CoveragesService {
   }
 
   /** Brand review of a coverage. A revision request or rejection must say why. */
-  async review(ctx: BrandContext, coverageId: string, input: z.infer<typeof reviewSchema>) {
+  async review(ctx: BrandContext, coverageId: string, input: ReviewInput) {
+    return this.decide(coverageId, input, { brandId: ctx.brandId });
+  }
+
+  /**
+   * The platform's decision over the same coverage, through the same method.
+   *
+   * It has to be the same method rather than a second one: the superseded-row guard and the chain that
+   * completes the invitation ARE the decision, and a platform path that skipped them left a campaign
+   * unadvanced with nobody able to see why. The platform keeps the override; it stops being a
+   * different piece of code.
+   *
+   * `reviewedBy` is what records who decided: set when the platform decided, null when the brand did,
+   * because a brand request carries no user identity.
+   */
+  async reviewAsPlatform(coverageId: string, input: ReviewInput, reviewerId: string) {
+    return this.decide(coverageId, input, { reviewerId });
+  }
+
+  private async decide(coverageId: string, input: ReviewInput, who: { brandId?: string; reviewerId?: string }) {
     const [row] = await this.db
       .select({
         id: schema.coverages.id,
@@ -91,7 +112,9 @@ export class CoveragesService {
       .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
       .where(eq(schema.coverages.id, coverageId));
-    if (!row || row.brandId !== ctx.brandId) throw new NotFoundException('Coverage not found');
+    if (!row) throw new NotFoundException('Coverage not found');
+    // A brand decides only its own campaign's coverage; the platform's override decides any of them.
+    if (who.brandId && row.brandId !== who.brandId) throw new NotFoundException('Coverage not found');
     // A row a resubmission replaced is history: deciding it would change nothing, and letting it read
     // as the current row would put two answers on one deliverable.
     const [successor] = await this.db
@@ -103,7 +126,12 @@ export class CoveragesService {
     if (row.status === input.status) throw new BadRequestException(`Coverage is already ${input.status}`);
     const [updated] = await this.db
       .update(schema.coverages)
-      .set({ status: input.status, feedback: input.feedback ?? null, reviewedAt: new Date() })
+      .set({
+        status: input.status,
+        feedback: input.feedback ?? null,
+        reviewedAt: new Date(),
+        reviewedBy: who.reviewerId ?? null,
+      })
       .where(eq(schema.coverages.id, coverageId))
       .returning();
     await this.publishIfEveryCoverageApproved(row.invitationId);
