@@ -78,8 +78,21 @@ jobs:
           curl -fsS -X POST "$COOLIFY_WEBHOOK_URL" \
             -H "Authorization: Bearer $COOLIFY_TOKEN" \
             -H "Content-Type: application/json"
-      - name: Skip notice
+      - name: Fail when this app's webhook is not configured
         env:
           COOLIFY_WEBHOOK_URL: ${{ vars.COOLIFY_WEBHOOK_URL }}
         if: env.COOLIFY_WEBHOOK_URL == ''
-        run: echo "COOLIFY_WEBHOOK_URL is not set; skipping the Coolify deploy trigger."
+        run: |
+          # A deploy that cannot happen is a failed run, not a quiet one. Naming this app and the exact
+          # variable means a repo with three of four configured cannot pass on a neighbour's secret.
+          echo "::error::backend: vars.COOLIFY_WEBHOOK_URL is not set for this repository, so this merge cannot deploy. Set it to the Coolify deploy webhook for the backend application."
+          exit 1
+      - name: Fail when the webhook is not a deploy webhook
+        env:
+          COOLIFY_WEBHOOK_URL: ${{ vars.COOLIFY_WEBHOOK_URL }}
+        if: env.COOLIFY_WEBHOOK_URL != ''
+        run: |
+          case "$COOLIFY_WEBHOOK_URL" in
+            *"/api/v1/deploy?uuid="*) echo "Coolify deploy webhook for backend is configured." ;;
+            *) echo "::error::backend: vars.COOLIFY_WEBHOOK_URL does not look like a Coolify deploy webhook (expected /api/v1/deploy?uuid=...)."; exit 1 ;;
+          esac
