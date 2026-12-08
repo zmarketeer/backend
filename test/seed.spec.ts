@@ -96,5 +96,7 @@ describe('seeded visits', () => {
         window.maxVisitors,
       );
     }
+    // A demo whose every window is exactly full has nothing left to book.
+    expect(windows.some((window) => (occupancy.get(window.id) ?? 0) < window.maxVisitors)).toBe(true);
   }, 120000);
 });
