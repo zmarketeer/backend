@@ -1,0 +1,47 @@
+import { BadRequestException } from '@nestjs/common';
+
+/**
+ * The two enabled countries and the zone a brand's day means in each. A brand picking a date picks
+ * the whole day in its own country, so a deadline is the end of that day there, not midnight UTC.
+ */
+export const COUNTRY_TIMEZONE: Record<string, string> = { EG: 'Africa/Cairo', SA: 'Asia/Riyadh' };
+
+function zonedParts(at: Date, zone: string) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(at);
+  const out: Record<string, string> = {};
+  for (const part of parts) if (part.type !== 'literal') out[part.type] = part.value;
+  return out;
+}
+
+/** How far the zone is ahead of UTC at that instant, in milliseconds. */
+function offsetMs(zone: string, at: Date): number {
+  const p = zonedParts(at, zone);
+  const asUtc = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second));
+  return asUtc - (at.getTime() - at.getMilliseconds());
+}
+
+/**
+ * The instant that ends the day `daysFromNow` in the country's own zone. A brand that picks a date
+ * means that whole day; two in the morning is never what it meant. The offset is applied twice so a
+ * deadline that falls across a daylight-saving change still lands on the right wall clock.
+ */
+export function endOfDayInZone(countryCode: string | null | undefined, daysFromNow: number, now: Date = new Date()): Date {
+  const zone = countryCode ? COUNTRY_TIMEZONE[countryCode] : undefined;
+  if (!zone) {
+    throw new BadRequestException(`No timezone is configured for country ${countryCode ?? '(none)'}, so the deadline day is undefined`);
+  }
+  const today = zonedParts(now, zone);
+  const target = Date.UTC(Number(today.year), Number(today.month) - 1, Number(today.day) + daysFromNow, 23, 59, 59, 999);
+  let instant = target - offsetMs(zone, new Date(target));
+  instant = target - offsetMs(zone, new Date(instant));
+  return new Date(instant);
+}
