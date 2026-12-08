@@ -185,7 +185,8 @@ export class CampaignsService {
         .leftJoin(schema.invitations, eq(schema.invitations.campaignId, schema.campaigns.id))
         .where(where)
         .groupBy(schema.campaigns.id)
-        .orderBy(desc(schema.campaigns.createdAt))
+        // Total order so a page boundary cannot repeat or skip a campaign created in the same instant.
+        .orderBy(desc(schema.campaigns.createdAt), desc(schema.campaigns.id))
         .limit(input.pageSize)
         .offset((input.page - 1) * input.pageSize),
       this.db.select({ count: sql<number>`count(*)::int` }).from(schema.campaigns).where(where),
