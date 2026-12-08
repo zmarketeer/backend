@@ -171,3 +171,16 @@ describe('the platform deciding a coverage', () => {
     await expect(coverages.reviewAsPlatform(first.id, { status: 'APPROVED' }, await platformUserId())).rejects.toBeInstanceOf(ConflictException);
   });
 });
+
+describe('what a decision has to say', () => {
+  it('takes a revision request without words and refuses a rejection without a reason', async () => {
+    const invitation = await freshInvitation(10);
+    const row = await coverages.submit(invitation.influencerId, invitation.id, story);
+    const revision = await coverages.review(brand, row.id, { status: 'REVISION_REQUESTED' });
+    expect(revision.status).toBe('REVISION_REQUESTED');
+
+    const second = await freshInvitation(11);
+    const other = await coverages.submit(second.influencerId, second.id, story);
+    await expect(coverages.review(brand, other.id, { status: 'REJECTED' })).rejects.toBeTruthy();
+  });
+});

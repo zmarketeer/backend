@@ -24,8 +24,11 @@ export const reviewSchema = z
     status: z.enum(['APPROVED', 'REVISION_REQUESTED', 'REJECTED']),
     feedback: z.string().max(2000).optional(),
   })
-  .refine((v) => v.status === 'APPROVED' || Boolean(v.feedback?.trim()), {
-    message: 'Feedback is required when requesting a revision or rejecting',
+  // Only a rejection has to say why: the action that sends it promises a reason in its own words
+  // (رفض مع السبب), and the influencer cannot act on a rejection without one. A revision request is a
+  // nudge and does not promise a reason, so it is accepted without words.
+  .refine((v) => v.status !== 'REJECTED' || Boolean(v.feedback?.trim()), {
+    message: 'A rejection has to carry the reason',
   });
 
 @Injectable()
@@ -123,6 +126,12 @@ export class CoveragesService {
       .where(eq(schema.coverages.supersedesId, coverageId))
       .limit(1);
     if (successor) throw new ConflictException('This coverage was replaced by a resubmission');
+    // Validated here rather than only at the controller: the platform path had its own schema, so a
+    // rule enforced at one door was not a rule. A rejection without a reason is refused on both paths.
+    // After the row lookup on purpose: a coverage that does not exist answers 404 whatever the body says.
+    const parsed = reviewSchema.safeParse(input);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'Invalid decision');
+    input = parsed.data;
     if (row.status === input.status) throw new BadRequestException(`Coverage is already ${input.status}`);
     const [updated] = await this.db
       .update(schema.coverages)
