@@ -96,17 +96,22 @@ export class AdminService {
     return { items, page: query.page, pageSize: query.pageSize, total };
   }
 
-  async brands() {
-    return rows(
+  /** One page of brands, with the count the console shows. */
+  async brands(query: { page: number; pageSize: number }) {
+    const [{ total }] = rows<{ total: number }>(await this.db.execute(sql`select count(*)::int as total from brands`));
+    const items = rows(
       await this.db.execute(sql`
         select b.id, b.name, b.industry, o.name as "organizationName", o.id as "organizationId",
           (select count(*)::int from branches br where br.brand_id = b.id) as "branchCount",
           (select count(*)::int from campaigns c where c.brand_id = b.id) as "campaignCount",
           (select coalesce(json_agg(distinct br.currency), '[]'::json) from branches br where br.brand_id = b.id) as currencies
         from brands b join organizations o on o.id = b.organization_id
-        order by b.created_at desc
+        -- A page boundary needs a stable order; two brands can share a created_at.
+        order by b.created_at desc, b.id
+        limit ${query.pageSize} offset ${(query.page - 1) * query.pageSize}
       `),
     );
+    return { items, page: query.page, pageSize: query.pageSize, total };
   }
 
   async branches() {
