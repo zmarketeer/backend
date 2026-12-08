@@ -167,10 +167,19 @@ export class AdminController {
     return this.admin.stats();
   }
 
-  @ZodApi({ summary: 'Every organization with its brand and branch counts', response: { schema: organizationRow, isArray: true } })
+  @ZodApi({
+    summary: 'One page of organizations, with their brand and branch counts and the total',
+    query: pageQuerySchema,
+    response: z.object({
+      items: z.array(organizationRow),
+      page: z.number().int(),
+      pageSize: z.number().int(),
+      total: z.number().int(),
+    }),
+  })
   @Get('organizations')
-  organizations() {
-    return this.admin.organizations();
+  organizations(@Query(new ZodPipe(pageQuerySchema)) query: z.infer<typeof pageQuerySchema>) {
+    return this.admin.organizations(query);
   }
 
   @ZodApi({ summary: 'Every brand', response: { schema: brandRow, isArray: true } })

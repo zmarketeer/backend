@@ -77,15 +77,23 @@ export class AdminService {
     return row;
   }
 
-  async organizations() {
-    return rows(
+  /** One page of organizations, with the count the console shows. */
+  async organizations(query: { page: number; pageSize: number }) {
+    const [{ total }] = rows<{ total: number }>(
+      await this.db.execute(sql`select count(*)::int as total from organizations`),
+    );
+    const items = rows(
       await this.db.execute(sql`
         select o.id, o.name, o.created_at as "createdAt",
           (select count(*)::int from brands b where b.organization_id = o.id) as "brandCount",
           (select count(*)::int from branches br join brands b on b.id = br.brand_id where b.organization_id = o.id) as "branchCount"
-        from organizations o order by o.created_at desc
+        from organizations o
+        -- A page boundary needs a stable order, and two organizations can share a created_at.
+        order by o.created_at desc, o.id
+        limit ${query.pageSize} offset ${(query.page - 1) * query.pageSize}
       `),
     );
+    return { items, page: query.page, pageSize: query.pageSize, total };
   }
 
   async brands() {
