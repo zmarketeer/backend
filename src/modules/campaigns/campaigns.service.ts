@@ -3,7 +3,7 @@ import { and, asc, desc, eq, getTableColumns, gte, ilike, inArray, sql } from 'd
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { randomToken, readableCode } from '../../common/crypto.js';
-import { endOfDayInZone, zonedVisitSlot, asHHMM } from '../../common/local-day.js';
+import { endOfDayInZone, endOfDayOn, zonedVisitSlot, asHHMM } from '../../common/local-day.js';
 import { withLate } from './lateness.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { campaignPaymentModel, campaignTypeKey } from '../../db/schema/enums.js';
@@ -117,6 +117,12 @@ export const updateCampaignSchema = z.object({
   endsOn: isoDate.optional(),
   budget: z.number().int().min(0).optional(),
   branchIds: z.array(z.string().uuid()).min(1).optional(),
+});
+
+export const inviteeSelectionSchema = z.object({
+  invitees: z
+    .array(z.object({ influencerId: z.string().uuid(), branchId: z.string().uuid().optional() }))
+    .max(200),
 });
 
 export const inviteSchema = z.object({
@@ -353,6 +359,9 @@ export class CampaignsService {
       .set({ status: to, updatedAt: new Date() })
       .where(eq(schema.campaigns.id, id))
       .returning();
+    // Going live is what releases the wizard's queued selection: the invitations it has been holding
+    // are created now, in the same breath as the status, so a campaign cannot be live with a queue.
+    if (to === 'ACTIVE') await releaseQueuedInvitees(this.db, id);
     await this.notifications.emit(this.db, await campaignStatusChangedRows(this.db, id, to));
     return updated;
   }
@@ -410,6 +419,77 @@ export class CampaignsService {
         ? { ...totals, impressions: sumReported((row) => row.impressions), likes: sumReported((row) => row.likes) }
         : null,
     };
+  }
+
+  /**
+   * The wizard's step-3 selection, held until the campaign goes live.
+   *
+   * A campaign with one branch derives that branch and the screen shows no branch control; a campaign
+   * that spans branches needs the branch for every selected influencer, because an invitation has to
+   * name where the person turns up and picking one here would be the guess that rule exists to stop.
+   */
+  async setInvitees(ctx: BrandContext, campaignId: string, input: z.infer<typeof inviteeSelectionSchema>) {
+    const [campaign] = await this.db
+      .select()
+      .from(schema.campaigns)
+      .where(and(eq(schema.campaigns.id, campaignId), eq(schema.campaigns.brandId, ctx.brandId)));
+    if (!campaign) throw new NotFoundException('Campaign not found');
+    if (campaign.status === 'ACTIVE') {
+      throw new ConflictException('An active campaign takes invitations, not a queued selection');
+    }
+
+    const campaignBranches = await this.db
+      .select({ id: schema.campaignBranches.branchId })
+      .from(schema.campaignBranches)
+      .where(eq(schema.campaignBranches.campaignId, campaignId));
+    if (campaignBranches.length === 0) {
+      throw new BadRequestException('Campaign has no branches, so there is nowhere to send the influencer');
+    }
+
+    const influencerIds = [...new Set(input.invitees.map((row) => row.influencerId))];
+    if (influencerIds.length > 0) {
+      const eligible = await this.db
+        .select({ id: schema.influencers.id })
+        .from(schema.influencers)
+        .where(and(inArray(schema.influencers.id, influencerIds), eq(schema.influencers.isVisible, true)));
+      if (eligible.length !== influencerIds.length) throw new BadRequestException('Some influencers are unknown or hidden');
+    }
+
+    const single = campaignBranches.length === 1 ? campaignBranches[0].id : null;
+    const rows = input.invitees.map((row) => {
+      const branchId = single ?? row.branchId ?? null;
+      if (!branchId) throw new BadRequestException('A campaign with several branches needs the branch for every selected influencer');
+      if (!campaignBranches.some((branch) => branch.id === branchId)) {
+        throw new BadRequestException('The branch is not one of the campaign branches');
+      }
+      return { campaignId, influencerId: row.influencerId, branchId };
+    });
+
+    await this.db.transaction(async (tx) => {
+      await tx.delete(schema.campaignInvitees).where(eq(schema.campaignInvitees.campaignId, campaignId));
+      if (rows.length > 0) await tx.insert(schema.campaignInvitees).values(rows).onConflictDoNothing();
+    });
+    return this.invitees(ctx, campaignId);
+  }
+
+  /** The queued selection, with the count the campaign page shows. */
+  async invitees(ctx: BrandContext, campaignId: string) {
+    const [campaign] = await this.db
+      .select({ id: schema.campaigns.id })
+      .from(schema.campaigns)
+      .where(and(eq(schema.campaigns.id, campaignId), eq(schema.campaigns.brandId, ctx.brandId)));
+    if (!campaign) throw new NotFoundException('Campaign not found');
+    const items = await this.db
+      .select({
+        influencerId: schema.campaignInvitees.influencerId,
+        branchId: schema.campaignInvitees.branchId,
+        displayName: schema.influencers.displayName,
+      })
+      .from(schema.campaignInvitees)
+      .innerJoin(schema.influencers, eq(schema.influencers.id, schema.campaignInvitees.influencerId))
+      .where(eq(schema.campaignInvitees.campaignId, campaignId))
+      .orderBy(asc(schema.campaignInvitees.createdAt), asc(schema.campaignInvitees.influencerId));
+    return { items, count: items.length };
   }
 
   /** Invites influencers to a campaign. Only active campaigns take invitations. */
@@ -707,4 +787,64 @@ export class CampaignsService {
     }
     return updated;
   }
+}
+
+/**
+ * Releases the queue a wizard draft was holding: the invitations it carries are created now that the
+ * campaign is live.
+ *
+ * A released invitation expires at the campaign's end date, in the zone of the branch it is for: an
+ * influencer cannot accept into a campaign that is over, and the campaign page cannot fill with rows
+ * that mean nothing. A campaign with no end date is refused rather than given an invented window, and a
+ * queue row that would already be expired is refused with the row named instead of dropped.
+ */
+export async function releaseQueuedInvitees(db: Db, campaignId: string) {
+  const [campaign] = await db.select().from(schema.campaigns).where(eq(schema.campaigns.id, campaignId));
+  if (!campaign) return { created: 0, skipped: 0 };
+  const queued = await db
+    .select()
+    .from(schema.campaignInvitees)
+    .where(eq(schema.campaignInvitees.campaignId, campaignId));
+  if (queued.length === 0) return { created: 0, skipped: 0 };
+
+  if (!campaign.endsOn) {
+    throw new ConflictException('The campaign has no end date, so a released invitation would have no deadline');
+  }
+
+  const unassigned = queued.filter((row) => !row.branchId).map((row) => row.influencerId);
+  if (unassigned.length > 0) {
+    throw new ConflictException(`These queued influencers have no branch: ${unassigned.join(', ')}`);
+  }
+
+  const branchIds = [...new Set(queued.map((row) => row.branchId as string))];
+  const branchRows = await db
+    .select({ id: schema.branches.id, countryCode: schema.branches.countryCode })
+    .from(schema.branches)
+    .where(inArray(schema.branches.id, branchIds));
+  const expiry = new Map(branchRows.map((row) => [row.id, endOfDayOn(row.countryCode, campaign.endsOn as string)]));
+
+  const now = Date.now();
+  const expired = queued
+    .filter((row) => (expiry.get(row.branchId as string)?.getTime() ?? 0) <= now)
+    .map((row) => row.influencerId);
+  if (expired.length > 0) {
+    throw new ConflictException(`These queued influencers would be invited into a campaign that is already over: ${expired.join(', ')}`);
+  }
+
+  const offerNet = campaign.paymentModel === 'PER_INFLUENCER' ? campaign.amountPerInfluencer : null;
+  const inserted = await db
+    .insert(schema.invitations)
+    .values(
+      queued.map((row) => ({
+        campaignId,
+        influencerId: row.influencerId,
+        branchId: row.branchId,
+        offerNet,
+        expiresAt: expiry.get(row.branchId as string) as Date,
+      })),
+    )
+    .onConflictDoNothing()
+    .returning();
+  await db.delete(schema.campaignInvitees).where(eq(schema.campaignInvitees.campaignId, campaignId));
+  return { created: inserted.length, skipped: queued.length - inserted.length };
 }

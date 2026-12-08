@@ -858,3 +858,72 @@ describe('campaign wizard fields', () => {
     expect(noMoney.body.budget).toBeNull();
   });
 });
+
+describe('the queue a draft carries', () => {
+  const visibleInfluencers = async (count: number) =>
+    (await ctx.db.select({ id: schema.influencers.id }).from(schema.influencers).where(eq(schema.influencers.isVisible, true)).limit(count)).map((row) => row.id);
+
+  it('derives the branch for a one-branch campaign and keeps the selection off the invitation table', async () => {
+    const created = await createCampaign({ branchIds: [seed.branchIds[0]] });
+    expect(created.status).toBe(201);
+    const [first, second] = await visibleInfluencers(2);
+
+    const queued = await request(ctx.http())
+      .put(`/v1/brand/campaigns/${created.body.id}/invitees`)
+      .set(brand())
+      .send({ invitees: [{ influencerId: first }, { influencerId: second }] });
+    expect(queued.status).toBe(200);
+    expect(queued.body.count).toBe(2);
+    // One branch on the campaign means the branch is derived, not asked for on the screen.
+    expect(queued.body.items.every((row: any) => row.branchId === seed.branchIds[0])).toBe(true);
+
+    // Nothing is invited while the campaign is a draft: the queue is not the invitation table.
+    const invitations = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.campaignId, created.body.id));
+    expect(invitations).toHaveLength(0);
+  });
+
+  it('refuses a multi-branch selection with no branch, then releases the queue when the campaign goes live', async () => {
+    const created = await createCampaign({ branchIds: seed.branchIds.slice(0, 2) });
+    expect(created.status).toBe(201);
+    const [influencerId] = await visibleInfluencers(1);
+
+    const unassigned = await request(ctx.http())
+      .put(`/v1/brand/campaigns/${created.body.id}/invitees`)
+      .set(brand())
+      .send({ invitees: [{ influencerId }] });
+    expect(unassigned.status).toBe(400);
+    expect(JSON.stringify(unassigned.body)).toContain('needs the branch');
+
+    const queued = await request(ctx.http())
+      .put(`/v1/brand/campaigns/${created.body.id}/invitees`)
+      .set(brand())
+      .send({ invitees: [{ influencerId, branchId: seed.branchIds[1] }] });
+    expect(queued.status).toBe(200);
+
+    const live = await activateAsPlatform(created.body.id);
+    expect(live.status).toBe(201);
+
+    const [invitation] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.campaignId, created.body.id));
+    expect(invitation).toBeTruthy();
+    expect(invitation.branchId).toBe(seed.branchIds[1]);
+
+    const after = await request(ctx.http()).get(`/v1/brand/campaigns/${created.body.id}/invitees`).set(brand());
+    expect(after.body.count).toBe(0);
+  });
+
+  it('refuses to release a queue into a campaign whose end date has passed', async () => {
+    const created = await createCampaign({ startsOn: '2026-01-01', endsOn: '2026-01-31', branchIds: [seed.branchIds[0]] });
+    expect(created.status).toBe(201);
+    const [influencerId] = await visibleInfluencers(1);
+    await request(ctx.http())
+      .put(`/v1/brand/campaigns/${created.body.id}/invitees`)
+      .set(brand())
+      .send({ invitees: [{ influencerId }] });
+
+    const live = await activateAsPlatform(created.body.id);
+    expect(live.status).toBe(409);
+    expect(JSON.stringify(live.body)).toContain('already over');
+    const rows = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.campaignId, created.body.id));
+    expect(rows).toHaveLength(0);
+  });
+});

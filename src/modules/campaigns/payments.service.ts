@@ -3,6 +3,7 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
+import { releaseQueuedInvitees } from './campaigns.service.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { assertCampaignTransition, type CampaignStatusValue } from './state.js';
@@ -223,6 +224,9 @@ export class PaymentsService {
         .where(eq(schema.campaignPayments.id, paymentId))
         .returning();
       await tx.update(schema.campaigns).set({ status: next, updatedAt: new Date() }).where(eq(schema.campaigns.id, payment.campaignId));
+      // Approval is the path that makes a paid campaign live, so it is also where the wizard's queued
+      // selection becomes real invitations: the two happen in one transaction or neither happens.
+      if (next === 'ACTIVE') await releaseQueuedInvitees(tx as unknown as Db, payment.campaignId);
       return updated;
     });
   }

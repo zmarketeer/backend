@@ -54,6 +54,22 @@ export function endOfDayInZone(countryCode: string | null | undefined, daysFromN
 }
 
 /**
+ * The last instant of a given calendar day in the country's own zone. Used where the day is already
+ * known as a date (a campaign's end date) rather than as an offset from today.
+ */
+export function endOfDayOn(countryCode: string | null | undefined, isoDate: string): Date {
+  const zone = countryCode ? COUNTRY_TIMEZONE[countryCode] : undefined;
+  if (!zone) {
+    throw new BadRequestException(`No timezone is configured for country ${countryCode ?? '(none)'}, so the deadline day is undefined`);
+  }
+  const [year, month, day] = isoDate.split('-').map(Number);
+  const target = Date.UTC(year, month - 1, day, 23, 59, 59, 999);
+  let instant = target - offsetMs(zone, new Date(target));
+  instant = target - offsetMs(zone, new Date(instant));
+  return new Date(instant);
+}
+
+/**
  * The instant at a wall-clock time on a day counted from today in the country's own zone. This is
  * the inverse of zonedVisitSlot: seeded data is written as the local time a person reads on the
  * branch's clock, so it can never fall outside the window the branch publishes.
