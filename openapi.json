@@ -383,37 +383,17 @@
     "/v1/admin/organizations": {
       "get": {
         "operationId": "AdminController_organizations",
-        "parameters": [
-          {
-            "name": "page",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "default": 1,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 9007199254740991
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "default": 25,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "200": {
             "description": "Success",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminController_organizations_Response"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminController_organizations_Response"
+                  }
                 }
               }
             }
@@ -427,43 +407,23 @@
         "tags": [
           "admin"
         ],
-        "summary": "One page of organizations, with their brand and branch counts and the total"
+        "summary": "Every organization with its brand and branch counts"
       }
     },
     "/v1/admin/brands": {
       "get": {
         "operationId": "AdminController_brands",
-        "parameters": [
-          {
-            "name": "page",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "default": 1,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 9007199254740991
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "default": 25,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "200": {
             "description": "Success",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminController_brands_Response"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminController_brands_Response"
+                  }
                 }
               }
             }
@@ -477,43 +437,23 @@
         "tags": [
           "admin"
         ],
-        "summary": "One page of brands, with the total"
+        "summary": "Every brand"
       }
     },
     "/v1/admin/branches": {
       "get": {
         "operationId": "AdminController_branches",
-        "parameters": [
-          {
-            "name": "page",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "default": 1,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 9007199254740991
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "default": 25,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "200": {
             "description": "Success",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminController_branches_Response"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminController_branches_Response"
+                  }
                 }
               }
             }
@@ -527,7 +467,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "One page of branches, with the total"
+        "summary": "Every branch"
       }
     },
     "/v1/admin/influencers": {
@@ -661,28 +601,6 @@
         "operationId": "AdminController_campaigns",
         "parameters": [
           {
-            "name": "page",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "default": 1,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 9007199254740991
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "default": 25,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100
-            }
-          },
-          {
             "name": "status",
             "in": "query",
             "required": false,
@@ -697,7 +615,10 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminController_campaigns_Response"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminController_campaigns_Response"
+                  }
                 }
               }
             }
@@ -711,35 +632,13 @@
         "tags": [
           "admin"
         ],
-        "summary": "One page of campaigns, with the total"
+        "summary": "Every campaign with its invitation and pending-coverage counts"
       }
     },
     "/v1/admin/coverages": {
       "get": {
         "operationId": "AdminController_coverages",
         "parameters": [
-          {
-            "name": "page",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "default": 1,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 9007199254740991
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "default": 25,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100
-            }
-          },
           {
             "name": "status",
             "in": "query",
@@ -763,7 +662,10 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminController_coverages_Response"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminController_coverages_Response"
+                  }
                 }
               }
             }
@@ -777,7 +679,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "One page of the coverage moderation queue, with the total"
+        "summary": "Coverage moderation queue"
       }
     },
     "/v1/admin/coverages/{id}": {
@@ -1181,74 +1083,6 @@
             }
           }
         }
-      }
-    },
-    "/v1/brand/branches/search": {
-      "get": {
-        "operationId": "BrandsController_search",
-        "parameters": [
-          {
-            "name": "page",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "default": 1,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 9007199254740991
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "default": 20,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 50
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "default": "",
-              "type": "string",
-              "maxLength": 120
-            }
-          },
-          {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BrandsController_search_Response"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "tags": [
-          "brand"
-        ],
-        "summary": "One page of the branch list, with the count the brand has"
       }
     },
     "/v1/brand/branches/{id}": {
@@ -1747,105 +1581,11 @@
         "summary": "Every brand the caller can open"
       }
     },
-    "/v1/brand/team/roster": {
-      "get": {
-        "operationId": "TeamController_roster",
-        "parameters": [
-          {
-            "name": "page",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "default": 1,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 9007199254740991
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "default": 20,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 50
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "default": "all",
-              "type": "string",
-              "enum": [
-                "all",
-                "members",
-                "invites"
-              ]
-            }
-          },
-          {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TeamController_roster_Response"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "tags": [
-          "brand"
-        ],
-        "summary": "One page of the team table: the members, then the pending invites, with the count"
-      }
-    },
     "/v1/brand/team/members": {
       "get": {
         "operationId": "TeamController_members",
         "parameters": [
           {
-            "name": "page",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "default": 1,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 9007199254740991
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "default": 20,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 50
-            }
-          },
-          {
             "name": "X-Brand-Id",
             "in": "header",
             "required": true,
@@ -1860,7 +1600,10 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TeamController_members_Response"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TeamController_members_Response"
+                  }
                 }
               }
             }
@@ -1874,7 +1617,7 @@
         "tags": [
           "brand"
         ],
-        "summary": "One page of the brand team, with the count the brand has"
+        "summary": "Everyone on the brand team"
       }
     },
     "/v1/brand/team/invites": {
@@ -1882,42 +1625,6 @@
         "operationId": "TeamController_invites",
         "parameters": [
           {
-            "name": "page",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "default": 1,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 9007199254740991
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "default": 20,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 50
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "default": "all",
-              "type": "string",
-              "enum": [
-                "pending",
-                "accepted",
-                "all"
-              ]
-            }
-          },
-          {
             "name": "X-Brand-Id",
             "in": "header",
             "required": true,
@@ -1932,7 +1639,10 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TeamController_invites_Response"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TeamController_invites_Response"
+                  }
                 }
               }
             }
@@ -1946,7 +1656,7 @@
         "tags": [
           "brand"
         ],
-        "summary": "One page of the brand team invites, with the count"
+        "summary": "Pending team invites"
       },
       "post": {
         "operationId": "TeamController_invite",
@@ -2396,86 +2106,6 @@
         }
       }
     },
-    "/v1/brand/campaigns/search": {
-      "get": {
-        "operationId": "CampaignsController_search",
-        "parameters": [
-          {
-            "name": "page",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 9007199254740991
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 50
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "DRAFT",
-                "AWAITING_APPROVAL",
-                "ACTIVE",
-                "PAUSED",
-                "COMPLETED",
-                "CANCELED"
-              ]
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CampaignsController_search_Response"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "tags": [
-          "brand"
-        ],
-        "summary": "One page of this brand's campaigns, with the count the filter matches"
-      }
-    },
     "/v1/brand/campaigns/{id}": {
       "get": {
         "operationId": "CampaignsController_detail",
@@ -2914,7 +2544,10 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminPaymentsController_queue_Response"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminPaymentsController_queue_Response"
+                  }
                 }
               }
             }
@@ -3530,9 +3163,170 @@
         }
       }
     },
-    "/v1/brand/coverages/search": {
+    "/v1/notifications": {
       "get": {
-        "operationId": "BrandCoveragesController_hubPage",
+        "operationId": "NotificationsController_list",
+        "parameters": [
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "campaigns",
+                "coverages",
+                "invitations",
+                "messages",
+                "branches_visits",
+                "payments",
+                "verification_licences",
+                "system",
+                "disputes"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {}
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {}
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "unread",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationsController_list_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "notifications"
+        ],
+        "summary": "The journal page: rows, unread total, per-category counts"
+      }
+    },
+    "/v1/notifications/{id}/read": {
+      "post": {
+        "operationId": "NotificationsController_read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationsController_read_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Set one row read or unread",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationsController_read_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/notifications/read-all": {
+      "post": {
+        "operationId": "NotificationsController_readAll",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationsController_readAll_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Mark every unread row read, optionally inside one category",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationsController_readAll_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/brand/coverages": {
+      "get": {
+        "operationId": "BrandCoveragesController_hub",
         "parameters": [
           {
             "name": "status",
@@ -3559,19 +3353,66 @@
             }
           },
           {
-            "name": "platform",
+            "name": "X-Brand-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BrandCoveragesController_hub_Response"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "brand"
+        ],
+        "summary": "Coverage review queue, optionally filtered by status and campaign"
+      }
+    },
+    "/v1/brand/coverages/search": {
+      "get": {
+        "operationId": "BrandCoveragesController_hubPage",
+        "parameters": [
+          {
+            "name": "status",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
               "enum": [
-                "INSTAGRAM",
-                "TIKTOK",
-                "SNAPCHAT",
-                "YOUTUBE",
-                "X",
-                "FACEBOOK"
+                "PENDING",
+                "APPROVED",
+                "REVISION_REQUESTED",
+                "REJECTED"
               ]
+            }
+          },
+          {
+            "name": "campaignId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             }
           },
           {
@@ -4488,294 +4329,138 @@
         ],
         "additionalProperties": false
       },
-      "AdminController_organizations_Query": {
-        "type": "object",
-        "properties": {
-          "page": {
-            "default": 1,
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          },
-          "pageSize": {
-            "default": 25,
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100
-          }
-        },
-        "required": [
-          "page",
-          "pageSize"
-        ],
-        "additionalProperties": false
-      },
       "AdminController_organizations_Response": {
         "type": "object",
         "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "createdAt": {},
-                "brandCount": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                },
-                "branchCount": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                }
-              },
-              "required": [
-                "id",
-                "name",
-                "createdAt",
-                "brandCount",
-                "branchCount"
-              ],
-              "additionalProperties": false
-            }
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
-          "page": {
+          "name": {
+            "type": "string"
+          },
+          "createdAt": {},
+          "brandCount": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
-          "pageSize": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "total": {
+          "branchCount": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           }
         },
         "required": [
-          "items",
-          "page",
-          "pageSize",
-          "total"
-        ],
-        "additionalProperties": false
-      },
-      "AdminController_brands_Query": {
-        "type": "object",
-        "properties": {
-          "page": {
-            "default": 1,
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          },
-          "pageSize": {
-            "default": 25,
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100
-          }
-        },
-        "required": [
-          "page",
-          "pageSize"
+          "id",
+          "name",
+          "createdAt",
+          "brandCount",
+          "branchCount"
         ],
         "additionalProperties": false
       },
       "AdminController_brands_Response": {
         "type": "object",
         "properties": {
-          "items": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "industry": {
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "organizationName": {
+            "type": "string"
+          },
+          "branchCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "campaignCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "currencies": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "industry": {
-                  "type": "string"
-                },
-                "organizationId": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                },
-                "organizationName": {
-                  "type": "string"
-                },
-                "branchCount": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                },
-                "campaignCount": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                },
-                "currencies": {
-                  "type": "array",
-                  "items": {
-                    "type": "string",
-                    "minLength": 3,
-                    "maxLength": 3
-                  }
-                }
-              },
-              "required": [
-                "id",
-                "name",
-                "industry",
-                "organizationId",
-                "organizationName",
-                "branchCount",
-                "campaignCount",
-                "currencies"
-              ],
-              "additionalProperties": false
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 3
             }
-          },
-          "page": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "pageSize": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "total": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
           }
         },
         "required": [
-          "items",
-          "page",
-          "pageSize",
-          "total"
-        ],
-        "additionalProperties": false
-      },
-      "AdminController_branches_Query": {
-        "type": "object",
-        "properties": {
-          "page": {
-            "default": 1,
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          },
-          "pageSize": {
-            "default": 25,
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100
-          }
-        },
-        "required": [
-          "page",
-          "pageSize"
+          "id",
+          "name",
+          "industry",
+          "organizationId",
+          "organizationName",
+          "branchCount",
+          "campaignCount",
+          "currencies"
         ],
         "additionalProperties": false
       },
       "AdminController_branches_Response": {
         "type": "object",
         "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "city": {
-                  "type": "string"
-                },
-                "countryCode": {
-                  "type": "string",
-                  "minLength": 2,
-                  "maxLength": 2
-                },
-                "currency": {
-                  "type": "string",
-                  "minLength": 3,
-                  "maxLength": 3
-                },
-                "isDefault": {
-                  "type": "boolean"
-                },
-                "isActive": {
-                  "type": "boolean"
-                },
-                "brandName": {
-                  "type": "string"
-                },
-                "organizationName": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id",
-                "name",
-                "city",
-                "countryCode",
-                "currency",
-                "isDefault",
-                "isActive",
-                "brandName",
-                "organizationName"
-              ],
-              "additionalProperties": false
-            }
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
-          "page": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
+          "name": {
+            "type": "string"
           },
-          "pageSize": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
+          "city": {
+            "type": "string"
           },
-          "total": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
+          "countryCode": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "brandName": {
+            "type": "string"
+          },
+          "organizationName": {
+            "type": "string"
           }
         },
         "required": [
-          "items",
-          "page",
-          "pageSize",
-          "total"
+          "id",
+          "name",
+          "city",
+          "countryCode",
+          "currency",
+          "isDefault",
+          "isActive",
+          "brandName",
+          "organizationName"
         ],
         "additionalProperties": false
       },
@@ -5152,133 +4837,75 @@
       "AdminController_campaigns_Query": {
         "type": "object",
         "properties": {
-          "page": {
-            "default": 1,
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          },
-          "pageSize": {
-            "default": 25,
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100
-          },
           "status": {
             "type": "string"
           }
         },
-        "required": [
-          "page",
-          "pageSize"
-        ],
         "additionalProperties": false
       },
       "AdminController_campaigns_Response": {
         "type": "object",
         "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "status": {
-                  "type": "string"
-                },
-                "budget": {
-                  "type": "number"
-                },
-                "currency": {
-                  "type": "string",
-                  "minLength": 3,
-                  "maxLength": 3
-                },
-                "startsOn": {
-                  "type": "string"
-                },
-                "endsOn": {
-                  "type": "string"
-                },
-                "brandName": {
-                  "type": "string"
-                },
-                "organizationName": {
-                  "type": "string"
-                },
-                "invitationCount": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                },
-                "pendingCoverages": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                }
-              },
-              "required": [
-                "id",
-                "name",
-                "status",
-                "budget",
-                "currency",
-                "startsOn",
-                "endsOn",
-                "brandName",
-                "organizationName",
-                "invitationCount",
-                "pendingCoverages"
-              ],
-              "additionalProperties": false
-            }
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
-          "page": {
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "budget": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "startsOn": {
+            "type": "string"
+          },
+          "endsOn": {
+            "type": "string"
+          },
+          "brandName": {
+            "type": "string"
+          },
+          "organizationName": {
+            "type": "string"
+          },
+          "invitationCount": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
-          "pageSize": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "total": {
+          "pendingCoverages": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           }
         },
         "required": [
-          "items",
-          "page",
-          "pageSize",
-          "total"
+          "id",
+          "name",
+          "status",
+          "budget",
+          "currency",
+          "startsOn",
+          "endsOn",
+          "brandName",
+          "organizationName",
+          "invitationCount",
+          "pendingCoverages"
         ],
         "additionalProperties": false
       },
       "AdminController_coverages_Query": {
         "type": "object",
         "properties": {
-          "page": {
-            "default": 1,
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          },
-          "pageSize": {
-            "default": 25,
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100
-          },
           "status": {
             "type": "string"
           },
@@ -5286,113 +4913,79 @@
             "type": "string"
           }
         },
-        "required": [
-          "page",
-          "pageSize"
-        ],
         "additionalProperties": false
       },
       "AdminController_coverages_Response": {
         "type": "object",
         "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                },
-                "platform": {
-                  "type": "string"
-                },
-                "format": {
-                  "type": "string"
-                },
-                "url": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "status": {
-                  "type": "string"
-                },
-                "superseded": {
-                  "type": "boolean"
-                },
-                "feedback": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "createdAt": {},
-                "reviewedAt": {
-                  "anyOf": [
-                    {},
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "influencerName": {
-                  "type": "string"
-                },
-                "campaignName": {
-                  "type": "string"
-                },
-                "brandName": {
-                  "type": "string"
-                },
-                "branchName": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                }
-              },
-              "required": [
-                "id",
-                "platform",
-                "format",
-                "url",
-                "status",
-                "superseded",
-                "feedback",
-                "createdAt",
-                "reviewedAt",
-                "influencerName",
-                "campaignName",
-                "brandName",
-                "branchName"
-              ],
-              "additionalProperties": false
-            }
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
-          "page": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
+          "platform": {
+            "type": "string"
           },
-          "pageSize": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
+          "format": {
+            "type": "string"
           },
-          "total": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "superseded": {
+            "type": "boolean"
+          },
+          "feedback": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {},
+          "reviewedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "influencerName": {
+            "type": "string"
+          },
+          "campaignName": {
+            "type": "string"
+          },
+          "brandName": {
+            "type": "string"
+          },
+          "branchName": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
-          "items",
-          "page",
-          "pageSize",
-          "total"
+          "id",
+          "platform",
+          "format",
+          "url",
+          "status",
+          "superseded",
+          "feedback",
+          "createdAt",
+          "reviewedAt",
+          "influencerName",
+          "campaignName",
+          "brandName",
+          "branchName"
         ],
         "additionalProperties": false
       },
@@ -5953,154 +5546,6 @@
           "openDays",
           "staffCount",
           "activeCampaigns"
-        ],
-        "additionalProperties": false
-      },
-      "BrandsController_search_Query": {
-        "type": "object",
-        "properties": {
-          "page": {
-            "default": 1,
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          },
-          "pageSize": {
-            "default": 20,
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 50
-          },
-          "q": {
-            "default": "",
-            "type": "string",
-            "maxLength": 120
-          }
-        },
-        "required": [
-          "page",
-          "pageSize",
-          "q"
-        ],
-        "additionalProperties": false
-      },
-      "BrandsController_search_Response": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                },
-                "brandId": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "countryCode": {
-                  "type": "string",
-                  "minLength": 2,
-                  "maxLength": 2
-                },
-                "city": {
-                  "type": "string"
-                },
-                "address": {
-                  "type": "string"
-                },
-                "latitude": {
-                  "type": [
-                    "string",
-                    "number",
-                    "null"
-                  ]
-                },
-                "longitude": {
-                  "type": [
-                    "string",
-                    "number",
-                    "null"
-                  ]
-                },
-                "currency": {
-                  "type": "string",
-                  "minLength": 3,
-                  "maxLength": 3
-                },
-                "isDefault": {
-                  "type": "boolean"
-                },
-                "isActive": {
-                  "type": "boolean"
-                },
-                "createdAt": {},
-                "updatedAt": {},
-                "openDays": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                },
-                "staffCount": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                },
-                "activeCampaigns": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                }
-              },
-              "required": [
-                "id",
-                "brandId",
-                "name",
-                "countryCode",
-                "city",
-                "address",
-                "latitude",
-                "longitude",
-                "currency",
-                "isDefault",
-                "isActive",
-                "createdAt",
-                "updatedAt",
-                "openDays",
-                "staffCount",
-                "activeCampaigns"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "total": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "limit": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "page": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          }
-        },
-        "required": [
-          "items",
-          "total",
-          "limit",
-          "page"
         ],
         "additionalProperties": false
       },
@@ -6782,381 +6227,99 @@
         ],
         "additionalProperties": false
       },
-      "TeamController_roster_Query": {
-        "type": "object",
-        "properties": {
-          "page": {
-            "default": 1,
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          },
-          "pageSize": {
-            "default": 20,
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 50
-          },
-          "status": {
-            "default": "all",
-            "type": "string",
-            "enum": [
-              "all",
-              "members",
-              "invites"
-            ]
-          }
-        },
-        "required": [
-          "page",
-          "pageSize",
-          "status"
-        ],
-        "additionalProperties": false
-      },
-      "TeamController_roster_Response": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "kind": {
-                  "type": "string",
-                  "enum": [
-                    "MEMBER",
-                    "INVITE"
-                  ]
-                },
-                "id": {
-                  "type": "string"
-                },
-                "memberId": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "userId": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "inviteId": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "email": {
-                  "type": "string"
-                },
-                "fullName": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "role": {
-                  "type": "string",
-                  "enum": [
-                    "ORG_OWNER",
-                    "BRAND_MANAGER",
-                    "BRANCH_STAFF",
-                    "INFLUENCER",
-                    "PLATFORM_ADMIN"
-                  ]
-                },
-                "isActive": {
-                  "type": [
-                    "boolean",
-                    "null"
-                  ]
-                },
-                "branchIds": {
-                  "type": "array",
-                  "items": {
-                    "type": "string",
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                  }
-                },
-                "expiresAt": {
-                  "anyOf": [
-                    {},
-                    {
-                      "type": "null"
-                    }
-                  ]
-                }
-              },
-              "required": [
-                "kind",
-                "id",
-                "memberId",
-                "userId",
-                "inviteId",
-                "email",
-                "fullName",
-                "role",
-                "isActive",
-                "branchIds",
-                "expiresAt"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "total": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "limit": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "page": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          }
-        },
-        "required": [
-          "items",
-          "total",
-          "limit",
-          "page"
-        ],
-        "additionalProperties": false
-      },
-      "TeamController_members_Query": {
-        "type": "object",
-        "properties": {
-          "page": {
-            "default": 1,
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          },
-          "pageSize": {
-            "default": 20,
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 50
-          }
-        },
-        "required": [
-          "page",
-          "pageSize"
-        ],
-        "additionalProperties": false
-      },
       "TeamController_members_Response": {
         "type": "object",
         "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "memberId": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                },
-                "userId": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                },
-                "email": {
-                  "type": "string",
-                  "format": "email",
-                  "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
-                },
-                "fullName": {
-                  "type": "string"
-                },
-                "role": {
-                  "type": "string",
-                  "enum": [
-                    "ORG_OWNER",
-                    "BRAND_MANAGER",
-                    "BRANCH_STAFF",
-                    "INFLUENCER",
-                    "PLATFORM_ADMIN"
-                  ]
-                },
-                "isActive": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "memberId",
-                "userId",
-                "email",
-                "fullName",
-                "role",
-                "isActive"
-              ],
-              "additionalProperties": false
-            }
+          "memberId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
-          "total": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
-          "limit": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
+          "email": {
+            "type": "string",
+            "format": "email",
+            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
           },
-          "page": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          }
-        },
-        "required": [
-          "items",
-          "total",
-          "limit",
-          "page"
-        ],
-        "additionalProperties": false
-      },
-      "TeamController_invites_Query": {
-        "type": "object",
-        "properties": {
-          "page": {
-            "default": 1,
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
+          "fullName": {
+            "type": "string"
           },
-          "pageSize": {
-            "default": 20,
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 50
-          },
-          "status": {
-            "default": "all",
+          "role": {
             "type": "string",
             "enum": [
-              "pending",
-              "accepted",
-              "all"
+              "ORG_OWNER",
+              "BRAND_MANAGER",
+              "BRANCH_STAFF",
+              "INFLUENCER",
+              "PLATFORM_ADMIN"
             ]
+          },
+          "isActive": {
+            "type": "boolean"
           }
         },
         "required": [
-          "page",
-          "pageSize",
-          "status"
+          "memberId",
+          "userId",
+          "email",
+          "fullName",
+          "role",
+          "isActive"
         ],
         "additionalProperties": false
       },
       "TeamController_invites_Response": {
         "type": "object",
         "properties": {
-          "items": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "ORG_OWNER",
+              "BRAND_MANAGER",
+              "BRANCH_STAFF",
+              "INFLUENCER",
+              "PLATFORM_ADMIN"
+            ]
+          },
+          "branchIds": {
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                },
-                "email": {
-                  "type": "string",
-                  "format": "email",
-                  "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
-                },
-                "role": {
-                  "type": "string",
-                  "enum": [
-                    "ORG_OWNER",
-                    "BRAND_MANAGER",
-                    "BRANCH_STAFF",
-                    "INFLUENCER",
-                    "PLATFORM_ADMIN"
-                  ]
-                },
-                "branchIds": {
-                  "type": "array",
-                  "items": {
-                    "type": "string",
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                  }
-                },
-                "expiresAt": {},
-                "acceptedAt": {
-                  "anyOf": [
-                    {},
-                    {
-                      "type": "null"
-                    }
-                  ]
-                }
-              },
-              "required": [
-                "id",
-                "email",
-                "role",
-                "branchIds",
-                "expiresAt",
-                "acceptedAt"
-              ],
-              "additionalProperties": false
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             }
           },
-          "total": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "limit": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "page": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
+          "expiresAt": {},
+          "acceptedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
-          "items",
-          "total",
-          "limit",
-          "page"
+          "id",
+          "email",
+          "role",
+          "branchIds",
+          "expiresAt",
+          "acceptedAt"
         ],
         "additionalProperties": false
       },
@@ -8610,12 +7773,6 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
-          "platforms": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -8633,158 +7790,8 @@
           "invited",
           "accepted",
           "reach",
-          "platforms",
           "createdAt",
           "updatedAt"
-        ],
-        "additionalProperties": false
-      },
-      "CampaignsController_search_Query": {
-        "type": "object",
-        "properties": {
-          "page": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          },
-          "pageSize": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 50
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "DRAFT",
-              "AWAITING_APPROVAL",
-              "ACTIVE",
-              "PAUSED",
-              "COMPLETED",
-              "CANCELED"
-            ]
-          },
-          "q": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      },
-      "CampaignsController_search_Response": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                },
-                "brandId": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                },
-                "name": {
-                  "type": "string"
-                },
-                "brief": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "budget": {
-                  "type": "number"
-                },
-                "currency": {
-                  "type": "string",
-                  "minLength": 3,
-                  "maxLength": 3
-                },
-                "status": {
-                  "type": "string"
-                },
-                "startsOn": {
-                  "type": "string"
-                },
-                "endsOn": {
-                  "type": "string"
-                },
-                "landingUrl": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "invited": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                },
-                "accepted": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                },
-                "reach": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                },
-                "platforms": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "createdAt": {},
-                "updatedAt": {}
-              },
-              "required": [
-                "id",
-                "brandId",
-                "name",
-                "brief",
-                "budget",
-                "currency",
-                "status",
-                "startsOn",
-                "endsOn",
-                "landingUrl",
-                "invited",
-                "accepted",
-                "reach",
-                "platforms",
-                "createdAt",
-                "updatedAt"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "total": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "limit": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "page": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          }
-        },
-        "required": [
-          "items",
-          "total",
-          "limit",
-          "page"
         ],
         "additionalProperties": false
       },
@@ -8893,12 +7900,6 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
-          "platforms": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -8916,7 +7917,6 @@
           "invited",
           "accepted",
           "reach",
-          "platforms",
           "createdAt",
           "updatedAt"
         ],
@@ -8981,12 +7981,6 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
-          },
-          "platforms": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           },
           "createdAt": {},
           "updatedAt": {},
@@ -9187,7 +8181,6 @@
           "invited",
           "accepted",
           "reach",
-          "platforms",
           "createdAt",
           "updatedAt",
           "branchIds",
@@ -9295,12 +8288,6 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
-          "platforms": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -9318,7 +8305,6 @@
           "invited",
           "accepted",
           "reach",
-          "platforms",
           "createdAt",
           "updatedAt"
         ],
@@ -9404,12 +8390,6 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
-          "platforms": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -9427,7 +8407,6 @@
           "invited",
           "accepted",
           "reach",
-          "platforms",
           "createdAt",
           "updatedAt"
         ],
@@ -10225,133 +9204,109 @@
       "AdminPaymentsController_queue_Response": {
         "type": "object",
         "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                },
-                "campaignId": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                },
-                "campaignName": {
-                  "type": "string"
-                },
-                "brandName": {
-                  "type": "string"
-                },
-                "amount": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                },
-                "budget": {
-                  "anyOf": [
-                    {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "feeAmount": {
-                  "anyOf": [
-                    {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "currency": {
-                  "type": "string",
-                  "minLength": 3,
-                  "maxLength": 3
-                },
-                "feeRateBp": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                },
-                "receiptKey": {
-                  "type": "string"
-                },
-                "reference": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "status": {
-                  "type": "string"
-                },
-                "campaignStatus": {
-                  "type": "string"
-                },
-                "submittedAt": {},
-                "reviewedAt": {
-                  "anyOf": [
-                    {},
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "reviewNote": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                }
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "campaignId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "campaignName": {
+            "type": "string"
+          },
+          "brandName": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
               },
-              "required": [
-                "id",
-                "campaignId",
-                "campaignName",
-                "brandName",
-                "amount",
-                "budget",
-                "feeAmount",
-                "currency",
-                "feeRateBp",
-                "receiptKey",
-                "reference",
-                "status",
-                "campaignStatus",
-                "submittedAt",
-                "reviewedAt",
-                "reviewNote"
-              ],
-              "additionalProperties": false
-            }
+              {
+                "type": "null"
+              }
+            ]
           },
-          "total": {
+          "feeAmount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "feeRateBp": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
-          "limit": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
+          "receiptKey": {
+            "type": "string"
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "campaignStatus": {
+            "type": "string"
+          },
+          "submittedAt": {},
+          "reviewedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewNote": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
-          "items",
-          "total",
-          "limit"
+          "id",
+          "campaignId",
+          "campaignName",
+          "brandName",
+          "amount",
+          "budget",
+          "feeAmount",
+          "currency",
+          "feeRateBp",
+          "receiptKey",
+          "reference",
+          "status",
+          "campaignStatus",
+          "submittedAt",
+          "reviewedAt",
+          "reviewNote"
         ],
         "additionalProperties": false
       },
@@ -11903,6 +10858,475 @@
         ],
         "additionalProperties": false
       },
+      "NotificationsController_list_Query": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "campaigns",
+              "coverages",
+              "invitations",
+              "messages",
+              "branches_visits",
+              "payments",
+              "verification_licences",
+              "system",
+              "disputes"
+            ]
+          },
+          "from": {},
+          "to": {},
+          "search": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "unread": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "NotificationsController_list_Response": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                },
+                "bodyParams": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": [
+                      "string",
+                      "number"
+                    ]
+                  }
+                },
+                "subject": {
+                  "type": "object",
+                  "properties": {
+                    "entityType": {
+                      "type": "string"
+                    },
+                    "entityId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "names": {
+                      "default": {},
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "entityType",
+                    "entityId",
+                    "names"
+                  ],
+                  "additionalProperties": false
+                },
+                "actor": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "id": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "displayName": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "initials": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "id",
+                        "displayName",
+                        "initials"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "read": {
+                  "type": "boolean"
+                },
+                "readAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "type": "string"
+                },
+                "statusLabel": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "deadlineAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "amount": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "currency": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "urgent": {
+                  "type": "boolean"
+                },
+                "action": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "target": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "kind",
+                    "target"
+                  ],
+                  "additionalProperties": false
+                },
+                "icon": {
+                  "type": "string"
+                },
+                "createdAt": {}
+              },
+              "required": [
+                "id",
+                "category",
+                "title",
+                "body",
+                "bodyParams",
+                "subject",
+                "actor",
+                "read",
+                "readAt",
+                "status",
+                "statusLabel",
+                "deadlineAt",
+                "amount",
+                "currency",
+                "urgent",
+                "action",
+                "icon",
+                "createdAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "unread": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "category": {
+                  "type": "string"
+                },
+                "total": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "unread": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "category",
+                "total",
+                "unread"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "rows",
+          "unread",
+          "counts"
+        ],
+        "additionalProperties": false
+      },
+      "NotificationsController_read_Body": {
+        "type": "object",
+        "properties": {
+          "read": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "read"
+        ],
+        "additionalProperties": false
+      },
+      "NotificationsController_read_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "readAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "read",
+          "readAt"
+        ],
+        "additionalProperties": false
+      },
+      "NotificationsController_readAll_Body": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "campaigns",
+              "coverages",
+              "invitations",
+              "messages",
+              "branches_visits",
+              "payments",
+              "verification_licences",
+              "system",
+              "disputes"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "NotificationsController_readAll_Response": {
+        "type": "object",
+        "properties": {
+          "changed": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "changed"
+        ],
+        "additionalProperties": false
+      },
+      "BrandCoveragesController_hub_Query": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REVISION_REQUESTED",
+              "REJECTED"
+            ]
+          },
+          "campaignId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BrandCoveragesController_hub_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "invitationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "influencerId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "influencerName": {
+            "type": "string"
+          },
+          "campaignId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "campaignName": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "deliverableKey": {
+            "type": "string"
+          },
+          "supersedesId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "superseded": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "feedback": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {}
+        },
+        "required": [
+          "id",
+          "invitationId",
+          "influencerId",
+          "influencerName",
+          "campaignId",
+          "campaignName",
+          "platform",
+          "format",
+          "deliverableKey",
+          "supersedesId",
+          "superseded",
+          "url",
+          "status",
+          "feedback",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
       "BrandCoveragesController_hubPage_Query": {
         "type": "object",
         "properties": {
@@ -11919,17 +11343,6 @@
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          },
-          "platform": {
-            "type": "string",
-            "enum": [
-              "INSTAGRAM",
-              "TIKTOK",
-              "SNAPCHAT",
-              "YOUTUBE",
-              "X",
-              "FACEBOOK"
-            ]
           },
           "page": {
             "default": 1,
@@ -12059,35 +11472,13 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
-          },
-          "facets": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "platform": {
-                  "type": "string"
-                },
-                "count": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                }
-              },
-              "required": [
-                "platform",
-                "count"
-              ],
-              "additionalProperties": false
-            }
           }
         },
         "required": [
           "items",
           "page",
           "pageSize",
-          "total",
-          "facets"
+          "total"
         ],
         "additionalProperties": false
       },
@@ -12561,59 +11952,38 @@
             }
           },
           "topInfluencers": {
-            "type": "object",
-            "properties": {
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "influencerId": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    "displayName": {
-                      "type": "string"
-                    },
-                    "approvedCoverages": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    "platforms": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
-                      }
-                    }
-                  },
-                  "required": [
-                    "influencerId",
-                    "displayName",
-                    "approvedCoverages",
-                    "platforms"
-                  ],
-                  "additionalProperties": false
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "influencerId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "displayName": {
+                  "type": "string"
+                },
+                "approvedCoverages": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "platforms": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
-              "total": {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              "limit": {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              }
-            },
-            "required": [
-              "items",
-              "total",
-              "limit"
-            ],
-            "additionalProperties": false
+              "required": [
+                "influencerId",
+                "displayName",
+                "approvedCoverages",
+                "platforms"
+              ],
+              "additionalProperties": false
+            }
           },
           "brandSnapshots": {
             "type": "object",

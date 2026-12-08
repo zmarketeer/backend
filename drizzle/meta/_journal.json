@@ -78,6 +78,13 @@
       "when": 1796716621892,
       "tag": "0010_coverage_deliverable_identity",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796724315010,
+      "tag": "0011_jazzy_nebula",
+      "breakpoints": true
     }
   ]
 }

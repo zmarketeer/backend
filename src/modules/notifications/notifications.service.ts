@@ -1,0 +1,111 @@
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { and, count, desc, eq, gte, ilike, isNull, lte, or, sql } from 'drizzle-orm';
+import { DB, schema, type Db } from '../../db/db.js';
+
+export type NotificationRow = typeof schema.notifications.$inferInsert;
+type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
+/** Either the pool or the transaction that is committing the event the row is about. */
+export type Executor = Db | DbTx;
+
+/**
+ * What each surface keeps. The portal's journal is the default: ninety days or the newest hundred
+ * rows, whichever cuts first. The admin journal does NOT share the portal's numbers by default and
+ * the two are never merged: the notification centre is a stream and the admin's سجل النشاط (Audit)
+ * is the record. The admin journal showing 90 days does not mean the audit trail forgets, they are
+ * different tables with different promises.
+ */
+export const NOTIFICATION_RETENTION = { days: 90, newest: 100 } as const;
+
+export type NotificationListQuery = {
+  category?: (typeof schema.notificationCategory.enumValues)[number];
+  from?: Date;
+  to?: Date;
+  search?: string;
+  unreadOnly?: boolean;
+};
+
+@Injectable()
+export class NotificationsService {
+  constructor(@Inject(DB) private readonly db: Db) {}
+
+  /**
+   * Write one row per recipient, inside the transaction that commits the event. Never call this in a
+   * second pass: an event that committed without its notification is a bell that lies about what
+   * happened, and the fix afterwards is a manual reconciliation nobody does.
+   */
+  async write(exec: Executor, rows: NotificationRow[]) {
+    if (rows.length === 0) return;
+    await exec.insert(schema.notifications).values(rows);
+  }
+
+  /**
+   * The journal as one page: rows, the unread total, and the per-category counts. Chips are set
+   * algebra over these counts on the client; the payload never names a chip.
+   */
+  async list(userId: string, q: NotificationListQuery = {}) {
+    const n = schema.notifications;
+    const floor = new Date(Date.now() - NOTIFICATION_RETENTION.days * 86_400_000);
+    const where = [eq(n.userId, userId), gte(n.createdAt, q.from ?? floor)];
+    if (q.to) where.push(lte(n.createdAt, q.to));
+    if (q.category) where.push(eq(n.category, q.category));
+    if (q.unreadOnly) where.push(isNull(n.readAt));
+    if (q.search) {
+      const like = `%${q.search}%`;
+      where.push(
+        or(
+          ilike(n.title, like),
+          ilike(n.body, like),
+          ilike(n.actorName, like),
+          sql`${n.subjectNames}::text ilike ${like}`,
+        )!,
+      );
+    }
+
+    const rows = await this.db
+      .select()
+      .from(n)
+      .where(and(...where))
+      .orderBy(desc(n.createdAt))
+      .limit(NOTIFICATION_RETENTION.newest);
+
+    // The counts describe the whole kept window, not the page: a chip that shrinks as you scroll is
+    // a chip nobody can trust.
+    const counts = await this.db
+      .select({
+        category: n.category,
+        total: count(),
+        unread: sql<number>`count(*) filter (where ${n.readAt} is null)`.mapWith(Number),
+      })
+      .from(n)
+      .where(and(eq(n.userId, userId), gte(n.createdAt, floor)))
+      .groupBy(n.category);
+
+    const unread = counts.reduce((sum, c) => sum + c.unread, 0);
+    return { rows, unread, counts };
+  }
+
+  /** One row's read state, for the toggle the console puts on each row. */
+  async setRead(userId: string, id: string, read: boolean) {
+    const n = schema.notifications;
+    const [row] = await this.db
+      .update(n)
+      .set({ readAt: read ? new Date() : null })
+      .where(and(eq(n.id, id), eq(n.userId, userId)))
+      .returning({ id: n.id, readAt: n.readAt });
+    if (!row) throw new NotFoundException('notification not found');
+    return { id: row.id, read: row.readAt !== null, readAt: row.readAt };
+  }
+
+  /** Mark every unread row read, optionally only within one category. Returns how many changed. */
+  async setAllRead(userId: string, category?: NotificationListQuery['category']) {
+    const n = schema.notifications;
+    const where = [eq(n.userId, userId), isNull(n.readAt)];
+    if (category) where.push(eq(n.category, category));
+    const changed = await this.db
+      .update(n)
+      .set({ readAt: new Date() })
+      .where(and(...where))
+      .returning({ id: n.id });
+    return { changed: changed.length };
+  }
+}

@@ -14,6 +14,8 @@ import { CampaignsService } from './modules/campaigns/campaigns.service.js';
 import { PaymentsService } from './modules/campaigns/payments.service.js';
 import { AdminCampaignReviewController, AdminPaymentsController, BrandPaymentsController } from './modules/campaigns/payments.controller.js';
 import { InfluencerInvitationsController } from './modules/campaigns/influencer-invitations.controller.js';
+import { NotificationsController } from './modules/notifications/notifications.controller.js';
+import { NotificationsService } from './modules/notifications/notifications.service.js';
 import { TrackingController } from './modules/campaigns/tracking.controller.js';
 import { CountriesController } from './modules/countries/countries.controller.js';
 import { CountriesService } from './modules/countries/countries.service.js';
@@ -67,6 +69,7 @@ export class AppModule {
         AdminCampaignReviewController,
         BranchOpsController,
         InfluencerInvitationsController,
+        NotificationsController,
         BrandCoveragesController,
         InfluencerCoveragesController,
         ReportsController,
@@ -83,6 +86,7 @@ export class AppModule {
         CampaignsService,
         PaymentsService,
         CoveragesService,
+        NotificationsService,
         ReportsService,
         StorageService,
         BrandWorkspaceGuard,
