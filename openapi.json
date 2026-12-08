@@ -719,6 +719,28 @@
         "operationId": "AdminController_coverages",
         "parameters": [
           {
+            "name": "page",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
             "name": "status",
             "in": "query",
             "required": false,
@@ -741,10 +763,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/AdminController_coverages_Response"
-                  }
+                  "$ref": "#/components/schemas/AdminController_coverages_Response"
                 }
               }
             }
@@ -758,7 +777,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Coverage moderation queue"
+        "summary": "One page of the coverage moderation queue, with the total"
       }
     },
     "/v1/admin/coverages/{id}": {
@@ -5248,6 +5267,18 @@
       "AdminController_coverages_Query": {
         "type": "object",
         "properties": {
+          "page": {
+            "default": 1,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "pageSize": {
+            "default": 25,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
           "status": {
             "type": "string"
           },
@@ -5255,79 +5286,113 @@
             "type": "string"
           }
         },
+        "required": [
+          "page",
+          "pageSize"
+        ],
         "additionalProperties": false
       },
       "AdminController_coverages_Response": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "platform": {
+                  "type": "string"
+                },
+                "format": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "type": "string"
+                },
+                "superseded": {
+                  "type": "boolean"
+                },
+                "feedback": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "createdAt": {},
+                "reviewedAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "influencerName": {
+                  "type": "string"
+                },
+                "campaignName": {
+                  "type": "string"
+                },
+                "brandName": {
+                  "type": "string"
+                },
+                "branchName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "platform",
+                "format",
+                "url",
+                "status",
+                "superseded",
+                "feedback",
+                "createdAt",
+                "reviewedAt",
+                "influencerName",
+                "campaignName",
+                "brandName",
+                "branchName"
+              ],
+              "additionalProperties": false
+            }
           },
-          "platform": {
-            "type": "string"
+          "page": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           },
-          "format": {
-            "type": "string"
+          "pageSize": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           },
-          "url": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "status": {
-            "type": "string"
-          },
-          "superseded": {
-            "type": "boolean"
-          },
-          "feedback": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "createdAt": {},
-          "reviewedAt": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "influencerName": {
-            "type": "string"
-          },
-          "campaignName": {
-            "type": "string"
-          },
-          "brandName": {
-            "type": "string"
-          },
-          "branchName": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "total": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
-          "id",
-          "platform",
-          "format",
-          "url",
-          "status",
-          "superseded",
-          "feedback",
-          "createdAt",
-          "reviewedAt",
-          "influencerName",
-          "campaignName",
-          "brandName",
-          "branchName"
+          "items",
+          "page",
+          "pageSize",
+          "total"
         ],
         "additionalProperties": false
       },
