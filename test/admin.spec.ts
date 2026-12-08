@@ -213,17 +213,44 @@ describe('platform admin console API', () => {
     expect(forbidden.status).toBe(403);
   });
 
-  it('lists every campaign and filters by status', async () => {
+  it('lists one page of campaigns and filters by status', async () => {
     const all = await request(ctx.http()).get('/v1/admin/campaigns').set(admin());
     expect(all.status).toBe(200);
-    expect(all.body.length).toBeGreaterThan(0);
-    expect(all.body[0]).toMatchObject({ brandName: expect.any(String), invitationCount: expect.any(Number) });
+    expect(all.body.items.length).toBeGreaterThan(0);
+    expect(all.body.total).toBeGreaterThanOrEqual(all.body.items.length);
+    expect(all.body.items[0]).toMatchObject({ brandName: expect.any(String), invitationCount: expect.any(Number) });
 
     const active = await request(ctx.http()).get('/v1/admin/campaigns?status=ACTIVE').set(admin());
     // The count first: `every` over an empty list is true, so without this the filter could return
     // nothing at all and the assertion would still pass.
-    expect(active.body.length).toBeGreaterThan(0);
-    expect(active.body.every((row: any) => row.status === 'ACTIVE')).toBe(true);
+    expect(active.body.items.length).toBeGreaterThan(0);
+    expect(active.body.items.every((row: any) => row.status === 'ACTIVE')).toBe(true);
+    expect(active.body.total).toBe(active.body.items.length);
+  });
+
+  it('pages campaigns, and a status tab with its own rows returns only those rows', async () => {
+    const [late] = await ctx.db
+      .insert(schema.campaigns)
+      .values({ brandId: seed.brandId, name: 'حملة بانتظار الدفع', status: 'AWAITING_PAYMENT', currency: 'EGP', budget: 100 })
+      .returning();
+
+    const first = await request(ctx.http()).get('/v1/admin/campaigns?page=1&pageSize=1').set(admin());
+    expect(first.status).toBe(200);
+    expect(first.body.items).toHaveLength(1);
+    expect(first.body.total).toBeGreaterThan(1);
+    expect(first.body.page).toBe(1);
+    expect(first.body.pageSize).toBe(1);
+
+    const second = await request(ctx.http()).get('/v1/admin/campaigns?page=2&pageSize=1').set(admin());
+    // Two pages of one must not hand back the same row: without the offset the second page repeats
+    // the first, which is what a screen reads as a list that cannot move.
+    expect(second.body.items).toHaveLength(1);
+    expect(second.body.items[0].id).not.toBe(first.body.items[0].id);
+
+    const paying = await request(ctx.http()).get('/v1/admin/campaigns?status=AWAITING_PAYMENT').set(admin());
+    expect(paying.body.items.map((row: any) => row.id)).toContain(late.id);
+    expect(paying.body.items.every((row: any) => row.status === 'AWAITING_PAYMENT')).toBe(true);
+    expect(paying.body.total).toBe(paying.body.items.length);
   });
 
   it('filters the coverage queue by platform', async () => {
