@@ -70,7 +70,8 @@ const offerDetailSchema = offerRowSchema.omit({ qrToken: true }).extend({
       isActive: z.boolean(),
     })
     .nullable(),
-  hours: z.object({ opening: z.array(workingHourSchema), visit: z.array(workingHourSchema) }),
+  /** Opening hours only: the influencer's visit times come from visitWindows, which carry capacity. */
+  hours: z.object({ opening: z.array(workingHourSchema) }),
   /**
    * The branch's visit windows, and how many places are left in each of them for the branch's next
    * week. A slot the picker offers has to be one the booking rule accepts, so the picker reads
@@ -283,10 +284,9 @@ export class InfluencerInvitationsController {
             isActive: row.branchIsActive ?? true,
           }
         : null,
-      hours: {
-        opening: hours.filter((h) => h.kind === 'OPENING'),
-        visit: hours.filter((h) => h.kind === 'VISIT'),
-      },
+      // The influencer's visit times are the branch's visit windows, which also carry capacity; the
+      // VISIT working hours are the branch's own record and no longer reach the app.
+      hours: { opening: hours.filter((h) => h.kind === 'OPENING') },
       visitWindows: windows.map((w) => ({
         id: w.id,
         dayOfWeek: w.dayOfWeek,

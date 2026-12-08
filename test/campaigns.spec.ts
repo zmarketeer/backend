@@ -310,7 +310,9 @@ describe('invitation, check-in and coverage flow', () => {
     expect(detail.status).toBe(200);
     expect(detail.body.branch.name).toBeTruthy();
     expect(Array.isArray(detail.body.hours.opening)).toBe(true);
-    expect(Array.isArray(detail.body.hours.visit)).toBe(true);
+    // Visit times come from the branch's windows, which carry capacity; the visit hours are gone.
+    expect(detail.body.hours.visit).toBeUndefined();
+    expect(detail.body.visitWindows.length).toBeGreaterThan(0);
     expect(detail.body.qrPng).toMatch(/^data:image\/png;base64,/);
 
     // Lateness is a reading, not a state: the same booked visit is late only once its date passes.
