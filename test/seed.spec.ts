@@ -177,3 +177,41 @@ describe('seeded influencer identity', () => {
     }
   }, 120000);
 });
+
+describe('seeded workspace states', () => {
+  it('gives the demo login a coverage the brand sent back, and no closed campaign a visit still ahead', async () => {
+    // The workspace's step 2 carries a "مطلوب تعديل 1" chip. A state the seed never writes is a
+    // screen nobody can demo, so the demo login has to reach it without a reviewer acting first.
+    await seedDemo(ctx.db, { reset: true, influencerCount: 40 });
+    const [demoUser] = await ctx.db.select().from(schema.users).where(eq(schema.users.email, 'influencer1@example.com'));
+    expect(demoUser).toBeDefined();
+    const [demoInfluencer] = await ctx.db.select().from(schema.influencers).where(eq(schema.influencers.userId, demoUser.id));
+    expect(demoInfluencer).toBeDefined();
+    const rows = await ctx.db
+      .select({ invitation: schema.invitations, coverage: schema.coverages })
+      .from(schema.invitations)
+      .leftJoin(schema.coverages, eq(schema.coverages.invitationId, schema.invitations.id))
+      .where(eq(schema.invitations.influencerId, demoInfluencer.id));
+    const revision = rows.find((row) => row.coverage?.status === 'REVISION_REQUESTED');
+    expect(revision, 'the demo login has no coverage in revision, so the workspace revision chip cannot be shown').toBeDefined();
+    expect(revision!.invitation.status).toBe('CONTENT_SUBMITTED');
+    expect(revision!.coverage!.feedback?.trim(), 'a revision with no feedback tells the influencer nothing to fix').toBeTruthy();
+
+    // A campaign marked completed cannot hold a visit that is still ahead: that is a state the
+    // product never produces, and the app shows the closed campaign beside the upcoming visit.
+    const campaigns = await ctx.db.select().from(schema.campaigns);
+    const closed = campaigns.filter((row) => row.status === 'COMPLETED');
+    expect(closed.length).toBeGreaterThan(0);
+    const now = Date.now();
+    for (const campaign of closed) {
+      const invites = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.campaignId, campaign.id));
+      for (const invite of invites) {
+        if (!invite.visitAt) continue;
+        expect(
+          new Date(invite.visitAt as Date).getTime(),
+          `campaign ${campaign.name} is completed but holds a visit on ${new Date(invite.visitAt as Date).toISOString()}`,
+        ).toBeLessThan(now);
+      }
+    }
+  }, 120000);
+});
