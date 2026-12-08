@@ -3332,6 +3332,22 @@
             }
           },
           {
+            "name": "platform",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "INSTAGRAM",
+                "TIKTOK",
+                "SNAPCHAT",
+                "YOUTUBE",
+                "X",
+                "FACEBOOK"
+              ]
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "required": true,
@@ -11066,6 +11082,17 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "INSTAGRAM",
+              "TIKTOK",
+              "SNAPCHAT",
+              "YOUTUBE",
+              "X",
+              "FACEBOOK"
+            ]
+          },
           "page": {
             "default": 1,
             "type": "integer",
@@ -11194,13 +11221,35 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "facets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "platform": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "platform",
+                "count"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
           "items",
           "page",
           "pageSize",
-          "total"
+          "total",
+          "facets"
         ],
         "additionalProperties": false
       },

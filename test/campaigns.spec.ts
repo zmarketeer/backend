@@ -539,6 +539,37 @@ describe('invitation, check-in and coverage flow', () => {
     expect(oversized.status).toBe(400);
   });
 
+  it('filters the coverage queue by channel and counts every channel in its facets', async () => {
+    const [existing] = await ctx.db
+      .select({ campaignId: schema.invitations.campaignId })
+      .from(schema.coverages)
+      .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .where(eq(schema.campaigns.brandId, seed.brandId))
+      .limit(1);
+    expect(existing).toBeTruthy();
+
+    const all = await request(ctx.http())
+      .get(`/v1/brand/coverages/search?campaignId=${existing.campaignId}&pageSize=100`)
+      .set(brand());
+    expect(all.status).toBe(200);
+    // Every channel the filter matches, so the chips can count without asking again.
+    const facetTotal = all.body.facets.reduce((sum: number, facet: { count: number }) => sum + facet.count, 0);
+    expect(facetTotal).toBe(all.body.total);
+
+    const channel = all.body.facets[0].platform as string;
+    const filtered = await request(ctx.http())
+      .get(`/v1/brand/coverages/search?campaignId=${existing.campaignId}&platform=${channel}&pageSize=100`)
+      .set(brand());
+    expect(filtered.status).toBe(200);
+    expect(filtered.body.items.every((row: { platform: string }) => row.platform === channel)).toBe(true);
+    expect(filtered.body.total).toBe(all.body.facets.find((facet: { platform: string }) => facet.platform === channel).count);
+    // The facets still count every channel while one is selected.
+    expect(filtered.body.facets.length).toBe(all.body.facets.length);
+
+    expect((await request(ctx.http()).get('/v1/brand/coverages/search?platform=NOPE').set(brand())).status).toBe(400);
+  });
+
   it('counts tracking clicks and coupon redemptions', async () => {
     const [invitation] = await ctx.db
       .select()

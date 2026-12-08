@@ -6,7 +6,7 @@ import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
 import { InfluencersService } from '../influencers/influencers.service.js';
-import { CoveragesService, reviewSchema, submitSchema } from './coverages.service.js';
+import { COVERAGE_PLATFORMS, CoveragesService, reviewSchema, submitSchema } from './coverages.service.js';
 
 /** A coverage as the brand review queue shows it: who, which campaign, what was published. */
 const reviewQueueItemSchema = z.object({
@@ -35,6 +35,7 @@ const reviewQueueItemSchema = z.object({
 const coveragePageQuery = z.object({
   status: z.enum(['PENDING', 'APPROVED', 'REVISION_REQUESTED', 'REJECTED']).optional(),
   campaignId: z.string().uuid().optional(),
+  platform: z.enum(COVERAGE_PLATFORMS).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
@@ -45,6 +46,7 @@ const coveragePageSchema = z.object({
   page: z.number().int(),
   pageSize: z.number().int(),
   total: z.number().int(),
+  facets: z.array(z.object({ platform: z.string(), count: z.number().int() })),
 });
 
 /** A coverage as the influencer sees it, with the reviewer's decision and feedback. */
@@ -94,7 +96,13 @@ export class BrandCoveragesController {
   @Get('search')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   hubPage(@Req() req: any, @Query(new ZodPipe(coveragePageQuery)) query: z.infer<typeof coveragePageQuery>) {
-    return this.coverages.hubPage(req.brand, { page: query.page, pageSize: query.pageSize }, query.status, query.campaignId);
+    return this.coverages.hubPage(
+      req.brand,
+      { page: query.page, pageSize: query.pageSize },
+      query.status,
+      query.campaignId,
+      query.platform,
+    );
   }
 
   @ZodApi({ summary: 'Approve, request a revision or reject a coverage', body: reviewSchema, response: reviewQueueItemSchema })
