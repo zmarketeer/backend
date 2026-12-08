@@ -6183,6 +6183,10 @@
       "BrandInfluencersController_search_Body": {
         "type": "object",
         "properties": {
+          "q": {
+            "type": "string",
+            "maxLength": 120
+          },
           "filter": {
             "$ref": "#/components/schemas/__schema0"
           },
