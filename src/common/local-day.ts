@@ -6,6 +6,13 @@ import { BadRequestException } from '@nestjs/common';
  */
 export const COUNTRY_TIMEZONE: Record<string, string> = { EG: 'Africa/Cairo', SA: 'Asia/Riyadh' };
 
+/**
+ * A stored visit time as HH:MM, the way a window is written and a slot is offered. Postgres hands a
+ * `time` column back as HH:MM:SS, so a boundary comparison against a visit slot has to drop the
+ * seconds first: otherwise a visit at the window's own start reads as earlier than the window.
+ */
+export const asHHMM = (time: string): string => time.slice(0, 5);
+
 function zonedParts(at: Date, zone: string) {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: zone,
@@ -41,6 +48,29 @@ export function endOfDayInZone(countryCode: string | null | undefined, daysFromN
   }
   const today = zonedParts(now, zone);
   const target = Date.UTC(Number(today.year), Number(today.month) - 1, Number(today.day) + daysFromNow, 23, 59, 59, 999);
+  let instant = target - offsetMs(zone, new Date(target));
+  instant = target - offsetMs(zone, new Date(instant));
+  return new Date(instant);
+}
+
+/**
+ * The instant at a wall-clock time on a day counted from today in the country's own zone. This is
+ * the inverse of zonedVisitSlot: seeded data is written as the local time a person reads on the
+ * branch's clock, so it can never fall outside the window the branch publishes.
+ */
+export function instantInZone(
+  countryCode: string | null | undefined,
+  daysFromNow: number,
+  hour: number,
+  minute = 0,
+  now: Date = new Date(),
+): Date {
+  const zone = countryCode ? COUNTRY_TIMEZONE[countryCode] : undefined;
+  if (!zone) {
+    throw new BadRequestException(`No timezone is configured for country ${countryCode ?? '(none)'}, so a local time is undefined`);
+  }
+  const today = zonedParts(now, zone);
+  const target = Date.UTC(Number(today.year), Number(today.month) - 1, Number(today.day) + daysFromNow, hour, minute, 0, 0);
   let instant = target - offsetMs(zone, new Date(target));
   instant = target - offsetMs(zone, new Date(instant));
   return new Date(instant);
