@@ -581,3 +581,26 @@ describe('invitation, check-in and coverage flow', () => {
     expect(after.status).toBe('EXPIRED');
   });
 });
+
+describe('campaign country rule', () => {
+  it('refuses a campaign that would span more than one country', async () => {
+    // A country that shares the brand's currency, so the currency rule cannot be what refuses this:
+    // two branches in the same money but different countries is the case the country rule exists for.
+    await ctx.db.insert(schema.countries).values({ code: 'XX', nameAr: 'اختبار', nameEn: 'Testland', currency: 'EGP', campaignsEnabled: true });
+    const [foreign] = await ctx.db
+      .insert(schema.branches)
+      .values({ brandId: seed.brandId, name: 'فرع خارجي', countryCode: 'XX', currency: 'EGP' })
+      .returning({ id: schema.branches.id });
+    try {
+      const res = await request(ctx.http())
+        .post('/v1/brand/campaigns')
+        .set(brand())
+        .send({ name: 'Two countries', startsOn: '2026-12-10', endsOn: '2026-12-31', branchIds: [seed.branchIds[0], foreign.id] });
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(res.body)).toContain('country');
+    } finally {
+      await ctx.db.delete(schema.branches).where(eq(schema.branches.id, foreign.id));
+      await ctx.db.delete(schema.countries).where(eq(schema.countries.code, 'XX'));
+    }
+  });
+});
