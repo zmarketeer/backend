@@ -192,6 +192,15 @@ describe('campaigns', () => {
     expect(chosen).toBeTruthy();
     expect(chosen.invited).toBe(counted.get(chosen.id)?.invited);
     expect(chosen.accepted).toBe(counted.get(chosen.id)?.accepted);
+
+    // Reach is the same sum the campaign report shows, so it has to come from the same rows.
+    const metrics = await ctx.db
+      .select({ campaignId: schema.campaignDailyMetrics.campaignId, reach: schema.campaignDailyMetrics.reach })
+      .from(schema.campaignDailyMetrics);
+    const reachByCampaign = new Map<string, number>();
+    for (const row of metrics) reachByCampaign.set(row.campaignId, (reachByCampaign.get(row.campaignId) ?? 0) + row.reach);
+    expect(chosen.reach).toBeGreaterThan(0);
+    expect(chosen.reach).toBe(reachByCampaign.get(chosen.id) ?? 0);
   });
 
 describe('invitation, check-in and coverage flow', () => {

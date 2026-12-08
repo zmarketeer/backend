@@ -31,6 +31,8 @@ const campaignSchema = z.object({
   /** How many influencers the campaign invited, and how many of them took the offer. */
   invited: z.number().int(),
   accepted: z.number().int(),
+  /** Total reach across the campaign's daily metric rows, the same sum the campaign report shows. */
+  reach: z.number().int(),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 });
