@@ -24,3 +24,14 @@ export const invitationExecutionStatus = pgEnum('invitation_execution_status', [
 export const coverageStatus = pgEnum('coverage_status', ['PENDING', 'APPROVED', 'REVISION_REQUESTED', 'REJECTED']);
 export const licenseStatus = pgEnum('license_status', ['NONE', 'PENDING', 'VERIFIED', 'REJECTED', 'EXPIRED']);
 export const paymentStatus = pgEnum('payment_status', ['SUBMITTED', 'APPROVED', 'REJECTED']);
+
+// One fine-grained category per notification, chosen by the emitter. The chips a surface shows are a
+// client-side set over these values, so no grouping or chip name ever reaches the payload.
+export const notificationCategory = pgEnum('notification_category', [
+  'campaigns', 'coverages', 'invitations', 'messages', 'branches_visits', 'payments', 'verification_licences', 'system', 'disputes',
+]);
+// The tone is fixed by the value the emitter picks: requires_action reads red, deadline amber, amount
+// green, none has no chip. A client-side rule over the category cannot reproduce that.
+export const notificationStatus = pgEnum('notification_status', ['requires_action', 'deadline', 'amount', 'none']);
+export const notificationActorKind = pgEnum('notification_actor_kind', ['influencer', 'brand', 'staff', 'system']);
+export const notificationActionKind = pgEnum('notification_action_kind', ['primary', 'secondary']);

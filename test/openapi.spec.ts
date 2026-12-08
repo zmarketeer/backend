@@ -106,6 +106,7 @@ describe('openapi document', () => {
     // generated client cannot send, which is how the download endpoint lost its `key`.
     const expected: Record<string, string[]> = {
       'get /v1/brand/uploads/download': ['key'],
+      'get /v1/notifications': ['category', 'from', 'to', 'search', 'unread'],
       'get /v1/admin/influencers': ['page', 'pageSize', 'q', 'licenseStatus', 'isVerified'],
       'get /v1/brand/campaigns': ['status'],
       'get /v1/brand/branches/search': ['page', 'pageSize', 'q'],

@@ -1,0 +1,157 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import { eq } from 'drizzle-orm';
+import { schema } from '../src/db/db.js';
+import { NotificationsService } from '../src/modules/notifications/notifications.service.js';
+import { createTestApp, seededContext, tokenFor, type TestCtx } from './helpers.js';
+
+let ctx: TestCtx;
+let svc: NotificationsService;
+let ownerId: string;
+let influencerUserId: string;
+let ownerToken: string;
+let influencerToken: string;
+
+const row = (userId: string, over: Partial<Parameters<NotificationsService['write']>[1][number]> = {}) => ({
+  userId,
+  category: 'coverages' as const,
+  title: 'تم استلام تغطية',
+  body: 'استلمت {brand} تغطية جديدة من {influencer}.',
+  bodyParams: { brand: 'نايل كوفي', influencer: 'سلمى' },
+  subjectType: 'coverage',
+  subjectId: null,
+  subjectNames: { campaign: 'شتاء نايل', brand: 'نايل كوفي', influencer: 'سلمى' },
+  actorKind: 'influencer' as const,
+  actorId: null,
+  actorName: 'سلمى',
+  actorInitials: 'سع',
+  status: 'requires_action' as const,
+  statusLabel: 'بانتظار المراجعة',
+  actionLabel: 'مراجعة التغطية',
+  actionKind: 'primary' as const,
+  actionTarget: '/coverages/1',
+  icon: 'image',
+  ...over,
+});
+
+beforeAll(async () => {
+  ctx = await createTestApp();
+  const s = await seededContext(ctx);
+  ownerToken = s.ownerToken;
+  influencerToken = s.influencerToken;
+  svc = ctx.app.get(NotificationsService);
+  const users = await ctx.db.select({ id: schema.users.id, email: schema.users.email }).from(schema.users);
+  ownerId = users.find((u) => u.email === 'owner1@zmarketeer.com')!.id;
+  influencerUserId = users.find((u) => u.email === 'influencer1@example.com')!.id;
+});
+
+afterAll(async () => {
+  await ctx.close();
+});
+
+describe('the journal page', () => {
+  it('writes one row per recipient and counts unread across the kept window', async () => {
+    await svc.write(ctx.db, [row(ownerId), row(ownerId, { category: 'invitations', title: 'دعوة جديدة', status: 'none' })]);
+    await svc.write(ctx.db, [row(influencerUserId, { category: 'payments', title: 'دفعة قيد المراجعة' })]);
+
+    const res = await request(ctx.http()).get('/v1/notifications').set({ Authorization: `Bearer ${ownerToken}` });
+    expect(res.status).toBe(200);
+    expect(res.body.rows).toHaveLength(2);
+    expect(res.body.unread).toBe(2);
+    // Newest first, and the two categories are counted separately rather than folded into one chip.
+    expect(res.body.rows[0].title).toBe('دعوة جديدة');
+    expect(res.body.counts).toEqual(
+      expect.arrayContaining([
+        { category: 'coverages', total: 1, unread: 1 },
+        { category: 'invitations', total: 1, unread: 1 },
+      ]),
+    );
+
+    // Another recipient's row never appears in this person's page.
+    const other = await request(ctx.http()).get('/v1/notifications').set({ Authorization: `Bearer ${influencerToken}` });
+    expect(other.body.rows).toHaveLength(1);
+    expect(other.body.rows[0].category).toBe('payments');
+  });
+
+  it('filters by category, keeps the unread total scoped, and searches the body and the subject names', async () => {
+    const byCategory = await request(ctx.http())
+      .get('/v1/notifications?category=coverages')
+      .set({ Authorization: `Bearer ${ownerToken}` });
+    expect(byCategory.body.rows).toHaveLength(1);
+
+    // The word is only in the subject names, not in the body: a search that misses it makes the row
+    // unfindable by the one thing a person remembers.
+    const bySubject = await request(ctx.http())
+      .get('/v1/notifications?search=' + encodeURIComponent('شتاء نايل'))
+      .set({ Authorization: `Bearer ${ownerToken}` });
+    expect(bySubject.body.rows.length).toBeGreaterThan(0);
+    expect(bySubject.body.rows.every((r: { subject: { names: { campaign?: string } } }) => r.subject.names.campaign === 'شتاء نايل')).toBe(true);
+  });
+
+  it('toggles one row read and marks a whole category read without touching the others', async () => {
+    const list = await request(ctx.http()).get('/v1/notifications').set({ Authorization: `Bearer ${ownerToken}` });
+    const coverage = list.body.rows.find((r: { category: string }) => r.category === 'coverages');
+
+    const read = await request(ctx.http())
+      .post(`/v1/notifications/${coverage.id}/read`)
+      .set({ Authorization: `Bearer ${ownerToken}` })
+      .send({ read: true });
+    expect(read.status).toBe(201);
+    expect(read.body.read).toBe(true);
+    expect(read.body.readAt).not.toBeNull();
+
+    const after = await request(ctx.http()).get('/v1/notifications').set({ Authorization: `Bearer ${ownerToken}` });
+    expect(after.body.unread).toBe(1);
+
+    // Someone else's row is not theirs to mark.
+    const foreign = await request(ctx.http())
+      .post(`/v1/notifications/${coverage.id}/read`)
+      .set({ Authorization: `Bearer ${influencerToken}` })
+      .send({ read: true });
+    expect(foreign.status).toBe(404);
+
+    const all = await request(ctx.http())
+      .post('/v1/notifications/read-all')
+      .set({ Authorization: `Bearer ${ownerToken}` })
+      .send({ category: 'invitations' });
+    expect(all.status).toBe(201);
+    expect(all.body.changed).toBe(1);
+    const final = await request(ctx.http()).get('/v1/notifications').set({ Authorization: `Bearer ${ownerToken}` });
+    expect(final.body.unread).toBe(0);
+  });
+
+  it('keeps ninety days: an old row is neither listed nor counted, even as the only row in its category', async () => {
+    // A recipient with exactly two rows, so nothing but the floor can hide the old one.
+    const [admin] = await ctx.db
+      .select({ id: schema.users.id, role: schema.users.role })
+      .from(schema.users)
+      .where(eq(schema.users.email, 'admin@zmarketeer.com'));
+    const adminToken = await tokenFor(ctx, admin.id, admin.role);
+    await svc.write(ctx.db, [row(admin.id, { title: 'داخل النافذة', category: 'system' })]);
+    await ctx.db.insert(schema.notifications).values({
+      ...row(admin.id, { title: 'خارج النافذة', category: 'disputes' }),
+      createdAt: new Date(Date.now() - 91 * 86_400_000),
+    });
+
+    const res = await request(ctx.http()).get('/v1/notifications').set({ Authorization: `Bearer ${adminToken}` });
+    expect(res.body.rows).toHaveLength(1);
+    expect(res.body.rows[0].title).toBe('داخل النافذة');
+    expect(res.body.counts.some((c: { category: string }) => c.category === 'disputes')).toBe(false);
+    expect(res.body.unread).toBe(1);
+  });
+
+  it('keeps the newest hundred rows and counts the kept window, not the page', async () => {
+    await ctx.db.insert(schema.notifications).values(
+      Array.from({ length: 101 }, (_, i) => ({
+        ...row(ownerId, { title: `قديم ${i}`, category: 'system' as const }),
+        createdAt: new Date(Date.now() - 5 * 86_400_000 - i * 1000),
+      })),
+    );
+
+    const res = await request(ctx.http()).get('/v1/notifications').set({ Authorization: `Bearer ${ownerToken}` });
+    expect(res.body.rows).toHaveLength(100);
+    const system = res.body.counts.find((c: { category: string }) => c.category === 'system');
+    // The count describes the kept window too: a chip reading 102 over a list of 100 is a defect.
+    expect(system.total).toBe(101);
+  });
+});

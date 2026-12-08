@@ -3,7 +3,7 @@ import {
   boolean, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { campaignStatus, coverageStatus, invitationExecutionStatus, invitationStatus, licenseStatus, paymentStatus, platformKey, userRole } from './enums.js';
+import { campaignStatus, coverageStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, userRole } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -318,3 +318,44 @@ export const inviteAcceptances = pgTable('invite_acceptances', {
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   acceptedAt: createdAt(),
 }, (t) => [uniqueIndex('invite_acceptances_uq').on(t.inviteId)]);
+
+// One row per event per recipient, written where the event itself commits rather than in a second
+// pass: a notification that only sometimes exists is worse than none, because people start trusting
+// the bell. The admin console's سجل النشاط is a different table with a different promise, and the two
+// are never merged: this one is a stream that expires, that one is a record that does not.
+export const notifications = pgTable('notifications', {
+  id: id(),
+  /** The recipient. Brand users and influencers both read a journal; staff have their own stream. */
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  category: notificationCategory('category').notNull(),
+  /** The headline the emitter wrote. Never assembled from the category on the client. */
+  title: text('title').notNull(),
+  /** The sentence, with its own emphasis. `bodyParams` carries the values interpolated into it. */
+  body: text('body').notNull(),
+  bodyParams: jsonb('body_params').$type<Record<string, string | number>>().notNull().default({}),
+  /** What the row is about, and the display names it prints. */
+  subjectType: text('subject_type').notNull(),
+  subjectId: uuid('subject_id'),
+  subjectNames: jsonb('subject_names').$type<{ campaign?: string; brand?: string; branch?: string; influencer?: string }>().notNull().default({}),
+  /** Who did it, when it was a person. Initials are the honest fallback: no avatar column exists. */
+  actorKind: notificationActorKind('actor_kind'),
+  actorId: uuid('actor_id'),
+  actorName: text('actor_name'),
+  actorInitials: text('actor_initials'),
+  /** Null is unread. Read state is per row, because the admin console toggles one row at a time. */
+  readAt: timestamp('read_at', { withTimezone: true }),
+  status: notificationStatus('status').notNull().default('none'),
+  /** Words the client must not invent, such as بانتظار الموافقة or a consumption percentage. */
+  statusLabel: text('status_label'),
+  deadlineAt: timestamp('deadline_at', { withTimezone: true }),
+  amount: integer('amount'),
+  currency: text('currency'),
+  /** Independent of the status chip: the console's عاجل tag sits on top of it. */
+  urgent: boolean('urgent').notNull().default(false),
+  /** The row's own action, which cannot be derived from the category. */
+  actionLabel: text('action_label').notNull(),
+  actionKind: notificationActionKind('action_kind').notNull().default('secondary'),
+  actionTarget: text('action_target').notNull(),
+  icon: text('icon').notNull(),
+  createdAt: createdAt(),
+}, (t) => [index('notifications_user_created_idx').on(t.userId, t.createdAt)]);
