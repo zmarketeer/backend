@@ -1,4 +1,6 @@
 import request from 'supertest';
+import { eq } from 'drizzle-orm';
+import { schema } from '../src/db/db.js';
 import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 
 let ctx: TestCtx;
@@ -193,13 +195,41 @@ describe('platform admin console API', () => {
     expect(unknown.body.length).toBe(all.body.length);
   });
 
+  it('flags a replaced coverage and refuses to decide it', async () => {
+    const queue = await request(ctx.http()).get('/v1/admin/coverages').set(admin());
+    // The last row, so the case below still has its own decidable row to work with.
+    const target = queue.body[queue.body.length - 1];
+    const [original] = await ctx.db.select().from(schema.coverages).where(eq(schema.coverages.id, target.id));
+    // A resubmission for the same deliverable, written the way the influencer's submit writes one.
+    await ctx.db.insert(schema.coverages).values({
+      invitationId: original.invitationId,
+      platform: original.platform,
+      format: original.format,
+      deliverableKey: original.deliverableKey,
+      supersedesId: original.id,
+      url: original.url,
+      status: 'PENDING',
+    });
+
+    const after = await request(ctx.http()).get('/v1/admin/coverages').set(admin());
+    const replaced = after.body.find((row: any) => row.id === target.id);
+    expect(replaced?.superseded, 'the row a later submission replaced has to say so in the queue').toBe(true);
+    // The replacement is the row that decides the deliverable, so it is the only one marked current.
+    expect(after.body.filter((row: any) => row.superseded).length).toBe(1);
+
+    const refused = await request(ctx.http()).patch(`/v1/admin/coverages/${target.id}`).set(admin()).send({ status: 'APPROVED' });
+    expect(refused.status, 'a replaced coverage must not be decidable, whatever the caller sends').toBe(409);
+  });
+
   it('moderates the coverage queue', async () => {
     const queue = await request(ctx.http()).get('/v1/admin/coverages').set(admin());
     expect(queue.status).toBe(200);
     expect(queue.body.length).toBeGreaterThan(0);
     expect(queue.body.every((row: any) => row.status === 'PENDING')).toBe(true);
 
-    const target = queue.body[0];
+    // A row a later submission replaced is in this queue too, and it is not decidable: the case has to
+    // pick a current row rather than whichever one the queue happens to list first.
+    const target = queue.body.find((row: any) => !row.superseded);
     const approved = await request(ctx.http()).patch(`/v1/admin/coverages/${target.id}`).set(admin()).send({ status: 'APPROVED', feedback: 'Looks good' });
     expect(approved.status).toBe(200);
     expect(approved.body).toMatchObject({ status: 'APPROVED', feedback: 'Looks good' });

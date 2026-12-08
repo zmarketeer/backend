@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, type Db } from '../../db/db.js';
@@ -181,6 +181,9 @@ export class AdminService {
       await this.db.execute(sql`
         select cv.id, cv.platform, cv.format, cv.url, cv.status, cv.feedback, cv.created_at as "createdAt",
           cv.reviewed_at as "reviewedAt",
+          -- A row a later submission replaced. The reviewer sees it in place with its own date, and
+          -- the queue must not offer to decide it: the replacement is the row that decides.
+          exists (select 1 from coverages c2 where c2.supersedes_id = cv.id) as "superseded",
           inf.display_name as "influencerName", c.name as "campaignName", b.name as "brandName",
           br.name as "branchName"
         from coverages cv
@@ -202,10 +205,22 @@ export class AdminService {
         update coverages set status = ${body.status}::coverage_status, feedback = ${body.feedback ?? null},
           reviewed_by = ${reviewerId}::uuid, reviewed_at = now()
         where id = ${id}::uuid
+          and not exists (select 1 from coverages c2 where c2.supersedes_id = coverages.id)
         returning id, status, feedback, reviewed_at as "reviewedAt"
       `),
     );
-    if (updated.length === 0) throw new NotFoundException('Coverage not found');
+    if (updated.length === 0) {
+      // Refusing here as well as hiding the control is the point: the reviewer is looking at a queue
+      // read a moment ago, and a replaced row must not be decidable by any route.
+      const existing = rows(
+        await this.db.execute(sql`
+          select exists (select 1 from coverages c2 where c2.supersedes_id = coverages.id) as "superseded"
+          from coverages where id = ${id}::uuid
+        `),
+      );
+      if ((existing[0] as { superseded?: boolean } | undefined)?.superseded) throw new ConflictException('This coverage was replaced by a later submission, so it can no longer be reviewed');
+      throw new NotFoundException('Coverage not found');
+    }
     return updated[0];
   }
 }
