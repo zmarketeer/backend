@@ -1,9 +1,9 @@
 import { Body, Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
 import QRCode from 'qrcode';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { endOfDayInZone } from '../../common/local-day.js';
+import { asHHMM, endOfDayInZone, zonedVisitSlot } from '../../common/local-day.js';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
@@ -71,6 +71,23 @@ const offerDetailSchema = offerRowSchema.omit({ qrToken: true }).extend({
     })
     .nullable(),
   hours: z.object({ opening: z.array(workingHourSchema), visit: z.array(workingHourSchema) }),
+  /**
+   * The branch's visit windows, and how many places are left in each of them for the branch's next
+   * week. A slot the picker offers has to be one the booking rule accepts, so the picker reads
+   * these rather than the visit hours.
+   */
+  visitWindows: z.array(
+    z.object({ id: z.string().uuid(), dayOfWeek: z.number().int(), startsAt: z.string(), endsAt: z.string(), maxVisitors: z.number().int() }),
+  ),
+  visitAvailability: z.array(
+    z.object({
+      date: z.string(),
+      dayOfWeek: z.number().int(),
+      startsAt: z.string(),
+      endsAt: z.string(),
+      remaining: z.number().int(),
+    }),
+  ),
   qrPng: z.string().nullable(),
 });
 
@@ -208,6 +225,47 @@ export class InfluencerInvitationsController {
           .orderBy(schema.branchWorkingHours.dayOfWeek)
       : [];
 
+    const windows = row.branchId
+      ? await this.db
+          .select()
+          .from(schema.visitWindows)
+          .where(eq(schema.visitWindows.branchId, row.branchId))
+          .orderBy(asc(schema.visitWindows.dayOfWeek), asc(schema.visitWindows.startsAt))
+      : [];
+    // Capacity is counted per window per date, exactly as bookVisit counts it, so the picker never
+    // offers a place that is already taken.
+    const held = row.branchId
+      ? await this.db
+          .select({ visitAt: schema.invitations.visitAt })
+          .from(schema.invitations)
+          .where(
+            and(
+              eq(schema.invitations.branchId, row.branchId),
+              inArray(schema.invitations.status, ['VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'PUBLISHED', 'COMPLETED']),
+            ),
+          )
+      : [];
+    const visitAvailability: { date: string; dayOfWeek: number; startsAt: string; endsAt: string; remaining: number }[] = [];
+    if (row.branchId && windows.length) {
+      for (let offset = 1; offset <= 7; offset += 1) {
+        const day = zonedVisitSlot(row.branchCountry, new Date(Date.now() + offset * 86_400_000));
+        for (const window of windows.filter((w) => w.dayOfWeek === day.dayOfWeek)) {
+          const taken = held.filter((other) => {
+            if (!other.visitAt) return false;
+            const slot = zonedVisitSlot(row.branchCountry, new Date(other.visitAt));
+            return slot.dateKey === day.dateKey && asHHMM(window.startsAt) <= slot.hhmm && slot.hhmm < asHHMM(window.endsAt);
+          }).length;
+          visitAvailability.push({
+            date: day.dateKey,
+            dayOfWeek: window.dayOfWeek,
+            startsAt: asHHMM(window.startsAt),
+            endsAt: asHHMM(window.endsAt),
+            remaining: Math.max(0, window.maxVisitors - taken),
+          });
+        }
+      }
+    }
+
     const { qrToken, ...rest } = row;
     const [labelled] = await this.withIndustryLabel([rest]);
     const [late] = withLate([labelled]);
@@ -229,6 +287,14 @@ export class InfluencerInvitationsController {
         opening: hours.filter((h) => h.kind === 'OPENING'),
         visit: hours.filter((h) => h.kind === 'VISIT'),
       },
+      visitWindows: windows.map((w) => ({
+        id: w.id,
+        dayOfWeek: w.dayOfWeek,
+        startsAt: asHHMM(w.startsAt),
+        endsAt: asHHMM(w.endsAt),
+        maxVisitors: w.maxVisitors,
+      })),
+      visitAvailability,
       // The visit code is scanned at the branch; the string stays available as a fallback.
       qrPng: qrToken ? await QRCode.toDataURL(qrToken, { margin: 1, width: 512, errorCorrectionLevel: 'M' }) : null,
     };
