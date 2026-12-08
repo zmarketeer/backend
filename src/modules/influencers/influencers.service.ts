@@ -1,5 +1,5 @@
 import { ForbiddenException, Inject, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
-import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -8,6 +8,8 @@ import { compileFilter, filterNodeSchema } from './filters.js';
 import { linearForecast } from './forecast.js';
 
 export const searchSchema = z.object({
+  /** A name search, not a filter: it matches any part of the display name, case-insensitively. */
+  q: z.string().trim().max(120).optional(),
   filter: filterNodeSchema.optional(),
   page: z.number().int().min(1).default(1),
   pageSize: z.number().int().min(1).max(100).default(20),
@@ -122,7 +124,9 @@ export class InfluencersService {
   async search(ctx: BrandContext, input: SearchInput) {
     const visible = eq(schema.influencers.isVisible, true);
     const predicate = input.filter ? compileFilter(input.filter, { brandId: ctx.brandId }) : undefined;
-    const where = predicate ? and(visible, predicate) : visible;
+    const named = input.q ? ilike(schema.influencers.displayName, `%${escapeLike(input.q)}%`) : undefined;
+    const conditions = [visible, predicate, named].filter((part): part is NonNullable<typeof part> => part !== undefined);
+    const where = conditions.length === 1 ? conditions[0] : and(...conditions);
 
     const [rows, [{ count }]] = await Promise.all([
       this.db
@@ -275,4 +279,12 @@ export class InfluencersService {
     if (!row) throw new NotFoundException('No influencer profile for this account');
     return row;
   }
+}
+
+/**
+ * Escapes the wildcards a LIKE pattern would otherwise honour, so a search for "100%" matches that
+ * text rather than every row, and a search for "_" matches an underscore.
+ */
+export function escapeLike(text: string): string {
+  return text.replace(/[\\%_]/g, (char) => `\\${char}`);
 }

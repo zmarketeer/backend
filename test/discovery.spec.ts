@@ -129,3 +129,41 @@ describe('influencer discovery', () => {
     expect(attempted.body.licenseStatus).toBe(me.body.licenseStatus);
   });
 });
+
+describe('influencer search by name', () => {
+  it('narrows the result to names that contain the text', async () => {
+    const all = await search({ pageSize: 100 });
+    expect(all.body.total).toBeGreaterThanOrEqual(24);
+    const needle = String(all.body.items[0].displayName).split(' ')[0];
+    const res = await search({ q: needle, pageSize: 100 });
+    expect(res.status).toBe(201);
+    expect(res.body.total).toBeGreaterThan(0);
+    expect(res.body.items.length).toBeGreaterThan(0);
+    expect(res.body.items.every((i: any) => String(i.displayName).includes(needle))).toBe(true);
+    expect(res.body.total).toBeLessThanOrEqual(all.body.total);
+  });
+
+  it('keeps the filter working next to the name search', async () => {
+    const first = await search({ pageSize: 1, sort: 'FOLLOWERS' });
+    const row = first.body.items[0];
+    const needle = String(row.displayName).split(' ')[0];
+    const res = await search({
+      q: needle,
+      pageSize: 100,
+      filter: { type: 'condition', field: 'countryCode', op: 'eq', value: row.countryCode },
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.items.length).toBeGreaterThan(0);
+    expect(res.body.items.every((i: any) => i.countryCode === row.countryCode)).toBe(true);
+    expect(res.body.items.every((i: any) => String(i.displayName).includes(needle))).toBe(true);
+    expect(res.body.items.some((i: any) => i.id === row.id)).toBe(true);
+  });
+
+  it('treats a LIKE wildcard as text instead of matching every row', async () => {
+    const all = await search({ pageSize: 1 });
+    const res = await search({ q: '%', pageSize: 100 });
+    expect(res.status).toBe(201);
+    expect(all.body.total).toBeGreaterThan(0);
+    expect(res.body.total).toBe(0);
+  });
+});
