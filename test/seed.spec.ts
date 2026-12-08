@@ -197,6 +197,12 @@ describe('seeded workspace states', () => {
     expect(revision!.invitation.status).toBe('CONTENT_SUBMITTED');
     expect(revision!.coverage!.feedback?.trim(), 'a revision with no feedback tells the influencer nothing to fix').toBeTruthy();
 
+    // The QR screen is the design's post-booking screen, so the demo login has to hold a visit that
+    // is still ahead: without one that screen has nothing to show and the demo loses it silently.
+    const upcoming = rows.filter((row) => row.invitation.visitAt && new Date(row.invitation.visitAt as Date).getTime() > Date.now());
+    expect(upcoming.length, 'the demo login holds no visit still ahead, so the QR screen cannot be opened').toBeGreaterThan(0);
+    expect(upcoming.some((row) => row.invitation.status === 'VISIT_BOOKED')).toBe(true);
+
     // A campaign marked completed cannot hold a visit that is still ahead: that is a state the
     // product never produces, and the app shows the closed campaign beside the upcoming visit.
     const campaigns = await ctx.db.select().from(schema.campaigns);
