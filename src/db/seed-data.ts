@@ -301,6 +301,24 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     const [staffMember] = await db.insert(schema.brandMembers).values({ userId: staff.id, brandId: brand.id, role: 'BRANCH_STAFF' }).returning();
     await db.insert(schema.brandMemberBranches).values({ memberId: staffMember.id, branchId: branchIds[0] });
 
+    // One pending invite per brand. The team table draws a pending invite as a body row with an
+    // amber chip, and a brand with none cannot show that row at all, so the demo needs one to read.
+    const pendingInvites = [
+      { email: 'mona.hassan@example.com', role: 'BRANCH_STAFF' as const, scoped: true },
+      { email: 'khalid.otaibi@example.com', role: 'BRAND_MANAGER' as const, scoped: false },
+      { email: 'sara.fahmy@example.com', role: 'BRANCH_STAFF' as const, scoped: true },
+    ];
+    const pending = pendingInvites[index] ?? pendingInvites[0];
+    await db.insert(schema.teamInvites).values({
+      brandId: brand.id,
+      email: pending.email,
+      role: pending.role,
+      // One invite covers a branch, the others cover all of them, so both shapes of the column show.
+      branchIds: pending.scoped ? [branchIds[branchIds.length - 1]] : [],
+      tokenHash: `seed-pending-invite-${index + 1}`,
+      expiresAt: new Date(Date.now() + 6 * 86_400_000),
+    });
+
     brandRows.push({
       name: advertiser.brand,
       id: brand.id,
