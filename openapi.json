@@ -4777,6 +4777,9 @@
           "status": {
             "type": "string"
           },
+          "superseded": {
+            "type": "boolean"
+          },
           "feedback": {
             "type": [
               "string",
@@ -4814,6 +4817,7 @@
           "format",
           "url",
           "status",
+          "superseded",
           "feedback",
           "createdAt",
           "reviewedAt",
@@ -4875,6 +4879,9 @@
           "status": {
             "type": "string"
           },
+          "superseded": {
+            "type": "boolean"
+          },
           "feedback": {
             "type": [
               "string",
@@ -4912,6 +4919,7 @@
           "format",
           "url",
           "status",
+          "superseded",
           "feedback",
           "createdAt",
           "reviewedAt",

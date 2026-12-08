@@ -77,6 +77,8 @@ const adminCoverageRow = z.object({
   format: z.string(),
   url: z.string().nullable(),
   status: z.string(),
+  /** True when a later submission for the same deliverable replaced this row. */
+  superseded: z.boolean(),
   feedback: z.string().nullable(),
   createdAt: z.coerce.date(),
   reviewedAt: z.coerce.date().nullable(),
