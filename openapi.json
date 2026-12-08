@@ -7485,6 +7485,16 @@
               "null"
             ]
           },
+          "invited": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "accepted": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -7499,6 +7509,8 @@
           "startsOn",
           "endsOn",
           "landingUrl",
+          "invited",
+          "accepted",
           "createdAt",
           "updatedAt"
         ],
@@ -7594,6 +7606,16 @@
               "null"
             ]
           },
+          "invited": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "accepted": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -7608,6 +7630,8 @@
           "startsOn",
           "endsOn",
           "landingUrl",
+          "invited",
+          "accepted",
           "createdAt",
           "updatedAt"
         ],
@@ -7657,6 +7681,16 @@
               "string",
               "null"
             ]
+          },
+          "invited": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "accepted": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           },
           "createdAt": {},
           "updatedAt": {},
@@ -7854,6 +7888,8 @@
           "startsOn",
           "endsOn",
           "landingUrl",
+          "invited",
+          "accepted",
           "createdAt",
           "updatedAt",
           "branchIds",
@@ -7946,6 +7982,16 @@
               "null"
             ]
           },
+          "invited": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "accepted": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -7960,6 +8006,8 @@
           "startsOn",
           "endsOn",
           "landingUrl",
+          "invited",
+          "accepted",
           "createdAt",
           "updatedAt"
         ],
@@ -8030,6 +8078,16 @@
               "null"
             ]
           },
+          "invited": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "accepted": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -8044,6 +8102,8 @@
           "startsOn",
           "endsOn",
           "landingUrl",
+          "invited",
+          "accepted",
           "createdAt",
           "updatedAt"
         ],

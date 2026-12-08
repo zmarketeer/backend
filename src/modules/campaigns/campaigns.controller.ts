@@ -28,6 +28,9 @@ const campaignSchema = z.object({
   startsOn: z.string(),
   endsOn: z.string(),
   landingUrl: z.string().nullable(),
+  /** How many influencers the campaign invited, and how many of them took the offer. */
+  invited: z.number().int(),
+  accepted: z.number().int(),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 });
