@@ -309,6 +309,17 @@ describe('invitation, check-in and coverage flow', () => {
     expect(hub.status).toBe(200);
     expect(hub.body.some((c: any) => c.id === coverage.body.id)).toBe(true);
 
+    // The queue can be narrowed to one campaign, which is how a brand reaches it from the campaign page.
+    const scoped = await request(ctx.http()).get(`/v1/brand/coverages?campaignId=${campaignId}`).set(brand());
+    expect(scoped.status).toBe(200);
+    expect(scoped.body.length).toBeGreaterThan(0);
+    expect(scoped.body.every((c: any) => c.campaignId === campaignId)).toBe(true);
+    const elsewhere = await request(ctx.http())
+      .get('/v1/brand/coverages?campaignId=00000000-0000-4000-8000-000000000000')
+      .set(brand());
+    expect(elsewhere.status).toBe(200);
+    expect(elsewhere.body).toHaveLength(0);
+
     const completed = await request(ctx.http()).post(`/v1/influencer/invitations/${invitationId}/accept`).set(influencer());
     expect(completed.status).toBe(409);
   });

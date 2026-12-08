@@ -100,9 +100,17 @@ export class CoveragesService {
       .where(eq(schema.invitations.id, invitationId));
   }
 
-  /** Coverage hub: every coverage in the brand, optionally filtered by status. */
-  hub(ctx: BrandContext, status?: 'PENDING' | 'APPROVED' | 'REVISION_REQUESTED' | 'REJECTED') {
-    const base = eq(schema.campaigns.brandId, ctx.brandId);
+  /** Coverage hub: every coverage in the brand, optionally narrowed to one status and one campaign. */
+  hub(
+    ctx: BrandContext,
+    status?: 'PENDING' | 'APPROVED' | 'REVISION_REQUESTED' | 'REJECTED',
+    campaignId?: string,
+  ) {
+    // The campaign filter exists so a brand can reach this queue from the campaign it is looking at,
+    // instead of hunting the whole brand's coverages for the rows that belong to it.
+    const filters = [eq(schema.campaigns.brandId, ctx.brandId)];
+    if (status) filters.push(eq(schema.coverages.status, status));
+    if (campaignId) filters.push(eq(schema.campaigns.id, campaignId));
     return this.db
       .select({
         id: schema.coverages.id,
@@ -122,7 +130,7 @@ export class CoveragesService {
       .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
       .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
-      .where(status ? and(base, eq(schema.coverages.status, status)) : base)
+      .where(and(...filters))
       .orderBy(desc(schema.coverages.createdAt));
   }
 
