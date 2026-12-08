@@ -45,7 +45,12 @@ const visitDayOffset = (rnd: () => number, country: string): number => {
   return start;
 };
 
-const FIRST_NAMES = ['أحمد', 'منى', 'يوسف', 'سلمى', 'عمر', 'نور', 'كريم', 'هنا', 'طارق', 'دينا', 'فيصل', 'ريم', 'خالد', 'آية', 'مصطفى', 'يارا', 'حسن', 'مريم', 'عمرو', 'ليلى'];
+// The name and the gender are one fact about a person, so the seed keeps two lists and picks from
+// the one that matches the gender it assigned. A profile whose name reads masculine and whose gender
+// reads female is the first thing a client sees on the profile screen.
+export const FIRST_NAMES_MALE = ['أحمد', 'يوسف', 'عمر', 'كريم', 'طارق', 'فيصل', 'خالد', 'مصطفى', 'حسن', 'عمرو'];
+export const FIRST_NAMES_FEMALE = ['منى', 'سلمى', 'نور', 'هنا', 'دينا', 'ريم', 'آية', 'يارا', 'مريم', 'ليلى'];
+const FIRST_NAMES = [...FIRST_NAMES_MALE, ...FIRST_NAMES_FEMALE];
 const LAST_NAMES = ['زيدان', 'حسن', 'إبراهيم', 'السيد', 'فهمي', 'مصطفى', 'كمال', 'عادل', 'فاروق', 'شريف', 'القحطاني', 'الحربي', 'العتيبي', 'ناصر', 'صبري'];
 const CATEGORIES = ['FASHION', 'BEAUTY', 'FOOD', 'TRAVEL', 'TECH', 'FITNESS', 'PARENTING', 'AUTOMOTIVE', 'HOME', 'ENTERTAINMENT'] as const;
 const CONTENT_PROFILES = ['LIFESTYLE', 'REVIEWS', 'TUTORIALS', 'VLOG', 'COMEDY', 'PHOTOGRAPHY', 'UNBOXING', 'RECIPES'] as const;
@@ -292,11 +297,12 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     const categoryCount = between(rnd, 1, 3);
     const categories = [...new Set(Array.from({ length: categoryCount }, () => pick(rnd, CATEGORIES)))];
     const licenseRoll = rnd();
+    const gender = (rnd() < 0.55 ? 'FEMALE' : 'MALE') as 'FEMALE' | 'MALE';
     return {
-      displayName: `${pick(rnd, FIRST_NAMES)} ${pick(rnd, LAST_NAMES)}`,
+      displayName: `${pick(rnd, gender === 'FEMALE' ? FIRST_NAMES_FEMALE : FIRST_NAMES_MALE)} ${pick(rnd, LAST_NAMES)}`,
       countryCode: country,
       city,
-      gender: (rnd() < 0.55 ? 'FEMALE' : 'MALE') as 'FEMALE' | 'MALE',
+      gender,
       birthYear: between(rnd, 1980, 2003),
       bio: bioFor(pick(rnd, CONTENT_PROFILES), city),
       categories,
