@@ -226,12 +226,17 @@ describe('invitation, check-in and coverage flow', () => {
     // Lateness is a reading, not a state: the same booked visit is late only once its date passes.
     const onTime = await request(ctx.http()).get('/v1/influencer/invitations').set(influencer());
     expect(onTime.body.find((i: any) => i.id === invitationId).late).toBe(false);
+    // The brand's campaign page reads the same lateness from the same rule, in the branch's day.
+    const brandOnTime = await request(ctx.http()).get(`/v1/brand/campaigns/${campaignId}`).set(brand());
+    expect(brandOnTime.body.invitations.find((i: any) => i.id === invitationId).late).toBe(false);
     await ctx.db
       .update(schema.invitations)
       .set({ visitAt: new Date(Date.now() - 24 * 3600_000) })
       .where(eq(schema.invitations.id, invitationId));
     const lateRow = await request(ctx.http()).get('/v1/influencer/invitations').set(influencer());
     expect(lateRow.body.find((i: any) => i.id === invitationId).late).toBe(true);
+    const brandLate = await request(ctx.http()).get(`/v1/brand/campaigns/${campaignId}`).set(brand());
+    expect(brandLate.body.invitations.find((i: any) => i.id === invitationId).late).toBe(true);
     const lateDetail = await request(ctx.http()).get(`/v1/influencer/invitations/${invitationId}`).set(influencer());
     expect(lateDetail.body.late).toBe(true);
     await ctx.db.update(schema.invitations).set({ visitAt: new Date() }).where(eq(schema.invitations.id, invitationId));
