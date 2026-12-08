@@ -228,21 +228,12 @@ export class CoveragesService {
       .where(and(...filters));
   }
 
-  /** Coverage hub: every coverage in the brand, optionally narrowed to one status and one campaign. */
-  hub(
-    ctx: BrandContext,
-    status?: 'PENDING' | 'APPROVED' | 'REVISION_REQUESTED' | 'REJECTED',
-    campaignId?: string,
-  ) {
-    return this.hubRows(this.hubFilters(ctx, status, campaignId)).orderBy(desc(schema.coverages.createdAt));
-  }
-
   /**
    * One page of the queue, with the count the filter matches rather than the count of rows returned.
    *
-   * The array route above answers the coverage screen, which loads the whole queue in one response.
-   * A list that loads as the reader scrolls needs the total up front and a bounded payload, so the
-   * report table asks here instead: same filters, same rows, same order, one page at a time.
+   * The coverage screen and the campaign report's table both read this: a list that loads as the
+   * reader scrolls needs the total up front and a bounded payload, so it asks for one page at a time
+   * and gets the count the filter matches beside it.
    */
   async hubPage(
     ctx: BrandContext,

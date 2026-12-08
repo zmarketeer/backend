@@ -463,20 +463,21 @@ describe('invitation, check-in and coverage flow', () => {
     const [published] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
     expect(published.executionStatus).toBe('CONTENT_APPROVED');
 
-    const hub = await request(ctx.http()).get('/v1/brand/coverages?status=APPROVED').set(brand());
+    const hub = await request(ctx.http()).get('/v1/brand/coverages/search?status=APPROVED&pageSize=100').set(brand());
     expect(hub.status).toBe(200);
-    expect(hub.body.some((c: any) => c.id === coverage.body.id)).toBe(true);
+    expect(hub.body.items.some((c: any) => c.id === coverage.body.id)).toBe(true);
 
     // The queue can be narrowed to one campaign, which is how a brand reaches it from the campaign page.
-    const scoped = await request(ctx.http()).get(`/v1/brand/coverages?campaignId=${campaignId}`).set(brand());
+    const scoped = await request(ctx.http()).get(`/v1/brand/coverages/search?campaignId=${campaignId}&pageSize=100`).set(brand());
     expect(scoped.status).toBe(200);
-    expect(scoped.body.length).toBeGreaterThan(0);
-    expect(scoped.body.every((c: any) => c.campaignId === campaignId)).toBe(true);
+    expect(scoped.body.items.length).toBeGreaterThan(0);
+    expect(scoped.body.items.every((c: any) => c.campaignId === campaignId)).toBe(true);
     const elsewhere = await request(ctx.http())
-      .get('/v1/brand/coverages?campaignId=00000000-0000-4000-8000-000000000000')
+      .get('/v1/brand/coverages/search?campaignId=00000000-0000-4000-8000-000000000000')
       .set(brand());
     expect(elsewhere.status).toBe(200);
-    expect(elsewhere.body).toHaveLength(0);
+    expect(elsewhere.body.items).toHaveLength(0);
+    expect(elsewhere.body.total).toBe(0);
 
     const completed = await request(ctx.http()).post(`/v1/influencer/invitations/${invitationId}/accept`).set(influencer());
     expect(completed.status).toBe(409);
@@ -499,11 +500,10 @@ describe('invitation, check-in and coverage flow', () => {
       { invitationId: existing.invitationId, platform: 'TIKTOK', format: 'VIDEO', deliverableKey: 'TIKTOK:VIDEO', url: 'https://example.com/paged-b', createdAt: new Date(stamp - 2000) },
     ]);
 
-    // The coverage screen still reads the whole queue as a bare array; that shape is not changed here.
-    const queue = await request(ctx.http()).get(`/v1/brand/coverages?campaignId=${existing.campaignId}`).set(brand());
+    // The total is the campaign's coverages, counted by the server rather than taken from one page.
+    const queue = await request(ctx.http()).get(`/v1/brand/coverages/search?campaignId=${existing.campaignId}&pageSize=100`).set(brand());
     expect(queue.status).toBe(200);
-    expect(Array.isArray(queue.body)).toBe(true);
-    const total = queue.body.length;
+    const total = queue.body.total;
     expect(total).toBeGreaterThanOrEqual(3);
 
     const first = await request(ctx.http())

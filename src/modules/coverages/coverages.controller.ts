@@ -75,20 +75,6 @@ export class BrandCoveragesController {
   constructor(private readonly coverages: CoveragesService) {}
 
   @ZodApi({
-    summary: 'Coverage review queue, optionally filtered by status and campaign',
-    query: z.object({
-      status: z.enum(['PENDING', 'APPROVED', 'REVISION_REQUESTED', 'REJECTED']).optional(),
-      campaignId: z.string().uuid().optional(),
-    }),
-    response: { schema: reviewQueueItemSchema, isArray: true },
-  })
-  @Get()
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
-  hub(@Req() req: any, @Query('status') status?: any, @Query('campaignId') campaignId?: string) {
-    return this.coverages.hub(req.brand, status, campaignId);
-  }
-
-  @ZodApi({
     summary: 'One page of the coverage queue, with the total the filter matches',
     query: coveragePageQuery,
     response: coveragePageSchema,
