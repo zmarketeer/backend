@@ -749,3 +749,181 @@ describe('campaign platforms', () => {
     expect(row.platforms).toEqual([]);
   });
 });
+
+describe('campaign payment model', () => {
+  // The model is set on the row because the create API does not take it yet: the wizard is the only
+  // surface that will, and the invitation prefill has to be right before that surface exists.
+  const setPayment = (campaignId: string, paymentModel: 'PER_INFLUENCER' | 'CAMPAIGN_TOTAL' | null, amount: number | null) =>
+    ctx.db.update(schema.campaigns).set({ paymentModel, amountPerInfluencer: amount }).where(eq(schema.campaigns.id, campaignId));
+
+  const twoInfluencers = async () => {
+    const rows = await ctx.db
+      .select({ id: schema.influencers.id })
+      .from(schema.influencers)
+      .where(eq(schema.influencers.isVisible, true))
+      .limit(2);
+    return rows.map((row) => row.id);
+  };
+
+  it('prefills every invitation with the campaign\'s fixed amount per influencer', async () => {
+    const active = await createCampaign({ name: 'Fixed amount' });
+    await activateAsPlatform(active.body.id);
+    await setPayment(active.body.id, 'PER_INFLUENCER', 1500);
+    const ids = await twoInfluencers();
+    const res = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${active.body.id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: ids, branchId: seed.branchIds[0] });
+    expect(res.status).toBe(201);
+    expect(res.body.created).toBe(2);
+    // Every invitation, not just the first: a prefill that ran once would leave the rest unpriced.
+    expect(res.body.invitations.map((row: { offerNet: number | null }) => row.offerNet)).toEqual([1500, 1500]);
+  });
+
+  it('leaves the offer empty on a campaign that pays a budget', async () => {
+    const active = await createCampaign({ name: 'Budget campaign' });
+    await activateAsPlatform(active.body.id);
+    await setPayment(active.body.id, 'CAMPAIGN_TOTAL', null);
+    const ids = await twoInfluencers();
+    const res = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${active.body.id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: ids, branchId: seed.branchIds[0] });
+    expect(res.status).toBe(201);
+    expect(res.body.invitations[0].offerNet).toBeNull();
+  });
+
+  it('keeps an offer the caller named over the campaign\'s fixed amount', async () => {
+    const active = await createCampaign({ name: 'Explicit offer' });
+    await activateAsPlatform(active.body.id);
+    await setPayment(active.body.id, 'PER_INFLUENCER', 1500);
+    const [id] = await twoInfluencers();
+    const res = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${active.body.id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: [id], branchId: seed.branchIds[0], offerNet: 900 });
+    expect(res.status).toBe(201);
+    expect(res.body.invitations[0].offerNet).toBe(900);
+  });
+});
+
+describe('campaign wizard fields', () => {
+  it('stores the types, the fixed amount and the gift the wizard collects', async () => {
+    const res = await createCampaign({
+      name: 'حملة الهدايا',
+      budget: undefined,
+      paymentModel: 'PER_INFLUENCER',
+      amountPerInfluencer: 1500,
+      types: ['BRANCH_VISIT', 'POST_SHARE'],
+      gift: { giftName: 'حقيبة', description: 'حقيبة قماش', quantity: 20, price: 250 },
+      branchIds: [seed.branchIds[0]],
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.paymentModel).toBe('PER_INFLUENCER');
+    expect(res.body.amountPerInfluencer).toBe(1500);
+    expect(res.body.budget).toBeNull();
+    expect([...res.body.types].sort()).toEqual(['BRANCH_VISIT', 'POST_SHARE']);
+
+    const types = await ctx.db.select().from(schema.campaignTypes).where(eq(schema.campaignTypes.campaignId, res.body.id));
+    expect(types.map((row) => row.type).sort()).toEqual(['BRANCH_VISIT', 'POST_SHARE']);
+
+    const [gift] = await ctx.db.select().from(schema.campaignGifts).where(eq(schema.campaignGifts.campaignId, res.body.id));
+    expect(gift).toMatchObject({ giftName: 'حقيبة', quantity: 20, price: 250 });
+    // The gift is priced in the campaign's own currency, read from its branches, not anything the caller sent.
+    expect(gift.currency).toBe(res.body.currency);
+  });
+
+  it('refuses a fixed amount beside a budget, a fixed amount with no amount, and a type that is not one', async () => {
+    const both = await createCampaign({ paymentModel: 'PER_INFLUENCER', amountPerInfluencer: 1500 });
+    expect(both.status).toBe(400);
+    expect(JSON.stringify(both.body)).toContain('not a campaign budget');
+
+    const missing = await createCampaign({ paymentModel: 'PER_INFLUENCER', budget: undefined });
+    expect(missing.status).toBe(400);
+    expect(JSON.stringify(missing.body)).toContain('needs the amount');
+
+    const wrongWay = await createCampaign({ paymentModel: 'CAMPAIGN_TOTAL', amountPerInfluencer: 1500 });
+    expect(wrongWay.status).toBe(400);
+
+    const unknownType = await createCampaign({ types: ['NOT_A_TYPE'] });
+    expect(unknownType.status).toBe(400);
+  });
+
+  it('reads a campaign with no payment model from its budget', async () => {
+    const withBudget = await createCampaign();
+    expect(withBudget.body.paymentModel).toBe('CAMPAIGN_TOTAL');
+
+    const noMoney = await createCampaign({ budget: undefined, gift: { giftName: 'هدية فقط' } });
+    expect(noMoney.body.paymentModel).toBeNull();
+    expect(noMoney.body.budget).toBeNull();
+  });
+});
+
+describe('the queue a draft carries', () => {
+  const visibleInfluencers = async (count: number) =>
+    (await ctx.db.select({ id: schema.influencers.id }).from(schema.influencers).where(eq(schema.influencers.isVisible, true)).limit(count)).map((row) => row.id);
+
+  it('derives the branch for a one-branch campaign and keeps the selection off the invitation table', async () => {
+    const created = await createCampaign({ branchIds: [seed.branchIds[0]] });
+    expect(created.status).toBe(201);
+    const [first, second] = await visibleInfluencers(2);
+
+    const queued = await request(ctx.http())
+      .put(`/v1/brand/campaigns/${created.body.id}/invitees`)
+      .set(brand())
+      .send({ invitees: [{ influencerId: first }, { influencerId: second }] });
+    expect(queued.status).toBe(200);
+    expect(queued.body.count).toBe(2);
+    // One branch on the campaign means the branch is derived, not asked for on the screen.
+    expect(queued.body.items.every((row: any) => row.branchId === seed.branchIds[0])).toBe(true);
+
+    // Nothing is invited while the campaign is a draft: the queue is not the invitation table.
+    const invitations = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.campaignId, created.body.id));
+    expect(invitations).toHaveLength(0);
+  });
+
+  it('refuses a multi-branch selection with no branch, then releases the queue when the campaign goes live', async () => {
+    const created = await createCampaign({ branchIds: seed.branchIds.slice(0, 2) });
+    expect(created.status).toBe(201);
+    const [influencerId] = await visibleInfluencers(1);
+
+    const unassigned = await request(ctx.http())
+      .put(`/v1/brand/campaigns/${created.body.id}/invitees`)
+      .set(brand())
+      .send({ invitees: [{ influencerId }] });
+    expect(unassigned.status).toBe(400);
+    expect(JSON.stringify(unassigned.body)).toContain('needs the branch');
+
+    const queued = await request(ctx.http())
+      .put(`/v1/brand/campaigns/${created.body.id}/invitees`)
+      .set(brand())
+      .send({ invitees: [{ influencerId, branchId: seed.branchIds[1] }] });
+    expect(queued.status).toBe(200);
+
+    const live = await activateAsPlatform(created.body.id);
+    expect(live.status).toBe(201);
+
+    const [invitation] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.campaignId, created.body.id));
+    expect(invitation).toBeTruthy();
+    expect(invitation.branchId).toBe(seed.branchIds[1]);
+
+    const after = await request(ctx.http()).get(`/v1/brand/campaigns/${created.body.id}/invitees`).set(brand());
+    expect(after.body.count).toBe(0);
+  });
+
+  it('refuses to release a queue into a campaign whose end date has passed', async () => {
+    const created = await createCampaign({ startsOn: '2026-01-01', endsOn: '2026-01-31', branchIds: [seed.branchIds[0]] });
+    expect(created.status).toBe(201);
+    const [influencerId] = await visibleInfluencers(1);
+    await request(ctx.http())
+      .put(`/v1/brand/campaigns/${created.body.id}/invitees`)
+      .set(brand())
+      .send({ invitees: [{ influencerId }] });
+
+    const live = await activateAsPlatform(created.body.id);
+    expect(live.status).toBe(409);
+    expect(JSON.stringify(live.body)).toContain('already over');
+    const rows = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.campaignId, created.body.id));
+    expect(rows).toHaveLength(0);
+  });
+});

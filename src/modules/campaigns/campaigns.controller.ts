@@ -1,10 +1,10 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { AllowBranchStaff, BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
-import { CampaignsService, campaignSearchSchema, createCampaignSchema, inviteSchema, updateCampaignSchema } from './campaigns.service.js';
+import { CampaignsService, campaignSearchSchema, createCampaignSchema, inviteeSelectionSchema, inviteSchema, updateCampaignSchema } from './campaigns.service.js';
 import type { CampaignStatusValue } from './state.js';
 
 /** A window in days, refused outside the range the schemas document rather than silently clamped. */
@@ -163,6 +163,31 @@ export class CampaignsController {
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   approvePrice(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Param('invitationId', ParseUUIDPipe) invitationId: string) {
     return this.campaigns.approvePrice(req.brand, id, invitationId);
+  }
+
+  @ZodApi({
+    summary: 'The selection a draft campaign is holding until it goes live',
+    response: z.object({
+      items: z.array(z.object({ influencerId: z.string().uuid(), branchId: z.string().uuid().nullable(), displayName: z.string() })),
+      count: z.number().int(),
+    }),
+  })
+  @Get(':id/invitees')
+  invitees(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.campaigns.invitees(req.brand, id);
+  }
+
+  @ZodApi({
+    summary: 'Replace the queued selection',
+    body: inviteeSelectionSchema,
+    response: z.object({
+      items: z.array(z.object({ influencerId: z.string().uuid(), branchId: z.string().uuid().nullable(), displayName: z.string() })),
+      count: z.number().int(),
+    }),
+  })
+  @Put(':id/invitees')
+  setInvitees(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(inviteeSelectionSchema)) body: any) {
+    return this.campaigns.setInvitees(req.brand, id, body);
   }
 
   @ZodApi({

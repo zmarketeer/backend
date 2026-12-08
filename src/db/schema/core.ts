@@ -3,7 +3,7 @@ import {
   boolean, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { campaignStatus, coverageStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, userRole } from './enums.js';
+import { campaignPaymentModel, campaignStatus, campaignTypeKey, coverageStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, userRole } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -189,6 +189,11 @@ export const campaigns = pgTable('campaigns', {
   budget: integer('budget'),
   brief: text('brief'),
   landingUrl: text('landing_url'),
+  // How this campaign pays money; null when it offers none (a gift-only campaign is a real choice in
+  // the design). Existing rows were all budget-based, so the migration backfills them to CAMPAIGN_TOTAL.
+  paymentModel: campaignPaymentModel('payment_model'),
+  // The per-influencer amount, in the campaign's currency. Null unless the model is PER_INFLUENCER.
+  amountPerInfluencer: integer('amount_per_influencer'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [index('campaigns_brand_idx').on(t.brandId)]);
@@ -197,6 +202,40 @@ export const campaignBranches = pgTable('campaign_branches', {
   campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
   branchId: uuid('branch_id').notNull().references(() => branches.id, { onDelete: 'cascade' }),
 }, (t) => [primaryKey({ columns: [t.campaignId, t.branchId] })]);
+
+// What the campaign asks for, as a set: a campaign can want a branch visit and a post share at once.
+export const campaignTypes = pgTable('campaign_types', {
+  campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
+  type: campaignTypeKey('type').notNull(),
+}, (t) => [primaryKey({ columns: [t.campaignId, t.type] })]);
+
+// The influencers a campaign's wizard queued before the campaign went live. Nothing is invited until the
+// campaign is ACTIVE, so a draft carries the selection here instead of invitations that cannot exist yet.
+// The branch is per invitee because a campaign can span branches, and an invitation has to name the one
+// the influencer turns up at; a single-branch campaign derives it and the queue leaves it null.
+export const campaignInvitees = pgTable('campaign_invitees', {
+  campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
+  influencerId: uuid('influencer_id').notNull().references(() => influencers.id, { onDelete: 'cascade' }),
+  branchId: uuid('branch_id').references(() => branches.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+}, (t) => [primaryKey({ columns: [t.campaignId, t.influencerId] })]);
+
+// A gift a campaign offers instead of or beside money, as the design draws it: name, description,
+// quantity and a price. Its currency is the campaign's own, stored here so a later currency change
+// cannot rewrite what was already offered. The price is stored in the campaign's currency
+// at the moment it is written, the way a payment receipt stores its fee rate: changing a campaign's
+// currency later must not rewrite what was already offered.
+export const campaignGifts = pgTable('campaign_gifts', {
+  id: id(),
+  campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
+  giftName: text('gift_name').notNull(),
+  description: text('description'),
+  quantity: integer('quantity'),
+  price: integer('price'),
+  currency: varchar('currency', { length: 3 }).notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index('campaign_gifts_campaign_idx').on(t.campaignId)]);
 
 export const invitations = pgTable('invitations', {
   id: id(),

@@ -3,9 +3,10 @@ import { and, asc, desc, eq, getTableColumns, gte, ilike, inArray, sql } from 'd
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { randomToken, readableCode } from '../../common/crypto.js';
-import { endOfDayInZone, zonedVisitSlot, asHHMM } from '../../common/local-day.js';
+import { endOfDayInZone, endOfDayOn, zonedVisitSlot, asHHMM } from '../../common/local-day.js';
 import { withLate } from './lateness.js';
 import { DB, schema, type Db } from '../../db/db.js';
+import { campaignPaymentModel, campaignTypeKey } from '../../db/schema/enums.js';
 import { CountriesService } from '../countries/countries.service.js';
 import {
   assertAgreementTransition,
@@ -60,6 +61,14 @@ export const campaignSearchSchema = z.object({
   q: z.string().trim().max(120).optional(),
 });
 
+/** The gift block, in the design's four fields. Its currency is the campaign's, never the caller's. */
+export const campaignGiftInputSchema = z.object({
+  giftName: z.string().min(1).max(200),
+  description: z.string().max(2000).optional(),
+  quantity: z.number().int().min(1).optional(),
+  price: z.number().int().min(0).optional(),
+});
+
 export const createCampaignSchema = z
   .object({
     name: z.string().min(1),
@@ -69,8 +78,36 @@ export const createCampaignSchema = z
     endsOn: isoDate,
     budget: z.number().int().min(0).optional(),
     branchIds: z.array(z.string().uuid()).min(1).optional(),
+    /**
+     * The mechanisms the campaign asks for. Multi-select, and it gates nothing: a campaign that is both
+     * a branch visit and a post share is an ordinary campaign, not an edge case.
+     */
+    types: z.array(z.enum(campaignTypeKey.enumValues)).default([]),
+    /**
+     * How the campaign pays. Absent means the caller did not say, and the budget decides below. Null is
+     * a real answer: the campaign offers no money at all, which the design allows because money and gift
+     * are chosen independently.
+     */
+    paymentModel: z.enum(campaignPaymentModel.enumValues).nullable().optional(),
+    amountPerInfluencer: z.number().int().min(1).optional(),
+    gift: campaignGiftInputSchema.optional(),
   })
-  .refine((v) => v.startsOn <= v.endsOn, { message: 'endsOn must be on or after startsOn' });
+  .refine((v) => v.startsOn <= v.endsOn, { message: 'endsOn must be on or after startsOn' })
+  .superRefine((v, ctx) => {
+    // A fixed amount is not a budget: the design asks for one or the other under the money card, and a
+    // row carrying both would leave two numbers claiming to be what the campaign pays.
+    if (v.paymentModel === 'PER_INFLUENCER') {
+      if (v.amountPerInfluencer === undefined) {
+        ctx.addIssue({ code: 'custom', path: ['amountPerInfluencer'], message: 'A fixed amount per influencer needs the amount' });
+      }
+      if (v.budget !== undefined) {
+        ctx.addIssue({ code: 'custom', path: ['budget'], message: 'A fixed amount per influencer is not a campaign budget' });
+      }
+    }
+    if (v.paymentModel === 'CAMPAIGN_TOTAL' && v.amountPerInfluencer !== undefined) {
+      ctx.addIssue({ code: 'custom', path: ['amountPerInfluencer'], message: 'A campaign budget has no fixed amount per influencer' });
+    }
+  });
 
 export const updateCampaignSchema = z.object({
   name: z.string().min(1).optional(),
@@ -80,6 +117,12 @@ export const updateCampaignSchema = z.object({
   endsOn: isoDate.optional(),
   budget: z.number().int().min(0).optional(),
   branchIds: z.array(z.string().uuid()).min(1).optional(),
+});
+
+export const inviteeSelectionSchema = z.object({
+  invitees: z
+    .array(z.object({ influencerId: z.string().uuid(), branchId: z.string().uuid().optional() }))
+    .max(200),
 });
 
 export const inviteSchema = z.object({
@@ -132,6 +175,11 @@ export class CampaignsService {
 
   async create(ctx: BrandContext, input: z.infer<typeof createCampaignSchema>) {
     const { currency, branchIds } = await this.resolveCurrency(ctx, input.branchIds);
+    // A caller that names no payment model still has to mean something: a budget means the campaign pays
+    // a total, and no budget means it offers no money. Every row that existed before the column was
+    // backfilled to CAMPAIGN_TOTAL for the same reason.
+    const paymentModel =
+      input.paymentModel === undefined ? (input.budget === undefined ? null : 'CAMPAIGN_TOTAL') : input.paymentModel;
     return this.db.transaction(async (tx) => {
       const [campaign] = await tx
         .insert(schema.campaigns)
@@ -144,10 +192,19 @@ export class CampaignsService {
           endsOn: input.endsOn,
           budget: input.budget,
           currency,
+          paymentModel,
+          amountPerInfluencer: paymentModel === 'PER_INFLUENCER' ? input.amountPerInfluencer : null,
         })
         .returning();
       await tx.insert(schema.campaignBranches).values(branchIds.map((branchId) => ({ campaignId: campaign.id, branchId })));
-      return { ...campaign, branchIds };
+      if (input.types.length > 0) {
+        await tx.insert(schema.campaignTypes).values(input.types.map((type) => ({ campaignId: campaign.id, type })));
+      }
+      if (input.gift) {
+        // The gift's currency is the campaign's own, read from its branches, not anything the caller sent.
+        await tx.insert(schema.campaignGifts).values({ campaignId: campaign.id, ...input.gift, currency });
+      }
+      return { ...campaign, branchIds, types: input.types, gift: input.gift ?? null };
     });
   }
 
@@ -302,6 +359,9 @@ export class CampaignsService {
       .set({ status: to, updatedAt: new Date() })
       .where(eq(schema.campaigns.id, id))
       .returning();
+    // Going live is what releases the wizard's queued selection: the invitations it has been holding
+    // are created now, in the same breath as the status, so a campaign cannot be live with a queue.
+    if (to === 'ACTIVE') await releaseQueuedInvitees(this.db, id);
     await this.notifications.emit(this.db, await campaignStatusChangedRows(this.db, id, to));
     return updated;
   }
@@ -361,6 +421,77 @@ export class CampaignsService {
     };
   }
 
+  /**
+   * The wizard's step-3 selection, held until the campaign goes live.
+   *
+   * A campaign with one branch derives that branch and the screen shows no branch control; a campaign
+   * that spans branches needs the branch for every selected influencer, because an invitation has to
+   * name where the person turns up and picking one here would be the guess that rule exists to stop.
+   */
+  async setInvitees(ctx: BrandContext, campaignId: string, input: z.infer<typeof inviteeSelectionSchema>) {
+    const [campaign] = await this.db
+      .select()
+      .from(schema.campaigns)
+      .where(and(eq(schema.campaigns.id, campaignId), eq(schema.campaigns.brandId, ctx.brandId)));
+    if (!campaign) throw new NotFoundException('Campaign not found');
+    if (campaign.status === 'ACTIVE') {
+      throw new ConflictException('An active campaign takes invitations, not a queued selection');
+    }
+
+    const campaignBranches = await this.db
+      .select({ id: schema.campaignBranches.branchId })
+      .from(schema.campaignBranches)
+      .where(eq(schema.campaignBranches.campaignId, campaignId));
+    if (campaignBranches.length === 0) {
+      throw new BadRequestException('Campaign has no branches, so there is nowhere to send the influencer');
+    }
+
+    const influencerIds = [...new Set(input.invitees.map((row) => row.influencerId))];
+    if (influencerIds.length > 0) {
+      const eligible = await this.db
+        .select({ id: schema.influencers.id })
+        .from(schema.influencers)
+        .where(and(inArray(schema.influencers.id, influencerIds), eq(schema.influencers.isVisible, true)));
+      if (eligible.length !== influencerIds.length) throw new BadRequestException('Some influencers are unknown or hidden');
+    }
+
+    const single = campaignBranches.length === 1 ? campaignBranches[0].id : null;
+    const rows = input.invitees.map((row) => {
+      const branchId = single ?? row.branchId ?? null;
+      if (!branchId) throw new BadRequestException('A campaign with several branches needs the branch for every selected influencer');
+      if (!campaignBranches.some((branch) => branch.id === branchId)) {
+        throw new BadRequestException('The branch is not one of the campaign branches');
+      }
+      return { campaignId, influencerId: row.influencerId, branchId };
+    });
+
+    await this.db.transaction(async (tx) => {
+      await tx.delete(schema.campaignInvitees).where(eq(schema.campaignInvitees.campaignId, campaignId));
+      if (rows.length > 0) await tx.insert(schema.campaignInvitees).values(rows).onConflictDoNothing();
+    });
+    return this.invitees(ctx, campaignId);
+  }
+
+  /** The queued selection, with the count the campaign page shows. */
+  async invitees(ctx: BrandContext, campaignId: string) {
+    const [campaign] = await this.db
+      .select({ id: schema.campaigns.id })
+      .from(schema.campaigns)
+      .where(and(eq(schema.campaigns.id, campaignId), eq(schema.campaigns.brandId, ctx.brandId)));
+    if (!campaign) throw new NotFoundException('Campaign not found');
+    const items = await this.db
+      .select({
+        influencerId: schema.campaignInvitees.influencerId,
+        branchId: schema.campaignInvitees.branchId,
+        displayName: schema.influencers.displayName,
+      })
+      .from(schema.campaignInvitees)
+      .innerJoin(schema.influencers, eq(schema.influencers.id, schema.campaignInvitees.influencerId))
+      .where(eq(schema.campaignInvitees.campaignId, campaignId))
+      .orderBy(asc(schema.campaignInvitees.createdAt), asc(schema.campaignInvitees.influencerId));
+    return { items, count: items.length };
+  }
+
   /** Invites influencers to a campaign. Only active campaigns take invitations. */
   async invite(ctx: BrandContext, campaignId: string, input: z.infer<typeof inviteSchema>) {
     const [campaign] = await this.db
@@ -409,6 +540,15 @@ export class CampaignsService {
       .where(eq(schema.branches.id, invitationBranchId));
     const expiresAt = endOfDayInZone(deadlineBranch?.countryCode, input.expiresInDays);
 
+    // A campaign that pays a fixed amount per influencer prefills every invitation with it, so the
+    // offer the influencer sees is the number the brand chose at creation rather than an empty field
+    // the brand has to retype per invite. An explicit offer still wins: pricing one influencer
+    // differently is the caller's decision, and overwriting it would be this default deciding a
+    // number a person typed.
+    const offerNet =
+      input.offerNet ??
+      (campaign.paymentModel === 'PER_INFLUENCER' ? campaign.amountPerInfluencer : null);
+
     const inserted = await this.db
       .insert(schema.invitations)
       .values(
@@ -416,7 +556,7 @@ export class CampaignsService {
           campaignId,
           influencerId,
           branchId: invitationBranchId,
-          offerNet: input.offerNet,
+          offerNet,
           expiresAt,
         })),
       )
@@ -647,4 +787,64 @@ export class CampaignsService {
     }
     return updated;
   }
+}
+
+/**
+ * Releases the queue a wizard draft was holding: the invitations it carries are created now that the
+ * campaign is live.
+ *
+ * A released invitation expires at the campaign's end date, in the zone of the branch it is for: an
+ * influencer cannot accept into a campaign that is over, and the campaign page cannot fill with rows
+ * that mean nothing. A campaign with no end date is refused rather than given an invented window, and a
+ * queue row that would already be expired is refused with the row named instead of dropped.
+ */
+export async function releaseQueuedInvitees(db: Db, campaignId: string) {
+  const [campaign] = await db.select().from(schema.campaigns).where(eq(schema.campaigns.id, campaignId));
+  if (!campaign) return { created: 0, skipped: 0 };
+  const queued = await db
+    .select()
+    .from(schema.campaignInvitees)
+    .where(eq(schema.campaignInvitees.campaignId, campaignId));
+  if (queued.length === 0) return { created: 0, skipped: 0 };
+
+  if (!campaign.endsOn) {
+    throw new ConflictException('The campaign has no end date, so a released invitation would have no deadline');
+  }
+
+  const unassigned = queued.filter((row) => !row.branchId).map((row) => row.influencerId);
+  if (unassigned.length > 0) {
+    throw new ConflictException(`These queued influencers have no branch: ${unassigned.join(', ')}`);
+  }
+
+  const branchIds = [...new Set(queued.map((row) => row.branchId as string))];
+  const branchRows = await db
+    .select({ id: schema.branches.id, countryCode: schema.branches.countryCode })
+    .from(schema.branches)
+    .where(inArray(schema.branches.id, branchIds));
+  const expiry = new Map(branchRows.map((row) => [row.id, endOfDayOn(row.countryCode, campaign.endsOn as string)]));
+
+  const now = Date.now();
+  const expired = queued
+    .filter((row) => (expiry.get(row.branchId as string)?.getTime() ?? 0) <= now)
+    .map((row) => row.influencerId);
+  if (expired.length > 0) {
+    throw new ConflictException(`These queued influencers would be invited into a campaign that is already over: ${expired.join(', ')}`);
+  }
+
+  const offerNet = campaign.paymentModel === 'PER_INFLUENCER' ? campaign.amountPerInfluencer : null;
+  const inserted = await db
+    .insert(schema.invitations)
+    .values(
+      queued.map((row) => ({
+        campaignId,
+        influencerId: row.influencerId,
+        branchId: row.branchId,
+        offerNet,
+        expiresAt: expiry.get(row.branchId as string) as Date,
+      })),
+    )
+    .onConflictDoNothing()
+    .returning();
+  await db.delete(schema.campaignInvitees).where(eq(schema.campaignInvitees.campaignId, campaignId));
+  return { created: inserted.length, skipped: queued.length - inserted.length };
 }
