@@ -661,3 +661,47 @@ describe('campaign country rule', () => {
     }
   });
 });
+
+describe('campaign platforms', () => {
+  it('takes a platform from a coverage that no invited account of that platform explains', async () => {
+    // SNAPCHAT is the point: the influencer invited below holds no SNAPCHAT account, so the platform can
+    // reach the campaign only through a coverage. A derivation that read the accounts alone would miss it.
+    const accounts = await ctx.db
+      .select({ influencerId: schema.influencerAccounts.influencerId, platform: schema.influencerAccounts.platform })
+      .from(schema.influencerAccounts);
+    const withSnapchat = new Set(accounts.filter((row) => row.platform === 'SNAPCHAT').map((row) => row.influencerId));
+    const visible = await ctx.db
+      .select({ id: schema.influencers.id })
+      .from(schema.influencers)
+      .where(eq(schema.influencers.isVisible, true));
+    const chosen = visible.find((row) => !withSnapchat.has(row.id));
+    expect(chosen).toBeDefined();
+
+    const campaign = await createCampaign({ name: 'Platforms from coverages' });
+    await activateAsPlatform(campaign.body.id);
+    const invited = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${campaign.body.id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: [chosen!.id], branchId: seed.branchIds[0] });
+    expect(invited.status).toBe(201);
+
+    await ctx.db.insert(schema.coverages).values({
+      invitationId: invited.body.invitations[0].id,
+      platform: 'SNAPCHAT',
+      format: 'POST',
+      deliverableKey: 'SNAPCHAT-POST',
+    });
+
+    const list = await request(ctx.http()).get('/v1/brand/campaigns').set(brand());
+    expect(list.status).toBe(200);
+    const row = list.body.find((item: { id: string }) => item.id === campaign.body.id);
+    expect(row.platforms).toContain('SNAPCHAT');
+  });
+
+  it('derives nothing for a campaign nobody has been invited to', async () => {
+    const fresh = await createCampaign({ name: 'No people yet' });
+    const list = await request(ctx.http()).get('/v1/brand/campaigns').set(brand());
+    const row = list.body.find((item: { id: string }) => item.id === fresh.body.id);
+    expect(row.platforms).toEqual([]);
+  });
+});

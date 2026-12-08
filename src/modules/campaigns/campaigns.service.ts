@@ -34,6 +34,20 @@ const campaignListColumns = {
   // Reach is a subquery rather than a second join: daily metrics are one-to-many from a campaign too,
   // and joining both at once would multiply each count by the other's row count.
   reach: sql<number>`(select coalesce(sum(m.reach), 0) from campaign_daily_metrics m where m.campaign_id = ${schema.campaigns.id})::int`,
+  // The platforms the campaign actually runs on: the ones its invited influencers hold and the ones its
+  // coverages were submitted on. Derived rather than stored, so the card's row can never disagree with
+  // the work; a campaign with nobody in it yet derives nothing and the screen draws no row.
+  platforms: sql<string[]>`coalesce((
+    select json_agg(distinct p.platform) from (
+      select c.platform as platform
+        from coverages c join invitations i on i.id = c.invitation_id
+        where i.campaign_id = campaigns.id
+      union
+      select a.platform as platform
+        from influencer_accounts a join invitations i2 on i2.influencer_id = a.influencer_id
+        where i2.campaign_id = campaigns.id
+    ) p
+  ), '[]'::json)`,
 };
 
 export const campaignSearchSchema = z.object({

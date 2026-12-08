@@ -8610,6 +8610,12 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -8627,6 +8633,7 @@
           "invited",
           "accepted",
           "reach",
+          "platforms",
           "createdAt",
           "updatedAt"
         ],
@@ -8727,6 +8734,12 @@
                   "minimum": -9007199254740991,
                   "maximum": 9007199254740991
                 },
+                "platforms": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "createdAt": {},
                 "updatedAt": {}
               },
@@ -8744,6 +8757,7 @@
                 "invited",
                 "accepted",
                 "reach",
+                "platforms",
                 "createdAt",
                 "updatedAt"
               ],
@@ -8879,6 +8893,12 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -8896,6 +8916,7 @@
           "invited",
           "accepted",
           "reach",
+          "platforms",
           "createdAt",
           "updatedAt"
         ],
@@ -8960,6 +8981,12 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "createdAt": {},
           "updatedAt": {},
@@ -9160,6 +9187,7 @@
           "invited",
           "accepted",
           "reach",
+          "platforms",
           "createdAt",
           "updatedAt",
           "branchIds",
@@ -9267,6 +9295,12 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -9284,6 +9318,7 @@
           "invited",
           "accepted",
           "reach",
+          "platforms",
           "createdAt",
           "updatedAt"
         ],
@@ -9369,6 +9404,12 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -9386,6 +9427,7 @@
           "invited",
           "accepted",
           "reach",
+          "platforms",
           "createdAt",
           "updatedAt"
         ],
