@@ -102,6 +102,7 @@ export async function coverageReviewedRows(
       brandName: schema.brands.name,
       influencerId: schema.invitations.influencerId,
       influencerName: schema.influencers.displayName,
+      deciderKind: schema.coverages.deciderKind,
     })
     .from(schema.coverages)
     .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
@@ -110,6 +111,10 @@ export async function coverageReviewedRows(
     .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
     .where(eq(schema.coverages.id, coverageId));
   if (!row) return [];
+  // Who decided is the row's own field, not a guess from reviewed_by: only PLATFORM names the platform.
+  // A row the column cannot account for (UNKNOWN, or a decision made before the column existed) reads as
+  // the brand's, which is what every such row did before the platform could moderate.
+  const byPlatform = row.deciderKind === 'PLATFORM';
   const userId = await influencerUser(exec, row.influencerId);
   if (!userId) return [];
 
@@ -124,15 +129,15 @@ export async function coverageReviewedRows(
       userId,
       category: 'coverages',
       title: copy.title,
-      body: 'قرار {brand} على تغطيتك في حملة {campaign}.',
-      bodyParams: { brand: row.brandName, campaign: row.campaignName },
+      body: byPlatform ? 'قرار المنصة على تغطيتك في حملة {campaign}.' : 'قرار {brand} على تغطيتك في حملة {campaign}.',
+      bodyParams: byPlatform ? { campaign: row.campaignName } : { brand: row.brandName, campaign: row.campaignName },
       subjectType: 'coverage',
       subjectId: coverageId,
       subjectNames: { campaign: row.campaignName, brand: row.brandName, influencer: row.influencerName },
-      actorKind: 'brand',
-      actorId: row.brandId,
-      actorName: row.brandName,
-      actorInitials: initials(row.brandName),
+      actorKind: byPlatform ? 'system' : 'brand',
+      actorId: byPlatform ? null : row.brandId,
+      actorName: byPlatform ? 'المنصة' : row.brandName,
+      actorInitials: byPlatform ? 'ال' : initials(row.brandName),
       status: copy.status,
       statusLabel: copy.label,
       actionLabel: 'عرض التغطية',
