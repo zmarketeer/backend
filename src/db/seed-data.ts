@@ -543,7 +543,10 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
   const bookedInvites = await db
     .select({ visitAt: schema.invitations.visitAt, branchId: schema.invitations.branchId, status: schema.invitations.status })
     .from(schema.invitations);
-  const occupancy = new Map<string, number>();
+  // Capacity is held per window per date, the way bookVisit counts it, so the seed counts the same
+  // way: the peak of a single day, not the total across the week, which would leave every day
+  // looking half empty and no window ever full.
+  const occupancy = new Map<string, Map<string, number>>();
   for (const invitation of bookedInvites) {
     if (!invitation.visitAt || !invitation.branchId) continue;
     if (!['VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'PUBLISHED', 'COMPLETED'].includes(invitation.status)) continue;
@@ -553,24 +556,45 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     const match = windows.find(
       (w) => w.branchId === invitation.branchId && w.dayOfWeek === slot.dayOfWeek && asHHMM(w.startsAt) <= slot.hhmm && slot.hhmm < asHHMM(w.endsAt),
     );
-    if (match) occupancy.set(match.id, (occupancy.get(match.id) ?? 0) + 1);
+    if (!match) continue;
+    const byDate = occupancy.get(match.id) ?? new Map<string, number>();
+    byDate.set(slot.dateKey, (byDate.get(slot.dateKey) ?? 0) + 1);
+    occupancy.set(match.id, byDate);
   }
-  // One window per branch ships exactly full and the rest leave two places, so the demo shows both
-  // states the picker has to handle: a slot that can be taken and a window that says it is full.
+  const peak = (id: string) => Math.max(0, ...(occupancy.get(id)?.values() ?? []));
+  // One window per branch ships exactly full, where its busiest day falls inside the picker's
+  // seven-day horizon, and the rest leave two places, so the demo shows both states the picker has
+  // to handle: a slot that can be taken and a window that says it is full.
   const byBranch = new Map<string, string[]>();
   for (const id of occupancy.keys()) {
     const window = windows.find((w) => w.id === id);
     if (window) byBranch.set(window.branchId, [...(byBranch.get(window.branchId) ?? []), id]);
   }
-  for (const ids of byBranch.values()) {
-    const ordered = ids.sort(
-      (a, b) => (windows.find((w) => w.id === a)?.dayOfWeek ?? 0) - (windows.find((w) => w.id === b)?.dayOfWeek ?? 0),
-    );
-    for (const [position, id] of ordered.entries()) {
+  // The picker lists the branch's next seven days and nothing else, so "exactly full" only means
+  // something if the busy day sits inside that horizon. A full day in the past is a state no
+  // screen can show, which is how the first version of this shipped with zero full slots.
+  const horizonKeys = (branchId: string): Set<string> => {
+    const country = branchCountry.get(branchId);
+    if (!country) return new Set();
+    return new Set(Array.from({ length: 7 }, (_, i) => zonedVisitSlot(country, new Date(Date.now() + (i + 1) * 86_400_000)).dateKey));
+  };
+  for (const [branchId, ids] of byBranch) {
+    const horizon = horizonKeys(branchId);
+    const peakVisible = (id: string) =>
+      Math.max(0, ...[...(occupancy.get(id) ?? new Map<string, number>())].filter(([date]) => horizon.has(date)).map(([, count]) => count));
+    // The full window is the one whose busiest day both sits in the horizon and is the window's own
+    // peak, so capacity = peak leaves that day exactly full and no other day over capacity.
+    const ordered = ids.sort((a, b) => {
+      const visible = peakVisible(b) - peakVisible(a);
+      if (visible !== 0) return visible;
+      return (windows.find((w) => w.id === a)?.dayOfWeek ?? 0) - (windows.find((w) => w.id === b)?.dayOfWeek ?? 0);
+    });
+    const full = ordered.find((id) => peakVisible(id) > 0 && peakVisible(id) === peak(id));
+    for (const id of ordered) {
       const window = windows.find((w) => w.id === id);
       if (!window) continue;
-      const taken = occupancy.get(id) ?? 0;
-      const capacity = position === 0 ? taken : Math.max(window.maxVisitors, taken + 2);
+      const taken = peak(id);
+      const capacity = id === full ? taken : Math.max(window.maxVisitors, taken + 2);
       if (capacity !== window.maxVisitors) {
         await db.update(schema.visitWindows).set({ maxVisitors: capacity }).where(eq(schema.visitWindows.id, id));
       }

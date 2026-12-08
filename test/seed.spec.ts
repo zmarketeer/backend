@@ -82,6 +82,7 @@ describe('seeded visits', () => {
     );
     expect(booked.length).toBeGreaterThan(0);
 
+    // Capacity is held per window per date, so the check is per date: a week's total says nothing.
     const occupancy = new Map<string, number>();
     for (const invitation of booked) {
       const slot = zonedVisitSlot(country.get(invitation.branchId as string), new Date(invitation.visitAt as Date));
@@ -89,16 +90,47 @@ describe('seeded visits', () => {
         (w) => w.branchId === invitation.branchId && w.dayOfWeek === slot.dayOfWeek && asHHMM(w.startsAt) <= slot.hhmm && slot.hhmm < asHHMM(w.endsAt),
       );
       expect(match, `visit ${invitation.id} at ${slot.dateKey} ${slot.hhmm} falls outside every window its branch publishes`).toBeDefined();
-      occupancy.set(match!.id, (occupancy.get(match!.id) ?? 0) + 1);
+      occupancy.set(`${match!.id}|${slot.dateKey}`, (occupancy.get(`${match!.id}|${slot.dateKey}`) ?? 0) + 1);
     }
+    const daysOf = (windowId: string) =>
+      [...occupancy.entries()]
+        .filter(([key]) => key.startsWith(`${windowId}|`))
+        .map(([key, count]) => [key.slice(windowId.length + 1), count] as [string, number]);
+    const peakOf = (windowId: string) => Math.max(0, ...daysOf(windowId).map(([, count]) => count));
+    // Capacity belongs to one day, never to the week: the seed adds at most two spare places, so a
+    // window carrying more capacity than its busiest day plus two was filled from the week's total.
     for (const window of windows) {
-      expect(occupancy.get(window.id) ?? 0, `window ${window.id} ships holding more visits than its capacity`).toBeLessThanOrEqual(
+      expect(
         window.maxVisitors,
-      );
+        `window ${window.id} ships capacity ${window.maxVisitors} against a busiest day of ${peakOf(window.id)}: counted across the week, not per day`,
+      ).toBeLessThanOrEqual(peakOf(window.id) + 2);
     }
-    // The demo has to show both states the picker handles: a window with a place free and a window
-    // that is exactly full. A seed change that quietly removes either one removes a designed state.
-    expect(windows.some((window) => (occupancy.get(window.id) ?? 0) < window.maxVisitors)).toBe(true);
-    expect(windows.some((window) => (occupancy.get(window.id) ?? 0) === window.maxVisitors)).toBe(true);
+    // The picker only offers the branch's next seven days, so a state has to exist inside that
+    // horizon to be showable. A full day in the past is a full day nobody can see.
+    const horizon = (branchId: string) => {
+      const code = country.get(branchId);
+      return new Set(
+        code ? Array.from({ length: 7 }, (_, i) => zonedVisitSlot(code, new Date(Date.now() + (i + 1) * 86_400_000)).dateKey) : [],
+      );
+    };
+    const branchesWithVisits = [...new Set(booked.map((row) => row.branchId as string))];
+    expect(branchesWithVisits.length).toBeGreaterThan(0);
+    for (const branchId of branchesWithVisits) {
+      const dates = horizon(branchId);
+      const visible = windows
+        .filter((window) => window.branchId === branchId)
+        .flatMap((window) => daysOf(window.id).filter(([date]) => dates.has(date)).map(([, count]) => ({ window, count })));
+      // The demo has to show both states the picker handles on every branch that has visits at all:
+      // a day with a place free, and a day that is exactly full. A seed change that quietly removes
+      // either one removes a designed state.
+      expect(
+        visible.some((slot) => slot.count < slot.window.maxVisitors),
+        `branch ${branchId} has no day in the next seven days with a place left to book`,
+      ).toBe(true);
+      expect(
+        visible.some((slot) => slot.count === slot.window.maxVisitors),
+        `branch ${branchId} has no day in the next seven days that is exactly full, so the picker full state cannot be shown there`,
+      ).toBe(true);
+    }
   }, 120000);
 });
