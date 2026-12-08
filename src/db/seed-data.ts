@@ -536,7 +536,9 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
 
   // Bookings are held against visit windows, so the demo must not ship a window that is already
   // over capacity. Every seeded visit inside a window raises that window's cap to the visits it
-  // already holds, so the shipped data obeys the same rule a new booking is held to.
+  // holds plus one free place: the data then obeys the rule a new booking is held to, and the demo
+  // still has something to book. A window that is exactly full makes every slot read "ممتلئ" and
+  // leaves nothing to demonstrate.
   const windows = await db.select().from(schema.visitWindows);
   const bookedInvites = await db
     .select({ visitAt: schema.invitations.visitAt, branchId: schema.invitations.branchId, status: schema.invitations.status })
@@ -555,8 +557,10 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
   }
   for (const [id, taken] of occupancy) {
     const window = windows.find((w) => w.id === id);
-    if (window && taken > window.maxVisitors) {
-      await db.update(schema.visitWindows).set({ maxVisitors: taken }).where(eq(schema.visitWindows.id, id));
+    if (!window) continue;
+    const capacity = Math.max(window.maxVisitors, taken + 1);
+    if (capacity !== window.maxVisitors) {
+      await db.update(schema.visitWindows).set({ maxVisitors: capacity }).where(eq(schema.visitWindows.id, id));
     }
   }
 
