@@ -166,6 +166,9 @@ export class CoveragesService {
         format: schema.coverages.format,
         deliverableKey: schema.coverages.deliverableKey,
         supersedesId: schema.coverages.supersedesId,
+        // Whether a resubmission replaced this row. Read from the other rows, not stored, so a row
+        // cannot claim to be current after something superseded it.
+        superseded: sql<boolean>`exists (select 1 from coverages c2 where c2.supersedes_id = coverages.id)`,
         url: schema.coverages.url,
         feedback: schema.coverages.feedback,
         createdAt: schema.coverages.createdAt,
