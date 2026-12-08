@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { asHHMM, endOfDayInZone, zonedVisitSlot } from '../../common/local-day.js';
+import { asHHMM, zonedVisitSlot } from '../../common/local-day.js';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';

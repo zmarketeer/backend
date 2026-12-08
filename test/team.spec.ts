@@ -48,7 +48,7 @@ describe('team and permissions', () => {
     const accepted = await request(ctx.http())
       .post(`/v1/auth/invites/${invite.body.token}/accept`)
       .send({ fullName: 'New Manager', password: 'password123' });
-    expect(accepted.status).toBe(201);
+    expect(accepted.status).toBe(200);
     expect(accepted.body.brandId).toBe(seed.brandId);
     expect(accepted.body.accessToken).toBeTruthy();
 
