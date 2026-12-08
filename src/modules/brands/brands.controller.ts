@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
@@ -79,11 +79,25 @@ export class BrandsController {
     return this.brands.updateBranch(req.brand, id, body);
   }
 
+  @ZodApi({ summary: 'The opening and visit hours of a branch', response: { schema: workingHourSchema, isArray: true } })
+  @Get('branches/:id/working-hours')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF')
+  workingHours(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.brands.workingHours(req.brand, id);
+  }
+
   @ZodApi({ summary: 'Replace the opening and visit hours of a branch', body: workingHoursSchema, response: { schema: workingHourSchema, isArray: true } })
   @Put('branches/:id/working-hours')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   hours(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(workingHoursSchema)) body: any) {
     return this.brands.setWorkingHours(req.brand, id, body);
+  }
+
+  @ZodApi({ summary: 'Delete a branch that no campaign uses', response: z.object({ deleted: z.boolean() }) })
+  @Delete('branches/:id')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  remove(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.brands.deleteBranch(req.brand, id);
   }
 
   @ZodApi({ summary: 'The fixed sector list, code and Arabic label', response: { schema: z.object({ code: z.string(), labelAr: z.string() }), isArray: true } })

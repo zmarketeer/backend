@@ -93,6 +93,57 @@ describe('brand workspace guard and branches', () => {
     expect(bad.status).toBe(400);
   });
 
+  it('returns the hours it stored, both kinds, so the editor can load them', async () => {
+    const a = await signup('hours-read@example.com');
+    const h = { Authorization: `Bearer ${a.body.accessToken}`, 'X-Brand-Id': a.body.brandId };
+    const http = ctx.app.getHttpServer();
+    const [branch] = (await request(http).get('/v1/brand/branches').set(h)).body;
+    const empty = await request(http).get(`/v1/brand/branches/${branch.id}/working-hours`).set(h);
+    expect(empty.status).toBe(200);
+    expect(empty.body).toEqual([]);
+    await request(http).put(`/v1/brand/branches/${branch.id}/working-hours`).set(h).send([
+      { dayOfWeek: 0, opensAt: '09:00', closesAt: '22:00' },
+      { dayOfWeek: 1, kind: 'VISIT', opensAt: '11:00', closesAt: '16:00' },
+    ]);
+    const res = await request(http).get(`/v1/brand/branches/${branch.id}/working-hours`).set(h);
+    expect(res.body).toHaveLength(2);
+    // Postgres returns a time column as HH:MM:SS; the client slices it for a time input.
+    expect(res.body.find((r: any) => r.kind === 'VISIT')).toMatchObject({ dayOfWeek: 1, opensAt: '11:00:00', closesAt: '16:00:00' });
+    const missing = await request(http).get(`/v1/brand/branches/3f1c0f0e-0000-4000-8000-000000000000/working-hours`).set(h);
+    expect(missing.status).toBe(404);
+  });
+
+  it('deletes a branch that no campaign uses, and refuses the default one', async () => {
+    const a = await signup('del@example.com');
+    const h = { Authorization: `Bearer ${a.body.accessToken}`, 'X-Brand-Id': a.body.brandId };
+    const http = ctx.app.getHttpServer();
+    const [def] = (await request(http).get('/v1/brand/branches').set(h)).body;
+    const refused = await request(http).delete(`/v1/brand/branches/${def.id}`).set(h);
+    expect(refused.status).toBe(409);
+    const created = await request(http).post('/v1/brand/branches').set(h).send({ name: 'Zayed', countryCode: 'EG' });
+    expect(created.status).toBe(201);
+    const gone = await request(http).delete(`/v1/brand/branches/${created.body.id}`).set(h);
+    expect(gone.status).toBe(200);
+    expect(gone.body).toEqual({ deleted: true });
+    const left = (await request(http).get('/v1/brand/branches').set(h)).body;
+    expect(left.map((b: any) => b.id)).not.toContain(created.body.id);
+    // The default branch is still there, so the brand never ends up with none.
+    expect(left).toHaveLength(1);
+  });
+
+  it('refuses to delete a branch a campaign points at, because every key into it cascades', async () => {
+    const a = await signup('del-used@example.com');
+    const h = { Authorization: `Bearer ${a.body.accessToken}`, 'X-Brand-Id': a.body.brandId };
+    const http = ctx.app.getHttpServer();
+    const created = await request(http).post('/v1/brand/branches').set(h).send({ name: 'Dokki', countryCode: 'EG' });
+    const [campaign] = await ctx.db.insert(schema.campaigns).values({ brandId: a.body.brandId, name: 'c', currency: 'EGP', budget: 10 }).returning();
+    await ctx.db.insert(schema.campaignBranches).values({ campaignId: campaign.id, branchId: created.body.id });
+    const res = await request(http).delete(`/v1/brand/branches/${created.body.id}`).set(h);
+    expect(res.status).toBe(409);
+    const still = (await request(http).get('/v1/brand/branches').set(h)).body;
+    expect(still.map((b: any) => b.id)).toContain(created.body.id);
+  });
+
   it('counts the open days, the branch staff and the active campaigns a card shows', async () => {
     const a = await signup('counts@example.com');
     const h = { Authorization: `Bearer ${a.body.accessToken}`, 'X-Brand-Id': a.body.brandId };

@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
@@ -217,6 +217,51 @@ export class BrandsService {
       .returning();
     if (!row) throw new NotFoundException();
     return row;
+  }
+
+  /** What the branch page loads before it can edit anything. */
+  async workingHours(ctx: BrandContext, branchId: string) {
+    await this.requireBranch(ctx, branchId);
+    return this.db
+      .select()
+      .from(schema.branchWorkingHours)
+      .where(eq(schema.branchWorkingHours.branchId, branchId))
+      .orderBy(schema.branchWorkingHours.kind, schema.branchWorkingHours.dayOfWeek);
+  }
+
+  /**
+   * A branch is deleted only when nothing depends on it. Every foreign key into
+   * branches cascades, so a delete that ignored campaigns would take the campaign,
+   * its invitations and its coverages with it - silently.
+   */
+  async deleteBranch(ctx: BrandContext, branchId: string) {
+    const branch = await this.requireBranch(ctx, branchId);
+    if (branch.isDefault) {
+      throw new ConflictException('The default branch cannot be deleted');
+    }
+    const siblings = await this.db
+      .select({ id: schema.branches.id })
+      .from(schema.branches)
+      .where(eq(schema.branches.brandId, ctx.brandId));
+    if (siblings.length <= 1) {
+      throw new ConflictException('A brand needs at least one branch');
+    }
+    const [used] = await this.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(schema.campaignBranches)
+      .where(eq(schema.campaignBranches.branchId, branchId));
+    if ((used?.n ?? 0) > 0) {
+      throw new ConflictException(`Branch is used by ${used.n} campaign(s)`);
+    }
+    const [invited] = await this.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(schema.invitations)
+      .where(eq(schema.invitations.branchId, branchId));
+    if ((invited?.n ?? 0) > 0) {
+      throw new ConflictException(`Branch has ${invited.n} invitation(s)`);
+    }
+    await this.db.delete(schema.branches).where(eq(schema.branches.id, branchId));
+    return { deleted: true };
   }
 
   async setWorkingHours(ctx: BrandContext, branchId: string, rows: z.infer<typeof workingHoursSchema>) {
