@@ -1,7 +1,8 @@
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { hashPassword } from '../common/password.js';
 import { statusForVisit } from '../common/visit-status.js';
 import { coverageStatusFor } from '../common/coverage-status.js';
+import { asHHMM, instantInZone, zonedVisitSlot } from '../common/local-day.js';
 import { DEFAULT_SETTINGS } from '../modules/platform/settings.service.js';
 import { schema, type Db } from './db.js';
 
@@ -26,6 +27,23 @@ const dayOffset = (days: number) => {
   return d;
 };
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
+
+/** Days the demo branches keep open for visits: every day but Friday. The visit hours, the windows
+ * that hold bookings and the day a seeded visit lands on all read this one list, so they cannot drift. */
+const VISIT_DAYS = [0, 1, 2, 3, 4, 6] as const;
+
+/**
+ * A day offset whose local weekday the branch keeps open for visits. A visit on a closed day would be
+ * data the booking rule itself refuses, so the seed never writes one.
+ */
+const visitDayOffset = (rnd: () => number, country: string): number => {
+  const start = between(rnd, -5, 6);
+  for (let offset = start; offset <= start + 7; offset++) {
+    const { dayOfWeek } = zonedVisitSlot(country, instantInZone(country, offset, 16));
+    if ((VISIT_DAYS as readonly number[]).includes(dayOfWeek)) return offset;
+  }
+  return start;
+};
 
 const FIRST_NAMES = ['أحمد', 'منى', 'يوسف', 'سلمى', 'عمر', 'نور', 'كريم', 'هنا', 'طارق', 'دينا', 'فيصل', 'ريم', 'خالد', 'آية', 'مصطفى', 'يارا', 'حسن', 'مريم', 'عمرو', 'ليلى'];
 const LAST_NAMES = ['زيدان', 'حسن', 'إبراهيم', 'السيد', 'فهمي', 'مصطفى', 'كمال', 'عادل', 'فاروق', 'شريف', 'القحطاني', 'الحربي', 'العتيبي', 'ناصر', 'صبري'];
@@ -79,13 +97,6 @@ const coverageUrlFor = (platform: (typeof PLATFORMS)[number], rnd: () => number)
   }
 };
 
-/** A visit lands inside the seeded VISIT window (16:00-19:00), never at a wire-looking midnight. */
-const visitSlot = (day: Date, hour: number): Date => {
-  const d = new Date(day);
-  d.setUTCHours(hour, 0, 0, 0);
-  return d;
-};
-
 const chunk = <T>(rows: T[], size = 400): T[][] => {
   const out: T[][] = [];
   for (let i = 0; i < rows.length; i += size) out.push(rows.slice(i, i + size));
@@ -111,6 +122,7 @@ async function resetAll(db: Db) {
     schema.refreshTokens,
     schema.branches,
     schema.branchWorkingHours,
+    schema.visitWindows,
     schema.brands,
     schema.organizations,
     schema.users,
@@ -187,6 +199,8 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
   ] as const;
 
   const brandRows: { name: string; id: string; branchIds: string[]; currencies: string[]; ownerId: string }[] = [];
+  // Which country each branch sits in, so a seeded visit can be read on the branch's own clock.
+  const branchCountry = new Map<string, string>();
   for (const [index, advertiser] of advertisers.entries()) {
     const [owner] = await db
       .insert(schema.users)
@@ -219,6 +233,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
         })
         .returning();
       branchIds.push(row.id);
+      branchCountry.set(row.id, branch.country);
       // Opening hours for the branch, plus the influencer visit window inside them.
       await db.insert(schema.branchWorkingHours).values([
         ...[0, 1, 2, 3, 4, 5, 6].map((dayOfWeek) => ({
@@ -229,7 +244,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
           opensAt: dayOfWeek === 5 ? null : '10:00',
           closesAt: dayOfWeek === 5 ? null : '23:00',
         })),
-        ...[0, 1, 2, 3, 4, 6].map((dayOfWeek) => ({
+        ...VISIT_DAYS.map((dayOfWeek) => ({
           branchId: row.id,
           kind: 'VISIT',
           dayOfWeek,
@@ -239,6 +254,17 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
         })),
         { branchId: row.id, kind: 'VISIT', dayOfWeek: 5, isClosed: true, opensAt: null, closesAt: null },
       ]);
+      // Bookings are held against visit windows, so the demo needs them, not only the visit hours:
+      // one window per open visit day, carrying the same times, with room for one visitor.
+      await db.insert(schema.visitWindows).values(
+        VISIT_DAYS.map((dayOfWeek) => ({
+          branchId: row.id,
+          dayOfWeek,
+          startsAt: '16:00',
+          endsAt: '19:00',
+          maxVisitors: 1,
+        })),
+      );
     }
 
     // Branch staff for the first branch, so QR check-in has a real account to use.
@@ -447,7 +473,12 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
             : invitationStatuses[position % invitationStatuses.length];
       const booked = ['VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'COMPLETED'].includes(status);
       // Some visits are behind us and some ahead, so both states exist in the demo.
-      const visitAt = booked ? visitSlot(dayOffset(between(rnd, -5, 6)), between(rnd, 16, 19)) : null;
+      // A visit is booked inside the branch's visit window (16:00 to 19:00, end exclusive), so a
+      // seeded visit never sits at the boundary the booking rule refuses.
+      // The visit is written on the branch's own clock, inside the 16:00-19:00 window it publishes,
+      // so a seeded visit can never sit outside the window a new booking is held to.
+      const visitCountry = branchCountry.get(branchId);
+      const visitAt = booked && visitCountry ? instantInZone(visitCountry, visitDayOffset(rnd, visitCountry), between(rnd, 16, 18)) : null;
       // The status follows the visit date; it is never seeded as an independent claim.
       const finalStatus = visitAt ? statusForVisit(visitAt, new Date()) : status;
       return {
@@ -501,6 +532,32 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       { campaignId: campaign.id, kind: 'BEFORE', followers: between(rnd, 40000, 90000), capturedAt: dayOffset(-21) },
       { campaignId: campaign.id, kind: 'AFTER', followers: between(rnd, 91000, 140000), capturedAt: dayOffset(-1) },
     ]);
+  }
+
+  // Bookings are held against visit windows, so the demo must not ship a window that is already
+  // over capacity. Every seeded visit inside a window raises that window's cap to the visits it
+  // already holds, so the shipped data obeys the same rule a new booking is held to.
+  const windows = await db.select().from(schema.visitWindows);
+  const bookedInvites = await db
+    .select({ visitAt: schema.invitations.visitAt, branchId: schema.invitations.branchId, status: schema.invitations.status })
+    .from(schema.invitations);
+  const occupancy = new Map<string, number>();
+  for (const invitation of bookedInvites) {
+    if (!invitation.visitAt || !invitation.branchId) continue;
+    if (!['VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'PUBLISHED', 'COMPLETED'].includes(invitation.status)) continue;
+    const country = branchCountry.get(invitation.branchId);
+    if (!country) continue;
+    const slot = zonedVisitSlot(country, new Date(invitation.visitAt));
+    const match = windows.find(
+      (w) => w.branchId === invitation.branchId && w.dayOfWeek === slot.dayOfWeek && asHHMM(w.startsAt) <= slot.hhmm && slot.hhmm < asHHMM(w.endsAt),
+    );
+    if (match) occupancy.set(match.id, (occupancy.get(match.id) ?? 0) + 1);
+  }
+  for (const [id, taken] of occupancy) {
+    const window = windows.find((w) => w.id === id);
+    if (window && taken > window.maxVisitors) {
+      await db.update(schema.visitWindows).set({ maxVisitors: taken }).where(eq(schema.visitWindows.id, id));
+    }
   }
 
   return {

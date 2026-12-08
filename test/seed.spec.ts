@@ -1,6 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import { createTestApp, seedDemo, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
+import { asHHMM, zonedVisitSlot } from '../src/common/local-day.js';
 
 let ctx: TestCtx;
 beforeAll(async () => {
@@ -66,5 +67,34 @@ describe('demo seed', () => {
     await seedDemo(ctx.db);
     const after = await ctx.db.select({ count: sql<number>`count(*)::int` }).from(schema.influencers);
     expect(after[0].count).toBe(before[0].count);
+  }, 120000);
+});
+
+describe('seeded visits', () => {
+  it('sits inside a window its branch publishes, and no window ships over capacity', async () => {
+    await seedDemo(ctx.db, { reset: true, influencerCount: 12 });
+    const branches = await ctx.db.select().from(schema.branches);
+    const country = new Map(branches.map((row) => [row.id, row.countryCode]));
+    const windows = await ctx.db.select().from(schema.visitWindows);
+    const invitations = await ctx.db.select().from(schema.invitations);
+    const booked = invitations.filter(
+      (row) => row.visitAt && ['VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'PUBLISHED', 'COMPLETED'].includes(row.status),
+    );
+    expect(booked.length).toBeGreaterThan(0);
+
+    const occupancy = new Map<string, number>();
+    for (const invitation of booked) {
+      const slot = zonedVisitSlot(country.get(invitation.branchId as string), new Date(invitation.visitAt as Date));
+      const match = windows.find(
+        (w) => w.branchId === invitation.branchId && w.dayOfWeek === slot.dayOfWeek && asHHMM(w.startsAt) <= slot.hhmm && slot.hhmm < asHHMM(w.endsAt),
+      );
+      expect(match, `visit ${invitation.id} at ${slot.dateKey} ${slot.hhmm} falls outside every window its branch publishes`).toBeDefined();
+      occupancy.set(match!.id, (occupancy.get(match!.id) ?? 0) + 1);
+    }
+    for (const window of windows) {
+      expect(occupancy.get(window.id) ?? 0, `window ${window.id} ships holding more visits than its capacity`).toBeLessThanOrEqual(
+        window.maxVisitors,
+      );
+    }
   }, 120000);
 });

@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { randomToken, readableCode } from '../../common/crypto.js';
-import { endOfDayInZone, zonedVisitSlot } from '../../common/local-day.js';
+import { endOfDayInZone, zonedVisitSlot, asHHMM } from '../../common/local-day.js';
 import { withLate } from './lateness.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { CountriesService } from '../countries/countries.service.js';
@@ -430,7 +430,7 @@ export class CampaignsService {
         .from(schema.visitWindows)
         .where(and(eq(schema.visitWindows.branchId, invitation.branchId), eq(schema.visitWindows.dayOfWeek, slot.dayOfWeek)));
       if (!windows.length) throw new ConflictException('This branch has no visit windows, so no visit can be booked');
-      const window = windows.find((row) => row.startsAt <= slot.hhmm && slot.hhmm < row.endsAt);
+      const window = windows.find((row) => asHHMM(row.startsAt) <= slot.hhmm && slot.hhmm < asHHMM(row.endsAt));
       if (!window) throw new ConflictException('The requested time is outside this branch visit windows');
       // Lock the window itself: the capacity check and the write below must not interleave with
       // another booking for the same window.
@@ -447,7 +447,7 @@ export class CampaignsService {
       const taken = held.filter((row) => {
         if (!row.visitAt) return false;
         const other = zonedVisitSlot(branch.countryCode, new Date(row.visitAt));
-        return other.dateKey === slot.dateKey && other.hhmm >= window.startsAt && other.hhmm < window.endsAt;
+        return other.dateKey === slot.dateKey && other.hhmm >= asHHMM(window.startsAt) && other.hhmm < asHHMM(window.endsAt);
       }).length;
       if (taken >= window.maxVisitors) throw new ConflictException('This visit window is fully booked');
       const [updated] = await tx
