@@ -55,10 +55,15 @@ export class CampaignsService {
     private readonly countries: CountriesService,
   ) {}
 
-  /** A campaign targets branches of exactly one currency; mixing currencies is refused (no FX in Phase 1). */
+  /**
+   * A campaign targets branches of exactly one currency and one country; mixing currencies is refused
+   * (no FX in Phase 1) and so is mixing countries. The country rule is not implied by the currency
+   * rule: two countries could share a currency, and a campaign that spanned them would be a campaign
+   * whose visit slots, holidays and pricing belong to two legal regimes.
+   */
   async resolveCurrency(ctx: BrandContext, branchIds?: string[]) {
     const branches = await this.db
-      .select({ id: schema.branches.id, currency: schema.branches.currency })
+      .select({ id: schema.branches.id, currency: schema.branches.currency, countryCode: schema.branches.countryCode })
       .from(schema.branches)
       .where(eq(schema.branches.brandId, ctx.brandId));
     if (branches.length === 0) throw new BadRequestException('Create a branch before a campaign');
@@ -69,6 +74,10 @@ export class CampaignsService {
     const currencies = [...new Set(selected.map((b) => b.currency))];
     if (currencies.length > 1) {
       throw new BadRequestException({ message: 'A campaign cannot mix currencies', currencies });
+    }
+    const countries = [...new Set(selected.map((b) => b.countryCode))];
+    if (countries.length > 1) {
+      throw new BadRequestException({ message: 'A campaign cannot span more than one country', countries });
     }
     const enabled = await this.countries.currencies();
     if (!enabled.includes(currencies[0])) {
