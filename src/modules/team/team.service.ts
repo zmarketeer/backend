@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext, Role } from '../../common/auth.types.js';
 import { randomToken, sha256 } from '../../common/crypto.js';
@@ -18,6 +18,9 @@ export const acceptSchema = z.object({
 });
 
 const INVITE_TTL_DAYS = 7;
+
+export const inviteStatuses = ['pending', 'accepted', 'all'] as const;
+export type InviteStatus = (typeof inviteStatuses)[number];
 
 @Injectable()
 export class TeamService {
@@ -85,8 +88,16 @@ export class TeamService {
     return { id: invite.id, email: invite.email, role: invite.role, expiresAt: invite.expiresAt, token };
   }
 
-  async listInvites(ctx: BrandContext, paging: { page: number; pageSize: number }) {
-    const where = eq(schema.teamInvites.brandId, ctx.brandId);
+  async listInvites(ctx: BrandContext, paging: { page: number; pageSize: number; status: InviteStatus }) {
+    // The screen that lists invites lists the pending ones, so the filter has to be the server's:
+    // filtering a page in the browser hides rows and makes the total describe a different list.
+    const scope =
+      paging.status === 'pending'
+        ? isNull(schema.teamInvites.acceptedAt)
+        : paging.status === 'accepted'
+          ? isNotNull(schema.teamInvites.acceptedAt)
+          : undefined;
+    const where = scope ? and(eq(schema.teamInvites.brandId, ctx.brandId), scope) : eq(schema.teamInvites.brandId, ctx.brandId);
     const [items, [{ count }]] = await Promise.all([
       this.db
       .select({
@@ -100,7 +111,8 @@ export class TeamService {
       .from(schema.teamInvites)
       .where(where)
       // Newest first, and never unordered: a page boundary needs a stable order or rows repeat.
-      .orderBy(desc(schema.teamInvites.expiresAt))
+      // Two invites created in the same second share an expiry, so the id breaks the tie.
+      .orderBy(desc(schema.teamInvites.expiresAt), desc(schema.teamInvites.id))
       .limit(paging.pageSize)
       .offset((paging.page - 1) * paging.pageSize),
       this.db.select({ count: sql<number>`count(*)::int` }).from(schema.teamInvites).where(where),
@@ -124,8 +136,9 @@ export class TeamService {
       .innerJoin(schema.users, eq(schema.users.id, schema.brandMembers.userId))
       .where(where)
       // A list that reorders itself between renders reads as someone joining or leaving: the owner
-      // stays first, everyone else follows by name.
-      .orderBy(sql`case when ${schema.brandMembers.role} = 'ORG_OWNER' then 0 else 1 end`, schema.users.fullName)
+      // stays first, everyone else follows by name. Two people can share a name, and a page boundary
+      // over a tie repeats or drops a row, so the user id settles it.
+      .orderBy(sql`case when ${schema.brandMembers.role} = 'ORG_OWNER' then 0 else 1 end`, schema.users.fullName, schema.users.id)
       .limit(paging.pageSize)
       .offset((paging.page - 1) * paging.pageSize),
       this.db.select({ count: sql<number>`count(*)::int` }).from(schema.brandMembers).where(where),

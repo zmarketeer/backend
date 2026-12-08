@@ -1666,6 +1666,20 @@
             }
           },
           {
+            "name": "status",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "default": "all",
+              "type": "string",
+              "enum": [
+                "pending",
+                "accepted",
+                "all"
+              ]
+            }
+          },
+          {
             "name": "X-Brand-Id",
             "in": "header",
             "required": true,
@@ -1694,7 +1708,7 @@
         "tags": [
           "brand"
         ],
-        "summary": "One page of the pending team invites, with the count"
+        "summary": "One page of the brand team invites, with the count"
       },
       "post": {
         "operationId": "TeamController_invite",
@@ -6245,11 +6259,21 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 50
+          },
+          "status": {
+            "default": "all",
+            "type": "string",
+            "enum": [
+              "pending",
+              "accepted",
+              "all"
+            ]
           }
         },
         "required": [
           "page",
-          "pageSize"
+          "pageSize",
+          "status"
         ],
         "additionalProperties": false
       },

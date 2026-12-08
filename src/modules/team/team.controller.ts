@@ -4,13 +4,17 @@ import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { Public } from '../auth/jwt-auth.guard.js';
 import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
-import { acceptSchema, inviteSchema, TeamService } from './team.service.js';
+import { acceptSchema, inviteSchema, inviteStatuses, TeamService } from './team.service.js';
 import { signupResponseSchema } from '../auth/auth.service.js';
 import { z } from 'zod';
 
 const teamPageQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(20),
+});
+
+const invitePageQuery = teamPageQuery.extend({
+  status: z.enum(inviteStatuses).default('all'),
 });
 
 const roleSchema = z.enum(['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'INFLUENCER', 'PLATFORM_ADMIN']);
@@ -61,13 +65,13 @@ export class TeamController {
   }
 
   @ZodApi({
-    summary: 'One page of the pending team invites, with the count',
-    query: teamPageQuery,
+    summary: 'One page of the brand team invites, with the count',
+    query: invitePageQuery,
     response: z.object({ items: z.array(teamInviteSchema), total: z.number().int(), limit: z.number().int(), page: z.number().int() }),
   })
   @Get('invites')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
-  invites(@Req() req: any, @Query(new ZodPipe(teamPageQuery)) query: z.infer<typeof teamPageQuery>) {
+  invites(@Req() req: any, @Query(new ZodPipe(invitePageQuery)) query: z.infer<typeof invitePageQuery>) {
     return this.team.listInvites(req.brand, query);
   }
 
