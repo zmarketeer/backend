@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, getTableColumns, gte, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, gte, ilike, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { randomToken, readableCode } from '../../common/crypto.js';
@@ -16,6 +16,33 @@ import {
 } from './state.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+/** How many campaigns the list screen draws at once. The count beside it is not capped. */
+export const CAMPAIGN_PAGE_SIZE = 20;
+
+/**
+ * One row of the campaign list, as both the array route and the paged search build it.
+ *
+ * The card shows an invited/took-up ratio and a reach figure, so the counts are computed here rather
+ * than asked for campaign by campaign from the screen.
+ */
+const campaignListColumns = {
+  ...getTableColumns(schema.campaigns),
+  invited: sql<number>`count(${schema.invitations.id})::int`,
+  // Accepted means the influencer took the offer: the agreement axis reached ACCEPTED or COMPLETED.
+  accepted: sql<number>`(count(${schema.invitations.id}) filter (where ${schema.invitations.status} in ('ACCEPTED', 'COMPLETED')))::int`,
+  // Reach is a subquery rather than a second join: daily metrics are one-to-many from a campaign too,
+  // and joining both at once would multiply each count by the other's row count.
+  reach: sql<number>`(select coalesce(sum(m.reach), 0) from campaign_daily_metrics m where m.campaign_id = ${schema.campaigns.id})::int`,
+};
+
+export const campaignSearchSchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(CAMPAIGN_PAGE_SIZE),
+  status: z.enum(['DRAFT', 'AWAITING_APPROVAL', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELED']).optional(),
+  /** A name search. */
+  q: z.string().trim().max(120).optional(),
+});
 
 export const createCampaignSchema = z
   .object({
@@ -117,21 +144,39 @@ export class CampaignsService {
       ? and(eq(schema.campaigns.brandId, ctx.brandId), eq(schema.campaigns.status, status))
       : eq(schema.campaigns.brandId, ctx.brandId);
     return this.db
-      .select({
-        ...getTableColumns(schema.campaigns),
-        invited: sql<number>`count(${schema.invitations.id})::int`,
-        // Accepted means the influencer took the offer: the agreement axis reached ACCEPTED or COMPLETED.
-        accepted: sql<number>`(count(${schema.invitations.id}) filter (where ${schema.invitations.status} in ('ACCEPTED', 'COMPLETED')))::int`,
-        // Reach is a subquery rather than a second join: daily metrics are one-to-many from a campaign
-        // too, and joining both at once would multiply each count by the other's row count. These are
-        // the same rows the campaign report sums, so the figure means the same thing on both screens.
-        reach: sql<number>`(select coalesce(sum(m.reach), 0) from campaign_daily_metrics m where m.campaign_id = ${schema.campaigns.id})::int`,
-      })
+      .select(campaignListColumns)
       .from(schema.campaigns)
       .leftJoin(schema.invitations, eq(schema.invitations.campaignId, schema.campaigns.id))
       .where(where)
       .groupBy(schema.campaigns.id)
       .orderBy(desc(schema.campaigns.createdAt));
+  }
+
+  /**
+   * The campaign list screen's page of campaigns, with the count the filter matches.
+   *
+   * The array route above returns every campaign of the brand, which the pickers and the billing
+   * summary want and the list screen does not: a list that draws a page must say how many there are.
+   */
+  async search(ctx: BrandContext, input: z.infer<typeof campaignSearchSchema>) {
+    const parts = [eq(schema.campaigns.brandId, ctx.brandId)];
+    if (input.status) parts.push(eq(schema.campaigns.status, input.status));
+    if (input.q) parts.push(ilike(schema.campaigns.name, `%${input.q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`));
+    const where = and(...parts);
+
+    const [items, [{ count }]] = await Promise.all([
+      this.db
+        .select(campaignListColumns)
+        .from(schema.campaigns)
+        .leftJoin(schema.invitations, eq(schema.invitations.campaignId, schema.campaigns.id))
+        .where(where)
+        .groupBy(schema.campaigns.id)
+        .orderBy(desc(schema.campaigns.createdAt))
+        .limit(input.pageSize)
+        .offset((input.page - 1) * input.pageSize),
+      this.db.select({ count: sql<number>`count(*)::int` }).from(schema.campaigns).where(where),
+    ]);
+    return { items, total: count, limit: input.pageSize, page: input.page };
   }
 
   async detail(ctx: BrandContext, id: string) {
