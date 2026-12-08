@@ -110,11 +110,26 @@ describe('platform admin console API', () => {
 
     const brands = await request(ctx.http()).get('/v1/admin/brands').set(admin());
     expect(brands.status).toBe(200);
-    expect(brands.body[0]).toMatchObject({ organizationName: expect.any(String), currencies: expect.any(Array) });
+    expect(brands.body.total).toBeGreaterThanOrEqual(brands.body.items.length);
+    expect(brands.body.items[0]).toMatchObject({ organizationName: expect.any(String), currencies: expect.any(Array) });
 
     const branches = await request(ctx.http()).get('/v1/admin/branches').set(admin());
     expect(branches.status).toBe(200);
     expect(branches.body[0]).toMatchObject({ brandName: expect.any(String), countryCode: expect.any(String) });
+  });
+
+  it('pages the brand list without repeating a row', async () => {
+    const all = await request(ctx.http()).get('/v1/admin/brands?pageSize=100').set(admin());
+    const total = all.body.total;
+    expect(total).toBeGreaterThan(1);
+    const ids: string[] = [];
+    for (let page = 1; page <= total; page += 1) {
+      const res = await request(ctx.http()).get(`/v1/admin/brands?pageSize=1&page=${page}`).set(admin());
+      expect(res.body.total).toBe(total);
+      expect(res.body.items).toHaveLength(1);
+      ids.push(res.body.items[0].id);
+    }
+    expect(new Set(ids).size).toBe(total);
   });
 
   it('pages the organization list without repeating a row', async () => {
