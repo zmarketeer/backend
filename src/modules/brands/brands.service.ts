@@ -8,6 +8,8 @@ import { SettingsService } from '../platform/settings.service.js';
 export const DEFAULT_BRANCH_NAME = 'الفرع الافتراضي';
 
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const DAY_NAMES = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+
 export const workingHoursSchema = z
   .array(
     z.object({
@@ -287,6 +289,20 @@ export class BrandsService {
       .from(schema.branches)
       .where(and(eq(schema.branches.id, branchId), eq(schema.branches.brandId, ctx.brandId)));
     if (!branch) throw new NotFoundException();
+    // A visit window outside that day's opening hours offers the influencer a slot at a shut
+    // branch. The rule lives here, in the one place both the portal and the API pass through.
+    for (const row of rows) {
+      if (row.kind !== 'VISIT' || row.isClosed || !row.opensAt || !row.closesAt) continue;
+      const opening = rows.find((r) => r.kind === 'OPENING' && r.dayOfWeek === row.dayOfWeek);
+      if (!opening || opening.isClosed || !opening.opensAt || !opening.closesAt) {
+        throw new BadRequestException(`مواعيد الزيارة يوم ${DAY_NAMES[row.dayOfWeek]} تحتاج يوماً مفتوحاً في مواعيد العمل`);
+      }
+      if (row.opensAt < opening.opensAt || row.closesAt > opening.closesAt) {
+        throw new BadRequestException(
+          `مواعيد الزيارة يوم ${DAY_NAMES[row.dayOfWeek]} يجب أن تكون داخل مواعيد العمل (${opening.opensAt} إلى ${opening.closesAt})`,
+        );
+      }
+    }
     await this.db.transaction(async (tx) => {
       await tx.delete(schema.branchWorkingHours).where(eq(schema.branchWorkingHours.branchId, branchId));
       if (rows.length) {
