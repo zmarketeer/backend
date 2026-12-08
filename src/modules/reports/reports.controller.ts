@@ -31,14 +31,18 @@ const reportSchema = z.object({
       visits: z.number().int(),
     }),
   ),
-  topInfluencers: z.array(
-    z.object({
-      influencerId: z.string().uuid(),
-      displayName: z.string(),
-      approvedCoverages: z.number().int(),
-      platforms: z.array(z.string()),
-    }),
-  ),
+  topInfluencers: z.object({
+    items: z.array(
+      z.object({
+        influencerId: z.string().uuid(),
+        displayName: z.string(),
+        approvedCoverages: z.number().int(),
+        platforms: z.array(z.string()),
+      }),
+    ),
+    total: z.number().int(),
+    limit: z.number().int(),
+  }),
   brandSnapshots: z.object({
     before: z.object({ kind: z.string(), followers: z.number().int(), engagementRate: z.number() }).nullable(),
     after: z.object({ kind: z.string(), followers: z.number().int(), engagementRate: z.number() }).nullable(),
