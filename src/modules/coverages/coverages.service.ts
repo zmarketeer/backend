@@ -104,11 +104,6 @@ export class CoveragesService {
   }
 
   private async decide(coverageId: string, input: ReviewInput, who: { brandId?: string; reviewerId?: string }) {
-    // Validated here rather than only at the controller: the platform path had its own schema, so a
-    // rule enforced at one door was not a rule. A rejection without a reason is refused on both paths.
-    const parsed = reviewSchema.safeParse(input);
-    if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'Invalid decision');
-    input = parsed.data;
     const [row] = await this.db
       .select({
         id: schema.coverages.id,
@@ -131,6 +126,12 @@ export class CoveragesService {
       .where(eq(schema.coverages.supersedesId, coverageId))
       .limit(1);
     if (successor) throw new ConflictException('This coverage was replaced by a resubmission');
+    // Validated here rather than only at the controller: the platform path had its own schema, so a
+    // rule enforced at one door was not a rule. A rejection without a reason is refused on both paths.
+    // After the row lookup on purpose: a coverage that does not exist answers 404 whatever the body says.
+    const parsed = reviewSchema.safeParse(input);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'Invalid decision');
+    input = parsed.data;
     if (row.status === input.status) throw new BadRequestException(`Coverage is already ${input.status}`);
     const [updated] = await this.db
       .update(schema.coverages)

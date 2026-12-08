@@ -404,11 +404,13 @@ describe('invitation, check-in and coverage flow', () => {
     const [invitation] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
     expect(invitation.executionStatus).toBe('CONTENT_SUBMITTED');
 
-    const noFeedback = await request(ctx.http())
+    // A rejection promises a reason in the button's own words, so one without it is refused. A
+    // revision request may go without words, which is why this guard moved off that status.
+    const noReason = await request(ctx.http())
       .patch(`/v1/brand/coverages/${coverage.body.id}`)
       .set(brand())
-      .send({ status: 'REVISION_REQUESTED' });
-    expect(noFeedback.status).toBe(400);
+      .send({ status: 'REJECTED' });
+    expect(noReason.status).toBe(400);
 
     const revision = await request(ctx.http())
       .patch(`/v1/brand/coverages/${coverage.body.id}`)
