@@ -455,7 +455,32 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       budget: 120000,
       brief: 'العودة للمدارس: قائمة مستلزمات مختارة، ومحتوى مشترك مع أولياء الأمور.',
     },
+    // The two card states the demo could not reach: a campaign waiting for approval, and a draft with
+    // an invitation list and no acceptances. Each runs on its own generator so it cannot move the
+    // shared stream, and neither books a visit, so the capacity fill below still lands on the branch
+    // it fills. They sit at the end so the plans before them keep their positions.
+    {
+      name: 'عرض نهاية العام',
+      brand: 'Qahwa House',
+      status: 'AWAITING_APPROVAL',
+      budget: 110000,
+      brief: 'عرض نهاية العام: صندوق هدايا مع كل طلب فوق حد معين، ومحتوى مشترك مع ثلاثة مؤثرين في كل مدينة.',
+      ownRnd: 4177,
+    },
+    {
+      name: 'حملة الربيع',
+      brand: 'Glow Lab',
+      status: 'DRAFT',
+      budget: 60000,
+      brief: 'حملة الربيع: قائمة الروتين الصباحي، ومنشور واحد لكل مؤثر مع كود خصم خاص به.',
+      ownRnd: 5233,
+    },
   ] as const;
+
+  // Campaigns that exist to show a card state rather than to hold bookings. The branch fill below
+  // seats every unvisited invitation it can find, so these are collected here and skipped there:
+  // their invitations stay PENDING with no visit, which is the state their cards show.
+  const cardStateCampaignIds = new Set<string>();
 
   const invitationStatuses = ['COMPLETED', 'CHECKED_IN', 'VISIT_BOOKED', 'ACCEPTED', 'PENDING', 'DECLINED', 'EXPIRED'] as const;
 
@@ -472,6 +497,12 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
   const demoBookedPlan = campaignPlans.map((plan, position) => ({ plan, position })).find((entry) => entry.plan.status === 'ACTIVE')?.position;
 
   for (const [index, plan] of campaignPlans.entries()) {
+    // A plan that carries its own seed draws from its own stream, so the campaigns that were already
+    // here keep the exact numbers they had and the capacity fill below sees the stream it expects.
+    const planRnd = 'ownRnd' in plan ? mulberry32(plan.ownRnd) : rnd;
+    // Those two plans exist to show a card, not to hold places: their invitations stay PENDING and
+    // never book a visit, which is also what keeps the branch the seed fills to capacity untouched.
+    const unbooked = 'ownRnd' in plan;
     const brand = brandRows.find((row) => row.name === plan.brand);
     if (!brand) throw new Error(`no seeded brand ${plan.brand}`);
     const branchId = brand.branchIds[0];
@@ -494,13 +525,14 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       })
       .returning();
     await db.insert(schema.campaignBranches).values({ campaignId: campaign.id, branchId });
+    if (unbooked) cardStateCampaignIds.add(campaign.id);
 
-    const inviteCount = Math.min(between(rnd, 10, 18), influencers.length);
+    const inviteCount = Math.min(unbooked ? 20 : between(planRnd, 10, 18), influencers.length);
     // The first eight influencers are the demo logins, so they always get invitations.
     const chosen = new Set<number>();
     for (let i = 0; i < Math.min(8, influencers.length); i += 1) chosen.add(i);
     for (let attempt = 0; chosen.size < inviteCount && attempt < influencers.length * 20; attempt += 1) {
-      chosen.add(between(rnd, 0, influencers.length - 1));
+      chosen.add(between(planRnd, 0, influencers.length - 1));
     }
 
     const invites = [...chosen].map((idx, position) => {
@@ -518,7 +550,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
           : position < demoStatuses.length
             ? demoStatuses[position]
             : invitationStatuses[position % invitationStatuses.length];
-      const booked = ['VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'COMPLETED'].includes(status);
+      const booked = !unbooked && ['VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'COMPLETED'].includes(status);
       // Some visits are behind us and some ahead, so both states exist in the demo.
       // A visit is booked inside the branch's visit window (16:00 to 19:00, end exclusive), so a
       // seeded visit never sits at the boundary the booking rule refuses.
@@ -529,13 +561,13 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
         booked && visitCountry
           ? instantInZone(
               visitCountry,
-              visitDayOffset(rnd, visitCountry, demoRevision || plan.status === 'COMPLETED' ? 'past' : demoBooked ? 'ahead' : 'any'),
-              between(rnd, 16, 18),
+              visitDayOffset(planRnd, visitCountry, demoRevision || plan.status === 'COMPLETED' ? 'past' : demoBooked ? 'ahead' : 'any'),
+              between(planRnd, 16, 18),
             )
           : null;
       // The status follows the visit date; it is never seeded as an independent claim. The one
       // exception is the demo revision, whose invitation sits past check-in by construction.
-      const finalStatus = demoRevision ? 'CONTENT_SUBMITTED' : visitAt ? statusForVisit(visitAt, new Date()) : status;
+      const finalStatus = demoRevision ? 'CONTENT_SUBMITTED' : visitAt ? statusForVisit(visitAt, new Date()) : unbooked ? 'PENDING' : status;
       return {
         campaignId: campaign.id,
         influencerId: influencers[idx].id,
@@ -564,16 +596,16 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
         const status =
           invitation.influencerId === influencers[0]?.id && invitation.executionStatus === 'CONTENT_SUBMITTED'
             ? 'REVISION_REQUESTED'
-            : coverageStatusFor(plan.status, rnd());
-        const platform = pick(rnd, PLATFORMS);
-        const format = pick(rnd, ['POST', 'STORY', 'REEL', 'VIDEO']);
+            : coverageStatusFor(plan.status, planRnd());
+        const platform = pick(planRnd, PLATFORMS);
+        const format = pick(planRnd, ['POST', 'STORY', 'REEL', 'VIDEO']);
         return [
           {
             invitationId: invitation.id,
             platform: platform,
             format,
             deliverableKey: `${platform}:${format}`,
-            url: coverageUrlFor(platform, rnd),
+            url: coverageUrlFor(platform, planRnd),
             status: status as never,
             feedback: status === 'APPROVED' ? null : 'عدّل الوصف ووسم العلامة والفرع ثم أعد الإرسال.',
             reviewedAt: status === 'PENDING' ? null : new Date(),
@@ -585,16 +617,16 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     const metricRows = Array.from({ length: 14 }, (_, d) => ({
       campaignId: campaign.id,
       day: isoDay(dayOffset(-13 + d)),
-      reach: between(rnd, 2000, 45000),
-      clicks: between(rnd, 40, 1800),
-      couponRedemptions: between(rnd, 0, 60),
-      visits: between(rnd, 0, 45),
+      reach: between(planRnd, 2000, 45000),
+      clicks: between(planRnd, 40, 1800),
+      couponRedemptions: between(planRnd, 0, 60),
+      visits: between(planRnd, 0, 45),
     }));
     await db.insert(schema.campaignDailyMetrics).values(metricRows).onConflictDoNothing();
 
     await db.insert(schema.brandSnapshots).values([
-      { campaignId: campaign.id, kind: 'BEFORE', followers: between(rnd, 40000, 90000), capturedAt: dayOffset(-21) },
-      { campaignId: campaign.id, kind: 'AFTER', followers: between(rnd, 91000, 140000), capturedAt: dayOffset(-1) },
+      { campaignId: campaign.id, kind: 'BEFORE', followers: between(planRnd, 40000, 90000), capturedAt: dayOffset(-21) },
+      { campaignId: campaign.id, kind: 'AFTER', followers: between(planRnd, 91000, 140000), capturedAt: dayOffset(-1) },
     ]);
   }
 
@@ -699,6 +731,9 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     if (!row.branchId) continue;
     // A closed campaign cannot take a new visit, so filling a branch must leave its history alone.
     if (closedCampaigns.has(row.campaignId)) continue;
+    // A card-state campaign never books: seating one of its invitations would replace the very state
+    // it was added for, and it would do it silently, on whichever branch the fill happens to pick.
+    if (cardStateCampaignIds.has(row.campaignId)) continue;
     if (['DECLINED', 'EXPIRED', 'CANCELED'].includes(row.status)) continue;
     usable.set(row.branchId, [
       ...(usable.get(row.branchId) ?? []),

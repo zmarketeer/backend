@@ -4,7 +4,16 @@
  * create it either.
  */
 export type CoverageStatus = 'APPROVED' | 'PENDING' | 'REVISION_REQUESTED' | 'REJECTED';
-export type CampaignStatus = 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'CANCELED';
+// The same set the campaign_status enum carries: a campaign that is still waiting for approval is
+// not closed, so it leaves coverages undecided like any running campaign does.
+export type CampaignStatus =
+  | 'DRAFT'
+  | 'AWAITING_APPROVAL'
+  | 'AWAITING_PAYMENT'
+  | 'ACTIVE'
+  | 'PAUSED'
+  | 'COMPLETED'
+  | 'CANCELED';
 
 /** `roll` is a value in [0, 1), so the pick is deterministic and testable. */
 export function coverageStatusFor(campaignStatus: CampaignStatus, roll: number): CoverageStatus {
