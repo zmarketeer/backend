@@ -43,7 +43,7 @@ describe('team and permissions', () => {
     expect(invite.body.token).toHaveLength(64);
 
     const listed = await request(ctx.http()).get('/v1/brand/team/invites').set(h());
-    expect(listed.body.some((i: any) => i.email === 'manager@example.com')).toBe(true);
+    expect(listed.body.items.some((i: any) => i.email === 'manager@example.com')).toBe(true);
 
     const accepted = await request(ctx.http())
       .post(`/v1/auth/invites/${invite.body.token}/accept`)
@@ -53,7 +53,7 @@ describe('team and permissions', () => {
     expect(accepted.body.accessToken).toBeTruthy();
 
     const members = await request(ctx.http()).get('/v1/brand/team/members').set(h());
-    expect(members.body.some((m: any) => m.email === 'manager@example.com' && m.role === 'BRAND_MANAGER')).toBe(true);
+    expect(members.body.items.some((m: any) => m.email === 'manager@example.com' && m.role === 'BRAND_MANAGER')).toBe(true);
 
     // The accepted member can use the brand workspace.
     const asMember = await request(ctx.http())

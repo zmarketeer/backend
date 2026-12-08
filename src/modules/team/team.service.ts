@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext, Role } from '../../common/auth.types.js';
 import { randomToken, sha256 } from '../../common/crypto.js';
@@ -85,8 +85,10 @@ export class TeamService {
     return { id: invite.id, email: invite.email, role: invite.role, expiresAt: invite.expiresAt, token };
   }
 
-  listInvites(ctx: BrandContext) {
-    return this.db
+  async listInvites(ctx: BrandContext, paging: { page: number; pageSize: number }) {
+    const where = eq(schema.teamInvites.brandId, ctx.brandId);
+    const [items, [{ count }]] = await Promise.all([
+      this.db
       .select({
         id: schema.teamInvites.id,
         email: schema.teamInvites.email,
@@ -96,11 +98,20 @@ export class TeamService {
         acceptedAt: schema.teamInvites.acceptedAt,
       })
       .from(schema.teamInvites)
-      .where(eq(schema.teamInvites.brandId, ctx.brandId));
+      .where(where)
+      // Newest first, and never unordered: a page boundary needs a stable order or rows repeat.
+      .orderBy(desc(schema.teamInvites.expiresAt))
+      .limit(paging.pageSize)
+      .offset((paging.page - 1) * paging.pageSize),
+      this.db.select({ count: sql<number>`count(*)::int` }).from(schema.teamInvites).where(where),
+    ]);
+    return { items, total: count, limit: paging.pageSize, page: paging.page };
   }
 
-  listMembers(ctx: BrandContext) {
-    return this.db
+  async listMembers(ctx: BrandContext, paging: { page: number; pageSize: number }) {
+    const where = eq(schema.brandMembers.brandId, ctx.brandId);
+    const [items, [{ count }]] = await Promise.all([
+      this.db
       .select({
         memberId: schema.brandMembers.id,
         userId: schema.users.id,
@@ -111,10 +122,15 @@ export class TeamService {
       })
       .from(schema.brandMembers)
       .innerJoin(schema.users, eq(schema.users.id, schema.brandMembers.userId))
-      .where(eq(schema.brandMembers.brandId, ctx.brandId))
+      .where(where)
       // A list that reorders itself between renders reads as someone joining or leaving: the owner
       // stays first, everyone else follows by name.
-      .orderBy(sql`case when ${schema.brandMembers.role} = 'ORG_OWNER' then 0 else 1 end`, schema.users.fullName);
+      .orderBy(sql`case when ${schema.brandMembers.role} = 'ORG_OWNER' then 0 else 1 end`, schema.users.fullName)
+      .limit(paging.pageSize)
+      .offset((paging.page - 1) * paging.pageSize),
+      this.db.select({ count: sql<number>`count(*)::int` }).from(schema.brandMembers).where(where),
+    ]);
+    return { items, total: count, limit: paging.pageSize, page: paging.page };
   }
 
   /** Accepting an invite creates or reuses the user, then scopes them to the brand and branches. */

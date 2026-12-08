@@ -17,10 +17,11 @@ describe('the member list order', () => {
     const first = await request(ctx.http()).get('/v1/brand/team/members').set(headers(seed.ownerToken, seed.brandId));
     const second = await request(ctx.http()).get('/v1/brand/team/members').set(headers(seed.ownerToken, seed.brandId));
     expect(first.status).toBe(200);
-    expect(first.body.map((m: any) => m.memberId)).toEqual(second.body.map((m: any) => m.memberId));
-    expect(first.body[0].role).toBe('ORG_OWNER');
+    expect(first.body.items.map((m: any) => m.memberId)).toEqual(second.body.items.map((m: any) => m.memberId));
+    expect(first.body.items[0].role).toBe('ORG_OWNER');
 
-    const others = first.body.slice(1).map((m: any) => m.fullName);
+    expect(first.body.total).toBe(first.body.items.length);
+    const others = first.body.items.slice(1).map((m: any) => m.fullName);
     expect(others).toEqual([...others].sort((a: string, b: string) => a.localeCompare(b)));
   });
 });

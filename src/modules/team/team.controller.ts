@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
@@ -7,6 +7,11 @@ import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard
 import { acceptSchema, inviteSchema, TeamService } from './team.service.js';
 import { signupResponseSchema } from '../auth/auth.service.js';
 import { z } from 'zod';
+
+const teamPageQuery = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+});
 
 const roleSchema = z.enum(['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'INFLUENCER', 'PLATFORM_ADMIN']);
 
@@ -44,18 +49,26 @@ const createdInviteSchema = z.object({
 export class TeamController {
   constructor(private readonly team: TeamService) {}
 
-  @ZodApi({ summary: 'Everyone on the brand team', response: { schema: memberSchema, isArray: true } })
+  @ZodApi({
+    summary: 'One page of the brand team, with the count the brand has',
+    query: teamPageQuery,
+    response: z.object({ items: z.array(memberSchema), total: z.number().int(), limit: z.number().int(), page: z.number().int() }),
+  })
   @Get('members')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
-  members(@Req() req: any) {
-    return this.team.listMembers(req.brand);
+  members(@Req() req: any, @Query(new ZodPipe(teamPageQuery)) query: z.infer<typeof teamPageQuery>) {
+    return this.team.listMembers(req.brand, query);
   }
 
-  @ZodApi({ summary: 'Pending team invites', response: { schema: teamInviteSchema, isArray: true } })
+  @ZodApi({
+    summary: 'One page of the pending team invites, with the count',
+    query: teamPageQuery,
+    response: z.object({ items: z.array(teamInviteSchema), total: z.number().int(), limit: z.number().int(), page: z.number().int() }),
+  })
   @Get('invites')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
-  invites(@Req() req: any) {
-    return this.team.listInvites(req.brand);
+  invites(@Req() req: any, @Query(new ZodPipe(teamPageQuery)) query: z.infer<typeof teamPageQuery>) {
+    return this.team.listInvites(req.brand, query);
   }
 
   @ZodApi({ summary: 'Invite someone to the brand team', body: inviteSchema, response: createdInviteSchema })
