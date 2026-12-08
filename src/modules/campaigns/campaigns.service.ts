@@ -113,6 +113,10 @@ export class CampaignsService {
         invited: sql<number>`count(${schema.invitations.id})::int`,
         // Accepted means the influencer took the offer: the agreement axis reached ACCEPTED or COMPLETED.
         accepted: sql<number>`(count(${schema.invitations.id}) filter (where ${schema.invitations.status} in ('ACCEPTED', 'COMPLETED')))::int`,
+        // Reach is a subquery rather than a second join: daily metrics are one-to-many from a campaign
+        // too, and joining both at once would multiply each count by the other's row count. These are
+        // the same rows the campaign report sums, so the figure means the same thing on both screens.
+        reach: sql<number>`(select coalesce(sum(m.reach), 0) from campaign_daily_metrics m where m.campaign_id = ${schema.campaigns.id})::int`,
       })
       .from(schema.campaigns)
       .leftJoin(schema.invitations, eq(schema.invitations.campaignId, schema.campaigns.id))

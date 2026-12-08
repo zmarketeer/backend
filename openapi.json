@@ -7495,6 +7495,11 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "reach": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -7511,6 +7516,7 @@
           "landingUrl",
           "invited",
           "accepted",
+          "reach",
           "createdAt",
           "updatedAt"
         ],
@@ -7616,6 +7622,11 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "reach": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -7632,6 +7643,7 @@
           "landingUrl",
           "invited",
           "accepted",
+          "reach",
           "createdAt",
           "updatedAt"
         ],
@@ -7688,6 +7700,11 @@
             "maximum": 9007199254740991
           },
           "accepted": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "reach": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
@@ -7890,6 +7907,7 @@
           "landingUrl",
           "invited",
           "accepted",
+          "reach",
           "createdAt",
           "updatedAt",
           "branchIds",
@@ -7992,6 +8010,11 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "reach": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -8008,6 +8031,7 @@
           "landingUrl",
           "invited",
           "accepted",
+          "reach",
           "createdAt",
           "updatedAt"
         ],
@@ -8088,6 +8112,11 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "reach": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -8104,6 +8133,7 @@
           "landingUrl",
           "invited",
           "accepted",
+          "reach",
           "createdAt",
           "updatedAt"
         ],
