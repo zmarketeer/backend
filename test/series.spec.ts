@@ -1,5 +1,4 @@
 import request from 'supertest';
-import { eq } from 'drizzle-orm';
 import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 

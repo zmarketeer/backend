@@ -52,7 +52,6 @@ const visitDayOffset = (rnd: () => number, country: string, when: 'any' | 'past'
 // reads female is the first thing a client sees on the profile screen.
 export const FIRST_NAMES_MALE = ['أحمد', 'يوسف', 'عمر', 'كريم', 'طارق', 'فيصل', 'خالد', 'مصطفى', 'حسن', 'عمرو'];
 export const FIRST_NAMES_FEMALE = ['منى', 'سلمى', 'نور', 'هنا', 'دينا', 'ريم', 'آية', 'يارا', 'مريم', 'ليلى'];
-const FIRST_NAMES = [...FIRST_NAMES_MALE, ...FIRST_NAMES_FEMALE];
 const LAST_NAMES = ['زيدان', 'حسن', 'إبراهيم', 'السيد', 'فهمي', 'مصطفى', 'كمال', 'عادل', 'فاروق', 'شريف', 'القحطاني', 'الحربي', 'العتيبي', 'ناصر', 'صبري'];
 const CATEGORIES = ['FASHION', 'BEAUTY', 'FOOD', 'TRAVEL', 'TECH', 'FITNESS', 'PARENTING', 'AUTOMOTIVE', 'HOME', 'ENTERTAINMENT'] as const;
 const CONTENT_PROFILES = ['LIFESTYLE', 'REVIEWS', 'TUTORIALS', 'VLOG', 'COMEDY', 'PHOTOGRAPHY', 'UNBOXING', 'RECIPES'] as const;
