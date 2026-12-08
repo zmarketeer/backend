@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext, Role } from '../../common/auth.types.js';
 import { randomToken, sha256 } from '../../common/crypto.js';
@@ -21,6 +21,24 @@ const INVITE_TTL_DAYS = 7;
 
 export const inviteStatuses = ['pending', 'accepted', 'all'] as const;
 export type InviteStatus = (typeof inviteStatuses)[number];
+
+export const rosterStatuses = ['all', 'members', 'invites'] as const;
+export type RosterStatus = (typeof rosterStatuses)[number];
+
+/** A row of the team table: a member, or a pending invite drawn as a body row beside them. */
+export interface RosterRow {
+  kind: 'MEMBER' | 'INVITE';
+  id: string;
+  memberId: string | null;
+  userId: string | null;
+  inviteId: string | null;
+  email: string;
+  fullName: string | null;
+  role: string;
+  isActive: boolean | null;
+  branchIds: string[];
+  expiresAt: Date | null;
+}
 
 @Injectable()
 export class TeamService {
@@ -144,6 +162,112 @@ export class TeamService {
       this.db.select({ count: sql<number>`count(*)::int` }).from(schema.brandMembers).where(where),
     ]);
     return { items, total: count, limit: paging.pageSize, page: paging.page };
+  }
+
+  /**
+   * One page of the team as the screen draws it: the members, then the pending invites.
+   *
+   * The export is a single table where a pending invite is a body row, so the screen reads one
+   * collection and one count instead of two lists. The page is taken from that concatenation, and
+   * each part keeps its own stable order, so a page boundary cannot repeat or drop a row.
+   */
+  async listRoster(ctx: BrandContext, paging: { page: number; pageSize: number; status: RosterStatus }) {
+    const memberWhere = eq(schema.brandMembers.brandId, ctx.brandId);
+    const inviteWhere = and(eq(schema.teamInvites.brandId, ctx.brandId), isNull(schema.teamInvites.acceptedAt));
+    const [memberCount, inviteCount] = await Promise.all([
+      paging.status === 'invites' ? Promise.resolve(0) : this.countOf(schema.brandMembers, memberWhere),
+      paging.status === 'members' ? Promise.resolve(0) : this.countOf(schema.teamInvites, inviteWhere),
+    ]);
+    const offset = (paging.page - 1) * paging.pageSize;
+    const items: RosterRow[] = [];
+    if (offset < memberCount) {
+      const take = Math.min(paging.pageSize, memberCount - offset);
+      items.push(...(await this.memberRows(memberWhere, take, offset)));
+    }
+    if (items.length < paging.pageSize && inviteCount > 0) {
+      // Once the page runs past the members, the remainder comes from the invites, starting at the
+      // row the members ended on rather than at the page offset.
+      const inviteOffset = Math.max(0, offset - memberCount);
+      items.push(...(await this.inviteRows(inviteWhere, paging.pageSize - items.length, inviteOffset)));
+    }
+    return { items, total: memberCount + inviteCount, limit: paging.pageSize, page: paging.page };
+  }
+
+  private countOf(table: any, where: any) {
+    return this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(table)
+      .where(where)
+      .then((rows: { count: number }[]) => rows[0]?.count ?? 0);
+  }
+
+  /** One page of members in the list's order, with the branches each one is scoped to. */
+  private async memberRows(where: any, limit: number, offset: number): Promise<RosterRow[]> {
+    const rows = await this.db
+      .select({
+        memberId: schema.brandMembers.id,
+        userId: schema.users.id,
+        email: schema.users.email,
+        fullName: schema.users.fullName,
+        role: schema.brandMembers.role,
+        isActive: schema.users.isActive,
+      })
+      .from(schema.brandMembers)
+      .innerJoin(schema.users, eq(schema.users.id, schema.brandMembers.userId))
+      .where(where)
+      .orderBy(sql`case when ${schema.brandMembers.role} = 'ORG_OWNER' then 0 else 1 end`, schema.users.fullName, schema.users.id)
+      .limit(limit)
+      .offset(offset);
+    if (rows.length === 0) return [];
+    const scoped = await this.db
+      .select({ memberId: schema.brandMemberBranches.memberId, branchId: schema.brandMemberBranches.branchId })
+      .from(schema.brandMemberBranches)
+      .where(inArray(schema.brandMemberBranches.memberId, rows.map((row) => row.memberId)));
+    return rows.map((row) => ({
+      kind: 'MEMBER' as const,
+      id: row.memberId,
+      memberId: row.memberId,
+      userId: row.userId,
+      inviteId: null,
+      email: row.email,
+      fullName: row.fullName,
+      role: row.role,
+      isActive: row.isActive,
+      // Empty means every branch, and the screen prints the all-branches wording for it, the same as
+      // an invite that was not narrowed to any.
+      branchIds: scoped.filter((link) => link.memberId === row.memberId).map((link) => link.branchId),
+      expiresAt: null,
+    }));
+  }
+
+  /** One page of pending invites, newest first, in the same row shape as a member. */
+  private async inviteRows(where: any, limit: number, offset: number): Promise<RosterRow[]> {
+    const rows = await this.db
+      .select({
+        inviteId: schema.teamInvites.id,
+        email: schema.teamInvites.email,
+        role: schema.teamInvites.role,
+        branchIds: schema.teamInvites.branchIds,
+        expiresAt: schema.teamInvites.expiresAt,
+      })
+      .from(schema.teamInvites)
+      .where(where)
+      .orderBy(desc(schema.teamInvites.expiresAt), desc(schema.teamInvites.id))
+      .limit(limit)
+      .offset(offset);
+    return rows.map((row) => ({
+      kind: 'INVITE' as const,
+      id: row.inviteId,
+      memberId: null,
+      userId: null,
+      inviteId: row.inviteId,
+      email: row.email,
+      fullName: null,
+      role: row.role,
+      isActive: null,
+      branchIds: row.branchIds,
+      expiresAt: row.expiresAt,
+    }));
   }
 
   /** Accepting an invite creates or reuses the user, then scopes them to the brand and branches. */

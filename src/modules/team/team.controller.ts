@@ -4,7 +4,7 @@ import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { Public } from '../auth/jwt-auth.guard.js';
 import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
-import { acceptSchema, inviteSchema, inviteStatuses, TeamService } from './team.service.js';
+import { acceptSchema, inviteSchema, inviteStatuses, rosterStatuses, TeamService } from './team.service.js';
 import { signupResponseSchema } from '../auth/auth.service.js';
 import { z } from 'zod';
 
@@ -17,7 +17,25 @@ const invitePageQuery = teamPageQuery.extend({
   status: z.enum(inviteStatuses).default('all'),
 });
 
+const rosterQuery = teamPageQuery.extend({
+  status: z.enum(rosterStatuses).default('all'),
+});
+
 const roleSchema = z.enum(['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'INFLUENCER', 'PLATFORM_ADMIN']);
+
+const rosterRowSchema = z.object({
+  kind: z.enum(['MEMBER', 'INVITE']),
+  id: z.string(),
+  memberId: z.string().uuid().nullable(),
+  userId: z.string().uuid().nullable(),
+  inviteId: z.string().uuid().nullable(),
+  email: z.string(),
+  fullName: z.string().nullable(),
+  role: z.enum(['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'INFLUENCER', 'PLATFORM_ADMIN']),
+  isActive: z.boolean().nullable(),
+  branchIds: z.array(z.string().uuid()),
+  expiresAt: z.coerce.date().nullable(),
+});
 
 const memberSchema = z.object({
   memberId: z.string().uuid(),
@@ -52,6 +70,17 @@ const createdInviteSchema = z.object({
 @Controller('v1/brand/team')
 export class TeamController {
   constructor(private readonly team: TeamService) {}
+
+  @ZodApi({
+    summary: 'One page of the team table: the members, then the pending invites, with the count',
+    query: rosterQuery,
+    response: z.object({ items: z.array(rosterRowSchema), total: z.number().int(), limit: z.number().int(), page: z.number().int() }),
+  })
+  @Get('roster')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  roster(@Req() req: any, @Query(new ZodPipe(rosterQuery)) query: z.infer<typeof rosterQuery>) {
+    return this.team.listRoster(req.brand, query);
+  }
 
   @ZodApi({
     summary: 'One page of the brand team, with the count the brand has',

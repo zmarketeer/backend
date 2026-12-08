@@ -109,6 +109,7 @@ describe('openapi document', () => {
       'get /v1/admin/influencers': ['page', 'pageSize', 'q', 'licenseStatus', 'isVerified'],
       'get /v1/brand/campaigns': ['status'],
       'get /v1/brand/branches/search': ['page', 'pageSize', 'q'],
+      'get /v1/brand/team/roster': ['page', 'pageSize', 'status'],
       'get /v1/brand/team/members': ['page', 'pageSize'],
       'get /v1/brand/team/invites': ['page', 'pageSize', 'status'],
       'get /v1/brand/campaigns/search': ['page', 'pageSize', 'q', 'status'],
