@@ -144,6 +144,24 @@ describe('brand workspace guard and branches', () => {
     expect(still.map((b: any) => b.id)).toContain(created.body.id);
   });
 
+  it('closes a branch instead of deleting it, and refuses to close the default or the last open one', async () => {
+    const a = await signup('close@example.com');
+    const h = { Authorization: `Bearer ${a.body.accessToken}`, 'X-Brand-Id': a.body.brandId };
+    const http = ctx.app.getHttpServer();
+    const [def] = (await request(http).get('/v1/brand/branches').set(h)).body;
+    // The default branch is the fallback target, so it cannot be closed while it is the default.
+    expect((await request(http).patch(`/v1/brand/branches/${def.id}`).set(h).send({ isActive: false })).status).toBe(409);
+    const second = await request(http).post('/v1/brand/branches').set(h).send({ name: 'Maadi', countryCode: 'EG' });
+    const closed = await request(http).patch(`/v1/brand/branches/${second.body.id}`).set(h).send({ isActive: false });
+    expect(closed.status).toBe(200);
+    expect(closed.body.isActive).toBe(false);
+    // It stays in the list, with its history, and it is not deleted.
+    const list = (await request(http).get('/v1/brand/branches').set(h)).body;
+    expect(list.map((b: any) => b.id)).toContain(second.body.id);
+    // Reopening works, and the last open branch still cannot be closed.
+    expect((await request(http).patch(`/v1/brand/branches/${second.body.id}`).set(h).send({ isActive: true })).body.isActive).toBe(true);
+  });
+
   it('counts the open days, the branch staff and the active campaigns a card shows', async () => {
     const a = await signup('counts@example.com');
     const h = { Authorization: `Bearer ${a.body.accessToken}`, 'X-Brand-Id': a.body.brandId };

@@ -51,7 +51,11 @@ export const createBranchSchema = z.object({
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),
 });
-export const updateBranchSchema = createBranchSchema.partial();
+export const updateBranchSchema = createBranchSchema.partial().extend({
+  // Closing a branch keeps its history; deleting it does not. Only a branch
+  // created by mistake should ever be deleted.
+  isActive: z.boolean().optional(),
+});
 export type CreateBranchInput = z.infer<typeof createBranchSchema>;
 
 @Injectable()
@@ -203,7 +207,20 @@ export class BrandsService {
     return branch;
   }
 
-  async updateBranch(ctx: BrandContext, branchId: string, input: Partial<CreateBranchInput>) {
+  async updateBranch(ctx: BrandContext, branchId: string, input: Partial<CreateBranchInput> & { isActive?: boolean }) {
+    if (input.isActive === false) {
+      const current = await this.requireBranch(ctx, branchId);
+      if (current.isDefault) {
+        throw new ConflictException('The default branch cannot be closed; make another branch the default first');
+      }
+      const [active] = await this.db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(schema.branches)
+        .where(and(eq(schema.branches.brandId, ctx.brandId), eq(schema.branches.isActive, true)));
+      if ((active?.n ?? 0) <= 1) {
+        throw new ConflictException('A brand needs at least one open branch');
+      }
+    }
     const patch: Record<string, unknown> = { ...input, updatedAt: new Date() };
     if (input.countryCode) {
       const country = await this.requireCampaignCountry(this.db, input.countryCode);
