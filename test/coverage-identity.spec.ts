@@ -129,3 +129,45 @@ describe('coverage deliverable identity', () => {
     expect(paged.get(second.id)).toBe(false);
   });
 });
+
+/**
+ * The platform moderating a coverage is the same decision as the brand's, so it runs through the same
+ * method: the same guards and the same chain that completes the invitation. Before this, the platform
+ * path was a raw update, which approved content without ever advancing the campaign and without
+ * recording who decided.
+ */
+describe('the platform deciding a coverage', () => {
+  const platformUserId = async () => {
+    const [row] = await ctx.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.role, 'PLATFORM_ADMIN')).limit(1);
+    if (!row) throw new Error('the seed left no platform admin');
+    return row.id;
+  };
+
+  it('advances the invitation exactly as a brand approval does', async () => {
+    const invitation = await freshInvitation(6);
+    const row = await coverages.submit(invitation.influencerId, invitation.id, story);
+    const decided = await coverages.reviewAsPlatform(row.id, { status: 'APPROVED' }, await platformUserId());
+    expect(decided.status).toBe('APPROVED');
+    expect(await execution(invitation.id)).toBe('CONTENT_APPROVED');
+  });
+
+  it('records who decided: the platform when it decided, null when the brand did', async () => {
+    const platformDecisionInvitation = await freshInvitation(7);
+    const platformRow = await coverages.submit(platformDecisionInvitation.influencerId, platformDecisionInvitation.id, story);
+    const byPlatform = await coverages.reviewAsPlatform(platformRow.id, { status: 'APPROVED' }, await platformUserId());
+    expect(byPlatform.reviewedBy).toBe(await platformUserId());
+
+    const brandDecisionInvitation = await freshInvitation(8);
+    const brandRow = await coverages.submit(brandDecisionInvitation.influencerId, brandDecisionInvitation.id, story);
+    const byBrand = await coverages.review(brand, brandRow.id, { status: 'APPROVED' });
+    expect(byBrand.reviewedBy).toBeNull();
+  });
+
+  it('refuses a replaced row on the platform path too', async () => {
+    const invitation = await freshInvitation(9);
+    const first = await coverages.submit(invitation.influencerId, invitation.id, story);
+    await coverages.review(brand, first.id, { status: 'REVISION_REQUESTED', feedback: 'Add the branch tag' });
+    await coverages.submit(invitation.influencerId, invitation.id, story);
+    await expect(coverages.reviewAsPlatform(first.id, { status: 'APPROVED' }, await platformUserId())).rejects.toBeInstanceOf(ConflictException);
+  });
+});
