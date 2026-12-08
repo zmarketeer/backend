@@ -88,3 +88,15 @@ describe('loadConfig', () => {
     expect(err).not.toBeInstanceOf(ZodError);
   });
 });
+
+describe('API_PUBLIC_URL default', () => {
+  it('points at the port this process listens on when none is set', () => {
+    const cfg = loadConfig({ ...valid, PORT: '4000' });
+    expect(cfg.API_PUBLIC_URL).toBe('http://127.0.0.1:4000');
+  });
+
+  it('keeps an explicit public URL', () => {
+    const cfg = loadConfig({ ...valid, API_PUBLIC_URL: 'https://api.oktomart.com' });
+    expect(cfg.API_PUBLIC_URL).toBe('https://api.oktomart.com');
+  });
+});

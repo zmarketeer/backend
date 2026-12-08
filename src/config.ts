@@ -26,7 +26,8 @@ const schema = z.object({
   // upload path can be run end to end locally instead of only typechecked.
   STORAGE_LOCAL_DIR: z.string().default(''),
   // Where this API is reachable, so a local-driver URL points back at the process that serves it.
-  API_PUBLIC_URL: z.string().default('http://127.0.0.1:3001'),
+  // Empty means "the port this process listens on", filled in by loadConfig so the two cannot drift.
+  API_PUBLIC_URL: z.string().default(''),
   // 8001 is the port compose publishes for a host-run API; inside the compose network the
   // service is reachable at http://centrifugo:8000/api and every compose file sets it explicitly.
   CENTRIFUGO_API_URL: z.string().default('http://localhost:8001/api'),
@@ -69,7 +70,9 @@ export function loadDatabaseConfig(env: NodeJS.ProcessEnv = process.env): Databa
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const result = schema.safeParse(env);
-  if (result.success) return result.data;
+  if (result.success) {
+    return { ...result.data, API_PUBLIC_URL: result.data.API_PUBLIC_URL || `http://127.0.0.1:${result.data.PORT}` };
+  }
   const detail = describeEnvIssues(result.error, env);
   throw new Error(
     `Invalid environment: ${detail}. Set these in the repo-root .env file, or export them before starting.`,
