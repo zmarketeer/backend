@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -58,6 +58,7 @@ export class CoveragesService {
         id: schema.coverages.id,
         status: schema.coverages.status,
         brandId: schema.campaigns.brandId,
+        invitationId: schema.coverages.invitationId,
       })
       .from(schema.coverages)
       .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
@@ -70,7 +71,33 @@ export class CoveragesService {
       .set({ status: input.status, feedback: input.feedback ?? null, reviewedAt: new Date() })
       .where(eq(schema.coverages.id, coverageId))
       .returning();
+    await this.publishIfEveryCoverageApproved(row.invitationId);
     return updated;
+  }
+
+  /**
+   * Content review is the last decision the brand makes on an invitation: once every coverage on
+   * it is approved there is nothing left to decide, so the invitation moves to PUBLISHED. The
+   * approval of the last coverage is what triggers it, so the chain does not depend on a worker
+   * running or on anyone remembering to press something else.
+   */
+  private async publishIfEveryCoverageApproved(invitationId: string) {
+    const undecided = await this.db
+      .select({ id: schema.coverages.id })
+      .from(schema.coverages)
+      .where(and(eq(schema.coverages.invitationId, invitationId), ne(schema.coverages.status, 'APPROVED')))
+      .limit(1);
+    if (undecided.length) return;
+    const [invitation] = await this.db
+      .select({ status: schema.invitations.status })
+      .from(schema.invitations)
+      .where(eq(schema.invitations.id, invitationId));
+    if (invitation?.status !== 'CONTENT_SUBMITTED') return;
+    assertInvitationTransition('CONTENT_SUBMITTED', 'PUBLISHED');
+    await this.db
+      .update(schema.invitations)
+      .set({ status: 'PUBLISHED', updatedAt: new Date() })
+      .where(eq(schema.invitations.id, invitationId));
   }
 
   /** Coverage hub: every coverage in the brand, optionally filtered by status. */
