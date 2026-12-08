@@ -150,6 +150,26 @@ export interface SeedOptions {
  * settings, advertisers with brands and branches, 200+ varied influencers with 15-day history,
  * campaigns across every state, invitations, coverages and daily metrics.
  */
+// The seed plans its invitations in the words of the old single chain. These two functions turn that
+// one word into the two axes the product now keeps: the agreement the chain implied, and the stage of
+// the work it had reached. Accepting a fixed offer is the agreement itself, so an accepted invitation
+// is an agreed one with nothing performed yet.
+function agreementForLegacy(status: string): string {
+  if (['ACCEPTED', 'VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'PUBLISHED'].includes(status)) return 'COMPLETED';
+  return status;
+}
+
+function executionForLegacy(status: string): string {
+  if (status === 'VISIT_BOOKED') return 'BOOKED';
+  if (status === 'CHECKED_IN') return 'CHECKED_IN';
+  if (status === 'CONTENT_SUBMITTED') return 'CONTENT_SUBMITTED';
+  if (status === 'PUBLISHED' || status === 'COMPLETED') return 'CONTENT_APPROVED';
+  return 'NOT_BOOKED';
+}
+
+/** The execution states that hold a place in a visit window, the way bookVisit counts capacity. */
+const OCCUPIED_EXECUTION = ['BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'CONTENT_APPROVED'];
+
 export async function seedDemo(db: Db, options: SeedOptions = {}) {
   const { reset = true, influencerCount = 210, seed = 20261207 } = options;
   if (reset) await resetAll(db);
@@ -520,7 +540,8 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
         campaignId: campaign.id,
         influencerId: influencers[idx].id,
         branchId,
-        status: finalStatus as never,
+        status: agreementForLegacy(finalStatus) as never,
+        executionStatus: executionForLegacy(finalStatus) as never,
         offerNet: 8500,
         // Each invitation expires on its own campaign's clock, so a card's countdown matches the dates it shows.
         // The deadline is the end of a day on the branch's clock, the way the campaign service writes
@@ -536,12 +557,12 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     const insertedInvites = await db.insert(schema.invitations).values(invites).onConflictDoNothing().returning();
 
     const coverageRows = insertedInvites
-      .filter((i) => ['CHECKED_IN', 'CONTENT_SUBMITTED', 'COMPLETED'].includes(i.status))
+      .filter((i) => ['CHECKED_IN', 'CONTENT_SUBMITTED', 'CONTENT_APPROVED'].includes(i.executionStatus))
       .flatMap((invitation) => {
         // A closed campaign cannot leave a coverage undecided. The demo revision is the one row that
         // has to be undecided: it is the state the workspace's step 2 chip shows.
         const status =
-          invitation.influencerId === influencers[0]?.id && invitation.status === 'CONTENT_SUBMITTED'
+          invitation.influencerId === influencers[0]?.id && invitation.executionStatus === 'CONTENT_SUBMITTED'
             ? 'REVISION_REQUESTED'
             : coverageStatusFor(plan.status, rnd());
         const platform = pick(rnd, PLATFORMS);
@@ -582,7 +603,11 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
   // leaves nothing to demonstrate.
   const windows = await db.select().from(schema.visitWindows);
   const bookedInvites = await db
-    .select({ visitAt: schema.invitations.visitAt, branchId: schema.invitations.branchId, status: schema.invitations.status })
+    .select({
+      visitAt: schema.invitations.visitAt,
+      branchId: schema.invitations.branchId,
+      executionStatus: schema.invitations.executionStatus,
+    })
     .from(schema.invitations);
   // Capacity is held per window per date, the way bookVisit counts it, so the seed counts the same
   // way: the peak of a single day, not the total across the week, which would leave every day
@@ -590,7 +615,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
   const occupancy = new Map<string, Map<string, number>>();
   for (const invitation of bookedInvites) {
     if (!invitation.visitAt || !invitation.branchId) continue;
-    if (!['VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'PUBLISHED', 'COMPLETED'].includes(invitation.status)) continue;
+    if (!OCCUPIED_EXECUTION.includes(invitation.executionStatus)) continue;
     const country = branchCountry.get(invitation.branchId);
     if (!country) continue;
     const slot = zonedVisitSlot(country, new Date(invitation.visitAt));
@@ -647,7 +672,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
   // reachable in the demo instead of existing only in the component. Each of its windows needs a
   // visit on the one day the picker lists for that weekday; the branch is filled from its own
   // invitations, and capacity follows the visits, so the data still obeys the booking rule.
-  const BOOKED = ['VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'PUBLISHED', 'COMPLETED'];
+  const BOOKED = OCCUPIED_EXECUTION;
   // The demo account has to be able to walk into that state, so the filled branch is one where it
   // holds an invitation with no visit yet: a branch whose own invitations are all booked shows the
   // visits tab, never the picker, and the notice would be unreachable again.
@@ -657,12 +682,13 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       .filter((row) => row.status === 'COMPLETED')
       .map((row) => row.id),
   );
-  const usable = new Map<string, { id: string; visitAt: Date | null; status: string; influencerId: string }[]>();
+  const usable = new Map<string, { id: string; visitAt: Date | null; executionStatus: string; influencerId: string }[]>();
   for (const row of await db
     .select({
       id: schema.invitations.id,
       visitAt: schema.invitations.visitAt,
       status: schema.invitations.status,
+      executionStatus: schema.invitations.executionStatus,
       branchId: schema.invitations.branchId,
       influencerId: schema.invitations.influencerId,
       campaignId: schema.invitations.campaignId,
@@ -671,14 +697,14 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     if (!row.branchId) continue;
     // A closed campaign cannot take a new visit, so filling a branch must leave its history alone.
     if (closedCampaigns.has(row.campaignId)) continue;
-    if (['DECLINED', 'EXPIRED', 'CANCELLED'].includes(row.status)) continue;
+    if (['DECLINED', 'EXPIRED', 'CANCELED'].includes(row.status)) continue;
     usable.set(row.branchId, [
       ...(usable.get(row.branchId) ?? []),
-      { id: row.id, visitAt: row.visitAt, status: row.status, influencerId: row.influencerId },
+      { id: row.id, visitAt: row.visitAt, executionStatus: row.executionStatus, influencerId: row.influencerId },
     ]);
   }
-  const openForDemo = (rows: { status: string; influencerId: string }[]) =>
-    rows.some((row) => row.influencerId === demoInfluencer && !BOOKED.includes(row.status));
+  const openForDemo = (rows: { executionStatus: string; influencerId: string }[]) =>
+    rows.some((row) => row.influencerId === demoInfluencer && !BOOKED.includes(row.executionStatus));
   const fillable = [...usable.entries()]
     .map(([branchId, rows]) => ({ branchId, rows, windows: windows.filter((w) => w.branchId === branchId).sort((a, b) => a.dayOfWeek - b.dayOfWeek) }))
     .filter((candidate) => candidate.windows.length > 0 && candidate.rows.length > candidate.windows.length)
@@ -695,7 +721,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     for (const row of fillable.rows) {
       // The demo account's unbooked invitation is left alone: that is the card that still opens the
       // picker on a branch with nothing left to book.
-      if (row.influencerId === demoInfluencer && !BOOKED.includes(row.status)) continue;
+      if (row.influencerId === demoInfluencer && !BOOKED.includes(row.executionStatus)) continue;
       // A row that already carries a visit keeps it: filling a branch seats invitations that have no
       // visit yet, and must not rewrite a visit that has already happened and been submitted.
       if (row.visitAt) continue;
@@ -708,7 +734,14 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       const seated = taken.get(window.id) ?? 0;
       await db
         .update(schema.invitations)
-        .set({ visitAt: instantInZone(country as string, offset, 16 + (seated % 3)), status: 'VISIT_BOOKED', qrToken: `qr-${row.id.slice(0, 8)}` })
+        .set({
+          visitAt: instantInZone(country as string, offset, 16 + (seated % 3)),
+          // Seating an invitation is an agreement that then books: both axes move, so the row never
+          // reads as a booked visit nobody agreed to.
+          status: 'COMPLETED',
+          executionStatus: 'BOOKED',
+          qrToken: `qr-${row.id.slice(0, 8)}`,
+        })
         .where(eq(schema.invitations.id, row.id));
       taken.set(window.id, seated + 1);
     }

@@ -38,6 +38,7 @@ const invitationSchema = z.object({
   influencerId: z.string().uuid(),
   branchId: z.string().uuid().nullable(),
   status: z.string(),
+  executionStatus: z.string(),
   offerNet: z.number().int().nullable(),
   visitAt: z.coerce.date().nullable(),
   qrToken: z.string().nullable(),

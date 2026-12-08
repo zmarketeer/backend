@@ -7,7 +7,13 @@ import { endOfDayInZone, zonedVisitSlot, asHHMM } from '../../common/local-day.j
 import { withLate } from './lateness.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { CountriesService } from '../countries/countries.service.js';
-import { assertCampaignTransition, assertInvitationTransition, type CampaignStatusValue } from './state.js';
+import {
+  assertAgreementTransition,
+  assertCampaignTransition,
+  assertExecutionTransition,
+  OCCUPYING_EXECUTION,
+  type CampaignStatusValue,
+} from './state.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -111,6 +117,7 @@ export class CampaignsService {
         influencerId: schema.invitations.influencerId,
         influencerName: schema.influencers.displayName,
         status: schema.invitations.status,
+        executionStatus: schema.invitations.executionStatus,
         offerNet: schema.invitations.offerNet,
         visitAt: schema.invitations.visitAt,
         branchId: schema.invitations.branchId,
@@ -367,6 +374,7 @@ export class CampaignsService {
       .select({
         id: schema.invitations.id,
         status: schema.invitations.status,
+        executionStatus: schema.invitations.executionStatus,
         branchId: schema.invitations.branchId,
         visitAt: schema.invitations.visitAt,
         campaignId: schema.invitations.campaignId,
@@ -379,13 +387,13 @@ export class CampaignsService {
     if (ctx.branchIds.length && invitation.branchId && !ctx.branchIds.includes(invitation.branchId)) {
       throw new ForbiddenException('This visit belongs to another branch');
     }
-    assertInvitationTransition(invitation.status as never, 'CHECKED_IN');
+    assertExecutionTransition(invitation.executionStatus as never, 'CHECKED_IN');
     if (!invitation.visitAt || invitation.visitAt.toISOString().slice(0, 10) !== day()) {
       throw new ConflictException('The visit is not booked for today');
     }
     const [updated] = await this.db
       .update(schema.invitations)
-      .set({ status: 'CHECKED_IN', checkedInAt: new Date(), updatedAt: new Date() })
+      .set({ executionStatus: 'CHECKED_IN', checkedInAt: new Date(), updatedAt: new Date() })
       .where(eq(schema.invitations.id, invitation.id))
       .returning();
     await this.bumpMetric(invitation.campaignId, { visits: 1 });
@@ -417,7 +425,11 @@ export class CampaignsService {
     return this.db.transaction(async (tx) => {
       const [invitation] = await tx.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId)).for('update');
       if (!invitation) throw new NotFoundException('Invitation not found');
-      assertInvitationTransition(invitation.status as never, 'VISIT_BOOKED');
+      // Booking is the first move of the execution axis, so it needs a finished agreement behind it.
+      if (invitation.status !== 'COMPLETED') {
+        throw new ConflictException('A visit can be booked only once the agreement is complete');
+      }
+      assertExecutionTransition(invitation.executionStatus as never, 'BOOKED');
       if (!invitation.branchId) throw new ConflictException('This invitation has no branch, so it has no visit windows');
       const [branch] = await tx
         .select({ countryCode: schema.branches.countryCode })
@@ -441,7 +453,7 @@ export class CampaignsService {
         .where(
           and(
             eq(schema.invitations.branchId, invitation.branchId),
-            inArray(schema.invitations.status, ['VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'PUBLISHED', 'COMPLETED']),
+            inArray(schema.invitations.executionStatus, OCCUPYING_EXECUTION),
           ),
         );
       const taken = held.filter((row) => {
@@ -453,7 +465,7 @@ export class CampaignsService {
       const [updated] = await tx
         .update(schema.invitations)
         .set({
-          status: 'VISIT_BOOKED',
+          executionStatus: 'BOOKED',
           visitAt,
           qrToken: invitation.qrToken ?? randomToken(16),
           couponCode: invitation.couponCode ?? `ZM-${readableCode(6)}`,
@@ -469,10 +481,13 @@ export class CampaignsService {
   async setInvitationStatus(invitationId: string, to: 'ACCEPTED' | 'DECLINED' | 'CANCELED' | 'COMPLETED') {
     const [invitation] = await this.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
     if (!invitation) throw new NotFoundException('Invitation not found');
-    assertInvitationTransition(invitation.status as never, to);
+    assertAgreementTransition(invitation.status as never, to);
+    // Cancelling the agreement gives back the slot its booking was holding; leaving the booking in
+    // place would keep a visit that can no longer happen on the branch's calendar.
+    const cancelExecution = to === 'CANCELED' && OCCUPYING_EXECUTION.includes(invitation.executionStatus as never);
     const [updated] = await this.db
       .update(schema.invitations)
-      .set({ status: to, updatedAt: new Date() })
+      .set({ status: to, ...(cancelExecution ? { executionStatus: 'CANCELED' as const } : {}), updatedAt: new Date() })
       .where(eq(schema.invitations.id, invitationId))
       .returning();
     return updated;

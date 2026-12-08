@@ -7703,6 +7703,9 @@
                 "status": {
                   "type": "string"
                 },
+                "executionStatus": {
+                  "type": "string"
+                },
                 "offerNet": {
                   "anyOf": [
                     {
@@ -7820,6 +7823,7 @@
                 "influencerId",
                 "branchId",
                 "status",
+                "executionStatus",
                 "offerNet",
                 "visitAt",
                 "qrToken",
@@ -8298,6 +8302,9 @@
                 "status": {
                   "type": "string"
                 },
+                "executionStatus": {
+                  "type": "string"
+                },
                 "offerNet": {
                   "anyOf": [
                     {
@@ -8381,6 +8388,7 @@
                 "influencerId",
                 "branchId",
                 "status",
+                "executionStatus",
                 "offerNet",
                 "visitAt",
                 "qrToken",
@@ -9221,6 +9229,9 @@
           "status": {
             "type": "string"
           },
+          "executionStatus": {
+            "type": "string"
+          },
           "offerNet": {
             "anyOf": [
               {
@@ -9304,6 +9315,7 @@
           "influencerId",
           "branchId",
           "status",
+          "executionStatus",
           "offerNet",
           "visitAt",
           "qrToken",
@@ -9906,112 +9918,7 @@
           "status": {
             "type": "string"
           },
-          "offerNet": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "visitAt": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "qrToken": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "checkedInAt": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "trackingCode": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "expiresAt": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "couponCode": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "createdAt": {},
-          "updatedAt": {}
-        },
-        "required": [
-          "id",
-          "campaignId",
-          "influencerId",
-          "branchId",
-          "status",
-          "offerNet",
-          "visitAt",
-          "qrToken",
-          "checkedInAt",
-          "trackingCode",
-          "expiresAt",
-          "couponCode",
-          "createdAt",
-          "updatedAt"
-        ],
-        "additionalProperties": false
-      },
-      "InfluencerInvitationsController_decline_Response": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          },
-          "campaignId": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          },
-          "influencerId": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          },
-          "branchId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "status": {
+          "executionStatus": {
             "type": "string"
           },
           "offerNet": {
@@ -10077,6 +9984,119 @@
           "influencerId",
           "branchId",
           "status",
+          "executionStatus",
+          "offerNet",
+          "visitAt",
+          "qrToken",
+          "checkedInAt",
+          "trackingCode",
+          "expiresAt",
+          "couponCode",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerInvitationsController_decline_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "campaignId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "influencerId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "branchId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "executionStatus": {
+            "type": "string"
+          },
+          "offerNet": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "visitAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "qrToken": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checkedInAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trackingCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expiresAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "couponCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {},
+          "updatedAt": {}
+        },
+        "required": [
+          "id",
+          "campaignId",
+          "influencerId",
+          "branchId",
+          "status",
+          "executionStatus",
           "offerNet",
           "visitAt",
           "qrToken",
@@ -10136,6 +10156,9 @@
           "status": {
             "type": "string"
           },
+          "executionStatus": {
+            "type": "string"
+          },
           "offerNet": {
             "anyOf": [
               {
@@ -10199,6 +10222,7 @@
           "influencerId",
           "branchId",
           "status",
+          "executionStatus",
           "offerNet",
           "visitAt",
           "qrToken",

@@ -6,10 +6,20 @@ export const platformKey = pgEnum('platform_key', ['INSTAGRAM', 'TIKTOK', 'SNAPC
 export const campaignStatus = pgEnum('campaign_status', [
   'DRAFT', 'AWAITING_APPROVAL', 'AWAITING_PAYMENT', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELED',
 ]);
-// Participation runs PENDING to ACCEPTED to PRICED to PUBLISHED; the visit is derived from
-// visitAt and checkedInAt, so the two axes never have to share one field.
+// The agreement axis: what the two sides agreed. PENDING until the influencer accepts a review that
+// carries no price (ACCEPTED) or names a price (PRICED), then COMPLETED once the brand approves that
+// price, or straight from ACCEPTED when there is no price to approve. COMPLETED says the deal is
+// agreed and says nothing about whether the visit happened; that is the execution axis below.
+// VISIT_BOOKED, CHECKED_IN, CONTENT_SUBMITTED and PUBLISHED stay in the type for rows written before
+// the split and are no longer reachable: state.ts refuses them on this axis.
 export const invitationStatus = pgEnum('invitation_status', [
   'PENDING', 'ACCEPTED', 'PRICED', 'DECLINED', 'EXPIRED', 'VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'PUBLISHED', 'COMPLETED', 'CANCELED',
+]);
+// The execution axis: the work an agreement sets in motion. NO_SHOW is the exit for a visit that never
+// happened: it frees the slot and is never counted as a visit. CONTENT_APPROVED is the only state in
+// which content reads as published.
+export const invitationExecutionStatus = pgEnum('invitation_execution_status', [
+  'NOT_BOOKED', 'BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'CONTENT_APPROVED', 'NO_SHOW', 'CANCELED',
 ]);
 export const coverageStatus = pgEnum('coverage_status', ['PENDING', 'APPROVED', 'REVISION_REQUESTED', 'REJECTED']);
 export const licenseStatus = pgEnum('license_status', ['NONE', 'PENDING', 'VERIFIED', 'REJECTED', 'EXPIRED']);

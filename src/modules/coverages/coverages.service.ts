@@ -3,7 +3,7 @@ import { and, desc, eq, ne, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
-import { assertInvitationTransition } from '../campaigns/state.js';
+import { assertExecutionTransition } from '../campaigns/state.js';
 
 export const submitSchema = z
   .object({
@@ -34,14 +34,14 @@ export class CoveragesService {
       .from(schema.invitations)
       .where(and(eq(schema.invitations.id, invitationId), eq(schema.invitations.influencerId, influencerId)));
     if (!invitation) throw new NotFoundException('Invitation not found');
-    if (!['CHECKED_IN', 'CONTENT_SUBMITTED'].includes(invitation.status)) {
+    if (!['CHECKED_IN', 'CONTENT_SUBMITTED'].includes(invitation.executionStatus)) {
       throw new ForbiddenException('Coverage can be submitted after check-in');
     }
-    if (invitation.status === 'CHECKED_IN') {
-      assertInvitationTransition('CHECKED_IN', 'CONTENT_SUBMITTED');
+    if (invitation.executionStatus === 'CHECKED_IN') {
+      assertExecutionTransition('CHECKED_IN', 'CONTENT_SUBMITTED');
       await this.db
         .update(schema.invitations)
-        .set({ status: 'CONTENT_SUBMITTED', updatedAt: new Date() })
+        .set({ executionStatus: 'CONTENT_SUBMITTED', updatedAt: new Date() })
         .where(eq(schema.invitations.id, invitationId));
     }
     const [coverage] = await this.db
@@ -77,7 +77,7 @@ export class CoveragesService {
 
   /**
    * Content review is the last decision the brand makes on an invitation: once every coverage on
-   * it is approved there is nothing left to decide, so the invitation moves to PUBLISHED. The
+   * it is approved there is nothing left to decide, so the execution moves to CONTENT_APPROVED. The
    * approval of the last coverage is what triggers it, so the chain does not depend on a worker
    * running or on anyone remembering to press something else.
    */
@@ -89,14 +89,14 @@ export class CoveragesService {
       .limit(1);
     if (undecided.length) return;
     const [invitation] = await this.db
-      .select({ status: schema.invitations.status })
+      .select({ executionStatus: schema.invitations.executionStatus })
       .from(schema.invitations)
       .where(eq(schema.invitations.id, invitationId));
-    if (invitation?.status !== 'CONTENT_SUBMITTED') return;
-    assertInvitationTransition('CONTENT_SUBMITTED', 'PUBLISHED');
+    if (invitation?.executionStatus !== 'CONTENT_SUBMITTED') return;
+    assertExecutionTransition('CONTENT_SUBMITTED', 'CONTENT_APPROVED');
     await this.db
       .update(schema.invitations)
-      .set({ status: 'PUBLISHED', updatedAt: new Date() })
+      .set({ executionStatus: 'CONTENT_APPROVED', updatedAt: new Date() })
       .where(eq(schema.invitations.id, invitationId));
   }
 

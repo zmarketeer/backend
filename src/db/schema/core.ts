@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   boolean, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
 } from 'drizzle-orm/pg-core';
-import { campaignStatus, coverageStatus, invitationStatus, licenseStatus, paymentStatus, platformKey, userRole } from './enums.js';
+import { campaignStatus, coverageStatus, invitationExecutionStatus, invitationStatus, licenseStatus, paymentStatus, platformKey, userRole } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -203,6 +203,9 @@ export const invitations = pgTable('invitations', {
   influencerId: uuid('influencer_id').notNull().references(() => influencers.id),
   branchId: uuid('branch_id').references(() => branches.id),
   status: invitationStatus('status').notNull().default('PENDING'),
+  // The two axes are separate on purpose: an invitation can be agreed (status COMPLETED) with nothing
+  // performed yet, and a visit that never happened (execution NO_SHOW) must never read as one that did.
+  executionStatus: invitationExecutionStatus('execution_status').notNull().default('NOT_BOOKED'),
   offerNet: integer('offer_net'),
   visitAt: timestamp('visit_at', { withTimezone: true }),
   qrToken: text('qr_token'),
@@ -213,6 +216,9 @@ export const invitations = pgTable('invitations', {
   // What the influencer asked for, in the campaign's currency. Null until he prices the offer.
   proposedNet: integer('proposed_net'),
   proposedAt: timestamp('proposed_at', { withTimezone: true }),
+  // When the brand approved the price. The approval is the event that completes a priced agreement,
+  // so it is recorded as an instant rather than as a state that exists only inside one transaction.
+  priceApprovedAt: timestamp('price_approved_at', { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [uniqueIndex('invitations_campaign_influencer_uq').on(t.campaignId, t.influencerId), uniqueIndex('invitations_qr_uq').on(t.qrToken)]);
