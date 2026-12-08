@@ -34,6 +34,9 @@ const offerRowSchema = z.object({
   brandIndustry: z.string().nullable(),
   brandIndustryLabel: z.string().nullable(),
   branchId: z.string().uuid().nullable(),
+  /** The branch's country and city, so the app writes a visit on the branch's own clock and says whose. */
+  branchCountry: z.string().nullable(),
+  branchCity: z.string().nullable(),
   // Display only: the visit date has passed and nothing was submitted. No state, no field.
   late: z.boolean(),
 });
@@ -60,6 +63,7 @@ const offerDetailSchema = offerRowSchema.omit({ qrToken: true }).extend({
       name: z.string().nullable(),
       address: z.string().nullable(),
       city: z.string().nullable(),
+      branchCountry: z.string().nullable(),
       latitude: z.union([z.string(), z.number()]).nullable(),
       longitude: z.union([z.string(), z.number()]).nullable(),
       // A closed branch keeps its history but must not offer visit slots.
@@ -134,7 +138,8 @@ export class InfluencerInvitationsController {
         startsOn: schema.campaigns.startsOn,
         endsOn: schema.campaigns.endsOn,
         branchId: schema.invitations.branchId,
-        countryCode: schema.branches.countryCode,
+        branchCountry: schema.branches.countryCode,
+        branchCity: schema.branches.city,
       })
       .from(schema.invitations)
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
@@ -180,7 +185,7 @@ export class InfluencerInvitationsController {
         branchLatitude: schema.branches.latitude,
         branchLongitude: schema.branches.longitude,
         branchIsActive: schema.branches.isActive,
-        countryCode: schema.branches.countryCode,
+        branchCountry: schema.branches.countryCode,
       })
       .from(schema.invitations)
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
@@ -214,6 +219,7 @@ export class InfluencerInvitationsController {
             name: row.branchName,
             address: row.branchAddress,
             city: row.branchCity,
+            branchCountry: row.branchCountry,
             latitude: row.branchLatitude,
             longitude: row.branchLongitude,
             isActive: row.branchIsActive ?? true,
