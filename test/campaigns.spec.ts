@@ -749,3 +749,60 @@ describe('campaign platforms', () => {
     expect(row.platforms).toEqual([]);
   });
 });
+
+describe('campaign payment model', () => {
+  // The model is set on the row because the create API does not take it yet: the wizard is the only
+  // surface that will, and the invitation prefill has to be right before that surface exists.
+  const setPayment = (campaignId: string, paymentModel: 'PER_INFLUENCER' | 'CAMPAIGN_TOTAL' | null, amount: number | null) =>
+    ctx.db.update(schema.campaigns).set({ paymentModel, amountPerInfluencer: amount }).where(eq(schema.campaigns.id, campaignId));
+
+  const twoInfluencers = async () => {
+    const rows = await ctx.db
+      .select({ id: schema.influencers.id })
+      .from(schema.influencers)
+      .where(eq(schema.influencers.isVisible, true))
+      .limit(2);
+    return rows.map((row) => row.id);
+  };
+
+  it('prefills every invitation with the campaign\'s fixed amount per influencer', async () => {
+    const active = await createCampaign({ name: 'Fixed amount' });
+    await activateAsPlatform(active.body.id);
+    await setPayment(active.body.id, 'PER_INFLUENCER', 1500);
+    const ids = await twoInfluencers();
+    const res = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${active.body.id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: ids, branchId: seed.branchIds[0] });
+    expect(res.status).toBe(201);
+    expect(res.body.created).toBe(2);
+    // Every invitation, not just the first: a prefill that ran once would leave the rest unpriced.
+    expect(res.body.invitations.map((row: { offerNet: number | null }) => row.offerNet)).toEqual([1500, 1500]);
+  });
+
+  it('leaves the offer empty on a campaign that pays a budget', async () => {
+    const active = await createCampaign({ name: 'Budget campaign' });
+    await activateAsPlatform(active.body.id);
+    await setPayment(active.body.id, 'CAMPAIGN_TOTAL', null);
+    const ids = await twoInfluencers();
+    const res = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${active.body.id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: ids, branchId: seed.branchIds[0] });
+    expect(res.status).toBe(201);
+    expect(res.body.invitations[0].offerNet).toBeNull();
+  });
+
+  it('keeps an offer the caller named over the campaign\'s fixed amount', async () => {
+    const active = await createCampaign({ name: 'Explicit offer' });
+    await activateAsPlatform(active.body.id);
+    await setPayment(active.body.id, 'PER_INFLUENCER', 1500);
+    const [id] = await twoInfluencers();
+    const res = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${active.body.id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: [id], branchId: seed.branchIds[0], offerNet: 900 });
+    expect(res.status).toBe(201);
+    expect(res.body.invitations[0].offerNet).toBe(900);
+  });
+});

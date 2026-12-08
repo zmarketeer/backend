@@ -409,6 +409,15 @@ export class CampaignsService {
       .where(eq(schema.branches.id, invitationBranchId));
     const expiresAt = endOfDayInZone(deadlineBranch?.countryCode, input.expiresInDays);
 
+    // A campaign that pays a fixed amount per influencer prefills every invitation with it, so the
+    // offer the influencer sees is the number the brand chose at creation rather than an empty field
+    // the brand has to retype per invite. An explicit offer still wins: pricing one influencer
+    // differently is the caller's decision, and overwriting it would be this default deciding a
+    // number a person typed.
+    const offerNet =
+      input.offerNet ??
+      (campaign.paymentModel === 'PER_INFLUENCER' ? campaign.amountPerInfluencer : null);
+
     const inserted = await this.db
       .insert(schema.invitations)
       .values(
@@ -416,7 +425,7 @@ export class CampaignsService {
           campaignId,
           influencerId,
           branchId: invitationBranchId,
-          offerNet: input.offerNet,
+          offerNet,
           expiresAt,
         })),
       )

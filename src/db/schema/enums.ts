@@ -22,6 +22,18 @@ export const invitationExecutionStatus = pgEnum('invitation_execution_status', [
   'NOT_BOOKED', 'BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'CONTENT_APPROVED', 'NO_SHOW', 'CANCELED',
 ]);
 export const coverageStatus = pgEnum('coverage_status', ['PENDING', 'APPROVED', 'REVISION_REQUESTED', 'REJECTED']);
+// What a campaign asks influencers to do. Stored and shown, and gating nothing yet: only BRANCH_VISIT
+// and POST_SHARE have mechanics behind them today, and a type that promised a mechanic it does not
+// have would be a label lying about behaviour.
+export const campaignTypeKey = pgEnum('campaign_type_key', [
+  'BRANCH_VISIT', 'DELIVERY_REVIEW', 'POST_SHARE', 'POST_PUBLISH',
+]);
+// How a campaign pays money. PER_INFLUENCER carries one amount that prefills every invitation's offer;
+// CAMPAIGN_TOTAL carries the campaign's own budget and leaves each invitation to be priced. The two
+// are exclusive because a campaign that had both would have two answers to what it pays. A campaign
+// with no money component at all stores null here: the design lets money and a gift be chosen
+// independently, so "no money" is a real state and not the absence of a decision.
+export const campaignPaymentModel = pgEnum('campaign_payment_model', ['PER_INFLUENCER', 'CAMPAIGN_TOTAL']);
 export const licenseStatus = pgEnum('license_status', ['NONE', 'PENDING', 'VERIFIED', 'REJECTED', 'EXPIRED']);
 export const paymentStatus = pgEnum('payment_status', ['SUBMITTED', 'APPROVED', 'REJECTED']);
 
