@@ -806,3 +806,55 @@ describe('campaign payment model', () => {
     expect(res.body.invitations[0].offerNet).toBe(900);
   });
 });
+
+describe('campaign wizard fields', () => {
+  it('stores the types, the fixed amount and the gift the wizard collects', async () => {
+    const res = await createCampaign({
+      name: 'حملة الهدايا',
+      budget: undefined,
+      paymentModel: 'PER_INFLUENCER',
+      amountPerInfluencer: 1500,
+      types: ['BRANCH_VISIT', 'POST_SHARE'],
+      gift: { giftName: 'حقيبة', description: 'حقيبة قماش', quantity: 20, price: 250 },
+      branchIds: [seed.branchIds[0]],
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.paymentModel).toBe('PER_INFLUENCER');
+    expect(res.body.amountPerInfluencer).toBe(1500);
+    expect(res.body.budget).toBeNull();
+    expect([...res.body.types].sort()).toEqual(['BRANCH_VISIT', 'POST_SHARE']);
+
+    const types = await ctx.db.select().from(schema.campaignTypes).where(eq(schema.campaignTypes.campaignId, res.body.id));
+    expect(types.map((row) => row.type).sort()).toEqual(['BRANCH_VISIT', 'POST_SHARE']);
+
+    const [gift] = await ctx.db.select().from(schema.campaignGifts).where(eq(schema.campaignGifts.campaignId, res.body.id));
+    expect(gift).toMatchObject({ giftName: 'حقيبة', quantity: 20, price: 250 });
+    // The gift is priced in the campaign's own currency, read from its branches, not anything the caller sent.
+    expect(gift.currency).toBe(res.body.currency);
+  });
+
+  it('refuses a fixed amount beside a budget, a fixed amount with no amount, and a type that is not one', async () => {
+    const both = await createCampaign({ paymentModel: 'PER_INFLUENCER', amountPerInfluencer: 1500 });
+    expect(both.status).toBe(400);
+    expect(JSON.stringify(both.body)).toContain('not a campaign budget');
+
+    const missing = await createCampaign({ paymentModel: 'PER_INFLUENCER', budget: undefined });
+    expect(missing.status).toBe(400);
+    expect(JSON.stringify(missing.body)).toContain('needs the amount');
+
+    const wrongWay = await createCampaign({ paymentModel: 'CAMPAIGN_TOTAL', amountPerInfluencer: 1500 });
+    expect(wrongWay.status).toBe(400);
+
+    const unknownType = await createCampaign({ types: ['NOT_A_TYPE'] });
+    expect(unknownType.status).toBe(400);
+  });
+
+  it('reads a campaign with no payment model from its budget', async () => {
+    const withBudget = await createCampaign();
+    expect(withBudget.body.paymentModel).toBe('CAMPAIGN_TOTAL');
+
+    const noMoney = await createCampaign({ budget: undefined, gift: { giftName: 'هدية فقط' } });
+    expect(noMoney.body.paymentModel).toBeNull();
+    expect(noMoney.body.budget).toBeNull();
+  });
+});

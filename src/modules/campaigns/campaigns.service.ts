@@ -6,6 +6,7 @@ import { randomToken, readableCode } from '../../common/crypto.js';
 import { endOfDayInZone, zonedVisitSlot, asHHMM } from '../../common/local-day.js';
 import { withLate } from './lateness.js';
 import { DB, schema, type Db } from '../../db/db.js';
+import { campaignPaymentModel, campaignTypeKey } from '../../db/schema/enums.js';
 import { CountriesService } from '../countries/countries.service.js';
 import {
   assertAgreementTransition,
@@ -60,6 +61,14 @@ export const campaignSearchSchema = z.object({
   q: z.string().trim().max(120).optional(),
 });
 
+/** The gift block, in the design's four fields. Its currency is the campaign's, never the caller's. */
+export const campaignGiftInputSchema = z.object({
+  giftName: z.string().min(1).max(200),
+  description: z.string().max(2000).optional(),
+  quantity: z.number().int().min(1).optional(),
+  price: z.number().int().min(0).optional(),
+});
+
 export const createCampaignSchema = z
   .object({
     name: z.string().min(1),
@@ -69,8 +78,36 @@ export const createCampaignSchema = z
     endsOn: isoDate,
     budget: z.number().int().min(0).optional(),
     branchIds: z.array(z.string().uuid()).min(1).optional(),
+    /**
+     * The mechanisms the campaign asks for. Multi-select, and it gates nothing: a campaign that is both
+     * a branch visit and a post share is an ordinary campaign, not an edge case.
+     */
+    types: z.array(z.enum(campaignTypeKey.enumValues)).default([]),
+    /**
+     * How the campaign pays. Absent means the caller did not say, and the budget decides below. Null is
+     * a real answer: the campaign offers no money at all, which the design allows because money and gift
+     * are chosen independently.
+     */
+    paymentModel: z.enum(campaignPaymentModel.enumValues).nullable().optional(),
+    amountPerInfluencer: z.number().int().min(1).optional(),
+    gift: campaignGiftInputSchema.optional(),
   })
-  .refine((v) => v.startsOn <= v.endsOn, { message: 'endsOn must be on or after startsOn' });
+  .refine((v) => v.startsOn <= v.endsOn, { message: 'endsOn must be on or after startsOn' })
+  .superRefine((v, ctx) => {
+    // A fixed amount is not a budget: the design asks for one or the other under the money card, and a
+    // row carrying both would leave two numbers claiming to be what the campaign pays.
+    if (v.paymentModel === 'PER_INFLUENCER') {
+      if (v.amountPerInfluencer === undefined) {
+        ctx.addIssue({ code: 'custom', path: ['amountPerInfluencer'], message: 'A fixed amount per influencer needs the amount' });
+      }
+      if (v.budget !== undefined) {
+        ctx.addIssue({ code: 'custom', path: ['budget'], message: 'A fixed amount per influencer is not a campaign budget' });
+      }
+    }
+    if (v.paymentModel === 'CAMPAIGN_TOTAL' && v.amountPerInfluencer !== undefined) {
+      ctx.addIssue({ code: 'custom', path: ['amountPerInfluencer'], message: 'A campaign budget has no fixed amount per influencer' });
+    }
+  });
 
 export const updateCampaignSchema = z.object({
   name: z.string().min(1).optional(),
@@ -132,6 +169,11 @@ export class CampaignsService {
 
   async create(ctx: BrandContext, input: z.infer<typeof createCampaignSchema>) {
     const { currency, branchIds } = await this.resolveCurrency(ctx, input.branchIds);
+    // A caller that names no payment model still has to mean something: a budget means the campaign pays
+    // a total, and no budget means it offers no money. Every row that existed before the column was
+    // backfilled to CAMPAIGN_TOTAL for the same reason.
+    const paymentModel =
+      input.paymentModel === undefined ? (input.budget === undefined ? null : 'CAMPAIGN_TOTAL') : input.paymentModel;
     return this.db.transaction(async (tx) => {
       const [campaign] = await tx
         .insert(schema.campaigns)
@@ -144,10 +186,19 @@ export class CampaignsService {
           endsOn: input.endsOn,
           budget: input.budget,
           currency,
+          paymentModel,
+          amountPerInfluencer: paymentModel === 'PER_INFLUENCER' ? input.amountPerInfluencer : null,
         })
         .returning();
       await tx.insert(schema.campaignBranches).values(branchIds.map((branchId) => ({ campaignId: campaign.id, branchId })));
-      return { ...campaign, branchIds };
+      if (input.types.length > 0) {
+        await tx.insert(schema.campaignTypes).values(input.types.map((type) => ({ campaignId: campaign.id, type })));
+      }
+      if (input.gift) {
+        // The gift's currency is the campaign's own, read from its branches, not anything the caller sent.
+        await tx.insert(schema.campaignGifts).values({ campaignId: campaign.id, ...input.gift, currency });
+      }
+      return { ...campaign, branchIds, types: input.types, gift: input.gift ?? null };
     });
   }
 
