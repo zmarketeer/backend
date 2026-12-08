@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -170,11 +170,49 @@ export class BrandsService {
    * here rather than left as dashes on the screen: a dash where a number belongs reads as "we do not
    * know", and zero reads as zero, which is the truth for a branch nobody is assigned to.
    */
-  async listBranches(ctx: BrandContext) {
-    const where = ctx.branchIds.length
+  /** The scope every branch read shares: this brand, narrowed to the branches the reader may see. */
+  private branchScope(ctx: BrandContext) {
+    return ctx.branchIds.length
       ? and(eq(schema.branches.brandId, ctx.brandId), inArray(schema.branches.id, ctx.branchIds))
       : eq(schema.branches.brandId, ctx.brandId);
-    const rows = await this.db.select().from(schema.branches).where(where);
+  }
+
+  /**
+   * The whole list. Pickers use this: a select cannot scroll, so it needs every branch or it offers a
+   * choice the brand does not have. The list screen uses `searchBranches` instead.
+   */
+  async listBranches(ctx: BrandContext) {
+    const rows = await this.db
+      .select()
+      .from(schema.branches)
+      .where(this.branchScope(ctx))
+      .orderBy(desc(schema.branches.isDefault), asc(schema.branches.name), asc(schema.branches.id));
+    return this.hydrateBranches(rows);
+  }
+
+  /** One page of the branch list, with the count the brand has, for a list that loads as it scrolls. */
+  async searchBranches(ctx: BrandContext, paging: { page: number; pageSize: number; q: string }) {
+    const scope = this.branchScope(ctx);
+    const term = paging.q.trim();
+    const where = term
+      ? and(scope, or(ilike(schema.branches.name, `%${term}%`), ilike(schema.branches.city, `%${term}%`)))
+      : scope;
+    const [rows, [{ count }]] = await Promise.all([
+      this.db
+        .select()
+        .from(schema.branches)
+        .where(where)
+        // The default branch first, then by name. A page boundary needs a stable order, and two
+        // branches can share a name, so the id settles it.
+        .orderBy(desc(schema.branches.isDefault), asc(schema.branches.name), asc(schema.branches.id))
+        .limit(paging.pageSize)
+        .offset((paging.page - 1) * paging.pageSize),
+      this.db.select({ count: sql<number>`count(*)::int` }).from(schema.branches).where(where),
+    ]);
+    return { items: await this.hydrateBranches(rows), total: count, limit: paging.pageSize, page: paging.page };
+  }
+
+  private async hydrateBranches<T extends { id: string }>(rows: T[]) {
     if (rows.length === 0) return [];
     const ids = rows.map((row) => row.id);
 

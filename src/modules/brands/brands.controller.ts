@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
@@ -27,6 +27,12 @@ const branchListSchema = branchSchema.extend({
   openDays: z.number().int(),
   staffCount: z.number().int(),
   activeCampaigns: z.number().int(),
+});
+
+const branchPageQuery = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+  q: z.string().trim().max(120).default(''),
 });
 
 const workingHourSchema = z.object({
@@ -63,6 +69,16 @@ export class BrandsController {
   @Get('branches')
   list(@Req() req: any) {
     return this.brands.listBranches(req.brand);
+  }
+
+  @ZodApi({
+    summary: 'One page of the branch list, with the count the brand has',
+    query: branchPageQuery,
+    response: z.object({ items: z.array(branchListSchema), total: z.number().int(), limit: z.number().int(), page: z.number().int() }),
+  })
+  @Get('branches/search')
+  search(@Req() req: any, @Query(new ZodPipe(branchPageQuery)) query: z.infer<typeof branchPageQuery>) {
+    return this.brands.searchBranches(req.brand, query);
   }
 
   @ZodApi({ summary: 'Create a branch; the currency comes from its country', body: createBranchSchema, response: branchSchema })
