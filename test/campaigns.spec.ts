@@ -207,6 +207,27 @@ describe('invitation, check-in and coverage flow', () => {
   let campaignId: string;
   let invitationId: string;
 
+  it('pages the campaign list and reports the total the filter matches', async () => {
+    expect((await createCampaign({ name: 'Paged search campaign' })).status).toBe(201);
+    const page = await request(ctx.http()).get('/v1/brand/campaigns/search?pageSize=1').set(brand());
+    expect(page.status).toBe(200);
+    expect(page.body.items).toHaveLength(1);
+    expect(page.body.limit).toBe(1);
+    // The count is the brand's campaigns, not the single row this page drew.
+    const all = await request(ctx.http()).get('/v1/brand/campaigns').set(brand());
+    expect(page.body.total).toBe(all.body.length);
+    expect(page.body.total).toBeGreaterThan(1);
+
+    const named = await request(ctx.http()).get('/v1/brand/campaigns/search?q=Paged').set(brand());
+    expect(named.body.items.every((row: { name: string }) => row.name.includes('Paged'))).toBe(true);
+    expect(named.body.total).toBeGreaterThanOrEqual(1);
+
+    const drafts = await request(ctx.http()).get('/v1/brand/campaigns/search?status=DRAFT').set(brand());
+    expect(drafts.body.items.every((row: { status: string }) => row.status === 'DRAFT')).toBe(true);
+    // A tab with nothing in it reads 0 rather than the previous page's rows.
+    expect((await request(ctx.http()).get('/v1/brand/campaigns/search?status=CANCELED').set(brand())).body.total).toBe(0);
+  });
+
   it('runs the whole flow end to end', async () => {
     const created = await createCampaign({ name: 'Flow campaign' });
     campaignId = created.body.id;

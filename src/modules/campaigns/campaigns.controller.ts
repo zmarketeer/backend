@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { AllowBranchStaff, BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
-import { CampaignsService, createCampaignSchema, inviteSchema, updateCampaignSchema } from './campaigns.service.js';
+import { CampaignsService, campaignSearchSchema, createCampaignSchema, inviteSchema, updateCampaignSchema } from './campaigns.service.js';
 import type { CampaignStatusValue } from './state.js';
 
 /** A window in days, refused outside the range the schemas document rather than silently clamped. */
@@ -87,6 +87,25 @@ export class CampaignsController {
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   list(@Req() req: any, @Query('status') status?: CampaignStatusValue) {
     return this.campaigns.list(req.brand, status);
+  }
+
+  /**
+   * Declared before `:id`, or the router reads "search" as a campaign id.
+   */
+  @ZodApi({
+    summary: 'One page of this brand\'s campaigns, with the count the filter matches',
+    query: z.object({
+      page: z.coerce.number().int().min(1).optional(),
+      pageSize: z.coerce.number().int().min(1).max(50).optional(),
+      status: z.enum(['DRAFT', 'AWAITING_APPROVAL', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELED']).optional(),
+      q: z.string().optional(),
+    }),
+    response: z.object({ items: z.array(campaignSchema), total: z.number().int(), limit: z.number().int(), page: z.number().int() }),
+  })
+  @Get('search')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  search(@Req() req: any, @Query() query: Record<string, string>) {
+    return this.campaigns.search(req.brand, campaignSearchSchema.parse(query));
   }
 
   @ZodApi({ summary: 'Create a campaign', body: createCampaignSchema, response: campaignSchema })
