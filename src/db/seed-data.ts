@@ -36,8 +36,9 @@ const VISIT_DAYS = [0, 1, 2, 3, 4, 6] as const;
  * A day offset whose local weekday the branch keeps open for visits. A visit on a closed day would be
  * data the booking rule itself refuses, so the seed never writes one.
  */
-const visitDayOffset = (rnd: () => number, country: string): number => {
-  const start = between(rnd, -5, 6);
+const visitDayOffset = (rnd: () => number, country: string, pastOnly = false): number => {
+  // A campaign that has closed cannot hold a visit that is still ahead, so its visits land behind us.
+  const start = pastOnly ? between(rnd, -6, -1) : between(rnd, -5, 6);
   for (let offset = start; offset <= start + 7; offset++) {
     const { dayOfWeek } = zonedVisitSlot(country, instantInZone(country, offset, 16));
     if ((VISIT_DAYS as readonly number[]).includes(dayOfWeek)) return offset;
@@ -438,6 +439,15 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
 
   const invitationStatuses = ['COMPLETED', 'CHECKED_IN', 'VISIT_BOOKED', 'ACCEPTED', 'PENDING', 'DECLINED', 'EXPIRED'] as const;
 
+  // The demo login has to reach every step state the workspace can show without a reviewer acting
+  // first. The workspace's step 2 carries a "مطلوب تعديل 1" chip, so one demo invitation sits after
+  // its visit with a coverage the brand sent back.
+  let demoRevisionTaken = false;
+  // The revision lives in the last running campaign rather than the first: the first running
+  // campaign's branch is the one the seed fills to capacity for the picker's full state, and a
+  // booked visit there would take away the invitation that state needs.
+  const demoRevisionPlan = campaignPlans.map((plan, position) => ({ plan, position })).filter((entry) => entry.plan.status === 'ACTIVE').at(-1)?.position;
+
   for (const [index, plan] of campaignPlans.entries()) {
     const brand = brandRows.find((row) => row.name === plan.brand);
     if (!brand) throw new Error(`no seeded brand ${plan.brand}`);
@@ -451,7 +461,9 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
         name: `${plan.name} - ${branch.city ?? branch.countryCode}`,
         status: plan.status,
         startsOn: isoDay(dayOffset(-20 + index)),
-        endsOn: isoDay(dayOffset(10 + index)),
+        // A campaign marked completed cannot still be running: a closed campaign with a future end
+        // date is a state the product never produces.
+        endsOn: isoDay(dayOffset(plan.status === 'COMPLETED' ? -2 : 10 + index)),
         currency: branch.currency,
         budget: plan.budget,
         brief: plan.brief,
@@ -471,8 +483,11 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     const invites = [...chosen].map((idx, position) => {
       // The demo logins sit at positions 0-7, so the first three get an actionable offer.
       const demoStatuses = ['PENDING', 'ACCEPTED', 'VISIT_BOOKED'] as const;
-      const status =
-        plan.status === 'COMPLETED'
+      const demoRevision = idx === 0 && demoRevisionPlan === index && !demoRevisionTaken;
+      if (demoRevision) demoRevisionTaken = true;
+      const status = demoRevision
+        ? 'CONTENT_SUBMITTED'
+        : plan.status === 'COMPLETED'
           ? 'COMPLETED'
           : position < demoStatuses.length
             ? demoStatuses[position]
@@ -484,9 +499,17 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       // The visit is written on the branch's own clock, inside the 16:00-19:00 window it publishes,
       // so a seeded visit can never sit outside the window a new booking is held to.
       const visitCountry = branchCountry.get(branchId);
-      const visitAt = booked && visitCountry ? instantInZone(visitCountry, visitDayOffset(rnd, visitCountry), between(rnd, 16, 18)) : null;
-      // The status follows the visit date; it is never seeded as an independent claim.
-      const finalStatus = visitAt ? statusForVisit(visitAt, new Date()) : status;
+      const visitAt =
+        booked && visitCountry
+          ? instantInZone(
+              visitCountry,
+              visitDayOffset(rnd, visitCountry, demoRevision || plan.status === 'COMPLETED'),
+              between(rnd, 16, 18),
+            )
+          : null;
+      // The status follows the visit date; it is never seeded as an independent claim. The one
+      // exception is the demo revision, whose invitation sits past check-in by construction.
+      const finalStatus = demoRevision ? 'CONTENT_SUBMITTED' : visitAt ? statusForVisit(visitAt, new Date()) : status;
       return {
         campaignId: campaign.id,
         influencerId: influencers[idx].id,
@@ -509,8 +532,12 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     const coverageRows = insertedInvites
       .filter((i) => ['CHECKED_IN', 'CONTENT_SUBMITTED', 'COMPLETED'].includes(i.status))
       .flatMap((invitation) => {
-        // A closed campaign cannot leave a coverage undecided.
-        const status = coverageStatusFor(plan.status, rnd());
+        // A closed campaign cannot leave a coverage undecided. The demo revision is the one row that
+        // has to be undecided: it is the state the workspace's step 2 chip shows.
+        const status =
+          invitation.influencerId === influencers[0]?.id && invitation.status === 'CONTENT_SUBMITTED'
+            ? 'REVISION_REQUESTED'
+            : coverageStatusFor(plan.status, rnd());
         const platform = pick(rnd, PLATFORMS);
         return [
           {
@@ -569,7 +596,6 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     byDate.set(slot.dateKey, (byDate.get(slot.dateKey) ?? 0) + 1);
     occupancy.set(match.id, byDate);
   }
-  const peak = (id: string) => Math.max(0, ...(occupancy.get(id)?.values() ?? []));
   // One window per branch ships exactly full, where its busiest day falls inside the picker's
   // seven-day horizon, and the rest leave two places, so the demo shows both states the picker has
   // to handle: a slot that can be taken and a window that says it is full.
@@ -597,11 +623,13 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       if (visible !== 0) return visible;
       return (windows.find((w) => w.id === a)?.dayOfWeek ?? 0) - (windows.find((w) => w.id === b)?.dayOfWeek ?? 0);
     });
-    const full = ordered.find((id) => peakVisible(id) > 0 && peakVisible(id) === peak(id));
+    const full = ordered.find((id) => peakVisible(id) > 0);
     for (const id of ordered) {
       const window = windows.find((w) => w.id === id);
       if (!window) continue;
-      const taken = peak(id);
+      // Only days that can still be booked set a window's size: a place held for a day that has
+      // passed is history, and counting it inflates capacity until no visible day is exactly full.
+      const taken = peakVisible(id);
       const capacity = id === full ? taken : Math.max(window.maxVisitors, taken + 2);
       if (capacity !== window.maxVisitors) {
         await db.update(schema.visitWindows).set({ maxVisitors: capacity }).where(eq(schema.visitWindows.id, id));
@@ -618,6 +646,11 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
   // holds an invitation with no visit yet: a branch whose own invitations are all booked shows the
   // visits tab, never the picker, and the notice would be unreachable again.
   const demoInfluencer = influencers[0]?.id;
+  const closedCampaigns = new Set(
+    (await db.select({ id: schema.campaigns.id, status: schema.campaigns.status }).from(schema.campaigns))
+      .filter((row) => row.status === 'COMPLETED')
+      .map((row) => row.id),
+  );
   const usable = new Map<string, { id: string; visitAt: Date | null; status: string; influencerId: string }[]>();
   for (const row of await db
     .select({
@@ -626,9 +659,12 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       status: schema.invitations.status,
       branchId: schema.invitations.branchId,
       influencerId: schema.invitations.influencerId,
+      campaignId: schema.invitations.campaignId,
     })
     .from(schema.invitations)) {
     if (!row.branchId) continue;
+    // A closed campaign cannot take a new visit, so filling a branch must leave its history alone.
+    if (closedCampaigns.has(row.campaignId)) continue;
     if (['DECLINED', 'EXPIRED', 'CANCELLED'].includes(row.status)) continue;
     usable.set(row.branchId, [
       ...(usable.get(row.branchId) ?? []),
@@ -654,6 +690,9 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       // The demo account's unbooked invitation is left alone: that is the card that still opens the
       // picker on a branch with nothing left to book.
       if (row.influencerId === demoInfluencer && !BOOKED.includes(row.status)) continue;
+      // A row that already carries a visit keeps it: filling a branch seats invitations that have no
+      // visit yet, and must not rewrite a visit that has already happened and been submitted.
+      if (row.visitAt) continue;
       // Round-robin, so the filled branch looks like a branch with a busy week rather than one
       // impossible day.
       const window = fillable.windows[index % fillable.windows.length];
