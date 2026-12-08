@@ -102,6 +102,7 @@ export async function coverageReviewedRows(
       brandName: schema.brands.name,
       influencerId: schema.invitations.influencerId,
       influencerName: schema.influencers.displayName,
+      reviewedBy: schema.coverages.reviewedBy,
     })
     .from(schema.coverages)
     .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
@@ -110,6 +111,10 @@ export async function coverageReviewedRows(
     .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
     .where(eq(schema.coverages.id, coverageId));
   if (!row) return [];
+  // Who decided is on the row: reviewed_by is set when the platform decided and null when the brand
+  // did. The influencer has to know who to argue with, so the sentence names the decider rather than
+  // always naming the brand.
+  const byPlatform = Boolean(row.reviewedBy);
   const userId = await influencerUser(exec, row.influencerId);
   if (!userId) return [];
 
@@ -124,15 +129,15 @@ export async function coverageReviewedRows(
       userId,
       category: 'coverages',
       title: copy.title,
-      body: 'قرار {brand} على تغطيتك في حملة {campaign}.',
-      bodyParams: { brand: row.brandName, campaign: row.campaignName },
+      body: byPlatform ? 'قرار المنصة على تغطيتك في حملة {campaign}.' : 'قرار {brand} على تغطيتك في حملة {campaign}.',
+      bodyParams: byPlatform ? { campaign: row.campaignName } : { brand: row.brandName, campaign: row.campaignName },
       subjectType: 'coverage',
       subjectId: coverageId,
       subjectNames: { campaign: row.campaignName, brand: row.brandName, influencer: row.influencerName },
-      actorKind: 'brand',
-      actorId: row.brandId,
-      actorName: row.brandName,
-      actorInitials: initials(row.brandName),
+      actorKind: byPlatform ? 'system' : 'brand',
+      actorId: byPlatform ? null : row.brandId,
+      actorName: byPlatform ? 'المنصة' : row.brandName,
+      actorInitials: byPlatform ? 'ال' : initials(row.brandName),
       status: copy.status,
       statusLabel: copy.label,
       actionLabel: 'عرض التغطية',

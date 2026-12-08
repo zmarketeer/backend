@@ -3,6 +3,7 @@ import request from 'supertest';
 import { eq } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
 import { NotificationsService } from '../src/modules/notifications/notifications.service.js';
+import { coverageReviewedRows } from '../src/modules/notifications/emitters.js';
 import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 
 let ctx: TestCtx;
@@ -98,6 +99,25 @@ describe('the coverage emitters', () => {
     expect(mine[0].statusLabel).toBe('بانتظار تعديل');
     // The decision is not news to the person who made it.
     expect((await rowsFor(brandUserIds[0], 'coverages')).length).toBe(before);
+  });
+
+  it('names the platform when the platform decided, not the brand', async () => {
+    const [coverage] = await ctx.db.select().from(schema.coverages).where(eq(schema.coverages.invitationId, invitationId));
+    const [admin] = await ctx.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.role, 'PLATFORM_ADMIN')).limit(1);
+    // The platform decided: reviewed_by is set, which is the row's own record of who decided.
+    await ctx.db
+      .update(schema.coverages)
+      .set({ status: 'APPROVED', reviewedBy: admin.id, reviewedAt: new Date() })
+      .where(eq(schema.coverages.id, coverage.id));
+
+    const rows = await coverageReviewedRows(ctx.db, coverage.id, 'APPROVED');
+    expect(rows).toHaveLength(1);
+    // The influencer has to know who to argue with: the sentence names the platform, and the brand's
+    // name is not in the body at all, so it cannot read as the brand's decision.
+    expect(rows[0].body).toContain('المنصة');
+    expect(rows[0].body).not.toContain('{brand}');
+    expect(rows[0].bodyParams).not.toHaveProperty('brand');
+    expect(rows[0].actorKind).toBe('system');
   });
 
   it('logs a failed write instead of failing the event it describes', async () => {
