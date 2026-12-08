@@ -555,12 +555,25 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     );
     if (match) occupancy.set(match.id, (occupancy.get(match.id) ?? 0) + 1);
   }
-  for (const [id, taken] of occupancy) {
+  // One window per branch ships exactly full and the rest leave two places, so the demo shows both
+  // states the picker has to handle: a slot that can be taken and a window that says it is full.
+  const byBranch = new Map<string, string[]>();
+  for (const id of occupancy.keys()) {
     const window = windows.find((w) => w.id === id);
-    if (!window) continue;
-    const capacity = Math.max(window.maxVisitors, taken + 1);
-    if (capacity !== window.maxVisitors) {
-      await db.update(schema.visitWindows).set({ maxVisitors: capacity }).where(eq(schema.visitWindows.id, id));
+    if (window) byBranch.set(window.branchId, [...(byBranch.get(window.branchId) ?? []), id]);
+  }
+  for (const ids of byBranch.values()) {
+    const ordered = ids.sort(
+      (a, b) => (windows.find((w) => w.id === a)?.dayOfWeek ?? 0) - (windows.find((w) => w.id === b)?.dayOfWeek ?? 0),
+    );
+    for (const [position, id] of ordered.entries()) {
+      const window = windows.find((w) => w.id === id);
+      if (!window) continue;
+      const taken = occupancy.get(id) ?? 0;
+      const capacity = position === 0 ? taken : Math.max(window.maxVisitors, taken + 2);
+      if (capacity !== window.maxVisitors) {
+        await db.update(schema.visitWindows).set({ maxVisitors: capacity }).where(eq(schema.visitWindows.id, id));
+      }
     }
   }
 
