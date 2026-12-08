@@ -73,8 +73,35 @@ describe('brand workspace guard and branches', () => {
       { brandId: a.body.brandId, name: 'c3', currency: 'SAR', budget: 70 },
     ]);
     const res = await request(http).get('/v1/brand/budget-by-currency').set(h);
-    expect(res.body).toEqual(expect.arrayContaining([{ currency: 'EGP', totalBudget: 150 }, { currency: 'SAR', totalBudget: 70 }]));
+    // Nothing has been paid yet, so both rows report zero spend rather than omitting the field.
+    expect(res.body).toEqual(
+      expect.arrayContaining([
+        { currency: 'EGP', totalBudget: 150, spent: 0 },
+        { currency: 'SAR', totalBudget: 70, spent: 0 },
+      ]),
+    );
     expect(res.body).toHaveLength(2);
+  });
+
+  it('counts approved receipts as spend and leaves the rest out', async () => {
+    const a = await signup('spend@example.com');
+    const h = { Authorization: `Bearer ${a.body.accessToken}`, 'X-Brand-Id': a.body.brandId };
+    const http = ctx.app.getHttpServer();
+    const [owner] = await ctx.db.select().from(schema.users).where(eq(schema.users.email, 'spend@example.com'));
+    const [campaign] = await ctx.db
+      .insert(schema.campaigns)
+      .values({ brandId: a.body.brandId, name: 'paid', currency: 'EGP', budget: 500 })
+      .returning();
+    const receipt = { campaignId: campaign.id, currency: 'EGP', feeRateBp: 1000, submittedByUserId: owner.id };
+    await ctx.db.insert(schema.campaignPayments).values([
+      { ...receipt, amount: 100, receiptKey: 'approved', status: 'APPROVED' },
+      { ...receipt, amount: 250, receiptKey: 'waiting', status: 'SUBMITTED' },
+      { ...receipt, amount: 400, receiptKey: 'refused', status: 'REJECTED' },
+    ]);
+
+    const res = await request(http).get('/v1/brand/budget-by-currency').set(h);
+    // Only the approved receipt is money the brand has paid; the other two must not count.
+    expect(res.body).toEqual([{ currency: 'EGP', totalBudget: 500, spent: 100 }]);
   });
 
   it('stores working hours per day with closed days', async () => {

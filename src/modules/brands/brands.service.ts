@@ -404,10 +404,28 @@ export class BrandsService {
     return { participatingInfluencers: participants, avgEngagementRate: engagement };
   }
 
+  /**
+   * Committed budget and money actually paid, per currency. Spend counts approved receipts only, in the
+   * currency each receipt was submitted in: a brand that bills in two currencies gets two rows, because
+   * a single total would need an exchange rate nobody supplied.
+   */
   async budgetByCurrency(ctx: BrandContext) {
     const rows = await this.db.select({ currency: schema.campaigns.currency, budget: schema.campaigns.budget }).from(schema.campaigns).where(eq(schema.campaigns.brandId, ctx.brandId));
     const totals = new Map<string, number>();
     for (const r of rows) totals.set(r.currency, (totals.get(r.currency) ?? 0) + (r.budget ?? 0));
-    return [...totals].map(([currency, totalBudget]) => ({ currency, totalBudget }));
+
+    const paid = await this.db
+      .select({ currency: schema.campaignPayments.currency, amount: schema.campaignPayments.amount })
+      .from(schema.campaignPayments)
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.campaignPayments.campaignId))
+      .where(and(eq(schema.campaigns.brandId, ctx.brandId), eq(schema.campaignPayments.status, 'APPROVED')));
+    const spent = new Map<string, number>();
+    for (const r of paid) spent.set(r.currency, (spent.get(r.currency) ?? 0) + r.amount);
+
+    return [...new Set([...totals.keys(), ...spent.keys()])].map((currency) => ({
+      currency,
+      totalBudget: totals.get(currency) ?? 0,
+      spent: spent.get(currency) ?? 0,
+    }));
   }
 }

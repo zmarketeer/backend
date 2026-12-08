@@ -1548,7 +1548,7 @@
         "tags": [
           "brand"
         ],
-        "summary": "Committed budget per currency, never summed across currencies"
+        "summary": "Committed budget and approved spend per currency, never summed across currencies"
       }
     },
     "/v1/me/brands": {
@@ -5875,11 +5875,15 @@
           },
           "totalBudget": {
             "type": "number"
+          },
+          "spent": {
+            "type": "number"
           }
         },
         "required": [
           "currency",
-          "totalBudget"
+          "totalBudget",
+          "spent"
         ],
         "additionalProperties": false
       },

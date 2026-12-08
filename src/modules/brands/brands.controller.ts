@@ -161,8 +161,8 @@ export class BrandsController {
   }
 
   @ZodApi({
-    summary: 'Committed budget per currency, never summed across currencies',
-    response: { schema: z.object({ currency: z.string().length(3), totalBudget: z.number() }), isArray: true },
+    summary: 'Committed budget and approved spend per currency, never summed across currencies',
+    response: { schema: z.object({ currency: z.string().length(3), totalBudget: z.number(), spent: z.number() }), isArray: true },
   })
   @Get('budget-by-currency')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
