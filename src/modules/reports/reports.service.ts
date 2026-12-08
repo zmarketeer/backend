@@ -3,6 +3,9 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 
+/** How many leaderboard rows the report draws. The count beside it is not capped. */
+export const LEADERBOARD_LIMIT = 10;
+
 @Injectable()
 export class ReportsService {
   constructor(@Inject(DB) private readonly db: Db) {}
@@ -65,7 +68,14 @@ export class ReportsService {
       .where(eq(schema.invitations.campaignId, campaignId))
       .groupBy(schema.influencers.id, schema.influencers.displayName)
       .orderBy(desc(sql`count(${schema.coverages.id})`))
-      .limit(10);
+      .limit(LEADERBOARD_LIMIT);
+
+    // The leaderboard draws the top rows only, so it carries the campaign's own influencer count
+    // beside them: a short list then reads as a short list rather than as the whole campaign.
+    const [{ count: leaderboardTotal }] = await this.db
+      .select({ count: sql<number>`count(distinct ${schema.invitations.influencerId})::int` })
+      .from(schema.invitations)
+      .where(eq(schema.invitations.campaignId, campaignId));
 
     const snapshots = await this.db
       .select()
@@ -81,7 +91,7 @@ export class ReportsService {
       },
       funnel,
       daily,
-      topInfluencers,
+      topInfluencers: { items: topInfluencers, total: leaderboardTotal, limit: LEADERBOARD_LIMIT },
       brandSnapshots: {
         before: snapshots.find((s) => s.kind === 'BEFORE') ?? null,
         after: snapshots.find((s) => s.kind === 'AFTER') ?? null,

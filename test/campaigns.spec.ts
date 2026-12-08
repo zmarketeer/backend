@@ -560,7 +560,10 @@ describe('invitation, check-in and coverage flow', () => {
     expect(res.body.kpis.ctr).toBeGreaterThanOrEqual(0);
     // The flow above ends with every coverage approved, so the execution sits at CONTENT_APPROVED now.
     expect(res.body.funnel.some((f: any) => f.status === 'CONTENT_APPROVED')).toBe(true);
-    expect(res.body.topInfluencers.length).toBeGreaterThan(0);
+    expect(res.body.topInfluencers.items.length).toBeGreaterThan(0);
+    // The list is the top rows, so it says how many it drew and how many the campaign has.
+    expect(res.body.topInfluencers.limit).toBe(10);
+    expect(res.body.topInfluencers.total).toBeGreaterThanOrEqual(res.body.topInfluencers.items.length);
     expect(res.body.brandSnapshots).toHaveProperty('before');
   });
 
