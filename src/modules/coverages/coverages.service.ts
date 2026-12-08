@@ -5,9 +5,13 @@ import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { assertExecutionTransition } from '../campaigns/state.js';
 
+/** The channels a coverage can be published on. One list, so a filter cannot drift from the enum. */
+export const COVERAGE_PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
+export type CoveragePlatform = (typeof COVERAGE_PLATFORMS)[number];
+
 export const submitSchema = z
   .object({
-    platform: z.enum(['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK']),
+    platform: z.enum(COVERAGE_PLATFORMS),
     format: z.enum(['POST', 'STORY', 'REEL', 'VIDEO', 'TWEET']),
     url: z.string().url().optional(),
     mediaKey: z.string().min(1).optional(),
@@ -186,10 +190,12 @@ export class CoveragesService {
     ctx: BrandContext,
     status?: 'PENDING' | 'APPROVED' | 'REVISION_REQUESTED' | 'REJECTED',
     campaignId?: string,
+    platform?: CoveragePlatform,
   ): SQL[] {
     const filters: SQL[] = [eq(schema.campaigns.brandId, ctx.brandId)];
     if (status) filters.push(eq(schema.coverages.status, status));
     if (campaignId) filters.push(eq(schema.campaigns.id, campaignId));
+    if (platform) filters.push(eq(schema.coverages.platform, platform));
     return filters;
   }
 
@@ -243,8 +249,9 @@ export class CoveragesService {
     paging: { page: number; pageSize: number },
     status?: 'PENDING' | 'APPROVED' | 'REVISION_REQUESTED' | 'REJECTED',
     campaignId?: string,
+    platform?: CoveragePlatform,
   ) {
-    const filters = this.hubFilters(ctx, status, campaignId);
+    const filters = this.hubFilters(ctx, status, campaignId, platform);
     const [counted] = await this.db
       .select({ total: sql<number>`count(*)::int` })
       .from(schema.coverages)
@@ -256,7 +263,15 @@ export class CoveragesService {
       .orderBy(desc(schema.coverages.createdAt))
       .limit(paging.pageSize)
       .offset((paging.page - 1) * paging.pageSize);
-    return { items, total: Number(counted?.total ?? 0), page: paging.page, pageSize: paging.pageSize };
+    const facetRows = await this.db
+      .select({ platform: schema.coverages.platform, count: sql<number>`count(*)::int` })
+      .from(schema.coverages)
+      .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .where(and(...this.hubFilters(ctx, status, campaignId)))
+      .groupBy(schema.coverages.platform);
+    const facets = facetRows.map((row) => ({ platform: row.platform, count: Number(row.count) }));
+    return { items, total: Number(counted?.total ?? 0), page: paging.page, pageSize: paging.pageSize, facets };
   }
 
   async listForInvitation(influencerId: string, invitationId: string) {
