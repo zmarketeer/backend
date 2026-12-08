@@ -8,6 +8,7 @@ import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { InfluencersService } from '../influencers/influencers.service.js';
+import { SettingsService } from '../platform/settings.service.js';
 import { CampaignsService } from './campaigns.service.js';
 
 
@@ -28,7 +29,8 @@ const offerRowSchema = z.object({
   startsOn: z.string(),
   endsOn: z.string(),
   brandName: z.string(),
-  brandIndustry: z.string(),
+  brandIndustry: z.string().nullable(),
+  brandIndustryLabel: z.string().nullable(),
   branchId: z.string().uuid().nullable(),
 });
 
@@ -92,13 +94,23 @@ export class InfluencerInvitationsController {
     @Inject(DB) private readonly db: Db,
     private readonly influencers: InfluencersService,
     private readonly campaigns: CampaignsService,
+    private readonly settings: SettingsService,
   ) {}
+
+  /**
+   * The sector a brand picked is stored as a Latin code. The app shows what a person reads, so the
+   * label comes from the same admin-editable list the brand portal uses, not a second copy here.
+   */
+  private async withIndustryLabel<T extends { brandIndustry: string | null }>(rows: T[]) {
+    const industries = await this.settings.get('industries');
+    return rows.map((row) => ({ ...row, brandIndustryLabel: industries.find((i) => i.code === row.brandIndustry)?.labelAr ?? null }));
+  }
 
   @ZodApi({ summary: 'Invitations sent to the signed-in influencer', response: { schema: offerRowSchema, isArray: true } })
   @Get()
   async list(@Req() req: any) {
     const me = await this.influencers.requireByUserId(req.user.id);
-    return this.db
+    const rows = await this.db
       .select({
         id: schema.invitations.id,
         status: schema.invitations.status,
@@ -124,6 +136,7 @@ export class InfluencerInvitationsController {
       .innerJoin(schema.brands, eq(schema.brands.id, schema.campaigns.brandId))
       .where(eq(schema.invitations.influencerId, me.id))
       .orderBy(desc(schema.invitations.createdAt));
+    return this.withIndustryLabel(rows);
   }
 
   /**
@@ -183,8 +196,9 @@ export class InfluencerInvitationsController {
       : [];
 
     const { qrToken, ...rest } = row;
+    const [labelled] = await this.withIndustryLabel([rest]);
     return {
-      ...rest,
+      ...labelled,
       branch: row.branchId
         ? {
             id: row.branchId,
