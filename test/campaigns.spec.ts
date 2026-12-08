@@ -432,8 +432,8 @@ describe('invitation, check-in and coverage flow', () => {
     expect(existing).toBeTruthy();
     const stamp = Date.now();
     await ctx.db.insert(schema.coverages).values([
-      { invitationId: existing.invitationId, platform: 'INSTAGRAM', format: 'POST', url: 'https://example.com/paged-a', createdAt: new Date(stamp - 3000) },
-      { invitationId: existing.invitationId, platform: 'TIKTOK', format: 'VIDEO', url: 'https://example.com/paged-b', createdAt: new Date(stamp - 2000) },
+      { invitationId: existing.invitationId, platform: 'INSTAGRAM', format: 'POST', deliverableKey: 'INSTAGRAM:POST', url: 'https://example.com/paged-a', createdAt: new Date(stamp - 3000) },
+      { invitationId: existing.invitationId, platform: 'TIKTOK', format: 'VIDEO', deliverableKey: 'TIKTOK:VIDEO', url: 'https://example.com/paged-b', createdAt: new Date(stamp - 2000) },
     ]);
 
     // The coverage screen still reads the whole queue as a bare array; that shape is not changed here.
