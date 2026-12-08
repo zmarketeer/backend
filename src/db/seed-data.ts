@@ -477,6 +477,11 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     },
   ] as const;
 
+  // Campaigns that exist to show a card state rather than to hold bookings. The branch fill below
+  // seats every unvisited invitation it can find, so these are collected here and skipped there:
+  // their invitations stay PENDING with no visit, which is the state their cards show.
+  const cardStateCampaignIds = new Set<string>();
+
   const invitationStatuses = ['COMPLETED', 'CHECKED_IN', 'VISIT_BOOKED', 'ACCEPTED', 'PENDING', 'DECLINED', 'EXPIRED'] as const;
 
   // The demo login has to reach every step state the workspace can show without a reviewer acting
@@ -520,6 +525,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       })
       .returning();
     await db.insert(schema.campaignBranches).values({ campaignId: campaign.id, branchId });
+    if (unbooked) cardStateCampaignIds.add(campaign.id);
 
     const inviteCount = Math.min(unbooked ? 20 : between(planRnd, 10, 18), influencers.length);
     // The first eight influencers are the demo logins, so they always get invitations.
@@ -725,6 +731,9 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     if (!row.branchId) continue;
     // A closed campaign cannot take a new visit, so filling a branch must leave its history alone.
     if (closedCampaigns.has(row.campaignId)) continue;
+    // A card-state campaign never books: seating one of its invitations would replace the very state
+    // it was added for, and it would do it silently, on whichever branch the fill happens to pick.
+    if (cardStateCampaignIds.has(row.campaignId)) continue;
     if (['DECLINED', 'EXPIRED', 'CANCELED'].includes(row.status)) continue;
     usable.set(row.branchId, [
       ...(usable.get(row.branchId) ?? []),
