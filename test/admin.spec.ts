@@ -122,9 +122,13 @@ describe('platform admin console API', () => {
 
     const verified = await request(ctx.http()).get('/v1/admin/influencers?isVerified=true&pageSize=100').set(admin());
     expect(verified.status).toBe(200);
+    // The count before `every`: an empty list satisfies every() and would hide a filter that returned
+    // nothing at all.
+    expect(verified.body.items.length).toBeGreaterThan(0);
     expect(verified.body.items.every((row: any) => row.isVerified === true)).toBe(true);
 
     const licensed = await request(ctx.http()).get('/v1/admin/influencers?licenseStatus=VERIFIED&pageSize=100').set(admin());
+    expect(licensed.body.items.length).toBeGreaterThan(0);
     expect(licensed.body.items.every((row: any) => row.licenseStatus === 'VERIFIED')).toBe(true);
 
     const searched = await request(ctx.http()).get('/v1/admin/influencers?q=zzz-no-such-name').set(admin());
@@ -169,6 +173,9 @@ describe('platform admin console API', () => {
     expect(all.body[0]).toMatchObject({ brandName: expect.any(String), invitationCount: expect.any(Number) });
 
     const active = await request(ctx.http()).get('/v1/admin/campaigns?status=ACTIVE').set(admin());
+    // The count first: `every` over an empty list is true, so without this the filter could return
+    // nothing at all and the assertion would still pass.
+    expect(active.body.length).toBeGreaterThan(0);
     expect(active.body.every((row: any) => row.status === 'ACTIVE')).toBe(true);
   });
 

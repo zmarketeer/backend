@@ -31,6 +31,7 @@ describe('channel rows', () => {
   it('honours a shorter window and reports zero samples rather than nulls for it', async () => {
     const res = await request(ctx.http()).get(`/v1/brand/influencers/${seed.influencerProfileId}/channels?days=1`).set(brand());
     expect(res.status).toBe(200);
+    expect(res.body.length).toBeGreaterThan(0);
     expect(res.body.every((row: any) => row.windowDays === 1)).toBe(true);
     expect(res.body.every((row: any) => typeof row.samples === 'number')).toBe(true);
   });
