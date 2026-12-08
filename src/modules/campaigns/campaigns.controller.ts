@@ -33,6 +33,8 @@ const campaignSchema = z.object({
   accepted: z.number().int(),
   /** Total reach across the campaign's daily metric rows, the same sum the campaign report shows. */
   reach: z.number().int(),
+  /** The platforms the campaign runs on, derived from its invitations and coverages; empty until it has any. */
+  platforms: z.array(z.string()),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 });
