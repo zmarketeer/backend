@@ -194,6 +194,11 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     .values({ email: 'admin@zmarketeer.com', passwordHash, fullName: 'مدير المنصة', role: 'PLATFORM_ADMIN' })
     .returning();
 
+  // The design's branch grid shows one card suspended among the active ones, and a state no seed reaches
+  // is a state nobody has ever seen render. One branch ships closed for visits; everything else about it
+  // is ordinary, so the card exercises both the chip and the suspend control.
+  const suspendedBranchNames = new Set(['فرع الدمام']);
+
   const advertisers = [
     {
       org: 'Nile Retail Group',
@@ -256,6 +261,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
           address: branch.address,
           currency: branch.country === 'EG' ? 'EGP' : 'SAR',
           isDefault: branchIds.length === 0,
+          isActive: !suspendedBranchNames.has(branch.name),
         })
         .returning();
       branchIds.push(row.id);
