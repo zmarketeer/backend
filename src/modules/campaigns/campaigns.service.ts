@@ -3,6 +3,7 @@ import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { randomToken } from '../../common/crypto.js';
+import { endOfDayInZone } from '../../common/local-day.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { CountriesService } from '../countries/countries.service.js';
 import { assertCampaignTransition, assertInvitationTransition, type CampaignStatusValue } from './state.js';
@@ -291,7 +292,13 @@ export class CampaignsService {
       throw new BadRequestException('Campaign has several branches; choose the branch the influencer should visit');
     }
     const invitationBranchId = input.branchId ?? campaignBranches[0].id;
-    const expiresAt = new Date(Date.now() + input.expiresInDays * 86_400_000);
+    // The brand picks a number of days, which means the whole of that day where the branch is, not
+    // midnight UTC: an influencer planning against the date must still have the day it names.
+    const [deadlineBranch] = await this.db
+      .select({ countryCode: schema.branches.countryCode })
+      .from(schema.branches)
+      .where(eq(schema.branches.id, invitationBranchId));
+    const expiresAt = endOfDayInZone(deadlineBranch?.countryCode, input.expiresInDays);
 
     const inserted = await this.db
       .insert(schema.invitations)
