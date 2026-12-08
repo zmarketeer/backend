@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { endOfDayInZone } from '../../common/local-day.js';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
@@ -32,6 +33,8 @@ const offerRowSchema = z.object({
   brandIndustry: z.string().nullable(),
   brandIndustryLabel: z.string().nullable(),
   branchId: z.string().uuid().nullable(),
+  // Display only: the visit date has passed and nothing was submitted. No state, no field.
+  late: z.boolean(),
 });
 
 const workingHourSchema = z.object({
@@ -106,6 +109,27 @@ export class InfluencerInvitationsController {
     return rows.map((row) => ({ ...row, brandIndustryLabel: industries.find((i) => i.code === row.brandIndustry)?.labelAr ?? null }));
   }
 
+  /**
+   * A booked visit whose day has ended, with nothing submitted, reads as late. Day granularity in
+   * the branch's own country: a visit at 11:00 is not late at 11:01, it is late once that day is
+   * over there. A reading, not a state.
+   */
+  private withLate<T extends { status: string; visitAt: Date | string | null; countryCode?: string | null }>(rows: T[]) {
+    const now = new Date();
+    return rows.map(({ countryCode, ...row }) => {
+      let late = false;
+      if (row.status === 'VISIT_BOOKED' && row.visitAt != null) {
+        const visitAt = new Date(row.visitAt);
+        try {
+          late = endOfDayInZone(countryCode ?? null, 0, visitAt) < now;
+        } catch {
+          late = visitAt.getTime() + 24 * 3600_000 < now.getTime();
+        }
+      }
+      return { ...row, late };
+    });
+  }
+
   @ZodApi({ summary: 'Invitations sent to the signed-in influencer', response: { schema: offerRowSchema, isArray: true } })
   @Get()
   async list(@Req() req: any) {
@@ -130,13 +154,16 @@ export class InfluencerInvitationsController {
         startsOn: schema.campaigns.startsOn,
         endsOn: schema.campaigns.endsOn,
         branchId: schema.invitations.branchId,
+        countryCode: schema.branches.countryCode,
       })
       .from(schema.invitations)
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
       .innerJoin(schema.brands, eq(schema.brands.id, schema.campaigns.brandId))
+      .leftJoin(schema.branches, eq(schema.branches.id, schema.invitations.branchId))
       .where(eq(schema.invitations.influencerId, me.id))
       .orderBy(desc(schema.invitations.createdAt));
-    return this.withIndustryLabel(rows);
+    const labelled = await this.withIndustryLabel(rows);
+    return this.withLate(labelled);
   }
 
   /**
@@ -173,6 +200,7 @@ export class InfluencerInvitationsController {
         branchLatitude: schema.branches.latitude,
         branchLongitude: schema.branches.longitude,
         branchIsActive: schema.branches.isActive,
+        countryCode: schema.branches.countryCode,
       })
       .from(schema.invitations)
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
@@ -197,8 +225,9 @@ export class InfluencerInvitationsController {
 
     const { qrToken, ...rest } = row;
     const [labelled] = await this.withIndustryLabel([rest]);
+    const [late] = this.withLate([labelled]);
     return {
-      ...labelled,
+      ...late,
       branch: row.branchId
         ? {
             id: row.branchId,

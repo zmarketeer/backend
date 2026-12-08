@@ -223,6 +223,19 @@ describe('invitation, check-in and coverage flow', () => {
     expect(Array.isArray(detail.body.hours.visit)).toBe(true);
     expect(detail.body.qrPng).toMatch(/^data:image\/png;base64,/);
 
+    // Lateness is a reading, not a state: the same booked visit is late only once its date passes.
+    const onTime = await request(ctx.http()).get('/v1/influencer/invitations').set(influencer());
+    expect(onTime.body.find((i: any) => i.id === invitationId).late).toBe(false);
+    await ctx.db
+      .update(schema.invitations)
+      .set({ visitAt: new Date(Date.now() - 24 * 3600_000) })
+      .where(eq(schema.invitations.id, invitationId));
+    const lateRow = await request(ctx.http()).get('/v1/influencer/invitations').set(influencer());
+    expect(lateRow.body.find((i: any) => i.id === invitationId).late).toBe(true);
+    const lateDetail = await request(ctx.http()).get(`/v1/influencer/invitations/${invitationId}`).set(influencer());
+    expect(lateDetail.body.late).toBe(true);
+    await ctx.db.update(schema.invitations).set({ visitAt: new Date() }).where(eq(schema.invitations.id, invitationId));
+
     // An invitation that is not his own is a 404, not someone else's visit data.
     const missing = await request(ctx.http()).get('/v1/influencer/invitations/00000000-0000-4000-8000-000000000000').set(influencer());
     expect(missing.status).toBe(404);
