@@ -209,6 +209,17 @@ export const campaignTypes = pgTable('campaign_types', {
   type: campaignTypeKey('type').notNull(),
 }, (t) => [primaryKey({ columns: [t.campaignId, t.type] })]);
 
+// The influencers a campaign's wizard queued before the campaign went live. Nothing is invited until the
+// campaign is ACTIVE, so a draft carries the selection here instead of invitations that cannot exist yet.
+// The branch is per invitee because a campaign can span branches, and an invitation has to name the one
+// the influencer turns up at; a single-branch campaign derives it and the queue leaves it null.
+export const campaignInvitees = pgTable('campaign_invitees', {
+  campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
+  influencerId: uuid('influencer_id').notNull().references(() => influencers.id, { onDelete: 'cascade' }),
+  branchId: uuid('branch_id').references(() => branches.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+}, (t) => [primaryKey({ columns: [t.campaignId, t.influencerId] })]);
+
 // A gift a campaign offers instead of or beside money, as the design draws it: name, description,
 // quantity and a price. Its currency is the campaign's own, stored here so a later currency change
 // cannot rewrite what was already offered. The price is stored in the campaign's currency
