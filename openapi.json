@@ -10305,6 +10305,9 @@
               }
             ]
           },
+          "superseded": {
+            "type": "boolean"
+          },
           "url": {
             "type": [
               "string",
@@ -10333,6 +10336,7 @@
           "format",
           "deliverableKey",
           "supersedesId",
+          "superseded",
           "url",
           "status",
           "feedback",
@@ -10431,6 +10435,9 @@
                     }
                   ]
                 },
+                "superseded": {
+                  "type": "boolean"
+                },
                 "url": {
                   "type": [
                     "string",
@@ -10459,6 +10466,7 @@
                 "format",
                 "deliverableKey",
                 "supersedesId",
+                "superseded",
                 "url",
                 "status",
                 "feedback",
@@ -10562,6 +10570,9 @@
               }
             ]
           },
+          "superseded": {
+            "type": "boolean"
+          },
           "url": {
             "type": [
               "string",
@@ -10590,6 +10601,7 @@
           "format",
           "deliverableKey",
           "supersedesId",
+          "superseded",
           "url",
           "status",
           "feedback",
