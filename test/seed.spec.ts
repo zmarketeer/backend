@@ -115,22 +115,32 @@ describe('seeded visits', () => {
     };
     const branchesWithVisits = [...new Set(booked.map((row) => row.branchId as string))];
     expect(branchesWithVisits.length).toBeGreaterThan(0);
-    for (const branchId of branchesWithVisits) {
+    const visibleDays = (branchId: string) => {
       const dates = horizon(branchId);
-      const visible = windows
+      return windows
         .filter((window) => window.branchId === branchId)
         .flatMap((window) => daysOf(window.id).filter(([date]) => dates.has(date)).map(([, count]) => ({ window, count })));
-      // The demo has to show both states the picker handles on every branch that has visits at all:
-      // a day with a place free, and a day that is exactly full. A seed change that quietly removes
-      // either one removes a designed state.
+    };
+    for (const branchId of branchesWithVisits) {
+      // Every branch that has visits shows a full day the picker can render as unavailable.
       expect(
-        visible.some((slot) => slot.count < slot.window.maxVisitors),
-        `branch ${branchId} has no day in the next seven days with a place left to book`,
-      ).toBe(true);
-      expect(
-        visible.some((slot) => slot.count === slot.window.maxVisitors),
+        visibleDays(branchId).some((slot) => slot.count === slot.window.maxVisitors),
         `branch ${branchId} has no day in the next seven days that is exactly full, so the picker full state cannot be shown there`,
       ).toBe(true);
     }
+    // And the demo shows both ends of the picker: a branch with something left to book, and a branch
+    // with nothing left, so the "every slot is full" notice is reachable and stays reachable.
+    expect(
+      branchesWithVisits.some((branchId) => visibleDays(branchId).some((slot) => slot.count < slot.window.maxVisitors)),
+      'no branch has a day with a place left to book',
+    ).toBe(true);
+    const allFull = branchesWithVisits.filter(
+      (branchId) => visibleDays(branchId).length > 0 && visibleDays(branchId).every((slot) => slot.count === slot.window.maxVisitors),
+    );
+    expect(allFull.length, 'no branch is full on every window in the next seven days, so the picker all-full notice cannot be shown').toBeGreaterThan(0);
+    // Reachable, not merely present: the full branch still holds an invitation with no visit yet, so
+    // the picker and its notice can actually be opened there.
+    const openable = invitations.filter((row) => !row.visitAt && allFull.includes(row.branchId as string));
+    expect(openable.length, 'the full branch has no invitation left to open, so the picker all-full notice is unreachable').toBeGreaterThan(0);
   }, 120000);
 });

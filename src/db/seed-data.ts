@@ -601,6 +601,74 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     }
   }
 
+  // One branch ships with nothing left to book, so the picker's "every slot is full" state is
+  // reachable in the demo instead of existing only in the component. Each of its windows needs a
+  // visit on the one day the picker lists for that weekday; the branch is filled from its own
+  // invitations, and capacity follows the visits, so the data still obeys the booking rule.
+  const BOOKED = ['VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'PUBLISHED', 'COMPLETED'];
+  // The demo account has to be able to walk into that state, so the filled branch is one where it
+  // holds an invitation with no visit yet: a branch whose own invitations are all booked shows the
+  // visits tab, never the picker, and the notice would be unreachable again.
+  const demoInfluencer = influencers[0]?.id;
+  const usable = new Map<string, { id: string; visitAt: Date | null; status: string; influencerId: string }[]>();
+  for (const row of await db
+    .select({
+      id: schema.invitations.id,
+      visitAt: schema.invitations.visitAt,
+      status: schema.invitations.status,
+      branchId: schema.invitations.branchId,
+      influencerId: schema.invitations.influencerId,
+    })
+    .from(schema.invitations)) {
+    if (!row.branchId) continue;
+    if (['DECLINED', 'EXPIRED', 'CANCELLED'].includes(row.status)) continue;
+    usable.set(row.branchId, [
+      ...(usable.get(row.branchId) ?? []),
+      { id: row.id, visitAt: row.visitAt, status: row.status, influencerId: row.influencerId },
+    ]);
+  }
+  const openForDemo = (rows: { status: string; influencerId: string }[]) =>
+    rows.some((row) => row.influencerId === demoInfluencer && !BOOKED.includes(row.status));
+  const fillable = [...usable.entries()]
+    .map(([branchId, rows]) => ({ branchId, rows, windows: windows.filter((w) => w.branchId === branchId).sort((a, b) => a.dayOfWeek - b.dayOfWeek) }))
+    .filter((candidate) => candidate.windows.length > 0 && candidate.rows.length > candidate.windows.length)
+    .sort((a, b) => Number(openForDemo(b.rows)) - Number(openForDemo(a.rows)) || b.rows.length - a.rows.length)[0];
+  if (fillable) {
+    const country = branchCountry.get(fillable.branchId);
+    const dayByWeekday = new Map<number, number>();
+    for (let offset = 1; offset <= 7 && country; offset += 1) {
+      const slot = zonedVisitSlot(country, new Date(Date.now() + offset * 86_400_000));
+      if (!dayByWeekday.has(slot.dayOfWeek)) dayByWeekday.set(slot.dayOfWeek, offset);
+    }
+    const taken = new Map<string, number>();
+    let index = 0;
+    for (const row of fillable.rows) {
+      // The demo account's unbooked invitation is left alone: that is the card that still opens the
+      // picker on a branch with nothing left to book.
+      if (row.influencerId === demoInfluencer && !BOOKED.includes(row.status)) continue;
+      // Round-robin, so the filled branch looks like a branch with a busy week rather than one
+      // impossible day.
+      const window = fillable.windows[index % fillable.windows.length];
+      const offset = country ? dayByWeekday.get(window.dayOfWeek) : undefined;
+      if (offset === undefined) continue;
+      index += 1;
+      const seated = taken.get(window.id) ?? 0;
+      await db
+        .update(schema.invitations)
+        .set({ visitAt: instantInZone(country as string, offset, 16 + (seated % 3)), status: 'VISIT_BOOKED', qrToken: `qr-${row.id.slice(0, 8)}` })
+        .where(eq(schema.invitations.id, row.id));
+      taken.set(window.id, seated + 1);
+    }
+    for (const window of fillable.windows) {
+      const count = taken.get(window.id) ?? 0;
+      // Written unconditionally: `windows` was read before the loop above changed it, so comparing
+      // against window.maxVisitors here compares against a value that may no longer be stored.
+      if (count > 0) {
+        await db.update(schema.visitWindows).set({ maxVisitors: count }).where(eq(schema.visitWindows.id, window.id));
+      }
+    }
+  }
+
   return {
     countries: 2,
     // Stable handles for tests: index order is the insertion order above, so a
