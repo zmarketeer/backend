@@ -106,4 +106,26 @@ describe('coverage deliverable identity', () => {
     const [stillRejected] = await ctx.db.select().from(schema.coverages).where(eq(schema.coverages.id, first.id));
     expect(stillRejected.status).toBe('REJECTED');
   });
+
+  /**
+   * The queue has to tell the brand which row is history, so the screen can mute it instead of
+   * offering a review on a row the review endpoint refuses. Both queue routes answer it, because the
+   * screen loads the whole queue and the report table pages through it.
+   */
+  it('marks the replaced row in the brand queue, not the one that replaced it', async () => {
+    const invitation = await freshInvitation(5);
+    const first = await coverages.submit(invitation.influencerId, invitation.id, story);
+    await coverages.review(brand, first.id, { status: 'REJECTED', feedback: 'Wrong account' });
+    const second = await coverages.submit(invitation.influencerId, invitation.id, story);
+
+    const rows = await coverages.hub(brand);
+    const listed = new Map(rows.map((row) => [row.id, row.superseded]));
+    expect(listed.get(first.id)).toBe(true);
+    expect(listed.get(second.id)).toBe(false);
+
+    const page = await coverages.hubPage(brand, { page: 1, pageSize: 100 });
+    const paged = new Map(page.items.map((row) => [row.id, row.superseded]));
+    expect(paged.get(first.id)).toBe(true);
+    expect(paged.get(second.id)).toBe(false);
+  });
 });

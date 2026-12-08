@@ -20,6 +20,8 @@ const reviewQueueItemSchema = z.object({
   format: z.string(),
   deliverableKey: z.string(),
   supersedesId: z.string().uuid().nullable(),
+  /** True when a later submission for the same deliverable replaced this row. */
+  superseded: z.boolean(),
   url: z.string().nullable(),
   status: z.string(),
   feedback: z.string().nullable(),
