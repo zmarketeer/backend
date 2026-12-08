@@ -194,6 +194,14 @@ describe('invitation, check-in and coverage flow', () => {
     expect(brandRow.brandName.length).toBeGreaterThan(0);
     expect(brandRow.brandIndustry).toBe('FOOD');
 
+    // The visit flow writes every time on the branch's own clock, so the payload has to say which
+    // country the branch sits in, and the detail has to agree with the list.
+    expect(['EG', 'SA']).toContain(brandRow.branchCountry);
+    expect(typeof brandRow.branchCity).toBe('string');
+    const detailRow = await request(ctx.http()).get(`/v1/influencer/invitations/${invitationId}`).set(influencer());
+    expect(detailRow.status).toBe(200);
+    expect(detailRow.body.branch.branchCountry).toBe(brandRow.branchCountry);
+
     // Coverage before check-in is refused.
     const early = await request(ctx.http())
       .post(`/v1/influencer/invitations/${invitationId}/coverages`)
