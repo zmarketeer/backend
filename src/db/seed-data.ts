@@ -36,9 +36,10 @@ const VISIT_DAYS = [0, 1, 2, 3, 4, 6] as const;
  * A day offset whose local weekday the branch keeps open for visits. A visit on a closed day would be
  * data the booking rule itself refuses, so the seed never writes one.
  */
-const visitDayOffset = (rnd: () => number, country: string, pastOnly = false): number => {
-  // A campaign that has closed cannot hold a visit that is still ahead, so its visits land behind us.
-  const start = pastOnly ? between(rnd, -6, -1) : between(rnd, -5, 6);
+const visitDayOffset = (rnd: () => number, country: string, when: 'any' | 'past' | 'ahead' = 'any'): number => {
+  // A campaign that has closed cannot hold a visit that is still ahead, so its visits land behind us,
+  // and the demo's booked visit has to be ahead of us or the QR screen has nothing to show.
+  const start = when === 'past' ? between(rnd, -6, -1) : when === 'ahead' ? between(rnd, 1, 6) : between(rnd, -5, 6);
   for (let offset = start; offset <= start + 7; offset++) {
     const { dayOfWeek } = zonedVisitSlot(country, instantInZone(country, offset, 16));
     if ((VISIT_DAYS as readonly number[]).includes(dayOfWeek)) return offset;
@@ -447,6 +448,9 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
   // campaign's branch is the one the seed fills to capacity for the picker's full state, and a
   // booked visit there would take away the invitation that state needs.
   const demoRevisionPlan = campaignPlans.map((plan, position) => ({ plan, position })).filter((entry) => entry.plan.status === 'ACTIVE').at(-1)?.position;
+  // The QR screen is the design's post-booking screen, so the demo login keeps a visit that is still
+  // ahead of it, in a different running campaign from the revision.
+  const demoBookedPlan = campaignPlans.map((plan, position) => ({ plan, position })).find((entry) => entry.plan.status === 'ACTIVE')?.position;
 
   for (const [index, plan] of campaignPlans.entries()) {
     const brand = brandRows.find((row) => row.name === plan.brand);
@@ -485,9 +489,12 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       const demoStatuses = ['PENDING', 'ACCEPTED', 'VISIT_BOOKED'] as const;
       const demoRevision = idx === 0 && demoRevisionPlan === index && !demoRevisionTaken;
       if (demoRevision) demoRevisionTaken = true;
+      const demoBooked = idx === 0 && demoBookedPlan === index && !demoRevision;
       const status = demoRevision
         ? 'CONTENT_SUBMITTED'
-        : plan.status === 'COMPLETED'
+        : demoBooked
+          ? 'VISIT_BOOKED'
+          : plan.status === 'COMPLETED'
           ? 'COMPLETED'
           : position < demoStatuses.length
             ? demoStatuses[position]
@@ -503,7 +510,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
         booked && visitCountry
           ? instantInZone(
               visitCountry,
-              visitDayOffset(rnd, visitCountry, demoRevision || plan.status === 'COMPLETED'),
+              visitDayOffset(rnd, visitCountry, demoRevision || plan.status === 'COMPLETED' ? 'past' : demoBooked ? 'ahead' : 'any'),
               between(rnd, 16, 18),
             )
           : null;
