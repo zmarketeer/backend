@@ -264,11 +264,28 @@ describe('invitation, check-in and coverage flow', () => {
     expect(revision.status).toBe(200);
     expect(revision.body.feedback).toBe('Add the branch tag');
 
+    // A second coverage keeps the invitation in review until that one is decided too.
+    const second = await request(ctx.http())
+      .post(`/v1/influencer/invitations/${invitationId}/coverages`)
+      .set(influencer())
+      .send({ platform: 'TIKTOK', format: 'VIDEO', url: 'https://example.com/video' });
+    expect(second.status).toBe(201);
+
     const approved = await request(ctx.http())
       .patch(`/v1/brand/coverages/${coverage.body.id}`)
       .set(brand())
       .send({ status: 'APPROVED' });
     expect(approved.body.status).toBe('APPROVED');
+    const [stillReviewing] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
+    expect(stillReviewing.status).toBe('CONTENT_SUBMITTED');
+
+    const secondApproved = await request(ctx.http())
+      .patch(`/v1/brand/coverages/${second.body.id}`)
+      .set(brand())
+      .send({ status: 'APPROVED' });
+    expect(secondApproved.body.status).toBe('APPROVED');
+    const [published] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
+    expect(published.status).toBe('PUBLISHED');
 
     const hub = await request(ctx.http()).get('/v1/brand/coverages?status=APPROVED').set(brand());
     expect(hub.status).toBe(200);
@@ -318,7 +335,8 @@ describe('invitation, check-in and coverage flow', () => {
     const reach = rows.reduce((s, r) => s + r.reach, 0);
     expect(res.body.kpis.reach).toBe(reach);
     expect(res.body.kpis.ctr).toBeGreaterThanOrEqual(0);
-    expect(res.body.funnel.some((f: any) => f.status === 'CONTENT_SUBMITTED')).toBe(true);
+    // The flow above ends with every coverage approved, so the invitation sits at PUBLISHED now.
+    expect(res.body.funnel.some((f: any) => f.status === 'PUBLISHED')).toBe(true);
     expect(res.body.topInfluencers.length).toBeGreaterThan(0);
     expect(res.body.brandSnapshots).toHaveProperty('before');
   });
