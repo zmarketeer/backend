@@ -362,7 +362,7 @@ describe('invitation, check-in and coverage flow', () => {
     expect(coverage.body.status).toBe('PENDING');
 
     const [invitation] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
-    expect(invitation.status).toBe('CONTENT_SUBMITTED');
+    expect(invitation.executionStatus).toBe('CONTENT_SUBMITTED');
 
     const noFeedback = await request(ctx.http())
       .patch(`/v1/brand/coverages/${coverage.body.id}`)
@@ -516,8 +516,8 @@ describe('invitation, check-in and coverage flow', () => {
     const reach = rows.reduce((s, r) => s + r.reach, 0);
     expect(res.body.kpis.reach).toBe(reach);
     expect(res.body.kpis.ctr).toBeGreaterThanOrEqual(0);
-    // The flow above ends with every coverage approved, so the invitation sits at PUBLISHED now.
-    expect(res.body.funnel.some((f: any) => f.status === 'PUBLISHED')).toBe(true);
+    // The flow above ends with every coverage approved, so the execution sits at CONTENT_APPROVED now.
+    expect(res.body.funnel.some((f: any) => f.status === 'CONTENT_APPROVED')).toBe(true);
     expect(res.body.topInfluencers.length).toBeGreaterThan(0);
     expect(res.body.brandSnapshots).toHaveProperty('before');
   });

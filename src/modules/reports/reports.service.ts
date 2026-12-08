@@ -31,11 +31,26 @@ export class ReportsService {
       { reach: 0, clicks: 0, couponRedemptions: 0, visits: 0 },
     );
 
-    const funnel = await this.db
-      .select({ status: schema.invitations.status, count: sql<number>`count(*)::int` })
+    // The funnel counts both axes. An invitation that was agreed and then booked appears once under
+    // the agreement it reached and once under the stage of the work it started, because those are two
+    // separate facts and neither one implies the other.
+    const stageRows = await this.db
+      .select({
+        status: schema.invitations.status,
+        executionStatus: schema.invitations.executionStatus,
+        count: sql<number>`count(*)::int`,
+      })
       .from(schema.invitations)
       .where(eq(schema.invitations.campaignId, campaignId))
-      .groupBy(schema.invitations.status);
+      .groupBy(schema.invitations.status, schema.invitations.executionStatus);
+    const stageCounts = new Map<string, number>();
+    for (const row of stageRows) {
+      stageCounts.set(row.status, (stageCounts.get(row.status) ?? 0) + row.count);
+      if (row.executionStatus !== 'NOT_BOOKED') {
+        stageCounts.set(row.executionStatus, (stageCounts.get(row.executionStatus) ?? 0) + row.count);
+      }
+    }
+    const funnel = [...stageCounts].map(([status, count]) => ({ status, count }));
 
     const topInfluencers = await this.db
       .select({

@@ -141,6 +141,7 @@ export class InfluencerInvitationsController {
       .select({
         id: schema.invitations.id,
         status: schema.invitations.status,
+        executionStatus: schema.invitations.executionStatus,
         offerNet: schema.invitations.offerNet,
         currency: schema.campaigns.currency,
         visitAt: schema.invitations.visitAt,
@@ -182,6 +183,7 @@ export class InfluencerInvitationsController {
       .select({
         id: schema.invitations.id,
         status: schema.invitations.status,
+        executionStatus: schema.invitations.executionStatus,
         offerNet: schema.invitations.offerNet,
         currency: schema.campaigns.currency,
         visitAt: schema.invitations.visitAt,

@@ -6,11 +6,12 @@ import { endOfDayInZone } from '../../common/local-day.js';
  * over there. A reading, not a state, and one rule for both sides: the influencer app and the
  * brand's campaign page read it from here.
  */
-export function withLate<T extends { status: string; visitAt: Date | string | null; countryCode?: string | null }>(rows: T[]) {
+export function withLate<T extends { executionStatus: string; visitAt: Date | string | null; countryCode?: string | null }>(rows: T[]) {
   const now = new Date();
   return rows.map(({ countryCode, ...row }) => {
     let late = false;
-    if (row.status === 'VISIT_BOOKED' && row.visitAt != null) {
+    // Lateness is about the work, not the agreement: an agreed invitation nobody booked is not late.
+    if (row.executionStatus === 'BOOKED' && row.visitAt != null) {
       const visitAt = new Date(row.visitAt);
       try {
         late = endOfDayInZone(countryCode ?? null, 0, visitAt) < now;

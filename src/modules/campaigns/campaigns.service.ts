@@ -117,6 +117,7 @@ export class CampaignsService {
         influencerId: schema.invitations.influencerId,
         influencerName: schema.influencers.displayName,
         status: schema.invitations.status,
+        executionStatus: schema.invitations.executionStatus,
         offerNet: schema.invitations.offerNet,
         visitAt: schema.invitations.visitAt,
         branchId: schema.invitations.branchId,
@@ -373,8 +374,8 @@ export class CampaignsService {
       .select({
         id: schema.invitations.id,
         status: schema.invitations.status,
-        branchId: schema.invitations.branchId,
         executionStatus: schema.invitations.executionStatus,
+        branchId: schema.invitations.branchId,
         visitAt: schema.invitations.visitAt,
         campaignId: schema.invitations.campaignId,
         campaignBrandId: schema.campaigns.brandId,
