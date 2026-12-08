@@ -181,10 +181,14 @@ describe('reviewing a receipt', () => {
     const { paymentId } = await submitted('Queue');
     const queue = await request(ctx.http()).get('/v1/admin/payments?status=SUBMITTED').set(admin());
     expect(queue.status).toBe(200);
-    expect(queue.body.some((row: { id: string }) => row.id === paymentId)).toBe(true);
-    expect(queue.body.every((row: { status: string }) => row.status === 'SUBMITTED')).toBe(true);
+    expect(queue.body.items.some((row: { id: string }) => row.id === paymentId)).toBe(true);
+    expect(queue.body.items.every((row: { status: string }) => row.status === 'SUBMITTED')).toBe(true);
+    // The count is the queue's own, not the rows drawn: it follows the tab's filter.
+    expect(queue.body.total).toBe(queue.body.items.length);
+    expect(queue.body.limit).toBe(200);
     const empty = await request(ctx.http()).get('/v1/admin/payments?status=REJECTED').set(admin());
-    expect(empty.body.some((row: { id: string }) => row.id === paymentId)).toBe(false);
+    expect(empty.body.items.some((row: { id: string }) => row.id === paymentId)).toBe(false);
+    expect(empty.body.total).toBe(0);
   });
 
   it('activates the campaign on approval, in the same write', async () => {
@@ -220,7 +224,7 @@ describe('reviewing a receipt', () => {
   it('shows the fee and the campaign state on the queue row', async () => {
     const { paymentId, campaignId } = await submitted('Queue fee');
     const queue = await request(ctx.http()).get('/v1/admin/payments?status=SUBMITTED').set(admin());
-    const row = queue.body.find((r: { id: string }) => r.id === paymentId);
+    const row = queue.body.items.find((r: { id: string }) => r.id === paymentId);
     // 50,000 budget plus a 10% fee is the 55,000 the brand transferred.
     expect(row).toMatchObject({ amount: 55000, budget: 50000, feeAmount: 5000, feeRateBp: 1000, campaignStatus: 'AWAITING_PAYMENT' });
     expect(row.campaignId).toBe(campaignId);
@@ -229,7 +233,7 @@ describe('reviewing a receipt', () => {
   it('carries the receipt key so the queue can offer the receipt', async () => {
     const { paymentId } = await submitted('Queue receipt');
     const queue = await request(ctx.http()).get('/v1/admin/payments?status=SUBMITTED').set(admin());
-    const row = queue.body.find((r: { id: string }) => r.id === paymentId);
+    const row = queue.body.items.find((r: { id: string }) => r.id === paymentId);
     expect(row.receiptKey).toBe('receipts/review.pdf');
   });
 

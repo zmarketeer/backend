@@ -1,11 +1,14 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { assertCampaignTransition, type CampaignStatusValue } from './state.js';
+
+/** How many transfers the queue draws at once. The total is counted separately and is not capped. */
+export const QUEUE_LIMIT = 200;
 
 export const submitReceiptSchema = z.object({
   // The receipt itself goes up through the existing presigned-upload path; this is its key.
@@ -166,6 +169,7 @@ export class PaymentsService {
   }
 
   async queue(status?: string) {
+    const where = status ? eq(schema.campaignPayments.status, status as 'SUBMITTED') : undefined;
     const rows = await this.db
       .select({
         id: schema.campaignPayments.id,
@@ -188,10 +192,16 @@ export class PaymentsService {
       .from(schema.campaignPayments)
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.campaignPayments.campaignId))
       .innerJoin(schema.brands, eq(schema.brands.id, schema.campaigns.brandId))
-      .where(status ? eq(schema.campaignPayments.status, status as 'SUBMITTED') : undefined)
+      .where(where)
       .orderBy(desc(schema.campaignPayments.submittedAt))
-      .limit(200);
-    return rows.map((row) => ({ ...row, feeAmount: row.budget === null ? null : row.amount - row.budget }));
+      .limit(QUEUE_LIMIT);
+    // The list stops at QUEUE_LIMIT so the screen stays a screen; the count does not, so the number
+    // beside it is the number of transfers in that state rather than the number of rows drawn.
+    const [{ count }] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(schema.campaignPayments)
+      .where(where);
+    return { items: rows.map((row) => ({ ...row, feeAmount: row.budget === null ? null : row.amount - row.budget })), total: count, limit: QUEUE_LIMIT };
   }
 
   /** Approval is the only path from a paid campaign to an active one, and it is one transaction. */

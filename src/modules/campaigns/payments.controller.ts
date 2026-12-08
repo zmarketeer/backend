@@ -142,7 +142,7 @@ export class AdminPaymentsController {
   @ZodApi({
     summary: 'Bank transfer receipts awaiting review',
     query: z.object({ status: z.enum(['SUBMITTED', 'APPROVED', 'REJECTED']).optional() }),
-    response: { schema: paymentRowSchema, isArray: true },
+    response: z.object({ items: z.array(paymentRowSchema), total: z.number().int(), limit: z.number().int() }),
   })
   @Get()
   queue(@Query('status') status?: string) {
