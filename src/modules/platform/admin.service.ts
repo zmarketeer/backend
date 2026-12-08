@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { DB, type Db } from '../../db/db.js';
 import { categoryCodes, contentProfileCodes } from '../../common/taxonomy.js';
 import { CoveragesService } from '../coverages/coverages.service.js';
+import { campaignStatus } from '../../db/schema/enums.js';
 
 export const PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
 /** Codes come from the one taxonomy module, so a code cannot exist without an Arabic label. */
@@ -181,9 +182,23 @@ export class AdminService {
     return updated[0];
   }
 
-  async campaigns(status?: string) {
-    const filter = ['DRAFT', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELED'].includes(status ?? '') ? status : null;
-    return rows(
+  /**
+   * One page of campaigns, with the count the console shows.
+   *
+   * The status filter takes its values from the column's own enum, not a hand-written list: the console
+   * offers a tab per status, and a status missing from the list silently widened the filter to every
+   * campaign instead of narrowing it, so the tab drew the whole table under its own name.
+   */
+  async campaigns(query: { status?: string } & z.infer<typeof pageQuerySchema>) {
+    const { page, pageSize } = query;
+    const filter = campaignStatus.enumValues.includes(query.status as never) ? query.status : null;
+    const [{ total }] = rows<{ total: number }>(
+      await this.db.execute(sql`
+        select count(*)::int as total from campaigns c
+        where (${filter}::text is null or c.status = ${filter}::campaign_status)
+      `),
+    );
+    const items = rows(
       await this.db.execute(sql`
         select c.id, c.name, c.status, c.starts_on as "startsOn", c.ends_on as "endsOn", c.currency, c.budget,
           b.name as "brandName", o.name as "organizationName",
@@ -191,9 +206,12 @@ export class AdminService {
           (select count(*)::int from coverages cv join invitations i on i.id = cv.invitation_id where i.campaign_id = c.id and cv.status = 'PENDING') as "pendingCoverages"
         from campaigns c join brands b on b.id = c.brand_id join organizations o on o.id = b.organization_id
         where (${filter}::text is null or c.status = ${filter}::campaign_status)
-        order by c.created_at desc
+        -- A page boundary needs a stable order, and two campaigns can share a created_at.
+        order by c.created_at desc, c.id
+        limit ${pageSize} offset ${(page - 1) * pageSize}
       `),
     );
+    return { items, page, pageSize, total };
   }
 
   async coverages(status?: string, platform?: string) {

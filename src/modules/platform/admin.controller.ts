@@ -128,6 +128,8 @@ const settingsSchema = z.object({
   billing: z.unknown(),
 });
 
+const campaignQuery = pageQuerySchema.extend({ status: z.string().optional() });
+
 const listQuery = pageQuerySchema.extend({
   q: z.string().max(120).optional(),
   licenseStatus: z.string().optional(),
@@ -210,14 +212,10 @@ export class AdminController {
     return this.admin.updateInfluencer(id, body);
   }
 
-  @ZodApi({
-    summary: 'Every campaign with its invitation and pending-coverage counts',
-    query: z.object({ status: z.string().optional() }),
-    response: { schema: adminCampaignRow, isArray: true },
-  })
+  @ZodApi({ summary: 'One page of campaigns, with the total', query: campaignQuery, response: paged(adminCampaignRow) })
   @Get('campaigns')
-  campaigns(@Query('status') status?: string) {
-    return this.admin.campaigns(status);
+  campaigns(@Query(new ZodPipe(campaignQuery)) query: z.infer<typeof campaignQuery>) {
+    return this.admin.campaigns(query);
   }
 
   @ZodApi({
