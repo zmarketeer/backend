@@ -701,6 +701,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     if (!country) return new Set();
     return new Set(Array.from({ length: 7 }, (_, i) => zonedVisitSlot(country, new Date(Date.now() + (i + 1) * 86_400_000)).dateKey));
   };
+  const fullByBranch = new Map<string, string>();
   for (const [branchId, ids] of byBranch) {
     const horizon = horizonKeys(branchId);
     const peakVisible = (id: string) =>
@@ -713,6 +714,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       return (windows.find((w) => w.id === a)?.dayOfWeek ?? 0) - (windows.find((w) => w.id === b)?.dayOfWeek ?? 0);
     });
     const full = ordered.find((id) => peakVisible(id) > 0);
+    if (full) fullByBranch.set(branchId, full);
     for (const id of ordered) {
       const window = windows.find((w) => w.id === id);
       if (!window) continue;
@@ -812,6 +814,56 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       // against window.maxVisitors here compares against a value that may no longer be stored.
       if (count > 0) {
         await db.update(schema.visitWindows).set({ maxVisitors: count }).where(eq(schema.visitWindows.id, window.id));
+      }
+    }
+  }
+
+  // The picker shows two states and the demo has to hold both at any hour: a day that is exactly full,
+  // and a day that still has a place. The filled branch above is full by construction. The bookable day
+  // used to be left to whichever seeded visit happened to still be ahead of us, and it disappeared as
+  // the zone day rolled over, so it is guaranteed here instead: one invitation on another branch is
+  // seated inside the same rolling seven-day horizon, in that branch's own zone, on a window that is
+  // not that branch's full one, and its window keeps a place free.
+  const bookableRow = (row: { influencerId: string; executionStatus: string; visitAt: Date | null }) =>
+    !row.visitAt && !(row.influencerId === demoInfluencer && !BOOKED.includes(row.executionStatus));
+  const bookable = [...usable.entries()]
+    .filter(([branchId]) => branchId !== fillable?.branchId)
+    .map(([branchId, rows]) => ({
+      branchId,
+      rows,
+      windows: windows
+        .filter((w) => w.branchId === branchId && w.id !== fullByBranch.get(branchId))
+        .sort((a, b) => a.dayOfWeek - b.dayOfWeek),
+    }))
+    .find((candidate) => candidate.windows.length > 0 && candidate.rows.some(bookableRow));
+  const bookableCountry = bookable ? branchCountry.get(bookable.branchId) : undefined;
+  if (bookable && bookableCountry) {
+    const row = bookable.rows.find(bookableRow);
+    let seat: { offset: number; windowId: string } | undefined;
+    for (let offset = 1; offset <= 7 && !seat; offset += 1) {
+      const { dayOfWeek } = zonedVisitSlot(bookableCountry, instantInZone(bookableCountry, offset, 17));
+      const window = bookable.windows.find((w) => w.dayOfWeek === dayOfWeek);
+      if (window) seat = { offset, windowId: window.id };
+    }
+    if (row && seat) {
+      await db
+        .update(schema.invitations)
+        .set({
+          visitAt: instantInZone(bookableCountry, seat.offset, 17),
+          status: 'COMPLETED',
+          executionStatus: 'BOOKED',
+          qrToken: `qr-${row.id.slice(0, 8)}`,
+        })
+        .where(eq(schema.invitations.id, row.id));
+      const [stored] = await db
+        .select({ maxVisitors: schema.visitWindows.maxVisitors })
+        .from(schema.visitWindows)
+        .where(eq(schema.visitWindows.id, seat.windowId));
+      // Two places against the one visit seated here: that day reads as bookable, and the window still
+      // ships no day over capacity.
+      const capacity = Math.max(stored?.maxVisitors ?? 1, 2);
+      if (capacity !== stored?.maxVisitors) {
+        await db.update(schema.visitWindows).set({ maxVisitors: capacity }).where(eq(schema.visitWindows.id, seat.windowId));
       }
     }
   }
