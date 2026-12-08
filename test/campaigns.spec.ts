@@ -163,6 +163,37 @@ describe('campaigns', () => {
   });
 });
 
+  /**
+   * The campaign card shows how many influencers were invited and how many took the offer, as one
+   * ratio. Both counts have to come from the list the screen already reads, and a campaign with no
+   * invitations has to read zero rather than nothing at all.
+   */
+  it('counts invitations and acceptances on the campaign list', async () => {
+    const created = await createCampaign({ name: 'Counting campaign' });
+    const res = await request(ctx.http()).get('/v1/brand/campaigns').set(brand());
+    expect(res.status).toBe(200);
+
+    const empty = res.body.find((row: { id: string }) => row.id === created.body.id);
+    expect(empty).toMatchObject({ invited: 0, accepted: 0 });
+
+    // Count the invitations straight from the rows, then find a campaign that actually has an
+    // acceptance: one with zero of them would pass whatever the query returned.
+    const invites = await ctx.db
+      .select({ campaignId: schema.invitations.campaignId, status: schema.invitations.status })
+      .from(schema.invitations);
+    const counted = new Map<string, { invited: number; accepted: number }>();
+    for (const row of invites) {
+      const tally = counted.get(row.campaignId) ?? { invited: 0, accepted: 0 };
+      tally.invited += 1;
+      if (row.status === 'ACCEPTED' || row.status === 'COMPLETED') tally.accepted += 1;
+      counted.set(row.campaignId, tally);
+    }
+    const chosen = res.body.find((row: { id: string }) => (counted.get(row.id)?.accepted ?? 0) > 0);
+    expect(chosen).toBeTruthy();
+    expect(chosen.invited).toBe(counted.get(chosen.id)?.invited);
+    expect(chosen.accepted).toBe(counted.get(chosen.id)?.accepted);
+  });
+
 describe('invitation, check-in and coverage flow', () => {
   let campaignId: string;
   let invitationId: string;

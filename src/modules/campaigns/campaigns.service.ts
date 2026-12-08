@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, gte, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { randomToken, readableCode } from '../../common/crypto.js';
@@ -98,11 +98,27 @@ export class CampaignsService {
     });
   }
 
+  /**
+   * The brand's campaigns, each with how many influencers were invited and how many took the offer up.
+   * Both counts live on the invitation rows, and the card shows them as one ratio, so they are counted
+   * in the same query rather than asked for campaign by campaign from the screen.
+   */
   list(ctx: BrandContext, status?: CampaignStatusValue) {
     const where = status
       ? and(eq(schema.campaigns.brandId, ctx.brandId), eq(schema.campaigns.status, status))
       : eq(schema.campaigns.brandId, ctx.brandId);
-    return this.db.select().from(schema.campaigns).where(where).orderBy(desc(schema.campaigns.createdAt));
+    return this.db
+      .select({
+        ...getTableColumns(schema.campaigns),
+        invited: sql<number>`count(${schema.invitations.id})::int`,
+        // Accepted means the influencer took the offer: the agreement axis reached ACCEPTED or COMPLETED.
+        accepted: sql<number>`(count(${schema.invitations.id}) filter (where ${schema.invitations.status} in ('ACCEPTED', 'COMPLETED')))::int`,
+      })
+      .from(schema.campaigns)
+      .leftJoin(schema.invitations, eq(schema.invitations.campaignId, schema.campaigns.id))
+      .where(where)
+      .groupBy(schema.campaigns.id)
+      .orderBy(desc(schema.campaigns.createdAt));
   }
 
   async detail(ctx: BrandContext, id: string) {
