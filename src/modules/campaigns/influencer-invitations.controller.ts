@@ -313,6 +313,18 @@ export class InfluencerInvitationsController {
     return this.campaigns.setInvitationStatus(owned.id, 'COMPLETED');
   }
 
+  @ZodApi({
+    summary: 'Ask for a different price than the campaign offer',
+    body: z.object({ net: z.number().int().positive() }),
+    response: invitationStateSchema,
+  })
+  @Post(':id/propose-price')
+  async proposePrice(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(z.object({ net: z.number().int().positive() }))) body: any) {
+    const me = await this.influencers.requireByUserId(req.user.id);
+    const owned = await this.owned(me.id, id);
+    return this.campaigns.proposePrice(owned.id, body.net);
+  }
+
   @ZodApi({ summary: 'Decline an invitation', response: invitationStateSchema })
   @Post(':id/decline')
   async decline(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {

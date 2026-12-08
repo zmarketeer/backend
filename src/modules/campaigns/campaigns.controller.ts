@@ -135,6 +135,16 @@ export class CampaignsController {
   }
 
   @ZodApi({
+    summary: 'Approve the price an influencer proposed for an invitation',
+    response: invitationSchema,
+  })
+  @Post(':id/invitations/:invitationId/approve-price')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  approvePrice(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Param('invitationId', ParseUUIDPipe) invitationId: string) {
+    return this.campaigns.approvePrice(req.brand, id, invitationId);
+  }
+
+  @ZodApi({
     summary: 'Invite influencers to a campaign',
     body: inviteSchema,
     // The body is the batch result, not the raw rows: a repeat invitation of the same influencer

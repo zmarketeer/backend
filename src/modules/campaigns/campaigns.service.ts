@@ -498,6 +498,50 @@ export class CampaignsService {
     });
   }
 
+  /**
+   * The influencer asks for a different number than the campaign's offer. Accepting the offer settles
+   * the price and completes the agreement in one move, so PRICED exists only for a counter-offer: it
+   * records the number and the moment it was asked for, and it waits for the brand.
+   */
+  async proposePrice(invitationId: string, net: number) {
+    const [invitation] = await this.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
+    if (!invitation) throw new NotFoundException('Invitation not found');
+    assertAgreementTransition(invitation.status as never, 'PRICED');
+    const [updated] = await this.db
+      .update(schema.invitations)
+      .set({ status: 'PRICED', proposedNet: net, proposedAt: new Date(), updatedAt: new Date() })
+      .where(eq(schema.invitations.id, invitationId))
+      .returning();
+    return updated;
+  }
+
+  /**
+   * The brand agrees to the number the influencer asked for, which is what completes a priced
+   * agreement. The invitation is reached through the campaign, so a brand cannot approve an
+   * invitation that belongs to someone else.
+   */
+  async approvePrice(ctx: BrandContext, campaignId: string, invitationId: string) {
+    const [campaign] = await this.db
+      .select()
+      .from(schema.campaigns)
+      .where(and(eq(schema.campaigns.id, campaignId), eq(schema.campaigns.brandId, ctx.brandId)));
+    if (!campaign) throw new NotFoundException('Campaign not found');
+    const [invitation] = await this.db
+      .select()
+      .from(schema.invitations)
+      .where(and(eq(schema.invitations.id, invitationId), eq(schema.invitations.campaignId, campaignId)));
+    if (!invitation) throw new NotFoundException('Invitation not found');
+    // Approving is only meaningful against a number someone proposed. PENDING can reach COMPLETED by
+    // the influencer accepting the offer, but a brand cannot complete an agreement by itself.
+    if (invitation.status !== 'PRICED') throw new ConflictException('This invitation carries no proposed price to approve');
+    const [updated] = await this.db
+      .update(schema.invitations)
+      .set({ status: 'COMPLETED', priceApprovedAt: new Date(), updatedAt: new Date() })
+      .where(eq(schema.invitations.id, invitationId))
+      .returning();
+    return updated;
+  }
+
   async setInvitationStatus(invitationId: string, to: 'ACCEPTED' | 'DECLINED' | 'CANCELED' | 'COMPLETED') {
     const [invitation] = await this.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
     if (!invitation) throw new NotFoundException('Invitation not found');
