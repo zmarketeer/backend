@@ -102,7 +102,7 @@ export async function coverageReviewedRows(
       brandName: schema.brands.name,
       influencerId: schema.invitations.influencerId,
       influencerName: schema.influencers.displayName,
-      reviewedBy: schema.coverages.reviewedBy,
+      deciderKind: schema.coverages.deciderKind,
     })
     .from(schema.coverages)
     .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
@@ -111,10 +111,10 @@ export async function coverageReviewedRows(
     .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
     .where(eq(schema.coverages.id, coverageId));
   if (!row) return [];
-  // Who decided is on the row: reviewed_by is set when the platform decided and null when the brand
-  // did. The influencer has to know who to argue with, so the sentence names the decider rather than
-  // always naming the brand.
-  const byPlatform = Boolean(row.reviewedBy);
+  // Who decided is the row's own field, not a guess from reviewed_by: only PLATFORM names the platform.
+  // A row the column cannot account for (UNKNOWN, or a decision made before the column existed) reads as
+  // the brand's, which is what every such row did before the platform could moderate.
+  const byPlatform = row.deciderKind === 'PLATFORM';
   const userId = await influencerUser(exec, row.influencerId);
   if (!userId) return [];
 

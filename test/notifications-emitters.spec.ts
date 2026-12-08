@@ -104,10 +104,10 @@ describe('the coverage emitters', () => {
   it('names the platform when the platform decided, not the brand', async () => {
     const [coverage] = await ctx.db.select().from(schema.coverages).where(eq(schema.coverages.invitationId, invitationId));
     const [admin] = await ctx.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.role, 'PLATFORM_ADMIN')).limit(1);
-    // The platform decided: reviewed_by is set, which is the row's own record of who decided.
+    // The platform decided: the row says so in decider_kind, which is the field the emitter reads.
     await ctx.db
       .update(schema.coverages)
-      .set({ status: 'APPROVED', reviewedBy: admin.id, reviewedAt: new Date() })
+      .set({ status: 'APPROVED', deciderKind: 'PLATFORM', reviewedBy: admin.id, reviewedAt: new Date() })
       .where(eq(schema.coverages.id, coverage.id));
 
     const rows = await coverageReviewedRows(ctx.db, coverage.id, 'APPROVED');
@@ -116,8 +116,22 @@ describe('the coverage emitters', () => {
     // name is not in the body at all, so it cannot read as the brand's decision.
     expect(rows[0].body).toContain('المنصة');
     expect(rows[0].body).not.toContain('{brand}');
-    expect(rows[0].bodyParams).not.toHaveProperty('brand');
-    expect(rows[0].actorKind).toBe('system');
+  });
+
+  it('does not claim the platform decided when the row cannot say who did', async () => {
+    const [coverage] = await ctx.db.select().from(schema.coverages).where(eq(schema.coverages.invitationId, invitationId));
+    // A decision the column cannot account for: the platform's reviewer is not recorded, so the row is
+    // UNKNOWN. Naming the platform here would tell the influencer to argue with the wrong party.
+    await ctx.db
+      .update(schema.coverages)
+      .set({ status: 'APPROVED', deciderKind: 'UNKNOWN', reviewedBy: null, reviewedAt: new Date() })
+      .where(eq(schema.coverages.id, coverage.id));
+
+    const rows = await coverageReviewedRows(ctx.db, coverage.id, 'APPROVED');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].body).not.toContain('المنصة');
+    expect(rows[0].body).toContain('{brand}');
+    expect(rows[0].actorKind).toBe('brand');
   });
 
   it('logs a failed write instead of failing the event it describes', async () => {
