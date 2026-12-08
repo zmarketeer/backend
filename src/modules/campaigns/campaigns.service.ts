@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Inject, Inj
 import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
-import { randomToken } from '../../common/crypto.js';
+import { randomToken, readableCode } from '../../common/crypto.js';
 import { endOfDayInZone } from '../../common/local-day.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { CountriesService } from '../countries/countries.service.js';
@@ -411,7 +411,7 @@ export class CampaignsService {
         status: 'VISIT_BOOKED',
         visitAt,
         qrToken: invitation.qrToken ?? randomToken(16),
-        couponCode: invitation.couponCode ?? `ZM-${randomToken(3).toUpperCase()}`,
+        couponCode: invitation.couponCode ?? `ZM-${readableCode(6)}`,
         trackingCode: invitation.trackingCode ?? randomToken(6),
         updatedAt: new Date(),
       })
