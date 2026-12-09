@@ -3,6 +3,7 @@ import request from 'supertest';
 import { eq, sql } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
 import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
+import { renderBody } from '../src/modules/notifications/journal.js';
 import { SettingsService } from '../src/modules/platform/settings.service.js';
 
 let ctx: TestCtx;
@@ -16,6 +17,17 @@ beforeAll(async () => {
 afterAll(async () => {
   await ctx.close();
 });
+
+
+/**
+ * No row leaves the API with a template in it. The emitters store a sentence and its values
+ * separately, and the API renders the sentence once so the console, the portal and the app cannot
+ * each fill it in differently, or forget to.
+ */
+function expectRenderedBodies(rows: { body: string }[]) {
+  expect(rows.length).toBeGreaterThan(0);
+  for (const row of rows) expect(row.body).not.toMatch(/[{}]/);
+}
 
 describe("the platform's own decisions reach its journal", () => {
   it('an approval writes a system row the console can read back', async () => {
@@ -45,8 +57,9 @@ describe("the platform's own decisions reach its journal", () => {
 
     const feed = await request(ctx.http()).get('/v1/admin/notifications').query({ categories: 'system' }).set(admin());
     expect(feed.status).toBe(200);
-    const rows = feed.body.rows as { category: string; subject: { entityId: string | null } }[];
+    const rows = feed.body.rows as { category: string; body: string; subject: { entityId: string | null } }[];
     expect(rows.some((r) => r.category === 'system' && r.subject.entityId === target.id)).toBe(true);
+    expectRenderedBodies(rows.filter((r) => r.category === 'system'));
   });
 
   it('a licence change writes a verification row the console can read back', async () => {
@@ -66,8 +79,9 @@ describe("the platform's own decisions reach its journal", () => {
       .query({ categories: 'verification_licences' })
       .set(admin());
     expect(feed.status).toBe(200);
-    const rows = feed.body.rows as { category: string; subject: { entityId: string | null } }[];
+    const rows = feed.body.rows as { category: string; body: string; subject: { entityId: string | null } }[];
     expect(rows.some((r) => r.category === 'verification_licences' && r.subject.entityId === target.id)).toBe(true);
+    expectRenderedBodies(rows.filter((r) => r.category === 'verification_licences'));
   });
 
   it('a receipt and the platform decision write payments rows the console can read back', async () => {
@@ -97,13 +111,25 @@ describe("the platform's own decisions reach its journal", () => {
           .get('/v1/admin/notifications')
           .query({ categories: 'payments' })
           .set(admin())
-      ).body.rows as { subject: { entityId: string | null } }[];
+      ).body.rows as { body: string; subject: { entityId: string | null } }[];
 
-    expect((await asAdmin()).some((r) => r.subject.entityId === paymentId)).toBe(true);
+    const submittedRows = await asAdmin();
+    expect(submittedRows.some((r) => r.subject.entityId === paymentId)).toBe(true);
+    expectRenderedBodies(submittedRows);
 
     const decided = await request(ctx.http()).post(`/v1/admin/payments/${paymentId}/approve`).set(admin()).send({ note: 'وصل التحويل' });
     expect(decided.status).toBeLessThan(300);
     // The decision is the platform's own act, so it is a second row on the same payment.
-    expect((await asAdmin()).filter((r) => r.subject.entityId === paymentId).length).toBeGreaterThan(1);
+    const decidedRows = await asAdmin();
+    expect(decidedRows.filter((r) => r.subject.entityId === paymentId).length).toBeGreaterThan(1);
+    expectRenderedBodies(decidedRows);
+  });
+
+  it('renders the values in place and leaves an unknown placeholder visible', () => {
+    expect(renderBody('الملف {influencer}: {label}.', { influencer: 'نور', label: 'منتهي' })).toBe('الملف نور: منتهي.');
+    expect(renderBody('حملة {campaign} بميزانية {amount}', { campaign: 'القهوة', amount: 90000 })).toBe('حملة القهوة بميزانية 90000');
+    expect(renderBody('بلا متغيرات', {})).toBe('بلا متغيرات');
+    // A value nobody supplied stays in braces, so a forgotten parameter is visible rather than silent.
+    expect(renderBody('الملف {influencer}', {})).toBe('الملف {influencer}');
   });
 });
