@@ -115,6 +115,19 @@ export class BrandInfluencersController {
   }
 
   @ZodApi({
+    summary: 'The cities the discovery filter can offer, from profiles a brand can see',
+    query: z.object({ country: z.string().length(2).optional() }),
+    response: z.object({
+      items: z.array(z.object({ countryCode: z.string().length(2), city: z.string() })),
+    }),
+  })
+  @Get('cities')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  cities(@Query(new ZodPipe(z.object({ country: z.string().length(2).optional() }))) query: { country?: string }) {
+    return this.influencers.cities(query.country);
+  }
+
+  @ZodApi({
     summary: 'Search influencers with a filter AST',
     body: searchSchema,
     response: z.object({

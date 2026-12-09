@@ -2324,6 +2324,52 @@
         "summary": "The filter catalog discovery is built from"
       }
     },
+    "/v1/brand/influencers/cities": {
+      "get": {
+        "operationId": "BrandInfluencersController_cities",
+        "parameters": [
+          {
+            "name": "country",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 2
+            }
+          },
+          {
+            "name": "X-Brand-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandInfluencersController_cities_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "brand"
+        ],
+        "summary": "The cities the discovery filter can offer, from profiles a brand can see"
+      }
+    },
     "/v1/brand/influencers/search": {
       "post": {
         "operationId": "BrandInfluencersController_search",
@@ -9041,6 +9087,47 @@
         "required": [
           "group",
           "fields"
+        ],
+        "additionalProperties": false
+      },
+      "BrandInfluencersController_cities_Query": {
+        "type": "object",
+        "properties": {
+          "country": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2
+          }
+        },
+        "additionalProperties": false
+      },
+      "BrandInfluencersController_cities_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "countryCode": {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 2
+                },
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "countryCode",
+                "city"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
         ],
         "additionalProperties": false
       },
