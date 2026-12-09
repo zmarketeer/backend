@@ -94,6 +94,13 @@ const adminCoverageRow = z.object({
   /** True when a later submission for the same deliverable replaced this row. */
   superseded: z.boolean(),
   feedback: z.string().nullable(),
+  // The post's counters, as the platform recorded them. Null means nobody read the post yet, never
+  // zero, and `metricsNote` is the row's own sentence saying why a figure is missing.
+  views: z.number().int().nullable(),
+  likes: z.number().int().nullable(),
+  comments: z.number().int().nullable(),
+  metricsReadAt: z.coerce.date().nullable(),
+  metricsNote: z.string().nullable(),
   createdAt: z.coerce.date(),
   reviewedAt: z.coerce.date().nullable(),
   influencerName: z.string(),
