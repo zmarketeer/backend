@@ -15,6 +15,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-zmarketeer}
     volumes: [ pgdata:/var/lib/postgresql/data ]
     restart: unless-stopped
+    networks: [ shared ]
     healthcheck:
       test: [ 'CMD-SHELL', 'pg_isready -U $${POSTGRES_USER}' ]
       interval: 10s
@@ -26,6 +27,7 @@ services:
     command: [ 'redis-server', '--appendonly', 'yes' ]
     volumes: [ redisdata:/data ]
     restart: unless-stopped
+    networks: [ shared ]
     healthcheck:
       test: [ 'CMD', 'redis-cli', 'ping' ]
       interval: 10s
@@ -40,7 +42,16 @@ services:
       CENTRIFUGO_API_KEY: ${CENTRIFUGO_API_KEY:?set CENTRIFUGO_API_KEY}
     volumes: [ './infra/centrifugo/config.json:/centrifugo/config.json:ro' ]
     restart: unless-stopped
+    networks: [ shared ]
 
 volumes:
   pgdata:
   redisdata:
+
+networks:
+  shared:
+    # The Coolify destination network both this resource and the backend sit in. Declared external so the
+    # two compose projects share one Docker network: a service name resolves across them, which is what
+    # lets the api reach infra-postgres, infra-redis and infra-centrifugo by name.
+    name: zmarketeer-network
+    external: true
