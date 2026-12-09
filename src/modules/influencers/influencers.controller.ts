@@ -44,6 +44,9 @@ const influencerCardSchema = z.object({
   rateCurrency: z.string().length(3),
   followers: z.number().int(),
   engagementRate: z.number(),
+  // The largest average views across the profile's channels over the last 30 days, or null when no
+  // channel has ever been read.
+  views: z.number().int().nullable(),
 });
 
 const accountSchema = z.object({

@@ -48,6 +48,15 @@ const publicColumns = {
   rateCurrency: schema.influencers.rateCurrency,
   followers: sql<number>`(select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID})`.as('followers'),
   engagementRate: sql<number>`(select coalesce(max(a.engagement_rate), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID})`.as('engagement_rate'),
+  // The highest average views any of the influencer's channels has recorded in the last 30 days.
+  // Nullable with no default, like every other reading in this product: a profile whose channels were
+  // never read has no figure, which is not the same as a figure of zero, and the card draws a dash.
+  views: sql<number | null>`(
+    select max(m.avg_views)
+    from metric_snapshots m
+    join influencer_accounts a on a.id = m.account_id
+    where a.influencer_id = ${OUTER_ID} and m.day >= current_date - 30
+  )`.as('views'),
 };
 
 @Injectable()
