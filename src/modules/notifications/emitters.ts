@@ -110,7 +110,7 @@ export async function coverageSubmittedRows(
   // The platform moderates coverages too, so the same arrival is its news as well. The console has a
   // moderation queue and no per-coverage page yet, so the admin row points at the queue. A person who
   // runs the brand as well keeps the brand's row and does not get a second one for the same event.
-  const admins = (await adminRecipients(exec)).filter((userId) => !recipients.includes(userId));
+  const admins = await adminRecipients(exec);
   const adminRows: NotificationRow[] = admins.map((userId) => ({
     userId,
     category: 'coverages',
@@ -382,7 +382,7 @@ export async function campaignStatusChangedRows(
   // the platform's own record of what the platform did, not a claim that somebody else did it.
   const adminCopy = ADMIN_CAMPAIGN_STATUS_COPY[to];
   if (!adminCopy) return brandRows;
-  const admins = (await adminRecipients(exec)).filter((userId) => !recipients.includes(userId));
+  const admins = await adminRecipients(exec);
   const adminRows: NotificationRow[] = admins.map((userId) => ({
     userId,
     category: 'campaigns',
@@ -435,6 +435,265 @@ export async function noShowRows(exec: Executor, invitationIds: string[]): Promi
         icon: 'visit',
       });
     }
+  }
+  return rows;
+}
+
+/**
+ * The platform decided a profile. Two audiences, one event: the influencer hears it in her own bell,
+ * and the platform's journal records that the platform did it. Approval puts her in front of
+ * advertisers and refusal is the reason she is shown, so both are the platform's own act and belong in
+ * its stream; a centre that cannot see its own decisions is a centre nobody opens.
+ */
+export async function influencerApprovalRows(
+  exec: Executor,
+  influencerId: string,
+  status: 'APPROVED' | 'REJECTED',
+  reason: string | null,
+): Promise<NotificationRow[]> {
+  const [row] = await exec
+    .select({ userId: schema.influencers.userId, name: schema.influencers.displayName })
+    .from(schema.influencers)
+    .where(eq(schema.influencers.id, influencerId));
+  if (!row) return [];
+
+  const approved = status === 'APPROVED';
+  const rows: NotificationRow[] = [];
+  if (row.userId) {
+    rows.push({
+      userId: row.userId,
+      category: 'system',
+      title: approved ? 'تم اعتماد ملفك' : 'لم يُعتمد ملفك',
+      body: approved ? 'ملفك ظاهر الآن للمعلنين.' : reason || 'يمكنك تعديل ملفك وإعادة إرساله للمراجعة.',
+      bodyParams: {},
+      subjectType: 'influencer',
+      subjectId: influencerId,
+      subjectNames: { influencer: row.name },
+      actorKind: 'system',
+      actorId: null,
+      actorName: 'المنصة',
+      actorInitials: 'ال',
+      status: approved ? 'none' : 'requires_action',
+      statusLabel: approved ? 'معتمد' : 'مرفوض',
+      actionLabel: 'عرض الملف',
+      actionKind: approved ? 'secondary' : 'primary',
+      actionTarget: '/profile',
+      icon: 'user',
+    });
+  }
+  for (const userId of await adminRecipients(exec)) {
+    rows.push({
+      userId,
+      category: 'system',
+      title: approved ? 'اعتُمد ملف مؤثرة' : 'رُفض ملف مؤثرة',
+      body: approved ? 'الملف {influencer} ظاهر الآن للمعلنين.' : 'الملف {influencer} لم يُعتمد.',
+      bodyParams: { influencer: row.name },
+      subjectType: 'influencer',
+      subjectId: influencerId,
+      subjectNames: { influencer: row.name },
+      actorKind: 'staff',
+      actorId: null,
+      actorName: null,
+      actorInitials: null,
+      status: approved ? 'none' : 'requires_action',
+      statusLabel: approved ? 'معتمد' : 'مرفوض',
+      actionLabel: 'عرض الملف',
+      actionKind: 'secondary',
+      actionTarget: '/influencers',
+      icon: 'user',
+    });
+  }
+  return rows;
+}
+
+/** The brand transferred and sent a receipt: the platform is the one that has to look at it. */
+export async function paymentSubmittedRows(
+  exec: Executor,
+  campaignId: string,
+  paymentId: string,
+): Promise<NotificationRow[]> {
+  const [row] = await exec
+    .select({
+      campaignName: schema.campaigns.name,
+      brandName: schema.brands.name,
+      amount: schema.campaignPayments.amount,
+      currency: schema.campaignPayments.currency,
+    })
+    .from(schema.campaignPayments)
+    .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.campaignPayments.campaignId))
+    .innerJoin(schema.brands, eq(schema.brands.id, schema.campaigns.brandId))
+    .where(eq(schema.campaignPayments.id, paymentId));
+  if (!row) return [];
+  return (await adminRecipients(exec)).map((userId) => ({
+    userId,
+    category: 'payments',
+    title: 'إيصال تحويل بانتظار المراجعة',
+    body: 'حملة {campaign} من البراند {brand}.',
+    bodyParams: { campaign: row.campaignName, brand: row.brandName },
+    subjectType: 'payment',
+    subjectId: paymentId,
+    subjectNames: { campaign: row.campaignName, brand: row.brandName },
+    actorKind: 'brand',
+    actorId: null,
+    actorName: row.brandName,
+    actorInitials: initials(row.brandName),
+    status: 'requires_action',
+    statusLabel: 'بانتظار المراجعة',
+    actionLabel: 'مراجعة الدفعة',
+    actionKind: 'primary',
+    actionTarget: '/payments',
+    icon: 'wallet',
+    amount: row.amount,
+    currency: row.currency,
+  }));
+}
+
+/**
+ * The platform answered a receipt. The brand hears the decision on the surface it pays from, and the
+ * platform's journal keeps the same decision as its own record: money moving is the one event a centre
+ * must never be blind to.
+ */
+export async function paymentReviewedRows(
+  exec: Executor,
+  paymentId: string,
+  decision: 'APPROVED' | 'REJECTED',
+  note: string | null,
+): Promise<NotificationRow[]> {
+  const [row] = await exec
+    .select({
+      campaignId: schema.campaignPayments.campaignId,
+      campaignName: schema.campaigns.name,
+      brandId: schema.campaigns.brandId,
+      brandName: schema.brands.name,
+      amount: schema.campaignPayments.amount,
+      currency: schema.campaignPayments.currency,
+    })
+    .from(schema.campaignPayments)
+    .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.campaignPayments.campaignId))
+    .innerJoin(schema.brands, eq(schema.brands.id, schema.campaigns.brandId))
+    .where(eq(schema.campaignPayments.id, paymentId));
+  if (!row) return [];
+  const approved = decision === 'APPROVED';
+  const rows: NotificationRow[] = [];
+  for (const userId of await brandRecipients(exec, row.brandId)) {
+    rows.push({
+      userId,
+      category: 'payments',
+      title: approved ? 'تم اعتماد دفعتك' : 'لم تُعتمد دفعتك',
+      body: approved ? 'حملة {campaign} أصبحت نشطة.' : note || 'راجع الإيصال وأعد إرساله لحملة {campaign}.',
+      bodyParams: { campaign: row.campaignName },
+      subjectType: 'payment',
+      subjectId: paymentId,
+      subjectNames: { campaign: row.campaignName, brand: row.brandName },
+      actorKind: 'system',
+      actorId: null,
+      actorName: 'المنصة',
+      actorInitials: 'ال',
+      status: approved ? 'none' : 'requires_action',
+      statusLabel: approved ? 'معتمدة' : 'مرفوضة',
+      actionLabel: 'عرض الحملة',
+      actionKind: approved ? 'secondary' : 'primary',
+      actionTarget: `/campaigns/${row.campaignId}`,
+      icon: 'wallet',
+      amount: row.amount,
+      currency: row.currency,
+    });
+  }
+  for (const userId of await adminRecipients(exec)) {
+    rows.push({
+      userId,
+      category: 'payments',
+      title: approved ? 'اعتُمدت دفعة حملة {campaign}' : 'رُفضت دفعة حملة {campaign}',
+      body: 'البراند {brand}.',
+      bodyParams: { campaign: row.campaignName, brand: row.brandName },
+      subjectType: 'payment',
+      subjectId: paymentId,
+      subjectNames: { campaign: row.campaignName, brand: row.brandName },
+      actorKind: 'staff',
+      actorId: null,
+      actorName: null,
+      actorInitials: null,
+      status: approved ? 'none' : 'requires_action',
+      statusLabel: approved ? 'معتمدة' : 'مرفوضة',
+      actionLabel: 'عرض الحملة',
+      actionKind: 'secondary',
+      actionTarget: '/campaigns',
+      icon: 'wallet',
+      amount: row.amount,
+      currency: row.currency,
+    });
+  }
+  return rows;
+}
+
+/**
+ * A licence the platform verified, refused or let expire. The influencer's own bell carries what it
+ * means for her; the platform's journal carries the same change under التوثيق والتراخيص, because a
+ * verification the platform granted is the platform's own act.
+ */
+export async function influencerLicenceRows(
+  exec: Executor,
+  influencerId: string,
+  licenseStatus: string,
+): Promise<NotificationRow[]> {
+  const copy: Record<string, { title: string; label: string; body: string; status: 'none' | 'requires_action' }> = {
+    VERIFIED: { title: 'تم توثيق ترخيصك', label: 'موثّق', body: 'ترخيصك موثّق الآن.', status: 'none' },
+    REJECTED: { title: 'لم يُقبل ترخيصك', label: 'مرفوض', body: 'أعد رفع صورة واضحة للترخيص.', status: 'requires_action' },
+    PENDING: { title: 'ترخيصك قيد المراجعة', label: 'قيد المراجعة', body: 'سنخبرك عند انتهاء المراجعة.', status: 'none' },
+    EXPIRED: { title: 'انتهت صلاحية ترخيصك', label: 'منتهي', body: 'ارفع ترخيصاً ساري المفعول.', status: 'requires_action' },
+    NONE: { title: 'أُزيل ترخيصك', label: 'غير موثّق', body: 'لا يوجد ترخيص مسجّل على ملفك الآن.', status: 'requires_action' },
+  };
+  const c = copy[licenseStatus];
+  if (!c) return [];
+  const [row] = await exec
+    .select({ userId: schema.influencers.userId, name: schema.influencers.displayName })
+    .from(schema.influencers)
+    .where(eq(schema.influencers.id, influencerId));
+  if (!row) return [];
+  const rows: NotificationRow[] = [];
+  if (row.userId) {
+    rows.push({
+      userId: row.userId,
+      category: 'verification_licences',
+      title: c.title,
+      body: c.body,
+      bodyParams: {},
+      subjectType: 'influencer',
+      subjectId: influencerId,
+      subjectNames: { influencer: row.name },
+      actorKind: 'system',
+      actorId: null,
+      actorName: 'المنصة',
+      actorInitials: 'ال',
+      status: c.status,
+      statusLabel: c.label,
+      actionLabel: 'عرض الملف',
+      actionKind: c.status === 'requires_action' ? 'primary' : 'secondary',
+      actionTarget: '/profile',
+      icon: 'shield',
+    });
+  }
+  for (const userId of await adminRecipients(exec)) {
+    rows.push({
+      userId,
+      category: 'verification_licences',
+      title: 'تغيّر ترخيص مؤثرة',
+      body: 'الملف {influencer}: {label}.',
+      bodyParams: { influencer: row.name, label: c.label },
+      subjectType: 'influencer',
+      subjectId: influencerId,
+      subjectNames: { influencer: row.name },
+      actorKind: 'staff',
+      actorId: null,
+      actorName: null,
+      actorInitials: null,
+      status: c.status,
+      statusLabel: c.label,
+      actionLabel: 'عرض الملف',
+      actionKind: 'secondary',
+      actionTarget: '/influencers',
+      icon: 'shield',
+    });
   }
   return rows;
 }
