@@ -1,7 +1,7 @@
 import { eq, sql } from 'drizzle-orm';
 import { hashPassword } from '../common/password.js';
 import { statusForVisit } from '../common/visit-status.js';
-import { coverageStatusFor, type CoverageStatus } from '../common/coverage-status.js';
+import { coverageStatusFor } from '../common/coverage-status.js';
 import { asHHMM, endOfDayInZone, instantInZone, zonedVisitSlot } from '../common/local-day.js';
 import { DEFAULT_SETTINGS } from '../modules/platform/settings.service.js';
 import { schema, type Db } from './db.js';
@@ -512,13 +512,6 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
   // first. The workspace's step 2 carries a "مطلوب تعديل 1" chip, so one demo invitation sits after
   // its visit with a coverage the brand sent back.
   let demoRevisionTaken = false;
-  // The coverages screen draws its note box and its approve, request-edit and reject controls only on a
-  // coverage that is still waiting for the brand. The status below is a roll, so a brand can legitimately
-  // end up with none; the demo login gets one that is not a roll, in its own running campaign.
-  let demoPendingTaken = false;
-  const demoPendingPlan = campaignPlans
-    .map((plan, position) => ({ plan, position }))
-    .find((entry) => entry.plan.status === 'ACTIVE' && entry.plan.brand === advertisers[0].brand)?.position;
   // The revision lives in the last running campaign rather than the first: the first running
   // campaign's branch is the one the seed fills to capacity for the picker's full state, and a
   // booked visit there would take away the invitation that state needs.
@@ -624,15 +617,9 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       .flatMap((invitation) => {
         // A closed campaign cannot leave a coverage undecided. The demo revision is the one row that
         // has to be undecided: it is the state the workspace's step 2 chip shows.
-        const revision =
-          invitation.influencerId === influencers[0]?.id && invitation.executionStatus === 'CONTENT_SUBMITTED';
-        const demoPending =
-          !revision && !demoPendingTaken && index === demoPendingPlan && invitation.executionStatus === 'CONTENT_SUBMITTED';
-        if (demoPending) demoPendingTaken = true;
-        const status: CoverageStatus = revision
-          ? 'REVISION_REQUESTED'
-          : demoPending
-            ? 'PENDING'
+        const status =
+          invitation.influencerId === influencers[0]?.id && invitation.executionStatus === 'CONTENT_SUBMITTED'
+            ? 'REVISION_REQUESTED'
             : coverageStatusFor(plan.status, planRnd());
         const platform = pick(planRnd, PLATFORMS);
         const format = pick(planRnd, ['POST', 'STORY', 'REEL', 'VIDEO']);
@@ -644,8 +631,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
             deliverableKey: `${platform}:${format}`,
             url: coverageUrlFor(platform, planRnd),
             status: status as never,
-            // A coverage nobody has decided yet carries no reviewer's note; the box is empty for them to write in.
-            feedback: status === 'APPROVED' || status === 'PENDING' ? null : 'عدّل الوصف ووسم العلامة والفرع ثم أعد الإرسال.',
+            feedback: status === 'APPROVED' ? null : 'عدّل الوصف ووسم العلامة والفرع ثم أعد الإرسال.',
             reviewedAt: status === 'PENDING' ? null : new Date(),
           },
         ];
