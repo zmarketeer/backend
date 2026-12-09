@@ -1,8 +1,9 @@
-import { Body, Controller, Get, HttpCode, Patch, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Patch, Post, Query, Req, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
-import { AuthService, changePasswordSchema, currentUserSchema, forgotPasswordSchema, resetAcceptedSchema, resetDoneSchema, resetPasswordSchema, influencerSignupResponseSchema, influencerSignupSchema, loginSchema, refreshSchema, signupSchema, signupResponseSchema, tokenPairSchema, updateMeSchema } from './auth.service.js';
+import { AuthService, changePasswordSchema, currentUserSchema, forgotPasswordSchema, resetAcceptedSchema, resetCheckSchema, resetDoneSchema, resetPasswordSchema, influencerSignupResponseSchema, influencerSignupSchema, loginSchema, refreshSchema, signupSchema, signupResponseSchema, tokenPairSchema, updateMeSchema } from './auth.service.js';
 import { Public } from './jwt-auth.guard.js';
 
 @ApiTags('auth')
@@ -48,6 +49,19 @@ export class AuthController {
   async forgotPassword(@Body(new ZodPipe(forgotPasswordSchema)) body: any) {
     await this.auth.forgotPassword(body.email);
     return { status: 'accepted' };
+  }
+
+  @ZodApi({
+    summary: 'Whether a reset link can still be spent, without spending it: 200 valid, 410 expired, used or unknown',
+    query: z.object({ token: z.string().min(1) }),
+    response: resetCheckSchema,
+    status: 200,
+  })
+  @Public() @Get('reset-password/check')
+  async checkReset(@Query('token') token: string, @Res({ passthrough: true }) res: any) {
+    const result = await this.auth.checkResetToken(typeof token === 'string' ? token : '');
+    res.status(result.status === 'valid' ? 200 : 410);
+    return result;
   }
 
   @ZodApi({

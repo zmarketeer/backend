@@ -183,6 +183,38 @@
         }
       }
     },
+    "/v1/auth/reset-password/check": {
+      "get": {
+        "operationId": "AuthController_checkReset",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthController_checkReset_Response"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "auth"
+        ],
+        "summary": "Whether a reset link can still be spent, without spending it: 200 valid, 410 expired, used or unknown"
+      }
+    },
     "/v1/auth/reset-password": {
       "post": {
         "operationId": "AuthController_resetPassword",
@@ -5091,6 +5123,37 @@
           "status": {
             "type": "string",
             "const": "accepted"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "AuthController_checkReset_Query": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "additionalProperties": false
+      },
+      "AuthController_checkReset_Response": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "expired",
+              "used",
+              "unknown"
+            ]
           }
         },
         "required": [
