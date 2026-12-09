@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
 import QRCode from 'qrcode';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, notInArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { asHHMM, zonedVisitSlot } from '../../common/local-day.js';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
@@ -13,6 +13,15 @@ import { SettingsService } from '../platform/settings.service.js';
 import { withLate } from './lateness.js';
 import { CampaignsService } from './campaigns.service.js';
 
+
+/**
+ * The campaign states an influencer must never hold an invitation for. A draft has not been paid for
+ * and has not gone live, so what it carries is a queue the brand is still assembling, not an offer:
+ * the invite route refuses a campaign that is not active for the same reason, and the release step
+ * creates those invitations only when the campaign goes live. A seeded or stray row in one of these
+ * states must not reach her list, and must not be acceptable, bookable or declinable either.
+ */
+const NOT_LIVE_CAMPAIGN_STATES = ['DRAFT', 'AWAITING_APPROVAL', 'AWAITING_PAYMENT'] as const;
 
 /** What the app's offers list shows for each invitation. */
 const offerRowSchema = z.object({
@@ -165,7 +174,7 @@ export class InfluencerInvitationsController {
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
       .innerJoin(schema.brands, eq(schema.brands.id, schema.campaigns.brandId))
       .leftJoin(schema.branches, eq(schema.branches.id, schema.invitations.branchId))
-      .where(eq(schema.invitations.influencerId, me.id))
+      .where(and(eq(schema.invitations.influencerId, me.id), notInArray(schema.campaigns.status, [...NOT_LIVE_CAMPAIGN_STATES])))
       .orderBy(desc(schema.invitations.createdAt));
     const labelled = await this.withIndustryLabel(rows);
     return withLate(labelled);
@@ -349,7 +358,16 @@ export class InfluencerInvitationsController {
     const [row] = await this.db
       .select({ id: schema.invitations.id })
       .from(schema.invitations)
-      .where(and(eq(schema.invitations.id, invitationId), eq(schema.invitations.influencerId, influencerId)));
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .where(
+        and(
+          eq(schema.invitations.id, invitationId),
+          eq(schema.invitations.influencerId, influencerId),
+          // Every action behind this goes through here, so an invitation on a campaign that never
+          // went live is not found at all: nothing to accept, price, decline or book.
+          notInArray(schema.campaigns.status, [...NOT_LIVE_CAMPAIGN_STATES]),
+        ),
+      );
     if (!row) throw new NotFoundException('Invitation not found');
     return row;
   }
