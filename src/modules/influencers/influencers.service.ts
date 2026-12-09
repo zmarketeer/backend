@@ -19,6 +19,13 @@ export type SearchInput = z.infer<typeof searchSchema>;
 
 const OUTER_ID = sql.raw('influencers.id');
 
+/**
+ * The gate every advertiser-facing read passes. A profile an influencer created herself is PENDING
+ * until an operator approves it, and a hidden profile is one the platform has taken out of discovery;
+ * neither may appear in a brand's search, profile, channels or invite list.
+ */
+const discoverable = sql`${schema.influencers.approvalStatus} = 'APPROVED' and ${schema.influencers.isVisible}`;
+
 const SORTS = {
   CREDIBILITY: () => sql`${schema.influencers.credibilityScore} desc nulls last`,
   FOLLOWERS: () => sql`(select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID}) desc`,
@@ -88,7 +95,7 @@ export class InfluencersService {
     const [influencer] = await this.db
       .select({ id: schema.influencers.id })
       .from(schema.influencers)
-      .where(and(eq(schema.influencers.id, influencerId), eq(schema.influencers.isVisible, true)));
+      .where(and(eq(schema.influencers.id, influencerId), discoverable));
     if (!influencer) throw new NotFoundException('Influencer not found');
 
     const [worked] = await this.db
@@ -122,7 +129,7 @@ export class InfluencersService {
   }
 
   async search(ctx: BrandContext, input: SearchInput) {
-    const visible = eq(schema.influencers.isVisible, true);
+    const visible = discoverable;
     const predicate = input.filter ? compileFilter(input.filter, { brandId: ctx.brandId }) : undefined;
     const named = input.q ? ilike(schema.influencers.displayName, `%${escapeLike(input.q)}%`) : undefined;
     const conditions = [visible, predicate, named].filter((part): part is NonNullable<typeof part> => part !== undefined);
@@ -151,7 +158,7 @@ export class InfluencersService {
     const [influencer] = await this.db
       .select({ id: schema.influencers.id })
       .from(schema.influencers)
-      .where(and(eq(schema.influencers.id, id), eq(schema.influencers.isVisible, true)));
+      .where(and(eq(schema.influencers.id, id), discoverable));
     if (!influencer) throw new NotFoundException('Influencer not found');
 
     const accounts = await this.db
@@ -196,7 +203,7 @@ export class InfluencersService {
     const [influencer] = await this.db
       .select()
       .from(schema.influencers)
-      .where(and(eq(schema.influencers.id, id), eq(schema.influencers.isVisible, true)));
+      .where(and(eq(schema.influencers.id, id), discoverable));
     if (!influencer) throw new NotFoundException('Influencer not found');
 
     const accounts = await this.db

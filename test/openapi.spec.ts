@@ -15,6 +15,9 @@ const BODYLESS_POSTS = new Set([
   'post /v1/influencer/invitations/{id}/accept',
   'post /v1/influencer/invitations/{id}/decline',
   'post /v1/brand/campaigns/{id}/invitations/{invitationId}/approve-price',
+  // Approving a self-signed-up influencer carries no argument either: the profile being approved is
+  // the one in the path, and the decision is the call.
+  'post /v1/admin/influencers/{id}/approve',
 ]);
 const VERBS = ['get', 'post', 'put', 'patch', 'delete'];
 
@@ -107,7 +110,7 @@ describe('openapi document', () => {
     const expected: Record<string, string[]> = {
       'get /v1/brand/uploads/download': ['key'],
       'get /v1/notifications': ['category', 'from', 'to', 'search', 'unread'],
-      'get /v1/admin/influencers': ['page', 'pageSize', 'q', 'licenseStatus', 'isVerified'],
+      'get /v1/admin/influencers': ['page', 'pageSize', 'q', 'licenseStatus', 'isVerified', 'approvalStatus'],
       'get /v1/brand/campaigns': ['status'],
       'get /v1/brand/branches/search': ['page', 'pageSize', 'q'],
       'get /v1/brand/team/roster': ['page', 'pageSize', 'status'],

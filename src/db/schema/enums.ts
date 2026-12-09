@@ -38,6 +38,11 @@ export const campaignTypeKey = pgEnum('campaign_type_key', [
 // independently, so "no money" is a real state and not the absence of a decision.
 export const campaignPaymentModel = pgEnum('campaign_payment_model', ['PER_INFLUENCER', 'CAMPAIGN_TOTAL']);
 export const licenseStatus = pgEnum('license_status', ['NONE', 'PENDING', 'VERIFIED', 'REJECTED', 'EXPIRED']);
+// Whether an influencer profile has been approved by the platform. An influencer signs herself up,
+// so the profile starts PENDING and no advertiser sees her until an operator approves it. The column
+// defaults to APPROVED because every profile that existed before self signup (seeded and
+// admin-created) is already one the platform stands behind; only the signup path writes PENDING.
+export const influencerApprovalStatus = pgEnum('influencer_approval_status', ['PENDING', 'APPROVED', 'REJECTED']);
 export const paymentStatus = pgEnum('payment_status', ['SUBMITTED', 'APPROVED', 'REJECTED']);
 
 // One fine-grained category per notification, chosen by the emitter. The chips a surface shows are a

@@ -3,7 +3,7 @@ import {
   boolean, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, userRole } from './enums.js';
+import { campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, userRole } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -147,6 +147,13 @@ export const influencers = pgTable('influencers', {
   ratePerCampaignNet: integer('rate_per_campaign_net'),
   rateCurrency: varchar('rate_currency', { length: 3 }),
   isVisible: boolean('is_visible').notNull().default(true),
+  // The platform's gate on a self-signed-up profile: PENDING until an operator approves it, and no
+  // advertiser-facing query reads a profile that is not APPROVED. Defaults to APPROVED so the seeded
+  // and admin-created profiles keep working untouched.
+  approvalStatus: influencerApprovalStatus('approval_status').notNull().default('APPROVED'),
+  // When an operator decided, and why they refused. Null while pending, and null on approval.
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  rejectionReason: text('rejection_reason'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });

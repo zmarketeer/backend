@@ -211,6 +211,11 @@ const myProfileSchema = z.object({
   contentProfile: z.array(z.string()),
   isVerified: z.boolean(),
   isVisible: z.boolean(),
+  // The platform's decision on her own account: PENDING until an operator approves it, and the app
+  // shows her that state rather than an empty home screen with no explanation.
+  approvalStatus: z.enum(['PENDING', 'APPROVED', 'REJECTED']),
+  reviewedAt: z.coerce.date().nullable(),
+  rejectionReason: z.string().nullable(),
   credibilityScore: z.number().int(),
   tier: z.string().nullable(),
   licenseStatus: z.string(),

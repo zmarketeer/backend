@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Patch, Post, Req } from '@nestjs/commo
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
-import { AuthService, currentUserSchema, loginSchema, refreshSchema, signupSchema, signupResponseSchema, tokenPairSchema, updateMeSchema } from './auth.service.js';
+import { AuthService, currentUserSchema, influencerSignupResponseSchema, influencerSignupSchema, loginSchema, refreshSchema, signupSchema, signupResponseSchema, tokenPairSchema, updateMeSchema } from './auth.service.js';
 import { Public } from './jwt-auth.guard.js';
 
 @ApiTags('auth')
@@ -14,6 +14,16 @@ export class AuthController {
   @Public() @Post('signup')
   signup(@Body(new ZodPipe(signupSchema)) body: any) {
     return this.auth.signup(body);
+  }
+
+  @ZodApi({
+    summary: 'An influencer creates her own account, pending platform approval',
+    body: influencerSignupSchema,
+    response: influencerSignupResponseSchema,
+  })
+  @Public() @Post('influencer-signup')
+  influencerSignup(@Body(new ZodPipe(influencerSignupSchema)) body: any) {
+    return this.auth.signupInfluencer(body);
   }
 
   @ZodApi({ summary: 'Exchange email and password for an access and refresh token', body: loginSchema, response: tokenPairSchema, status: 200 })
