@@ -36,8 +36,9 @@ const row = (
   ...over,
 });
 
-// The seed writes its own notifications at seed time, which is "now". Every query below is bracketed
-// to the window this test filled, so the counts describe these five rows and nothing else.
+// The seed writes no notification rows at all (a count straight after seeding returns zero, asserted in
+// test/platform-emitters.spec.ts), so every row this file reads is one it wrote. The queries below are
+// still bracketed to the window this test filled, so the counts describe these five rows and nothing else.
 const DAY = 86_400_000;
 const FROM = new Date(Date.now() - 11 * DAY);
 const TO = new Date(Date.now() - 3 * DAY);
