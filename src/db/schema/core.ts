@@ -342,6 +342,26 @@ export const coverages = pgTable('coverages', {
   createdAt: createdAt(),
 });
 
+/**
+ * A comment on a deliverable: the conversation, not the decision.
+ *
+ * The coverage's own `feedback` column is the brand's decision note and is replaced every time the
+ * deliverable is reviewed. A comment is the other thing a brand needs on a revision request, which is
+ * to say something without deciding anything, so it is a row that only ever gets added. Nothing in
+ * this table changes a status, and no reader may treat the newest comment as a decision.
+ */
+export const coverageComments = pgTable('coverage_comments', {
+  id: id(),
+  coverageId: uuid('coverage_id').notNull().references(() => coverages.id, { onDelete: 'cascade' }),
+  authorKind: coverageDeciderKind('author_kind').notNull(),
+  authorUserId: uuid('author_user_id').references(() => users.id),
+  // The name as it read when the comment was written. A display name can change later, and a thread
+  // should not silently rewrite what it said last week.
+  authorName: text('author_name').notNull(),
+  body: text('body').notNull(),
+  createdAt: createdAt(),
+}, (t) => [index('coverage_comments_coverage_created_idx').on(t.coverageId, t.createdAt)]);
+
 export const campaignDailyMetrics = pgTable('campaign_daily_metrics', {
   campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
   day: date('day').notNull(),
