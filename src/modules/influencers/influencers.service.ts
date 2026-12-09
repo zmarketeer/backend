@@ -128,6 +128,31 @@ export class InfluencersService {
     return { ...row, rating: await this.advertiserRating(influencerId) };
   }
 
+  /**
+   * The cities the discovery filter can offer, taken from the profiles a brand can actually see.
+   *
+   * A fixed city list would offer places with nobody in them and miss the ones that do exist, so the
+   * options come through the same gate the list uses: approved and visible only. Country is optional
+   * so the rail can refill its city select when the country changes, and both are returned together
+   * so one call can serve the whole rail.
+   */
+  async cities(country?: string) {
+    const rows = await this.db
+      .select({ countryCode: schema.influencers.countryCode, city: schema.influencers.city })
+      .from(schema.influencers)
+      .where(
+        and(
+          discoverable,
+          sql`${schema.influencers.city} is not null`,
+          sql`length(trim(${schema.influencers.city})) > 0`,
+          country ? eq(schema.influencers.countryCode, country) : sql`true`,
+        ),
+      )
+      .groupBy(schema.influencers.countryCode, schema.influencers.city)
+      .orderBy(asc(schema.influencers.countryCode), asc(schema.influencers.city));
+    return { items: rows.map((row) => ({ countryCode: row.countryCode, city: row.city as string })) };
+  }
+
   async search(ctx: BrandContext, input: SearchInput) {
     const visible = discoverable;
     const predicate = input.filter ? compileFilter(input.filter, { brandId: ctx.brandId }) : undefined;
