@@ -105,7 +105,13 @@ export class PushService {
       .select()
       .from(schema.deviceTokens)
       .where(and(eq(schema.deviceTokens.userId, userId), isNull(schema.deviceTokens.revokedAt)));
-    if (devices.length === 0) return;
+    if (devices.length === 0) {
+      // The quietest failure of all: a notification with nowhere to go. It is logged because the
+      // journal row still appears in the app, so "she never got the push" would otherwise look
+      // identical to "the sender never ran".
+      this.logger.log(`PUSH_NO_DEVICE user=${userId} rows=${rows.length}`);
+      return;
+    }
     for (const row of rows) {
       for (const device of devices) {
         await this.deliver(userId, row, device);
@@ -200,6 +206,14 @@ export class PushService {
     errorCode?: string;
     errorMessage?: string;
   }) {
+    // One line per attempt, with the provider's own name for the message: the row in the database
+    // is the record, but nothing outside the database can read it, and a deployment that cannot be
+    // observed from the outside is a deployment nobody can prove.
+    this.logger.log(
+      `PUSH_${input.status} notification=${input.notificationId} device=${input.deviceId} platform=${input.platform}` +
+        (input.providerMessageId ? ` provider=${input.providerMessageId}` : '') +
+        (input.errorCode ? ` code=${input.errorCode}` : ''),
+    );
     try {
       await this.db.insert(schema.pushDeliveries).values({
         notificationId: input.notificationId,
