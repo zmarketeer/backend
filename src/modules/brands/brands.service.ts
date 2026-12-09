@@ -1,11 +1,18 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, inArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { SettingsService } from '../platform/settings.service.js';
+import { zonedVisitSlot } from '../../common/local-day.js';
 
 export const DEFAULT_BRANCH_NAME = 'الفرع الافتراضي';
+
+/**
+ * The execution states whose visit holds a place in a window. bookVisit counts exactly these, so an
+ * edit to capacity has to count them too or the two disagree about how full a day is.
+ */
+const SEATED_STATUSES = ['VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'PUBLISHED', 'COMPLETED'] as const;
 
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const DAY_NAMES = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
@@ -137,10 +144,52 @@ export class BrandsService {
       .orderBy(asc(schema.visitWindows.dayOfWeek), asc(schema.visitWindows.startsAt));
   }
 
-  /** Replaces every window of a branch in one write, so the modal saves what it shows. */
+  /**
+   * Replaces every window of a branch in one write, so the modal saves what it shows.
+   *
+   * The windows are the record bookings are counted against, so a replacement must not strand one.
+   * Two refusals guard that, both before anything is deleted: a seated booking whose time no longer
+   * falls inside any window it is given back, and a window whose capacity is smaller than the
+   * bookings already seated in it on a date. Both name the date and the count, because the brand has
+   * to know which day to fix rather than that something somewhere is wrong.
+   */
   async setVisitWindows(ctx: BrandContext, branchId: string, rows: z.infer<typeof visitWindowSchema>) {
-    await this.requireBranch(ctx, branchId);
+    const branch = await this.requireBranch(ctx, branchId);
     return this.db.transaction(async (tx) => {
+      const seated = await tx
+        .select({ visitAt: schema.invitations.visitAt })
+        .from(schema.invitations)
+        .where(
+          and(
+            eq(schema.invitations.branchId, branchId),
+            inArray(schema.invitations.status, [...SEATED_STATUSES]),
+            // A visit that already happened is history: editing the week must not be blocked by it.
+            gte(schema.invitations.visitAt, new Date()),
+          ),
+        );
+      const slots = seated
+        .filter((row) => row.visitAt)
+        .map((row) => zonedVisitSlot(branch.countryCode, new Date(row.visitAt as Date)));
+      for (const slot of slots) {
+        const covers = rows.find((w) => w.dayOfWeek === slot.dayOfWeek && w.startsAt <= slot.hhmm && slot.hhmm < w.endsAt);
+        if (!covers) {
+          throw new ConflictException(
+            `يوجد حجز مسجَّل يوم ${slot.dateKey} الساعة ${timeAr(slot.hhmm)}، ولا يقع داخل أي موعد زيارة في هذا الحفظ. أبقِ الموعد الذي يغطيه.`,
+          );
+        }
+      }
+      for (const window of rows) {
+        const inside = slots.filter((slot) => slot.dayOfWeek === window.dayOfWeek && window.startsAt <= slot.hhmm && slot.hhmm < window.endsAt);
+        const perDate = new Map<string, number>();
+        for (const slot of inside) perDate.set(slot.dateKey, (perDate.get(slot.dateKey) ?? 0) + 1);
+        for (const [dateKey, booked] of perDate) {
+          if (booked > window.maxVisitors) {
+            throw new ConflictException(
+              `يوم ${dateKey} فيه ${booked} حجز مسجَّل، فلا يمكن أن تكون سعة الموعد ${window.maxVisitors}. ارفع السعة أو اترك الموعد كما هو.`,
+            );
+          }
+        }
+      }
       await tx.delete(schema.visitWindows).where(eq(schema.visitWindows.branchId, branchId));
       if (rows.length) {
         await tx.insert(schema.visitWindows).values(
