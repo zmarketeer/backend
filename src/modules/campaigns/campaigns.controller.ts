@@ -199,6 +199,18 @@ export class CampaignsController {
       created: z.number().int(),
       skipped: z.number().int(),
       invitations: z.array(invitationSchema),
+      // The visit windows the branch was missing, derived at send time. Empty when the branch already
+      // had them, or when it makes no visit promise at all.
+      derivedVisitWindows: z.array(
+        z.object({
+          branchId: z.string().uuid(),
+          branchName: z.string(),
+          dayOfWeek: z.number().int(),
+          startsAt: z.string(),
+          endsAt: z.string(),
+          maxVisitors: z.number().int(),
+        }),
+      ),
     }),
   })
   @Post(':id/invitations')
