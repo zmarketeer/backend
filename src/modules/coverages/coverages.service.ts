@@ -227,6 +227,12 @@ export class CoveragesService {
         superseded: sql<boolean>`exists (select 1 from coverages c2 where c2.supersedes_id = coverages.id)`,
         url: schema.coverages.url,
         feedback: schema.coverages.feedback,
+        // The post's counters travel with the row they belong to, so the card reads one record.
+        views: schema.coverages.views,
+        likes: schema.coverages.likes,
+        comments: schema.coverages.comments,
+        metricsReadAt: schema.coverages.metricsReadAt,
+        metricsNote: schema.coverages.metricsNote,
         createdAt: schema.coverages.createdAt,
         invitationId: schema.coverages.invitationId,
         campaignId: schema.campaigns.id,

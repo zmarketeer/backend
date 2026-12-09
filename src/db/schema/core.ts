@@ -325,6 +325,15 @@ export const coverages = pgTable('coverages', {
   mediaKey: text('media_key'),
   status: coverageStatus('status').notNull().default('PENDING'),
   feedback: text('feedback'),
+  // The post's own counters, as read from the platform at its stored URL. Nullable with no default:
+  // a post nobody has read has no reading, and that is not the same as a post with zero views.
+  views: integer('views'),
+  likes: integer('likes'),
+  comments: integer('comments'),
+  // When the counters were last read, and why they could not be when they could not. Both stay null
+  // until something reads the post, so a row that was never read says so instead of implying a zero.
+  metricsReadAt: timestamp('metrics_read_at', { withTimezone: true }),
+  metricsNote: text('metrics_note'),
   // Who decided: the kind is the fact an audit asks for, and the id is the person when the request
   // carried one. A decision with no identity is UNKNOWN, never assumed to be the brand.
   deciderKind: coverageDeciderKind('decider_kind'),
