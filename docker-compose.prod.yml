@@ -40,7 +40,10 @@ services:
 
   migrate:
     image: ghcr.io/zmarketeer/backend:${IMAGE_TAG:-latest}
-    command: [ 'node', 'dist/db/migrate.js' ]
+    # TEMPORARY, cutover unblock only, never to be merged to main: the source database is read-only
+    # while it is frozen for the copy, so the real migrate cannot run here. It runs on the final
+    # deploy, against the restored database.
+    command: [ 'true' ]
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-zmarketeer}
     depends_on:
