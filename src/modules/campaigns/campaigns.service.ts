@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { randomToken, readableCode } from '../../common/crypto.js';
 import { endOfDayInZone, endOfDayOn, zonedVisitSlot, asHHMM } from '../../common/local-day.js';
+import { closedVisitDayNames, deriveVisitWindows, hasOpenVisitHours } from '../brands/visit-windows.js';
 import { withLate } from './lateness.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { campaignPaymentModel, campaignTypeKey } from '../../db/schema/enums.js';
@@ -354,16 +355,23 @@ export class CampaignsService {
     // brand's own machine keeps activation behind approval and the receipt. Everything else goes
     // through the same table, so the two paths cannot drift apart.
     if (!(campaign.status === 'DRAFT' && to === 'ACTIVE')) assertCampaignTransition(campaign.status, to);
-    const [updated] = await this.db
-      .update(schema.campaigns)
-      .set({ status: to, updatedAt: new Date() })
-      .where(eq(schema.campaigns.id, id))
-      .returning();
-    // Going live is what releases the wizard's queued selection: the invitations it has been holding
-    // are created now, in the same breath as the status, so a campaign cannot be live with a queue.
-    if (to === 'ACTIVE') await releaseQueuedInvitees(this.db, id);
+    // One transaction, because going live is three facts that must not disagree: the status, the visit
+    // windows any branch was missing, and the invitations the queue has been holding. A branch that
+    // prints visit hours it cannot turn into a window refuses the whole move rather than leaving a
+    // live campaign with a calendar nobody can book.
+    const { updated, derivedVisitWindows } = await this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(schema.campaigns)
+        .set({ status: to, updatedAt: new Date() })
+        .where(eq(schema.campaigns.id, id))
+        .returning();
+      const released = to === 'ACTIVE' ? await releaseQueuedInvitees(tx as unknown as Db, id) : null;
+      return { updated: row, derivedVisitWindows: released?.derivedVisitWindows ?? [] };
+    });
     await this.notifications.emit(this.db, await campaignStatusChangedRows(this.db, id, to));
-    return updated;
+    // The windows publish derived come back with the campaign, so the brand sees the capacity it
+    // created rather than meeting it later as a booking limit.
+    return to === 'ACTIVE' ? { ...updated, derivedVisitWindows } : updated;
   }
 
   /**
@@ -798,14 +806,85 @@ export class CampaignsService {
  * that mean nothing. A campaign with no end date is refused rather than given an invented window, and a
  * queue row that would already be expired is refused with the row named instead of dropped.
  */
+export type DerivedVisitWindowNotice = {
+  branchId: string;
+  branchName: string;
+  dayOfWeek: number;
+  startsAt: string;
+  endsAt: string;
+  maxVisitors: number;
+};
+
+/**
+ * A campaign is about to go live, which is the moment its branches start offering visits. A branch
+ * that prints visit hours but has no windows cannot be booked at all, and nothing else would create
+ * them: the brand's hours save fills a branch that has never had windows, but only when the hours
+ * themselves are saved again.
+ *
+ * So publish derives them here, from the same function the hours save uses, and only for a branch that
+ * has none: a branch whose capacity the brand set is the record bookings are counted against, and
+ * publish must never overwrite it.
+ *
+ * A branch that prints open visit hours and still derives nothing is refused rather than published
+ * with an empty calendar, naming the branch and the days it prints as closed. A branch with no visit
+ * hours at all is left alone: it makes no visit promise, so there is nothing to derive and nothing to
+ * refuse.
+ */
+export async function ensureCampaignVisitWindows(db: Db, campaignId: string): Promise<DerivedVisitWindowNotice[]> {
+  const branches = await db
+    .select({ id: schema.branches.id, name: schema.branches.name })
+    .from(schema.campaignBranches)
+    .innerJoin(schema.branches, eq(schema.branches.id, schema.campaignBranches.branchId))
+    .where(eq(schema.campaignBranches.campaignId, campaignId));
+
+  const derived: DerivedVisitWindowNotice[] = [];
+  for (const branch of branches) {
+    const [existing] = await db
+      .select({ id: schema.visitWindows.id })
+      .from(schema.visitWindows)
+      .where(eq(schema.visitWindows.branchId, branch.id))
+      .limit(1);
+    if (existing) continue;
+
+    const hours = await db
+      .select({
+        kind: schema.branchWorkingHours.kind,
+        dayOfWeek: schema.branchWorkingHours.dayOfWeek,
+        isClosed: schema.branchWorkingHours.isClosed,
+        opensAt: schema.branchWorkingHours.opensAt,
+        closesAt: schema.branchWorkingHours.closesAt,
+      })
+      .from(schema.branchWorkingHours)
+      .where(eq(schema.branchWorkingHours.branchId, branch.id));
+
+    const windows = deriveVisitWindows(hours);
+    if (windows.length > 0) {
+      await db.insert(schema.visitWindows).values(windows.map((w) => ({ branchId: branch.id, ...w })));
+      derived.push(...windows.map((w) => ({ branchId: branch.id, branchName: branch.name, ...w })));
+      continue;
+    }
+    if (hasOpenVisitHours(hours)) {
+      const closed = closedVisitDayNames(hours);
+      throw new ConflictException(
+        `الفرع ${branch.name} يعرض مواعيد زيارة${closed.length ? ` وأيام الزيارة فيه مغلقة: ${closed.join('، ')}` : ''}، ولا يمكن اشتقاق أي نافذة زيارة منه. اضبط مواعيد الزيارة أو أنشئ النوافذ أولاً.`,
+      );
+    }
+  }
+  return derived;
+}
+
 export async function releaseQueuedInvitees(db: Db, campaignId: string) {
+  // Visit windows first: an invitation that can be accepted into a branch with no bookable slot is a
+  // promise the campaign cannot keep. This runs before the queue for the same reason, and it runs even
+  // when the queue is empty, because the derivation is about the branches rather than the invitees.
+  const derivedVisitWindows = await ensureCampaignVisitWindows(db, campaignId);
   const [campaign] = await db.select().from(schema.campaigns).where(eq(schema.campaigns.id, campaignId));
-  if (!campaign) return { created: 0, skipped: 0 };
+  if (!campaign) return { created: 0, skipped: 0, derivedVisitWindows };
   const queued = await db
     .select()
     .from(schema.campaignInvitees)
     .where(eq(schema.campaignInvitees.campaignId, campaignId));
-  if (queued.length === 0) return { created: 0, skipped: 0 };
+  if (queued.length === 0) return { created: 0, skipped: 0, derivedVisitWindows };
 
   if (!campaign.endsOn) {
     throw new ConflictException('The campaign has no end date, so a released invitation would have no deadline');
@@ -846,5 +925,5 @@ export async function releaseQueuedInvitees(db: Db, campaignId: string) {
     .onConflictDoNothing()
     .returning();
   await db.delete(schema.campaignInvitees).where(eq(schema.campaignInvitees.campaignId, campaignId));
-  return { created: inserted.length, skipped: queued.length - inserted.length };
+  return { created: inserted.length, skipped: queued.length - inserted.length, derivedVisitWindows };
 }
