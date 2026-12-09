@@ -118,7 +118,8 @@ describe('openapi document', () => {
       'get /v1/brand/team/roster': ['page', 'pageSize', 'status'],
       'get /v1/brand/team/members': ['page', 'pageSize'],
       'get /v1/brand/team/invites': ['page', 'pageSize', 'status'],
-      'get /v1/brand/campaigns/search': ['page', 'pageSize', 'q', 'status'],
+      // The campaign list is filtered by what the campaign asks for, so the chip row can send it.
+      'get /v1/brand/campaigns/search': ['page', 'pageSize', 'q', 'status', 'type'],
       'get /v1/brand/coverages/search': ['status', 'campaignId', 'platform', 'page', 'pageSize'],
       'get /v1/admin/organizations': ['page', 'pageSize'],
       'get /v1/admin/brands': ['page', 'pageSize'],
