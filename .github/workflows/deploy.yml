@@ -18,8 +18,17 @@ permissions:
 jobs:
   quality:
     name: Lint, typecheck, test
-    runs-on: self-hosted
+    runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
     steps:
+      - name: Refuse a non-ubuntu runner on a public repository
+        # A public repository plus a self-hosted runner lets any fork pull request run code on the host that
+        # also runs Coolify and the database. This step fails the job before any repository code runs when
+        # the repository is public and the resolved runner is not an ubuntu- label. It reads the same
+        # expression as runs-on, so it cannot disagree with the runner the job actually took.
+        if: ${{ github.event.repository.private == false && !startsWith(vars.RUNS_ON || 'ubuntu-latest', 'ubuntu-') }}
+        run: |
+          echo "::error::This repository is public and the resolved runner is '${{ vars.RUNS_ON || 'ubuntu-latest' }}', which is not an ubuntu- runner. Set RUNS_ON to ubuntu-latest, or make the repository private again."
+          exit 1
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
         with: { standalone: true }
@@ -33,8 +42,17 @@ jobs:
   image:
     name: Build multi-arch image
     needs: quality
-    runs-on: self-hosted
+    runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
     steps:
+      - name: Refuse a non-ubuntu runner on a public repository
+        # A public repository plus a self-hosted runner lets any fork pull request run code on the host that
+        # also runs Coolify and the database. This step fails the job before any repository code runs when
+        # the repository is public and the resolved runner is not an ubuntu- label. It reads the same
+        # expression as runs-on, so it cannot disagree with the runner the job actually took.
+        if: ${{ github.event.repository.private == false && !startsWith(vars.RUNS_ON || 'ubuntu-latest', 'ubuntu-') }}
+        run: |
+          echo "::error::This repository is public and the resolved runner is '${{ vars.RUNS_ON || 'ubuntu-latest' }}', which is not an ubuntu- runner. Set RUNS_ON to ubuntu-latest, or make the repository private again."
+          exit 1
       - uses: actions/checkout@v7
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
@@ -68,8 +86,17 @@ jobs:
     name: Trigger Coolify deployment
     needs: image
     if: github.event_name != 'pull_request'
-    runs-on: self-hosted
+    runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
     steps:
+      - name: Refuse a non-ubuntu runner on a public repository
+        # A public repository plus a self-hosted runner lets any fork pull request run code on the host that
+        # also runs Coolify and the database. This step fails the job before any repository code runs when
+        # the repository is public and the resolved runner is not an ubuntu- label. It reads the same
+        # expression as runs-on, so it cannot disagree with the runner the job actually took.
+        if: ${{ github.event.repository.private == false && !startsWith(vars.RUNS_ON || 'ubuntu-latest', 'ubuntu-') }}
+        run: |
+          echo "::error::This repository is public and the resolved runner is '${{ vars.RUNS_ON || 'ubuntu-latest' }}', which is not an ubuntu- runner. Set RUNS_ON to ubuntu-latest, or make the repository private again."
+          exit 1
       - name: Call Coolify webhook
         env:
           COOLIFY_WEBHOOK_URL: ${{ vars.COOLIFY_WEBHOOK_URL }}
