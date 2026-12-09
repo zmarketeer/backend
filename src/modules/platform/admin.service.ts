@@ -38,6 +38,13 @@ export const influencerPatchSchema = z
   })
   .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
 
+export const APPROVAL_STATUSES = ['PENDING', 'APPROVED', 'REJECTED'] as const;
+
+/** A refusal carries the reason the influencer is shown, because a silent no tells her nothing. */
+export const influencerRejectSchema = z.object({
+  reason: z.string().trim().min(3).max(500).optional(),
+});
+
 export const coverageReviewSchema = z.object({
   status: z.enum(['APPROVED', 'REVISION_REQUESTED', 'REJECTED']),
   feedback: z.string().max(2000).nullable().optional(),
@@ -70,6 +77,8 @@ export class AdminService {
           (select count(*)::int from campaigns where status = 'ACTIVE') as active_campaigns,
           (select count(*)::int from invitations) as invitations,
           (select count(*)::int from coverages where status = 'PENDING') as pending_coverages,
+          -- Self signup puts a profile here until an operator approves or refuses it.
+          (select count(*)::int from influencers where approval_status = 'PENDING') as pending_influencers,
           -- There is no separate verification-request record yet: an influencer profile
           -- that is not verified is one waiting on a platform decision.
           (select count(*)::int from influencers where not is_verified) as pending_verifications
@@ -132,11 +141,14 @@ export class AdminService {
     return { items, page: query.page, pageSize: query.pageSize, total };
   }
 
-  async influencers(query: { q?: string; licenseStatus?: string; isVerified?: string } & z.infer<typeof pageQuerySchema>) {
+  async influencers(query: { q?: string; licenseStatus?: string; isVerified?: string; approvalStatus?: string } & z.infer<typeof pageQuerySchema>) {
     const { page, pageSize } = query;
     const q = query.q?.trim() ? `%${query.q.trim()}%` : null;
     const license = LICENSE_STATUSES.includes(query.licenseStatus as never) ? query.licenseStatus : null;
     const verified = query.isVerified === 'true' ? true : query.isVerified === 'false' ? false : null;
+    // The approval filter takes its values from the column's own enum, so a mistyped value narrows
+    // nothing rather than silently drawing every profile under a tab named for one state.
+    const approval = APPROVAL_STATUSES.includes(query.approvalStatus as never) ? query.approvalStatus : null;
 
     const result = rows<Record<string, unknown>>(
       await this.db.execute(sql`
@@ -145,6 +157,7 @@ export class AdminService {
           i.credibility_score as "credibilityScore", i.tier, i.license_status as "licenseStatus",
           i.license_number as "licenseNumber", i.rate_per_campaign_net as "ratePerCampaignNet",
           i.rate_currency as "rateCurrency", i.is_visible as "isVisible", i.created_at as "createdAt",
+          i.approval_status as "approvalStatus", i.reviewed_at as "reviewedAt", i.rejection_reason as "rejectionReason",
           (select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = i.id) as followers,
           (select coalesce(json_agg(json_build_object('platform', a.platform, 'handle', a.handle, 'followers', a.followers)), '[]'::json)
              from influencer_accounts a where a.influencer_id = i.id) as accounts,
@@ -153,7 +166,8 @@ export class AdminService {
         where (${q}::text is null or i.display_name ilike ${q})
           and (${license}::text is null or i.license_status = ${license}::license_status)
           and (${verified}::boolean is null or i.is_verified = ${verified})
-        order by i.created_at desc
+          and (${approval}::text is null or i.approval_status = ${approval}::influencer_approval_status)
+        order by i.created_at desc, i.id
         limit ${pageSize} offset ${(page - 1) * pageSize}
       `),
     );
@@ -176,6 +190,39 @@ export class AdminService {
         where id = ${id}::uuid
         returning id, display_name as "displayName", is_verified as "isVerified", is_visible as "isVisible",
           license_status as "licenseStatus", license_number as "licenseNumber", tier, credibility_score as "credibilityScore"
+      `),
+    );
+    if (updated.length === 0) throw new NotFoundException('Influencer not found');
+    return updated[0];
+  }
+
+  /**
+   * Approve a self-signed-up profile. Approval is what puts her in front of advertisers, so it also
+   * lifts the hidden flag the signup set; approving an already approved profile writes the same
+   * state again rather than failing, because a double click on a slow page must not be an error.
+   */
+  async approveInfluencer(id: string) {
+    return this.decideInfluencer(id, 'APPROVED', null);
+  }
+
+  /** Refuse a profile, with the reason she is shown in the app. */
+  async rejectInfluencer(id: string, input: { reason?: string }) {
+    return this.decideInfluencer(id, 'REJECTED', input.reason?.trim() || null);
+  }
+
+  private async decideInfluencer(id: string, status: 'APPROVED' | 'REJECTED', reason: string | null) {
+    const updated = rows(
+      await this.db.execute(sql`
+        update influencers
+        set approval_status = ${status}::influencer_approval_status,
+            reviewed_at = now(),
+            rejection_reason = ${reason},
+            is_visible = ${status === 'APPROVED'},
+            updated_at = now()
+        where id = ${id}::uuid
+        returning id, display_name as "displayName", country_code as "countryCode", city,
+          is_visible as "isVisible", approval_status as "approvalStatus",
+          reviewed_at as "reviewedAt", rejection_reason as "rejectionReason"
       `),
     );
     if (updated.length === 0) throw new NotFoundException('Influencer not found');

@@ -451,7 +451,7 @@ export class CampaignsService {
       const eligible = await this.db
         .select({ id: schema.influencers.id })
         .from(schema.influencers)
-        .where(and(inArray(schema.influencers.id, influencerIds), eq(schema.influencers.isVisible, true)));
+        .where(and(inArray(schema.influencers.id, influencerIds), eq(schema.influencers.approvalStatus, 'APPROVED'), eq(schema.influencers.isVisible, true)));
       if (eligible.length !== influencerIds.length) throw new BadRequestException('Some influencers are unknown or hidden');
     }
 
@@ -504,7 +504,7 @@ export class CampaignsService {
     const eligible = await this.db
       .select({ id: schema.influencers.id })
       .from(schema.influencers)
-      .where(and(inArray(schema.influencers.id, input.influencerIds), eq(schema.influencers.isVisible, true)));
+      .where(and(inArray(schema.influencers.id, input.influencerIds), eq(schema.influencers.approvalStatus, 'APPROVED'), eq(schema.influencers.isVisible, true)));
     if (eligible.length !== input.influencerIds.length) {
       throw new BadRequestException('Some influencers are unknown or hidden');
     }

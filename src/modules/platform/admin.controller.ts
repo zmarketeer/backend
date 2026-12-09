@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Inject, Param, ParseUUIDPipe, Patch, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Inject, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -11,6 +11,7 @@ import {
   AdminService,
   coverageReviewSchema,
   influencerPatchSchema,
+  influencerRejectSchema,
   matrixSchema,
   pageQuerySchema,
   taxonomySchema,
@@ -101,6 +102,9 @@ const adminInfluencerRow = z.object({
   licenseNumber: z.string().nullable(),
   isVerified: z.boolean(),
   isVisible: z.boolean(),
+  approvalStatus: z.enum(['PENDING', 'APPROVED', 'REJECTED']),
+  reviewedAt: z.coerce.date().nullable(),
+  rejectionReason: z.string().nullable(),
   ratePerCampaignNet: z.number().int().nullable(),
   rateCurrency: z.string().length(3),
   followers: z.number().int(),
@@ -136,6 +140,7 @@ const listQuery = pageQuerySchema.extend({
   q: z.string().max(120).optional(),
   licenseStatus: z.string().optional(),
   isVerified: z.enum(['true', 'false']).optional(),
+  approvalStatus: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional(),
 });
 
 @ApiTags('admin')
@@ -163,6 +168,7 @@ export class AdminController {
       active_campaigns: z.number().int(),
       invitations: z.number().int(),
       pending_coverages: z.number().int(),
+      pending_influencers: z.number().int(),
       pending_verifications: z.number().int(),
     }),
   })
@@ -212,6 +218,22 @@ export class AdminController {
   @Patch('influencers/:id')
   updateInfluencer(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(influencerPatchSchema)) body: z.infer<typeof influencerPatchSchema>) {
     return this.admin.updateInfluencer(id, body);
+  }
+
+  @ZodApi({ summary: 'Approve a self-signed-up influencer, which puts her in front of advertisers', response: adminInfluencerRow })
+  @Post('influencers/:id/approve')
+  approveInfluencer(@Param('id', ParseUUIDPipe) id: string) {
+    return this.admin.approveInfluencer(id);
+  }
+
+  @ZodApi({
+    summary: 'Refuse a self-signed-up influencer, with the reason she is shown',
+    body: influencerRejectSchema,
+    response: adminInfluencerRow,
+  })
+  @Post('influencers/:id/reject')
+  rejectInfluencer(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(influencerRejectSchema)) body: z.infer<typeof influencerRejectSchema>) {
+    return this.admin.rejectInfluencer(id, body);
   }
 
   @ZodApi({ summary: 'One page of campaigns, with the total', query: campaignQuery, response: paged(adminCampaignRow) })

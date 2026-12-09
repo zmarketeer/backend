@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -19,6 +19,20 @@ export const signupSchema = z.object({
   // Kept loose on purpose: the same number is stored in several formats across the two countries.
   mobile: z.string().min(6).max(24).optional(),
 });
+/**
+ * An influencer creates her own account. Country and city are required: advertisers classify the
+ * people they invite by where they are, and a profile without them is one nobody can place.
+ */
+export const influencerSignupSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(8),
+  fullName: z.string().trim().min(1).max(120),
+  countryCode: z.string().length(2),
+  city: z.string().trim().min(1).max(80),
+  mobile: z.string().min(6).max(24).optional(),
+});
+export type InfluencerSignupInput = z.infer<typeof influencerSignupSchema>;
+
 export const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1) });
 export const refreshSchema = z.object({ refreshToken: z.string().min(1) });
 
@@ -32,6 +46,13 @@ export const tokenPairSchema = z.object({
 });
 
 export const signupResponseSchema = tokenPairSchema.extend({ brandId: z.string().uuid() });
+
+// The signup answers with a session so she is signed in on submit, and with the state of the profile
+// it created: PENDING, which is the one thing the app has to tell her.
+export const influencerSignupResponseSchema = tokenPairSchema.extend({
+  influencerId: z.string().uuid(),
+  approvalStatus: z.enum(['PENDING', 'APPROVED', 'REJECTED']),
+});
 
 export const currentUserSchema = z.object({
   id: z.string().uuid(),
@@ -112,6 +133,58 @@ export class AuthService {
       return { user, brandId: brand.id };
     });
     return { ...(await this.issueTokens(created.user.id, created.user.role)), brandId: created.brandId };
+  }
+
+  /**
+   * Influencer self signup: one user with the INFLUENCER role and one profile, created together.
+   *
+   * The profile starts PENDING and hidden, so nothing about her reaches an advertiser until the
+   * platform approves her (influencers.service and campaigns.service read only APPROVED profiles).
+   * No email confirmation stands between the form and a working account: the account is complete on
+   * submit, so a mailer that is not configured yet cannot leave half a person behind.
+   */
+  async signupInfluencer(input: InfluencerSignupInput) {
+    const country = input.countryCode.trim().toUpperCase();
+    const [existing] = await this.db
+      .select({ id: schema.users.id })
+      .from(schema.users)
+      .where(sql`lower(${schema.users.email}) = lower(${input.email.trim()})`);
+    if (existing) throw new ConflictException('Email already registered');
+    // The country is a foreign key, so an unknown code would otherwise fail as a database error
+    // rather than as the bad request it is.
+    const [known] = await this.db.select({ code: schema.countries.code }).from(schema.countries).where(eq(schema.countries.code, country));
+    if (!known) throw new BadRequestException('Unknown country');
+
+    const passwordHash = await hashPassword(input.password);
+    const created = await this.db.transaction(async (tx) => {
+      const [user] = await tx
+        .insert(schema.users)
+        .values({
+          email: input.email.trim(),
+          passwordHash,
+          fullName: input.fullName,
+          mobile: input.mobile?.replace(/\s+/g, '') || null,
+          role: 'INFLUENCER',
+        })
+        .returning();
+      const [profile] = await tx
+        .insert(schema.influencers)
+        .values({
+          userId: user.id,
+          displayName: input.fullName,
+          countryCode: country,
+          city: input.city,
+          approvalStatus: 'PENDING',
+          isVisible: false,
+        })
+        .returning({ id: schema.influencers.id, approvalStatus: schema.influencers.approvalStatus });
+      return { user, profile };
+    });
+    return {
+      ...(await this.issueTokens(created.user.id, created.user.role)),
+      influencerId: created.profile.id,
+      approvalStatus: created.profile.approvalStatus,
+    };
   }
 
   async login(email: string, password: string) {
