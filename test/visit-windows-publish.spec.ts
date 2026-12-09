@@ -26,10 +26,6 @@ afterAll(async () => {
 
 const branchId = () => seed.branchIds[0];
 
-async function clearWindows() {
-  await ctx.db.delete(schema.visitWindows).where(eq(schema.visitWindows.branchId, branchId()));
-}
-
 async function setHours(rows: { kind: 'OPENING' | 'VISIT'; dayOfWeek: number; isClosed: boolean; opensAt: string | null; closesAt: string | null }[]) {
   await ctx.db.delete(schema.branchWorkingHours).where(eq(schema.branchWorkingHours.branchId, branchId()));
   await ctx.db.insert(schema.branchWorkingHours).values(rows.map((r) => ({ branchId: branchId(), ...r })));
