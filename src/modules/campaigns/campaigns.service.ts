@@ -37,6 +37,13 @@ const campaignListColumns = {
   invited: sql<number>`count(${schema.invitations.id})::int`,
   // Accepted means the influencer took the offer: the agreement axis reached ACCEPTED or COMPLETED.
   accepted: sql<number>`(count(${schema.invitations.id}) filter (where ${schema.invitations.status} in ('ACCEPTED', 'COMPLETED')))::int`,
+  // What the campaign asks for, as the set the wizard wrote. A subquery for the same reason reach is
+  // one: campaign_types is one-to-many from a campaign, and joining it beside invitations would
+  // multiply the invitation counts by the number of types.
+  types: sql<string[]>`coalesce((
+    select json_agg(t.type::text order by t.type::text)
+    from campaign_types t where t.campaign_id = campaigns.id
+  ), '[]'::json)`,
   // Reach is a subquery rather than a second join: daily metrics are one-to-many from a campaign too,
   // and joining both at once would multiply each count by the other's row count.
   reach: sql<number>`(select coalesce(sum(m.reach), 0) from campaign_daily_metrics m where m.campaign_id = ${schema.campaigns.id})::int`,
@@ -62,6 +69,8 @@ export const campaignSearchSchema = z.object({
   status: z.enum(['DRAFT', 'AWAITING_APPROVAL', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELED']).optional(),
   /** A name search. */
   q: z.string().trim().max(120).optional(),
+  /** One of the campaign types the wizard writes, so the list can be narrowed to one kind of work. */
+  type: z.enum(['BRANCH_VISIT', 'DELIVERY_REVIEW', 'POST_SHARE', 'POST_PUBLISH']).optional(),
 });
 
 /** The gift block, in the design's four fields. Its currency is the campaign's, never the caller's. */
@@ -240,6 +249,9 @@ export class CampaignsService {
     const parts = [eq(schema.campaigns.brandId, ctx.brandId)];
     if (input.status) parts.push(eq(schema.campaigns.status, input.status));
     if (input.q) parts.push(ilike(schema.campaigns.name, `%${input.q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`));
+    if (input.type) {
+      parts.push(sql`exists (select 1 from campaign_types t where t.campaign_id = ${schema.campaigns.id} and t.type::text = ${input.type})`);
+    }
     const where = and(...parts);
 
     const [items, [{ count }]] = await Promise.all([
@@ -411,10 +423,20 @@ export class CampaignsService {
       return values.length ? values.reduce((a, b) => a + b, 0) : null;
     };
 
+    // The reach the window before this one carried, so a KPI can print a change instead of a bare
+    // number. Counted the same way and over the same length, and null when that window has no day at
+    // all: a period nobody measured is not a period of zero reach.
+    const previousFrom = new Date(Date.now() - days * 2 * 86_400_000).toISOString().slice(0, 10);
+    const [previous] = await this.db
+      .select({ reach: sql<number>`coalesce(sum(${schema.campaignDailyMetrics.reach}), 0)::int`, days: sql<number>`count(*)::int` })
+      .from(schema.campaignDailyMetrics)
+      .where(and(eq(schema.campaignDailyMetrics.campaignId, id), gte(schema.campaignDailyMetrics.day, previousFrom), sql`${schema.campaignDailyMetrics.day} < ${from}`));
+
     return {
       campaignId: id,
       currency: campaign.currency,
       windowDays: days,
+      previousReach: previous && previous.days > 0 ? previous.reach : null,
       days: rows.map((row) => ({
         day: row.day,
         reach: row.reach,

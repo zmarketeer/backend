@@ -35,6 +35,8 @@ const campaignSchema = z.object({
   reach: z.number().int(),
   /** The platforms the campaign runs on, derived from its invitations and coverages; empty until it has any. */
   platforms: z.array(z.string()),
+  /** What the campaign asks for, as the wizard wrote it: the chips the card draws. */
+  types: z.array(z.string()),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 });
@@ -101,6 +103,7 @@ export class CampaignsController {
       pageSize: z.coerce.number().int().min(1).max(50).optional(),
       status: z.enum(['DRAFT', 'AWAITING_APPROVAL', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELED']).optional(),
       q: z.string().optional(),
+      type: z.enum(['BRANCH_VISIT', 'DELIVERY_REVIEW', 'POST_SHARE', 'POST_PUBLISH']).optional(),
     }),
     response: z.object({ items: z.array(campaignSchema), total: z.number().int(), limit: z.number().int(), page: z.number().int() }),
   })
