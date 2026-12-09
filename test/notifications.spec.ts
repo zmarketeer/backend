@@ -51,7 +51,13 @@ afterAll(async () => {
 
 describe('the journal page', () => {
   it('writes one row per recipient and counts unread across the kept window', async () => {
-    await svc.write(ctx.db, [row(ownerId), row(ownerId, { category: 'invitations', title: 'دعوة جديدة', status: 'none' })]);
+    // Distinct timestamps on purpose: two rows written in the same millisecond have no order to assert,
+    // and the page now breaks ties on the id so a page boundary is stable rather than physical.
+    const t = Date.now();
+    await svc.write(ctx.db, [
+      row(ownerId, { createdAt: new Date(t - 2000) }),
+      row(ownerId, { category: 'invitations', title: 'دعوة جديدة', status: 'none', createdAt: new Date(t) }),
+    ]);
     await svc.write(ctx.db, [row(influencerUserId, { category: 'payments', title: 'دفعة قيد المراجعة' })]);
 
     const res = await request(ctx.http()).get('/v1/notifications').set({ Authorization: `Bearer ${ownerToken}` });
