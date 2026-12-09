@@ -108,3 +108,40 @@ describe('invitation email', () => {
     expect(mail.sent[0]!.text).toContain('mobile.oktomart.com');
   });
 });
+
+describe('reset link check', () => {
+  it('says whether a link can still be spent, without spending it', async () => {
+    const [owner] = await ctx.db.select().from(schema.users).where(eq(schema.users.email, 'owner2@zmarketeer.com'));
+    const originalHash = owner!.passwordHash;
+
+    await request(ctx.http()).post('/v1/auth/forgot-password').send({ email: 'owner2@zmarketeer.com' });
+    const token = tokenFrom(mail.sent[0]!.text);
+
+    const before = await request(ctx.http()).get('/v1/auth/reset-password/check').query({ token });
+    expect(before.status).toBe(200);
+    expect(before.body).toEqual({ status: 'valid' });
+
+    const reset = await request(ctx.http()).post('/v1/auth/reset-password').send({ token, newPassword: 'after-check-1' });
+    expect(reset.status).toBe(200);
+
+    const used = await request(ctx.http()).get('/v1/auth/reset-password/check').query({ token });
+    expect(used.status).toBe(410);
+    expect(used.body).toEqual({ status: 'used' });
+
+    const unknown = await request(ctx.http()).get('/v1/auth/reset-password/check').query({ token: 'c'.repeat(64) });
+    expect(unknown.status).toBe(410);
+    expect(unknown.body).toEqual({ status: 'unknown' });
+
+    const stale = 'expired-token-000000000000000000000000000000000000000000000000';
+    await ctx.db.insert(schema.passwordResetTokens).values({
+      userId: owner!.id,
+      tokenHash: sha256(stale),
+      expiresAt: new Date(Date.now() - 60000),
+    });
+    const expired = await request(ctx.http()).get('/v1/auth/reset-password/check').query({ token: stale });
+    expect(expired.status).toBe(410);
+    expect(expired.body).toEqual({ status: 'expired' });
+
+    await ctx.db.update(schema.users).set({ passwordHash: originalHash }).where(eq(schema.users.id, owner!.id));
+  });
+});

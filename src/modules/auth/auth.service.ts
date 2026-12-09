@@ -38,6 +38,9 @@ export const loginSchema = z.object({ email: z.string().email(), password: z.str
 
 export const forgotPasswordSchema = z.object({ email: z.string().email() });
 export const resetPasswordSchema = z.object({ token: z.string().min(20), newPassword: z.string().min(8) });
+export const resetCheckSchema = z.object({ status: z.enum(['valid', 'expired', 'used', 'unknown']) });
+
+
 export const resetAcceptedSchema = z.object({ status: z.literal('accepted') });
 export const resetDoneSchema = z.object({ status: z.literal('done') });
 
@@ -269,6 +272,22 @@ export class AuthService {
         `افتح هذا الرابط لتعيين كلمة مرور جديدة:\n${link}\n\n` +
         'الرابط صالح 30 دقيقة ويُستخدم مرة واحدة. إن لم تطلب ذلك فتجاهل هذه الرسالة، وكلمة مرورك تبقى كما هي.\n',
     });
+  }
+
+  /**
+   * Answers whether a reset link can still be spent, without spending it. The page asks before the
+   * person types a password, so a dead link is not discovered after the work. Read-only: nothing is
+   * written, nothing is consumed, and no mail is sent.
+   */
+  async checkResetToken(token: string) {
+    const [row] = await this.db
+      .select({ usedAt: schema.passwordResetTokens.usedAt, expiresAt: schema.passwordResetTokens.expiresAt })
+      .from(schema.passwordResetTokens)
+      .where(eq(schema.passwordResetTokens.tokenHash, sha256(token)));
+    if (!row) return { status: 'unknown' as const };
+    if (row.usedAt) return { status: 'used' as const };
+    if (row.expiresAt.getTime() <= Date.now()) return { status: 'expired' as const };
+    return { status: 'valid' as const };
   }
 
   /**
