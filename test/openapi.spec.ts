@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { PASSWORD, createTestApp, seededContext, type TestCtx } from './helpers.js';
 import { buildDocument } from '../src/bootstrap.js';
 import { tokenPairSchema, signupResponseSchema } from '../src/modules/auth/auth.service.js';
 import { taxonomyResponse } from '../src/modules/platform/taxonomy.controller.js';
@@ -151,7 +151,7 @@ describe('openapi document', () => {
   });
 
   it('returns the login body the schema describes', async () => {
-    const res = await request(ctx.http()).post('/v1/auth/login').send({ email: 'owner1@zmarketeer.com', password: 'Demo12345!' });
+    const res = await request(ctx.http()).post('/v1/auth/login').send({ email: 'owner1@zmarketeer.com', password: PASSWORD });
     expect(res.status).toBe(200);
     expect(() => tokenPairSchema.parse(res.body)).not.toThrow();
   });
@@ -161,7 +161,7 @@ describe('openapi document', () => {
       .post('/v1/auth/signup')
       .send({
         email: `contract-${Date.now()}@example.com`,
-        password: 'Demo12345!',
+        password: PASSWORD,
         fullName: 'Contract Check',
         organizationName: 'Contract Org',
         brandName: 'Contract Brand',

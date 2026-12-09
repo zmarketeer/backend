@@ -2,7 +2,7 @@ import { eq, sql } from 'drizzle-orm';
 import { createTestApp, seedDemo, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { asHHMM, zonedVisitSlot } from '../src/common/local-day.js';
-import { FIRST_NAMES_FEMALE, FIRST_NAMES_MALE } from '../src/db/seed-data.js';
+import { FIRST_NAMES_FEMALE, FIRST_NAMES_MALE, seedPassword } from '../src/db/seed-data.js';
 
 let ctx: TestCtx;
 beforeAll(async () => {
@@ -240,4 +240,31 @@ describe('seeded workspace states', () => {
       ).toBe(true);
     }
   }, 120000);
+});
+
+describe('the seed password', () => {
+  it('takes the password from the environment and refuses one that is too short', () => {
+    expect(seedPassword({} as NodeJS.ProcessEnv)).toBeNull();
+    expect(seedPassword({ SEED_DEMO_PASSWORD: '   ' } as NodeJS.ProcessEnv)).toBeNull();
+    expect(seedPassword({ SEED_DEMO_PASSWORD: 'short' } as NodeJS.ProcessEnv)).toBeNull();
+    expect(seedPassword({ SEED_DEMO_PASSWORD: 'long-enough-1' } as NodeJS.ProcessEnv)).toBe('long-enough-1');
+  });
+
+  it('refuses to seed without one, before it writes or resets anything', async () => {
+    const isolated = await createTestApp();
+    const saved = process.env.SEED_DEMO_PASSWORD;
+    delete process.env.SEED_DEMO_PASSWORD;
+    try {
+      await expect(seedDemo(isolated.db)).rejects.toThrow(/SEED_DEMO_PASSWORD/);
+      // Nothing written and nothing reset: the three countries createTestApp inserted are still there,
+      // and no account exists to sign in with.
+      const countries = await isolated.db.select({ code: schema.countries.code }).from(schema.countries);
+      expect(countries).toHaveLength(3);
+      const users = await isolated.db.select({ id: schema.users.id }).from(schema.users);
+      expect(users).toHaveLength(0);
+    } finally {
+      process.env.SEED_DEMO_PASSWORD = saved;
+      await isolated.close();
+    }
+  });
 });

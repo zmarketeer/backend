@@ -17,6 +17,8 @@ process.env.S3_ENDPOINT = 'https://r2.test.example';
 process.env.S3_BUCKET = 'test-bucket';
 process.env.S3_ACCESS_KEY = 'test-key';
 process.env.S3_SECRET_KEY = 'test-secret';
+// The seed reads its password from the environment; tests supply their own, never the published one.
+process.env.SEED_DEMO_PASSWORD = 'test-seed-password-1';
 
 export { seedDemo };
 
@@ -45,7 +47,7 @@ export async function createTestApp() {
 
 export type TestCtx = Awaited<ReturnType<typeof createTestApp>>;
 
-export const PASSWORD = 'Demo12345!';
+export const PASSWORD = process.env.SEED_DEMO_PASSWORD as string;
 
 export async function login(ctx: TestCtx, email: string) {
   const res = await request(ctx.http()).post('/v1/auth/login').send({ email, password: PASSWORD });
