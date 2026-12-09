@@ -110,7 +110,7 @@ export async function coverageSubmittedRows(
   // The platform moderates coverages too, so the same arrival is its news as well. The console has a
   // moderation queue and no per-coverage page yet, so the admin row points at the queue. A person who
   // runs the brand as well keeps the brand's row and does not get a second one for the same event.
-  const admins = (await adminRecipients(exec)).filter((userId) => !recipients.includes(userId));
+  const admins = await adminRecipients(exec);
   const adminRows: NotificationRow[] = admins.map((userId) => ({
     userId,
     category: 'coverages',
@@ -382,7 +382,7 @@ export async function campaignStatusChangedRows(
   // the platform's own record of what the platform did, not a claim that somebody else did it.
   const adminCopy = ADMIN_CAMPAIGN_STATUS_COPY[to];
   if (!adminCopy) return brandRows;
-  const admins = (await adminRecipients(exec)).filter((userId) => !recipients.includes(userId));
+  const admins = await adminRecipients(exec);
   const adminRows: NotificationRow[] = admins.map((userId) => ({
     userId,
     category: 'campaigns',
@@ -435,6 +435,73 @@ export async function noShowRows(exec: Executor, invitationIds: string[]): Promi
         icon: 'visit',
       });
     }
+  }
+  return rows;
+}
+
+/**
+ * The platform decided a profile. Two audiences, one event: the influencer hears it in her own bell,
+ * and the platform's journal records that the platform did it. Approval puts her in front of
+ * advertisers and refusal is the reason she is shown, so both are the platform's own act and belong in
+ * its stream; a centre that cannot see its own decisions is a centre nobody opens.
+ */
+export async function influencerApprovalRows(
+  exec: Executor,
+  influencerId: string,
+  status: 'APPROVED' | 'REJECTED',
+  reason: string | null,
+): Promise<NotificationRow[]> {
+  const [row] = await exec
+    .select({ userId: schema.influencers.userId, name: schema.influencers.displayName })
+    .from(schema.influencers)
+    .where(eq(schema.influencers.id, influencerId));
+  if (!row) return [];
+
+  const approved = status === 'APPROVED';
+  const rows: NotificationRow[] = [];
+  if (row.userId) {
+    rows.push({
+      userId: row.userId,
+      category: 'system',
+      title: approved ? 'تم اعتماد ملفك' : 'لم يُعتمد ملفك',
+      body: approved ? 'ملفك ظاهر الآن للمعلنين.' : reason || 'يمكنك تعديل ملفك وإعادة إرساله للمراجعة.',
+      bodyParams: {},
+      subjectType: 'influencer',
+      subjectId: influencerId,
+      subjectNames: { influencer: row.name },
+      actorKind: 'system',
+      actorId: null,
+      actorName: 'المنصة',
+      actorInitials: 'ال',
+      status: approved ? 'none' : 'requires_action',
+      statusLabel: approved ? 'معتمد' : 'مرفوض',
+      actionLabel: 'عرض الملف',
+      actionKind: approved ? 'secondary' : 'primary',
+      actionTarget: '/profile',
+      icon: 'user',
+    });
+  }
+  for (const userId of await adminRecipients(exec)) {
+    rows.push({
+      userId,
+      category: 'system',
+      title: approved ? 'اعتُمد ملف مؤثرة' : 'رُفض ملف مؤثرة',
+      body: approved ? 'الملف {influencer} ظاهر الآن للمعلنين.' : 'الملف {influencer} لم يُعتمد.',
+      bodyParams: { influencer: row.name },
+      subjectType: 'influencer',
+      subjectId: influencerId,
+      subjectNames: { influencer: row.name },
+      actorKind: 'staff',
+      actorId: null,
+      actorName: null,
+      actorInitials: null,
+      status: approved ? 'none' : 'requires_action',
+      statusLabel: approved ? 'معتمد' : 'مرفوض',
+      actionLabel: 'عرض الملف',
+      actionKind: 'secondary',
+      actionTarget: '/influencers',
+      icon: 'user',
+    });
   }
   return rows;
 }
