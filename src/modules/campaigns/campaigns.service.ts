@@ -507,14 +507,20 @@ export class CampaignsService {
    * Tells each newly invited influencer, by email, that the invitation exists. A send that fails is
    * logged and does not undo the invitation: the row is what the app reads, the email is the nudge.
    */
-  private async mailInvitations(campaignTitle: string, invitations: Array<{ influencerId: string }>) {
+  private async mailInvitations(campaignTitle: string, invitations: Array<{ id: string; influencerId: string }>) {
     const rows = await this.db
-      .select({ email: schema.users.email, fullName: schema.users.fullName })
+      .select({ influencerId: schema.influencers.id, email: schema.users.email, fullName: schema.users.fullName })
       .from(schema.influencers)
       .innerJoin(schema.users, eq(schema.users.id, schema.influencers.userId))
       .where(inArray(schema.influencers.id, invitations.map((i) => i.influencerId)));
-    const link = `${loadConfig().MOBILE_APP_URL}/invitations`;
-    for (const row of rows) {
+    const byInfluencer = new Map(rows.map((row) => [row.influencerId, row]));
+    for (const invitation of invitations) {
+      const row = byInfluencer.get(invitation.influencerId);
+      if (!row) continue;
+      // The link names the invitation it is about. The reader lands on that invitation instead of a
+      // list she has to search, and a person holding more than one invitation is not sent to the
+      // wrong one: the id is the record this message was written from.
+      const link = `${loadConfig().MOBILE_APP_URL}/invitations?invitation=${invitation.id}`;
       await this.mail.send({
         to: row.email,
         subject: `دعوة جديدة: ${campaignTitle}`,

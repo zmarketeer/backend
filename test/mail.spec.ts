@@ -101,11 +101,14 @@ describe('invitation email', () => {
       .innerJoin(schema.users, eq(schema.users.id, schema.influencers.userId))
       .limit(1);
     const campaigns = ctx.app.get(CampaignsService);
-    await (campaigns as any).mailInvitations('Test campaign', [{ influencerId: row!.id }]);
+    const invitationId = '3f1c9a52-0000-4000-8000-000000000001';
+    await (campaigns as any).mailInvitations('Test campaign', [{ id: invitationId, influencerId: row!.id }]);
     expect(mail.sent).toHaveLength(1);
     expect(mail.sent[0]!.to).toBe(row!.email);
     expect(mail.sent[0]!.subject).toContain('Test campaign');
-    expect(mail.sent[0]!.text).toContain('mobile.oktomart.com');
+    // The link opens the invitation this message is about, not the list: the query string carries
+    // that invitation's own id and nothing else.
+    expect(mail.sent[0]!.text).toContain(`mobile.oktomart.com/invitations?invitation=${invitationId}`);
   });
 });
 
