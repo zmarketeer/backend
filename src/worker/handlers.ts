@@ -1,6 +1,7 @@
 import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import { endOfDayInZone } from '../common/local-day.js';
 import { NotificationsService } from '../modules/notifications/notifications.service.js';
+import { PushService } from '../modules/push/push.service.js';
 import { noShowRows } from '../modules/notifications/emitters.js';
 import { schema, type Db } from '../db/db.js';
 
@@ -85,7 +86,8 @@ export async function sweepNoShows(db: Db, now = new Date()) {
     .where(inArray(schema.invitations.id, missed))
     .returning({ id: schema.invitations.id });
   // The brand held that slot for nothing, so it hears about it here, where the state changed.
-  const notifications = new NotificationsService(db);
+  // The worker has no Nest container, so it builds the same pair the API gets injected.
+  const notifications = new NotificationsService(db, new PushService(db));
   await notifications.emit(db, await noShowRows(db, updated.map((row) => row.id)));
   return { noShow: updated.length };
 }

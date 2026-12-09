@@ -3,7 +3,7 @@ import {
   boolean, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, userRole } from './enums.js';
+import { campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, devicePlatform, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -417,3 +417,50 @@ export const notifications = pgTable('notifications', {
   icon: text('icon').notNull(),
   createdAt: createdAt(),
 }, (t) => [index('notifications_user_created_idx').on(t.userId, t.createdAt)]);
+
+/**
+ * One app install that can receive an OS-level notification. The token is the platform's own: an FCM
+ * registration token on Android, an APNs device token on iOS.
+ *
+ * The token is unique across users on purpose. A handset is not owned by an account: when somebody
+ * else signs in on the same one, the row moves to them, so a notification about the previous account
+ * can never land on the next person's lock screen. Nothing is deleted on sign-out; the row is marked
+ * revoked, because a token that stopped working is a fact worth keeping.
+ */
+export const deviceTokens = pgTable('device_tokens', {
+  id: id(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  platform: devicePlatform('platform').notNull(),
+  token: text('token').notNull(),
+  /** What the app reported about itself, so a token that fails on an old build can be identified. */
+  appVersion: text('app_version'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+  /** Last time this install registered or refreshed its token. */
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  /** Set when the provider says the token is dead, or when she signs out. */
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+}, (t) => [uniqueIndex('device_tokens_token_uq').on(t.token), index('device_tokens_user_idx').on(t.userId)]);
+
+/**
+ * What happened to one push, for one device. The journal row is the notification; this is the
+ * delivery attempt, kept so "she never got it" is answered with the provider's own code instead of
+ * a shrug, and so a dead token is visible before it is pruned.
+ */
+export const pushDeliveries = pgTable('push_deliveries', {
+  id: id(),
+  notificationId: uuid('notification_id').references(() => notifications.id, { onDelete: 'set null' }),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  deviceId: uuid('device_id').references(() => deviceTokens.id, { onDelete: 'cascade' }),
+  platform: devicePlatform('platform').notNull(),
+  status: pushDeliveryStatus('status').notNull(),
+  /** FCM's own name for the accepted message. */
+  providerMessageId: text('provider_message_id'),
+  /** The provider's error code (UNREGISTERED, SENDER_ID_MISMATCH, ...) or our own skip reason. */
+  errorCode: text('error_code'),
+  errorMessage: text('error_message'),
+  createdAt: createdAt(),
+}, (t) => [
+  index('push_deliveries_notification_idx').on(t.notificationId),
+  index('push_deliveries_user_idx').on(t.userId, t.createdAt),
+]);

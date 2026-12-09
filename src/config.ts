@@ -33,6 +33,20 @@ const schema = z.object({
   CENTRIFUGO_API_URL: z.string().default('http://localhost:8001/api'),
   CENTRIFUGO_API_KEY: z.string().default(''),
   CENTRIFUGO_TOKEN_SECRET: z.string().default(''),
+  // Push, through FCM HTTP v1. The service account can be supplied whole (the contents of the JSON
+  // file) or as the three values it is made of, which is the shape a secret form can collect. A
+  // deployment with none of them is a build without push, not a crash: every send path says so.
+  PUSH_FCM_SERVICE_ACCOUNT_JSON: z.string().default(''),
+  PUSH_FCM_PROJECT_ID: z.string().default(''),
+  PUSH_FCM_CLIENT_EMAIL: z.string().default(''),
+  // A PEM pasted into an environment variable arrives with its newlines escaped; both forms are read.
+  PUSH_FCM_PRIVATE_KEY: z.string().default(''),
+  // iOS rides the same FCM project, which only reaches APNs once the project holds an APNs auth key.
+  // Off until that key exists: a send that is silently dropped is worse than a recorded skip.
+  PUSH_IOS_ENABLED: z
+    .string()
+    .default('false')
+    .transform((v) => v.trim().toLowerCase() === 'true'),
 });
 
 export type AppConfig = z.infer<typeof schema>;
