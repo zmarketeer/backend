@@ -36,11 +36,39 @@ services:
 
   infra-centrifugo:
     image: centrifugo/centrifugo:v5
-    command: [ 'centrifugo', '--config=/centrifugo/config.json' ]
+    # The config is written by the container, not bind-mounted from the repo. Coolify runs compose
+    # from /artifacts/<deploy-uuid>, which holds the compose file but no repo tree, so a relative
+    # bind source does not exist: Docker silently creates an EMPTY DIRECTORY at the target and
+    # centrifugo starts on its defaults. That is how the "chat" namespace went missing: a token's
+    # server-side subs then fail with 102 unknown channel and every publish to chat:* with 107.
+    # The heredoc delimiter is quoted so the JSON reaches the file byte for byte.
+    command:
+      - sh
+      - -c
+      - |
+        cat > /tmp/config.json <<'JSON'
+        {
+          "allowed_origins": ["*"],
+          "namespaces": [
+            { "name": "chat", "history_size": 100, "history_ttl": "720h", "allow_subscribe_for_client": false }
+          ]
+        }
+        JSON
+        exec centrifugo --config=/tmp/config.json
     environment:
       CENTRIFUGO_TOKEN_HMAC_SECRET_KEY: ${CENTRIFUGO_TOKEN_SECRET:?set CENTRIFUGO_TOKEN_SECRET}
       CENTRIFUGO_API_KEY: ${CENTRIFUGO_API_KEY:?set CENTRIFUGO_API_KEY}
-    volumes: [ './infra/centrifugo/config.json:/centrifugo/config.json:ro' ]
+    # A container that is up on the wrong config is the failure this replaces, so the check proves
+    # the HTTP API answers and accepts the key, not merely that a process exists. One local POST
+    # every 30s, with a start period so boot does not count as a failure.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'wget -qO- --post-data=''{"info":{}}'' --header="X-API-Key: $${CENTRIFUGO_API_KEY}" http://127.0.0.1:8000/api >/dev/null'
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     restart: unless-stopped
     networks: [ shared ]
 
