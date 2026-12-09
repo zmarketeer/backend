@@ -31,6 +31,9 @@ export const FIELDS: Record<string, FieldDef> = {
   countryCode: { group: 'location', kind: 'string', label: 'Country' },
   city: { group: 'location', kind: 'string', label: 'City' },
   category: { group: 'category', kind: 'string', label: 'Content category' },
+  // The formats a profile publishes in, as the profile itself records them. A brand's discovery rail
+  // filters by "content type" and had no field to filter on, so the control could not be drawn.
+  contentProfile: { group: 'category', kind: 'string', label: 'Content format' },
   followers: { group: 'performance', kind: 'number', label: 'Followers' },
   engagementRate: { group: 'performance', kind: 'number', label: 'Engagement rate' },
   credibilityScore: { group: 'performance', kind: 'number', label: 'Credibility score' },
@@ -170,6 +173,12 @@ function compileCondition(node: Extract<FilterNode, { type: 'condition' }>, ctx:
     case 'category': {
       const value = node.value as string;
       return sql`${schema.influencers.categories} @> ${JSON.stringify([value])}::jsonb`;
+    }
+    case 'contentProfile': {
+      // A profile carries the formats it publishes in as a list, so "is one of these" is the honest
+      // reading of both operators: eq asks for one format, in asks for any of several.
+      const values = op === 'in' ? (node.value as string[]) : [node.value as string];
+      return sql`${schema.influencers.contentProfile} ?| array[${sql.join(values.map((v) => sql`${v}`), sql`, `)}]::text[]`;
     }
     case 'isVerified':
       return sql`${schema.influencers.isVerified} = ${node.value as boolean}`;

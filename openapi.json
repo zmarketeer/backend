@@ -9615,6 +9615,18 @@
                 },
                 "engagementRate": {
                   "type": "number"
+                },
+                "views": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -9632,7 +9644,8 @@
                 "ratePerCampaignNet",
                 "rateCurrency",
                 "followers",
-                "engagementRate"
+                "engagementRate",
+                "views"
               ],
               "additionalProperties": false
             }
@@ -9912,6 +9925,18 @@
           },
           "engagementRate": {
             "type": "number"
+          },
+          "views": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "userId": {
             "anyOf": [
@@ -10222,6 +10247,7 @@
           "rateCurrency",
           "followers",
           "engagementRate",
+          "views",
           "userId",
           "bio",
           "birthYear",
