@@ -213,6 +213,43 @@
         }
       }
     },
+    "/v1/auth/password": {
+      "patch": {
+        "operationId": "AuthController_changePassword",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthController_changePassword_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "auth"
+        ],
+        "summary": "Change your own password; every other session of this account ends",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthController_changePassword_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/invites/{token}": {
       "get": {
         "operationId": "InviteAcceptController_preview",
@@ -5073,6 +5110,50 @@
           "email",
           "fullName",
           "mobile"
+        ],
+        "additionalProperties": false
+      },
+      "AuthController_changePassword_Body": {
+        "type": "object",
+        "properties": {
+          "currentPassword": {
+            "type": "string",
+            "minLength": 1
+          },
+          "newPassword": {
+            "type": "string",
+            "minLength": 8
+          }
+        },
+        "required": [
+          "currentPassword",
+          "newPassword"
+        ],
+        "additionalProperties": false
+      },
+      "AuthController_changePassword_Response": {
+        "type": "object",
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "refreshToken": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 31536000,
+            "examples": [
+              900
+            ],
+            "example": 900
+          }
+        },
+        "required": [
+          "accessToken",
+          "refreshToken",
+          "expiresIn"
         ],
         "additionalProperties": false
       },

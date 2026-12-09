@@ -141,6 +141,13 @@
       "when": 1796798289138,
       "tag": "0019_notification_status_pending",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796801388463,
+      "tag": "0020_session_epoch",
+      "breakpoints": true
     }
   ]
 }

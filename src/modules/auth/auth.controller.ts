@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Patch, Post, Req } from '@nestjs/commo
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
-import { AuthService, currentUserSchema, influencerSignupResponseSchema, influencerSignupSchema, loginSchema, refreshSchema, signupSchema, signupResponseSchema, tokenPairSchema, updateMeSchema } from './auth.service.js';
+import { AuthService, changePasswordSchema, currentUserSchema, influencerSignupResponseSchema, influencerSignupSchema, loginSchema, refreshSchema, signupSchema, signupResponseSchema, tokenPairSchema, updateMeSchema } from './auth.service.js';
 import { Public } from './jwt-auth.guard.js';
 
 @ApiTags('auth')
@@ -48,5 +48,15 @@ export class AuthController {
   @ApiBearerAuth() @Patch('me')
   updateMe(@Req() req: any, @Body(new ZodPipe(updateMeSchema)) body: any) {
     return this.auth.updateOwnProfile(req.user.id, body);
+  }
+
+  @ZodApi({
+    summary: 'Change your own password; every other session of this account ends',
+    body: changePasswordSchema,
+    response: tokenPairSchema,
+  })
+  @ApiBearerAuth() @Patch('password')
+  changePassword(@Req() req: any, @Body(new ZodPipe(changePasswordSchema)) body: any) {
+    return this.auth.changePassword(req.user.id, body.currentPassword, body.newPassword);
   }
 }
