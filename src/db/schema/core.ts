@@ -43,6 +43,19 @@ export const refreshTokens = pgTable('refresh_tokens', {
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('refresh_tokens_hash_uq').on(t.tokenHash)]);
 
+// A password reset is a one-shot capability, not a session: the raw token is only ever in the email,
+// the row keeps its hash, and the row is spent the moment it is used. The password write itself goes
+// through the users table, so the same trigger that ends every other session on a password change
+// (users_password_change_ends_sessions) covers this path too.
+export const passwordResetTokens = pgTable('password_reset_tokens', {
+  id: id(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('password_reset_tokens_hash_uq').on(t.tokenHash)]);
+
 export const organizations = pgTable('organizations', {
   id: id(),
   name: text('name').notNull(),

@@ -7,6 +7,7 @@ import { hashPassword, verifyPassword } from '../../common/password.js';
 import { loadConfig } from '../../config.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { BrandsService } from '../brands/brands.service.js';
+import { MailService } from '../../mail/mail.service.js';
 
 export const signupSchema = z.object({
   email: z.string().email(),
@@ -34,6 +35,14 @@ export const influencerSignupSchema = z.object({
 export type InfluencerSignupInput = z.infer<typeof influencerSignupSchema>;
 
 export const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1) });
+
+export const forgotPasswordSchema = z.object({ email: z.string().email() });
+export const resetPasswordSchema = z.object({ token: z.string().min(20), newPassword: z.string().min(8) });
+export const resetAcceptedSchema = z.object({ status: z.literal('accepted') });
+export const resetDoneSchema = z.object({ status: z.literal('done') });
+
+/** How long a reset link lives. Short on purpose: it is a password, sitting in a mailbox. */
+const RESET_TTL_MS = 30 * 60 * 1000;
 
 /** Changing your own password: the current one proves the person, the new one has to be long enough. */
 export const changePasswordSchema = z.object({
@@ -93,6 +102,7 @@ export class AuthService {
     @Inject(DB) private readonly db: Db,
     private readonly jwt: JwtService,
     private readonly brands: BrandsService,
+    private readonly mail: MailService,
   ) {}
 
   /**
@@ -231,6 +241,60 @@ export class AuthService {
       .set({ passwordHash: await hashPassword(newPassword), updatedAt: new Date() })
       .where(eq(schema.users.id, userId));
     return this.issueTokens(userId, user.role);
+  }
+
+  /**
+   * Sends a reset link to the account that owns the address, and answers the same way whether or not
+   * one exists: a route that says "no such account" is a way to find out who is registered here.
+   */
+  async forgotPassword(email: string): Promise<void> {
+    const [user] = await this.db
+      .select()
+      .from(schema.users)
+      .where(sql`lower(${schema.users.email}) = lower(${email})`);
+    if (!user || !user.isActive) return;
+    const raw = randomToken(32);
+    await this.db.insert(schema.passwordResetTokens).values({
+      userId: user.id,
+      tokenHash: sha256(raw),
+      expiresAt: new Date(Date.now() + RESET_TTL_MS),
+    });
+    const link = `${loadConfig().WEB_APP_URL}/reset-password?token=${raw}`;
+    await this.mail.send({
+      to: user.email,
+      subject: 'إعادة تعيين كلمة المرور',
+      text:
+        `مرحبًا ${user.fullName},\n\n` +
+        'طلبت إعادة تعيين كلمة المرور لحسابك في ZMarketeer.\n' +
+        `افتح هذا الرابط لتعيين كلمة مرور جديدة:\n${link}\n\n` +
+        'الرابط صالح 30 دقيقة ويُستخدم مرة واحدة. إن لم تطلب ذلك فتجاهل هذه الرسالة، وكلمة مرورك تبقى كما هي.\n',
+    });
+  }
+
+  /**
+   * Spends a reset link and sets the new password. The link is spent before the write and only if
+   * nobody spent it first, so the same link cannot be used twice even by two requests racing.
+   * The password write is what ends the sessions: the trigger on users bumps the epoch and revokes
+   * the open refresh tokens, exactly as it does for a signed-in password change.
+   */
+  async resetPassword(token: string, newPassword: string) {
+    const invalid = new BadRequestException('The reset link is invalid or has expired');
+    const [row] = await this.db
+      .select()
+      .from(schema.passwordResetTokens)
+      .where(eq(schema.passwordResetTokens.tokenHash, sha256(token)));
+    if (!row || row.usedAt || row.expiresAt.getTime() <= Date.now()) throw invalid;
+    const spent = await this.db
+      .update(schema.passwordResetTokens)
+      .set({ usedAt: new Date() })
+      .where(and(eq(schema.passwordResetTokens.id, row.id), isNull(schema.passwordResetTokens.usedAt)))
+      .returning({ id: schema.passwordResetTokens.id });
+    if (spent.length === 0) throw invalid;
+    await this.db
+      .update(schema.users)
+      .set({ passwordHash: await hashPassword(newPassword), updatedAt: new Date() })
+      .where(eq(schema.users.id, row.userId));
+    return { status: 'done' as const };
   }
 
   /** Issues an access/refresh pair. Public so invite acceptance can sign the user in. */

@@ -43,6 +43,22 @@ const schema = z.object({
   PUSH_FCM_PRIVATE_KEY: z.string().default(''),
   // iOS rides the same FCM project, which only reaches APNs once the project holds an APNs auth key.
   // Off until that key exists: a send that is silently dropped is worse than a recorded skip.
+  // Outbound mail over SMTP. An empty SMTP_HOST is a build without mail, not a crash: the mail service
+  // then captures messages instead of sending them, the same way push behaves without its key.
+  SMTP_HOST: z.string().default(''),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  // Implicit TLS on connect (465). Otherwise the transport upgrades with STARTTLS when the server offers it.
+  SMTP_SECURE: z
+    .string()
+    .default('false')
+    .transform((v) => v.trim().toLowerCase() === 'true'),
+  SMTP_USER: z.string().default(''),
+  SMTP_PASSWORD: z.string().default(''),
+  // The envelope sender. A bare address is enough; a display name needs the "Name <addr>" form.
+  SMTP_FROM: z.string().default('ZMarketeer <no-reply@oktomart.com>'),
+  // Where the two apps live, so a link in an email points at the surface the reader can actually use.
+  WEB_APP_URL: z.string().default('https://app.oktomart.com'),
+  MOBILE_APP_URL: z.string().default('https://mobile.oktomart.com'),
   PUSH_IOS_ENABLED: z
     .string()
     .default('false')

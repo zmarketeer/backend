@@ -18,6 +18,8 @@ import {
 } from './state.js';
 import { campaignStatusChangedRows, invitationAnsweredRows, priceApprovedRows, priceProposedRows } from '../notifications/emitters.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { MailService } from '../../mail/mail.service.js';
+import { loadConfig } from '../../config.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -141,6 +143,7 @@ export class CampaignsService {
     @Inject(DB) private readonly db: Db,
     private readonly countries: CountriesService,
     private readonly notifications: NotificationsService,
+    private readonly mail: MailService,
   ) {}
 
   /**
@@ -500,6 +503,29 @@ export class CampaignsService {
     return { items, count: items.length };
   }
 
+  /**
+   * Tells each newly invited influencer, by email, that the invitation exists. A send that fails is
+   * logged and does not undo the invitation: the row is what the app reads, the email is the nudge.
+   */
+  private async mailInvitations(campaignTitle: string, invitations: Array<{ influencerId: string }>) {
+    const rows = await this.db
+      .select({ email: schema.users.email, fullName: schema.users.fullName })
+      .from(schema.influencers)
+      .innerJoin(schema.users, eq(schema.users.id, schema.influencers.userId))
+      .where(inArray(schema.influencers.id, invitations.map((i) => i.influencerId)));
+    const link = `${loadConfig().MOBILE_APP_URL}/invitations`;
+    for (const row of rows) {
+      await this.mail.send({
+        to: row.email,
+        subject: `دعوة جديدة: ${campaignTitle}`,
+        text:
+          `مرحبًا ${row.fullName},\n\n` +
+          `وصلتك دعوة للمشاركة في حملة «${campaignTitle}» على ZMarketeer.\n` +
+          `افتح التطبيق لمراجعة تفاصيل الدعوة:\n${link}\n`,
+      });
+    }
+  }
+
   /** Invites influencers to a campaign. Only active campaigns take invitations. */
   async invite(ctx: BrandContext, campaignId: string, input: z.infer<typeof inviteSchema>) {
     const [campaign] = await this.db
@@ -570,6 +596,7 @@ export class CampaignsService {
       )
       .onConflictDoNothing()
       .returning();
+    if (inserted.length > 0) await this.mailInvitations(campaign.name, inserted);
     return { created: inserted.length, skipped: input.influencerIds.length - inserted.length, invitations: inserted };
   }
 
