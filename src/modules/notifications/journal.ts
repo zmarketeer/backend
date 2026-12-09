@@ -42,13 +42,33 @@ export const journalRowSchema = z.object({
 
 export type JournalRow = typeof schema.notifications.$inferSelect;
 
+/**
+ * A body with its values in place.
+ *
+ * Every emitter stores its sentence as a template ("الملف {influencer}: {label}.") beside the values
+ * it interpolates, and each reader used to fill it in for itself. Three surfaces filling the same
+ * sentence independently is three chances to disagree about the same event, and a surface that does
+ * not know the rule draws the braces. So the API renders it once, here, and still sends `bodyParams`
+ * for anything that wants to re-render.
+ *
+ * A placeholder with no value is left visible on purpose: a missing value is a bug in the emitter, and
+ * a body that silently drops a name reads as if the name was never meant to be there. The emitters'
+ * tests assert that no rendered body keeps a brace.
+ */
+export function renderBody(body: string, params: Record<string, string | number> | null): string {
+  if (!params) return body;
+  return body.replace(/\{([A-Za-z0-9_]+)\}/g, (match, key: string) =>
+    Object.prototype.hasOwnProperty.call(params, key) ? String(params[key]) : match,
+  );
+}
+
 /** The stored row, flattened into the object the screens bind to. */
 export function toJournalRow(r: JournalRow) {
   return {
     id: r.id,
     category: r.category,
     title: r.title,
-    body: r.body,
+    body: renderBody(r.body, r.bodyParams),
     bodyParams: r.bodyParams,
     subject: { entityType: r.subjectType, entityId: r.subjectId, names: r.subjectNames },
     actor: r.actorKind
