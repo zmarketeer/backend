@@ -34,6 +34,12 @@ export const influencerSignupSchema = z.object({
 export type InfluencerSignupInput = z.infer<typeof influencerSignupSchema>;
 
 export const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1) });
+
+/** Changing your own password: the current one proves the person, the new one has to be long enough. */
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1),
+  newPassword: z.string().min(8),
+});
 export const refreshSchema = z.object({ refreshToken: z.string().min(1) });
 
 /** The wire shape of a signed-in session. Never built from the user row: passwordHash stays home. */
@@ -206,9 +212,39 @@ export class AuthService {
     return this.issueTokens(user.id, user.role);
   }
 
+  /**
+   * Change your own password. The write is what ends the sessions: the users_password_change trigger
+   * bumps session_epoch and revokes every refresh token of that user, so this works identically for a
+   * password set here and for one set by hand in SQL, which is how the seeded accounts were rotated.
+   * The caller gets a fresh pair so the person changing it is not signed out of the tab they did it in.
+   */
+  async changePassword(userId: string, currentPassword: string, newPassword: string) {
+    const [user] = await this.db.select().from(schema.users).where(eq(schema.users.id, userId));
+    if (!user || !user.isActive || !(await verifyPassword(currentPassword, user.passwordHash))) {
+      throw new UnauthorizedException('Current password is wrong');
+    }
+    if (await verifyPassword(newPassword, user.passwordHash)) {
+      throw new BadRequestException('The new password is the current one');
+    }
+    await this.db
+      .update(schema.users)
+      .set({ passwordHash: await hashPassword(newPassword), updatedAt: new Date() })
+      .where(eq(schema.users.id, userId));
+    return this.issueTokens(userId, user.role);
+  }
+
   /** Issues an access/refresh pair. Public so invite acceptance can sign the user in. */
   async issueTokens(userId: string, role: string) {
-    const accessToken = await this.jwt.signAsync({ sub: userId, role }, { expiresIn: this.cfg.JWT_ACCESS_TTL_SECONDS });
+    // The epoch the token is issued under travels inside it: the guard compares it with the row on
+    // every request, which is what makes a password change end the tokens issued before it.
+    const [user] = await this.db
+      .select({ sessionEpoch: schema.users.sessionEpoch })
+      .from(schema.users)
+      .where(eq(schema.users.id, userId));
+    const accessToken = await this.jwt.signAsync(
+      { sub: userId, role, ep: user?.sessionEpoch ?? 0 },
+      { expiresIn: this.cfg.JWT_ACCESS_TTL_SECONDS },
+    );
     const refreshToken = randomToken();
     await this.db.insert(schema.refreshTokens).values({
       userId,

@@ -27,6 +27,9 @@ export const users = pgTable('users', {
   mobile: text('mobile'),
   role: userRole('role').notNull(),
   isActive: boolean('is_active').notNull().default(true),
+  // Bumped by the password trigger. An access token carries the epoch it was issued under, so a
+  // password change ends every session issued before it instead of waiting for the token to expire.
+  sessionEpoch: integer('session_epoch').notNull().default(0),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [uniqueIndex('users_email_uq').on(sql`lower(${t.email})`)]);
