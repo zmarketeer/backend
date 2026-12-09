@@ -636,10 +636,12 @@ export async function influencerLicenceRows(
   influencerId: string,
   licenseStatus: string,
 ): Promise<NotificationRow[]> {
-  const copy: Record<string, { title: string; label: string; body: string; status: 'none' | 'requires_action' }> = {
+  const copy: Record<string, { title: string; label: string; body: string; status: 'none' | 'requires_action' | 'pending' }> = {
     VERIFIED: { title: 'تم توثيق ترخيصك', label: 'موثّق', body: 'ترخيصك موثّق الآن.', status: 'none' },
     REJECTED: { title: 'لم يُقبل ترخيصك', label: 'مرفوض', body: 'أعد رفع صورة واضحة للترخيص.', status: 'requires_action' },
-    PENDING: { title: 'ترخيصك قيد المراجعة', label: 'قيد المراجعة', body: 'سنخبرك عند انتهاء المراجعة.', status: 'none' },
+    // Waiting, not urgent: the reader has already uploaded and owes nothing until the platform
+    // answers, so the row carries the neutral chip the reference draws on a licence under review.
+    PENDING: { title: 'ترخيصك قيد المراجعة', label: 'قيد المراجعة', body: 'سنخبرك عند انتهاء المراجعة.', status: 'pending' },
     EXPIRED: { title: 'انتهت صلاحية ترخيصك', label: 'منتهي', body: 'ارفع ترخيصاً ساري المفعول.', status: 'requires_action' },
     NONE: { title: 'أُزيل ترخيصك', label: 'غير موثّق', body: 'لا يوجد ترخيص مسجّل على ملفك الآن.', status: 'requires_action' },
   };
