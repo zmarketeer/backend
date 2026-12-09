@@ -130,6 +130,8 @@ describe('openapi document', () => {
       'get /v1/brand/influencers/cities': ['country'],
       'get /v1/brand/influencers/{id}/channels': ['days'],
       'get /v1/brand/campaigns/{id}/series': ['days'],
+      // The reset page asks before the person types, so a dead link is not discovered after the work.
+      'get /v1/auth/reset-password/check': ['token'],
     };
     const found: Record<string, string[]> = {};
     for (const { key, op } of operations(doc)) {

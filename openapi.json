@@ -189,10 +189,11 @@
         "parameters": [
           {
             "name": "token",
-            "required": true,
             "in": "query",
+            "required": true,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             }
           }
         ],
@@ -5126,6 +5127,19 @@
         },
         "required": [
           "status"
+        ],
+        "additionalProperties": false
+      },
+      "AuthController_checkReset_Query": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "token"
         ],
         "additionalProperties": false
       },

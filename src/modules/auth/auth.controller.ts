@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, Patch, Post, Query, Req, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { AuthService, changePasswordSchema, currentUserSchema, forgotPasswordSchema, resetAcceptedSchema, resetCheckSchema, resetDoneSchema, resetPasswordSchema, influencerSignupResponseSchema, influencerSignupSchema, loginSchema, refreshSchema, signupSchema, signupResponseSchema, tokenPairSchema, updateMeSchema } from './auth.service.js';
@@ -52,6 +53,7 @@ export class AuthController {
 
   @ZodApi({
     summary: 'Whether a reset link can still be spent, without spending it: 200 valid, 410 expired, used or unknown',
+    query: z.object({ token: z.string().min(1) }),
     response: resetCheckSchema,
     status: 200,
   })
