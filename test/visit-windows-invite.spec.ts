@@ -135,16 +135,21 @@ describe('visit windows derived when an invitation is sent', () => {
     expect(stored[0].maxVisitors).toBe(6);
   });
 
-  it('sends the invitation for a branch that makes no visit promise at all', async () => {
+  it('refuses the invitation for a branch that prints no open visit hours, and says what to set', async () => {
+    // A branch with no open visit hours has nothing to book, so the invitation can never become a
+    // visit: check-in needs a booked slot and the coverage waits on check-in. Refusing it here is what
+    // keeps a brand from sending work an influencer cannot carry out.
     await setHours([{ kind: 'OPENING', dayOfWeek: 0, isClosed: false, opensAt: '10:00', closesAt: '23:00' }]);
     const campaignId = await liveCampaign('حملة بلا مواعيد زيارة');
-    await ctx.db.delete(schema.visitWindows).where(eq(schema.visitWindows.branchId, branchId()));
+    const [branch] = await ctx.db.select({ name: schema.branches.name }).from(schema.branches).where(eq(schema.branches.id, branchId()));
 
-    const sent = await invite(campaignId, [await anApprovedInfluencer()]);
-    expect(sent.status).toBe(201);
-    expect(sent.body.created).toBe(1);
-    expect(sent.body.derivedVisitWindows).toEqual([]);
+    const refused = await invite(campaignId, [await anApprovedInfluencer()]);
+    expect(refused.status).toBe(409);
+    // The branch is named, and the message says what to set rather than only that something is wrong.
+    expect(String(refused.body.message)).toContain(branch.name);
+    expect(String(refused.body.message)).toContain('مواعيد الزيارة');
+    // Nothing was written: no invitation to a branch nobody can book, no window invented for it.
+    expect(await invitationsOf(campaignId)).toHaveLength(0);
     expect(await windowsOfBranch()).toHaveLength(0);
-    expect(await invitationsOf(campaignId)).toHaveLength(1);
   });
 });

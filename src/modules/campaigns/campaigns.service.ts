@@ -587,6 +587,24 @@ export class CampaignsService {
     const derivedVisitWindows = invitationBranch
       ? await ensureBranchVisitWindows(this.db, invitationBranch)
       : [];
+    // A branch that prints no open visit hours cannot be booked at all, so an invitation to it can
+    // never become a visit: check-in needs a slot booked for today, and the coverage waits on
+    // check-in. Sending it anyway leaves the influencer holding a campaign she cannot carry out, which
+    // reads as a broken app rather than as a branch that has not been set up. Ahmed's call: refuse it,
+    // name the branch and say what to set. A branch that does print open hours never reaches this:
+    // the derivation above has either filled its windows or refused with the days it prints as closed.
+    if (invitationBranch) {
+      const [window] = await this.db
+        .select({ id: schema.visitWindows.id })
+        .from(schema.visitWindows)
+        .where(eq(schema.visitWindows.branchId, invitationBranch.id))
+        .limit(1);
+      if (!window) {
+        throw new ConflictException(
+          `الفرع ${invitationBranch.name} لا يعرض مواعيد زيارة مفتوحة، فلا يمكن حجز زيارة فيه ولن يتمكن المؤثر من تنفيذ المشاركة. اضبط مواعيد الزيارة للفرع ثم أعد إرسال الدعوة.`,
+        );
+      }
+    }
 
     // A campaign that pays a fixed amount per influencer prefills every invitation with it, so the
     // offer the influencer sees is the number the brand chose at creation rather than an empty field
