@@ -31,6 +31,27 @@ async function brandRecipients(exec: Executor, brandId: string) {
   return [...new Set(rows.map((r) => r.userId))];
 }
 
+/**
+ * The platform's own people, read as their own recipient set. Deliberately not the brand query with a
+ * flag on it: brand members and platform admins answer different questions, and a later change to who
+ * runs a brand must not be able to leak brand traffic into the platform's journal or the reverse.
+ */
+async function adminRecipients(exec: Executor) {
+  const rows = await exec
+    .select({ userId: schema.users.id })
+    .from(schema.users)
+    .where(and(eq(schema.users.role, 'PLATFORM_ADMIN'), eq(schema.users.isActive, true)));
+  return [...new Set(rows.map((r) => r.userId))];
+}
+
+/**
+ * Which events reach the platform's journal at all. The console's chips are set algebra over the
+ * categories: البراندات والتغطيات = campaigns + coverages, التوثيق والتراخيص = verification_licences,
+ * المالية والنظام = payments + system + disputes. An event in a category no chip covers is not written
+ * to the admin stream: a row the console has nowhere to show is a row that trains people to ignore it.
+ * invitations, messages and branches_visits have no admin chip, so they stay off this stream.
+ */
+
 /** The influencer's own account. Null when the profile has no user yet: nothing to notify. */
 async function influencerUser(exec: Executor, influencerId: string) {
   const [row] = await exec
@@ -66,7 +87,7 @@ export async function coverageSubmittedRows(
   const ctx = await coverageContext(exec, invitationId);
   if (!ctx) return [];
   const recipients = await brandRecipients(exec, ctx.brandId);
-  return recipients.map((userId) => ({
+  const brandRows: NotificationRow[] = recipients.map((userId) => ({
     userId,
     category: 'coverages',
     title: 'تغطية جديدة بانتظار المراجعة',
@@ -86,6 +107,31 @@ export async function coverageSubmittedRows(
     actionTarget: `/coverages/${coverageId}`,
     icon: 'image',
   }));
+  // The platform moderates coverages too, so the same arrival is its news as well. The console has a
+  // moderation queue and no per-coverage page yet, so the admin row points at the queue. A person who
+  // runs the brand as well keeps the brand's row and does not get a second one for the same event.
+  const admins = (await adminRecipients(exec)).filter((userId) => !recipients.includes(userId));
+  const adminRows: NotificationRow[] = admins.map((userId) => ({
+    userId,
+    category: 'coverages',
+    title: 'تغطية جديدة بانتظار المراجعة',
+    body: 'أرسلت {influencer} تغطية جديدة لحملة {campaign} من البراند {brand}.',
+    bodyParams: { influencer: ctx.influencerName, campaign: ctx.campaignName, brand: ctx.brandName },
+    subjectType: 'coverage',
+    subjectId: coverageId,
+    subjectNames: { campaign: ctx.campaignName, brand: ctx.brandName, influencer: ctx.influencerName },
+    actorKind: 'influencer',
+    actorId: ctx.influencerId,
+    actorName: ctx.influencerName,
+    actorInitials: initials(ctx.influencerName),
+    status: 'requires_action',
+    statusLabel: 'بانتظار المراجعة',
+    actionLabel: 'مراجعة التغطية',
+    actionKind: 'primary',
+    actionTarget: '/coverages',
+    icon: 'image',
+  }));
+  return [...brandRows, ...adminRows];
 }
 
 /** The brand decided a deliverable: the influencer is the only person who can act on that. */
@@ -285,6 +331,18 @@ const CAMPAIGN_STATUS_COPY: Partial<Record<string, { title: string; label: strin
  * pausing its own campaign is not news to the brand, and telling it would train people to ignore the
  * bell. Unknown statuses write nothing rather than a sentence nobody wrote.
  */
+/**
+ * The same five moves, worded for the platform: the brand reads a sentence about its own campaign, the
+ * console reads one that names the campaign and the brand whose campaign moved.
+ */
+const ADMIN_CAMPAIGN_STATUS_COPY: Partial<Record<string, { title: string; label: string; status: 'none' | 'requires_action' }>> = {
+  ACTIVE: { title: 'حملة {campaign} أصبحت نشطة', label: 'نشطة', status: 'none' },
+  PAUSED: { title: 'أُوقفت حملة {campaign} مؤقتاً', label: 'متوقفة مؤقتاً', status: 'none' },
+  COMPLETED: { title: 'اكتملت حملة {campaign}', label: 'مكتملة', status: 'none' },
+  REJECTED: { title: 'رُفضت حملة {campaign}', label: 'مرفوضة', status: 'requires_action' },
+  CANCELED: { title: 'أُلغيت حملة {campaign}', label: 'ملغاة', status: 'none' },
+};
+
 export async function campaignStatusChangedRows(
   exec: Executor,
   campaignId: string,
@@ -299,7 +357,7 @@ export async function campaignStatusChangedRows(
     .where(eq(schema.campaigns.id, campaignId));
   if (!campaign) return [];
   const recipients = await brandRecipients(exec, campaign.brandId);
-  return recipients.map((userId) => ({
+  const brandRows: NotificationRow[] = recipients.map((userId) => ({
     userId,
     category: 'campaigns',
     title: copy.title,
@@ -319,6 +377,33 @@ export async function campaignStatusChangedRows(
     actionTarget: `/campaigns/${campaignId}`,
     icon: 'campaign',
   }));
+  // Only the platform moves a campaign through this emitter, so the platform's journal is where the
+  // move is recorded. It is addressed to every active admin, the one who clicked included: the row is
+  // the platform's own record of what the platform did, not a claim that somebody else did it.
+  const adminCopy = ADMIN_CAMPAIGN_STATUS_COPY[to];
+  if (!adminCopy) return brandRows;
+  const admins = (await adminRecipients(exec)).filter((userId) => !recipients.includes(userId));
+  const adminRows: NotificationRow[] = admins.map((userId) => ({
+    userId,
+    category: 'campaigns',
+    title: adminCopy.title.replace('{campaign}', campaign.name),
+    body: 'البراند {brand}.',
+    bodyParams: { brand: campaign.brandName },
+    subjectType: 'campaign',
+    subjectId: campaignId,
+    subjectNames: { campaign: campaign.name, brand: campaign.brandName },
+    actorKind: 'staff',
+    actorId: null,
+    actorName: null,
+    actorInitials: null,
+    status: adminCopy.status,
+    statusLabel: adminCopy.label,
+    actionLabel: 'عرض الحملة',
+    actionKind: 'secondary',
+    actionTarget: '/campaigns',
+    icon: 'campaign',
+  }));
+  return [...brandRows, ...adminRows];
 }
 
 /** A booked visit the influencer never turned up for: the brand held that slot for nothing. */

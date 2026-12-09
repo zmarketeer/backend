@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
 import { NotificationsService } from '../src/modules/notifications/notifications.service.js';
-import { coverageReviewedRows } from '../src/modules/notifications/emitters.js';
+import { coverageReviewedRows, invitationAnsweredRows } from '../src/modules/notifications/emitters.js';
 import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 
 let ctx: TestCtx;
@@ -49,13 +49,22 @@ afterAll(async () => {
   await ctx.close();
 });
 
-const rowsFor = async (userId: string, category?: 'coverages') => {
+/** The platform's own people, which the console's journal is addressed to. */
+const adminUserIds = async () =>
+  (
+    await ctx.db
+      .select({ id: schema.users.id })
+      .from(schema.users)
+      .where(and(eq(schema.users.role, 'PLATFORM_ADMIN'), eq(schema.users.isActive, true)))
+  ).map((r) => r.id);
+
+const rowsFor = async (userId: string, category?: 'coverages' | 'campaigns' | 'invitations') => {
   const all = await ctx.db.select().from(schema.notifications).where(eq(schema.notifications.userId, userId));
   return category ? all.filter((r) => r.category === category) : all;
 };
 
 describe('the coverage emitters', () => {
-  it('tells the brand and only the brand that a deliverable arrived', async () => {
+  it('tells the brand and the platform that a deliverable arrived, and nobody else', async () => {
     const res = await request(ctx.http())
       .post(`/v1/influencer/invitations/${invitationId}/coverages`)
       .set({ Authorization: `Bearer ${seed.influencerToken}` })
@@ -74,12 +83,75 @@ describe('the coverage emitters', () => {
       expect(rows[0].readAt).toBeNull();
     }
 
+    // The platform moderates coverages, so its own people are told as well, in their own words: the
+    // brand name is in an admin's body because an admin reads rows from every brand at once, and the
+    // row points at the console's queue, which is the only coverage page the console has.
+    const admins = await adminUserIds();
+    expect(admins.length).toBeGreaterThan(0);
+    for (const userId of admins) {
+      const rows = await rowsFor(userId, 'coverages');
+      expect(rows).toHaveLength(1);
+      expect(rows[0].body).toContain('{brand}');
+      expect(rows[0].actionTarget).toBe('/coverages');
+      expect(rows[0].status).toBe('requires_action');
+      expect(rows[0].readAt).toBeNull();
+    }
+
     // The negative cases: the influencer is not told about her own submission, and the other
     // brand's people are not told about a deliverable that is not theirs.
     expect(await rowsFor(influencerUserId, 'coverages')).toHaveLength(0);
     for (const userId of await brandUserIdsFor(seed.mixedCurrencyBrandId)) {
       if (brandUserIds.includes(userId)) continue;
       expect(await rowsFor(userId, 'coverages')).toHaveLength(0);
+    }
+  });
+
+  it('writes a platform row when the platform moves a campaign, in the words the console reads', async () => {
+    // The platform's own route, not the emitter called directly: the wiring is part of what this proves.
+    // An active campaign is paused; a draft is forced live, which is the move only the platform has.
+    const list = await ctx.db
+      .select({ id: schema.campaigns.id, name: schema.campaigns.name, status: schema.campaigns.status })
+      .from(schema.campaigns)
+      .where(eq(schema.campaigns.brandId, brandId));
+    const running = list.find((c) => c.status === 'ACTIVE');
+    const campaign = running ?? list.find((c) => c.status === 'DRAFT');
+    if (!campaign) throw new Error('no seeded campaign for this brand to move');
+    const to = running ? 'PAUSED' : 'ACTIVE';
+    const label = running ? 'متوقفة مؤقتاً' : 'نشطة';
+
+    const res = await request(ctx.http())
+      .post(`/v1/admin/campaigns/${campaign.id}/status`)
+      .set({ Authorization: `Bearer ${seed.adminToken}` })
+      .send({ status: to });
+    expect(res.status).toBe(201);
+
+    const admins = await adminUserIds();
+    for (const userId of admins) {
+      const row = (await rowsFor(userId, 'campaigns')).find((r) => r.subjectId === campaign.id);
+      expect(row).toBeTruthy();
+      expect(row!.title).toContain(campaign.name);
+      expect(row!.actionTarget).toBe('/campaigns');
+      expect(row!.statusLabel).toBe(label);
+    }
+
+    // One event, two audiences, two sentences: the brand reads about its own campaign, the console
+    // reads one that names it. The brand's row is not the console's row.
+    const brandRow = (await rowsFor(brandUserIds[0], 'campaigns')).find((r) => r.subjectId === campaign.id);
+    expect(brandRow!.title).toBe(running ? 'تم إيقاف حملتك مؤقتاً' : 'حملتك أصبحت نشطة');
+  });
+
+  it('keeps the admin stream to the categories the console has chips for', async () => {
+    // An invitation answer is the brand's news alone: the console's chips do not cover invitations, so
+    // the row must not reach a platform admin however symmetrical it would look next to the others.
+    const svc = ctx.app.get(NotificationsService);
+    const rows = await invitationAnsweredRows(ctx.db, invitationId, 'ACCEPTED');
+    expect(rows.length).toBeGreaterThan(0);
+    await svc.emit(ctx.db, rows);
+
+    // The emit landed: the brand has the row, so the admin's emptiness below is a rule and not a no-op.
+    expect((await rowsFor(brandUserIds[0], 'invitations')).length).toBeGreaterThan(0);
+    for (const userId of await adminUserIds()) {
+      expect(await rowsFor(userId, 'invitations')).toHaveLength(0);
     }
   });
 
