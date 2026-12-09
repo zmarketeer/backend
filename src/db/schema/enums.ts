@@ -51,8 +51,11 @@ export const notificationCategory = pgEnum('notification_category', [
   'campaigns', 'coverages', 'invitations', 'messages', 'branches_visits', 'payments', 'verification_licences', 'system', 'disputes',
 ]);
 // The tone is fixed by the value the emitter picks: requires_action reads red, deadline amber, amount
-// green, none has no chip. A client-side rule over the category cannot reproduce that.
-export const notificationStatus = pgEnum('notification_status', ['requires_action', 'deadline', 'amount', 'none']);
+// green, pending a neutral chip, none has no chip. A client-side rule over the category cannot
+// reproduce that. pending is for a row waiting on somebody without being urgent: a licence under
+// review says قيد المراجعة and needs no action from the reader. Appended rather than grouped so the
+// migration is an ADD VALUE and no column is rewritten.
+export const notificationStatus = pgEnum('notification_status', ['requires_action', 'deadline', 'amount', 'none', 'pending']);
 export const notificationActorKind = pgEnum('notification_actor_kind', ['influencer', 'brand', 'staff', 'system']);
 export const notificationActionKind = pgEnum('notification_action_kind', ['primary', 'secondary']);
 

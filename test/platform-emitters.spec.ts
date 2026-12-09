@@ -84,6 +84,47 @@ describe("the platform's own decisions reach its journal", () => {
     expectRenderedBodies(rows.filter((r) => r.category === 'verification_licences'));
   });
 
+  it('marks a licence under review as pending, and leaves a decided row bare', async () => {
+    // The reference chips a licence awaiting review with قيد المراجعة, and a neutral chip needs a
+    // status of its own: requires_action would say the reader owes something, and `none` draws nothing
+    // at all, which is what made the pending row invisible.
+    const [target] = await ctx.db
+      .select({ id: schema.influencers.id })
+      .from(schema.influencers)
+      .limit(1);
+
+    const rowsFor = async () => {
+      const feed = await request(ctx.http())
+        .get('/v1/admin/notifications')
+        .query({ categories: 'verification_licences' })
+        .set(admin());
+      expect(feed.status).toBe(200);
+      return (feed.body.rows as { status: string; statusLabel: string | null; body: string; subject: { entityId: string | null } }[])
+        .filter((r) => r.subject.entityId === target.id);
+    };
+
+    // The same profile, decided first: a verified licence is news and nothing else, so it stays bare.
+    const verified = await request(ctx.http())
+      .patch(`/v1/admin/influencers/${target.id}`)
+      .set(admin())
+      .send({ licenseStatus: 'VERIFIED' });
+    expect(verified.status).toBeLessThan(300);
+    const decided = (await rowsFor()).find((r) => r.statusLabel === 'موثّق');
+    expect(decided).toBeTruthy();
+    expect(decided!.status).toBe('none');
+
+    const patched = await request(ctx.http())
+      .patch(`/v1/admin/influencers/${target.id}`)
+      .set(admin())
+      .send({ licenseStatus: 'PENDING' });
+    expect(patched.status).toBeLessThan(300);
+
+    const underReview = (await rowsFor()).find((r) => r.statusLabel === 'قيد المراجعة');
+    expect(underReview).toBeTruthy();
+    expect(underReview!.status).toBe('pending');
+    expect(underReview!.body).not.toMatch(/[{}]/);
+  });
+
   it('a receipt and the platform decision write payments rows the console can read back', async () => {
     await ctx.app.get(SettingsService).set('billing', {
       feeRateBp: 1000,
