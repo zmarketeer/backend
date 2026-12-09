@@ -1,0 +1,110 @@
+import request from 'supertest';
+import { eq } from 'drizzle-orm';
+import { CapturingTransport, MAIL_TRANSPORT } from '../src/mail/mail.service.js';
+import { sha256 } from '../src/common/crypto.js';
+import { schema } from '../src/db/db.js';
+import { CampaignsService } from '../src/modules/campaigns/campaigns.service.js';
+import { createTestApp, PASSWORD, seededContext, type TestCtx } from './helpers.js';
+
+let ctx: TestCtx;
+let mail: CapturingTransport;
+let seed: Awaited<ReturnType<typeof seededContext>>;
+
+const tokenFrom = (text: string) => {
+  const match = text.match(/token=([a-f0-9]{64})/);
+  if (!match) throw new Error('no reset token in the message: ' + text);
+  return match[1]!;
+};
+
+beforeAll(async () => {
+  ctx = await createTestApp();
+  mail = ctx.app.get<CapturingTransport>(MAIL_TRANSPORT);
+  seed = await seededContext(ctx, 4);
+}, 120000);
+
+afterAll(async () => {
+  await ctx.close();
+});
+
+beforeEach(() => {
+  mail.sent.length = 0;
+});
+
+describe('password reset by email', () => {
+  it('mails a single-use link to the account that owns the address, and answers the same for an unknown one', async () => {
+    const known = await request(ctx.http()).post('/v1/auth/forgot-password').send({ email: 'owner1@zmarketeer.com' });
+    expect(known.status).toBe(202);
+    expect(mail.sent).toHaveLength(1);
+    expect(mail.sent[0]!.to).toBe('owner1@zmarketeer.com');
+    expect(mail.sent[0]!.from).toContain('@');
+    expect(mail.sent[0]!.text).toContain('reset-password?token=');
+
+    const unknown = await request(ctx.http()).post('/v1/auth/forgot-password').send({ email: 'nobody@zmarketeer.com' });
+    expect(unknown.status).toBe(202);
+    expect(unknown.body).toEqual(known.body);
+    expect(mail.sent).toHaveLength(1);
+  });
+
+  it('sets the password, spends the link, and ends the sessions that existed before it', async () => {
+    await request(ctx.http()).post('/v1/auth/forgot-password').send({ email: 'owner1@zmarketeer.com' });
+    const token = tokenFrom(mail.sent[0]!.text);
+
+    const reset = await request(ctx.http()).post('/v1/auth/reset-password').send({ token, newPassword: 'new-password-1' });
+    expect(reset.status).toBe(200);
+    expect(reset.body).toEqual({ status: 'done' });
+
+    // The new password works.
+    const login = await request(ctx.http()).post('/v1/auth/login').send({ email: 'owner1@zmarketeer.com', password: 'new-password-1' });
+    expect(login.status).toBe(200);
+
+    // The token issued before the reset is refused: the password write bumped the epoch.
+    const old = await request(ctx.http()).get('/v1/auth/me').set('Authorization', `Bearer ${seed.ownerToken}`);
+    expect(old.status).toBe(401);
+
+    // And the link itself is spent.
+    const again = await request(ctx.http()).post('/v1/auth/reset-password').send({ token, newPassword: 'another-password-2' });
+    expect(again.status).toBe(400);
+
+    // Put the seeded password back so the rest of the suite keeps working.
+    const restore = await request(ctx.http()).post('/v1/auth/login').send({ email: 'owner1@zmarketeer.com', password: 'new-password-1' });
+    await request(ctx.http())
+      .patch('/v1/auth/password')
+      .set('Authorization', `Bearer ${restore.body.accessToken}`)
+      .send({ currentPassword: 'new-password-1', newPassword: PASSWORD });
+  });
+
+  it('refuses a link that has expired', async () => {
+    const raw = 'a'.repeat(64);
+    const [owner] = await ctx.db.select().from(schema.users).where(eq(schema.users.email, 'owner1@zmarketeer.com'));
+    await ctx.db.insert(schema.passwordResetTokens).values({
+      userId: owner!.id,
+      tokenHash: sha256(raw),
+      expiresAt: new Date(Date.now() - 1000),
+    });
+    const res = await request(ctx.http()).post('/v1/auth/reset-password').send({ token: raw, newPassword: 'expired-link-1' });
+    expect(res.status).toBe(400);
+  });
+
+  it('refuses a link that was never issued', async () => {
+    const res = await request(ctx.http())
+      .post('/v1/auth/reset-password')
+      .send({ token: 'b'.repeat(64), newPassword: 'never-issued-1' });
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('invitation email', () => {
+  it('tells the invited influencer, at her own address, which campaign she was invited to', async () => {
+    const [row] = await ctx.db
+      .select({ id: schema.influencers.id, email: schema.users.email, fullName: schema.users.fullName })
+      .from(schema.influencers)
+      .innerJoin(schema.users, eq(schema.users.id, schema.influencers.userId))
+      .limit(1);
+    const campaigns = ctx.app.get(CampaignsService);
+    await (campaigns as any).mailInvitations('Test campaign', [{ influencerId: row!.id }]);
+    expect(mail.sent).toHaveLength(1);
+    expect(mail.sent[0]!.to).toBe(row!.email);
+    expect(mail.sent[0]!.subject).toContain('Test campaign');
+    expect(mail.sent[0]!.text).toContain('mobile.oktomart.com');
+  });
+});

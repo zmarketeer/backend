@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Patch, Post, Req } from '@nestjs/commo
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
-import { AuthService, changePasswordSchema, currentUserSchema, influencerSignupResponseSchema, influencerSignupSchema, loginSchema, refreshSchema, signupSchema, signupResponseSchema, tokenPairSchema, updateMeSchema } from './auth.service.js';
+import { AuthService, changePasswordSchema, currentUserSchema, forgotPasswordSchema, resetAcceptedSchema, resetDoneSchema, resetPasswordSchema, influencerSignupResponseSchema, influencerSignupSchema, loginSchema, refreshSchema, signupSchema, signupResponseSchema, tokenPairSchema, updateMeSchema } from './auth.service.js';
 import { Public } from './jwt-auth.guard.js';
 
 @ApiTags('auth')
@@ -36,6 +36,29 @@ export class AuthController {
   @Public() @Post('refresh') @HttpCode(200)
   refresh(@Body(new ZodPipe(refreshSchema)) body: any) {
     return this.auth.refresh(body.refreshToken);
+  }
+
+  @ZodApi({
+    summary: 'Ask for a password reset link; the answer is the same whether or not the address has an account',
+    body: forgotPasswordSchema,
+    response: resetAcceptedSchema,
+    status: 202,
+  })
+  @Public() @Post('forgot-password') @HttpCode(202)
+  async forgotPassword(@Body(new ZodPipe(forgotPasswordSchema)) body: any) {
+    await this.auth.forgotPassword(body.email);
+    return { status: 'accepted' };
+  }
+
+  @ZodApi({
+    summary: 'Set a new password with a reset link; the link works once and every session of the account ends',
+    body: resetPasswordSchema,
+    response: resetDoneSchema,
+    status: 200,
+  })
+  @Public() @Post('reset-password') @HttpCode(200)
+  resetPassword(@Body(new ZodPipe(resetPasswordSchema)) body: any) {
+    return this.auth.resetPassword(body.token, body.newPassword);
   }
 
   @ZodApi({ summary: 'The signed-in user', response: currentUserSchema })

@@ -28,6 +28,7 @@
     "bullmq": "^6.7.13",
     "drizzle-orm": "^0.45.4",
     "ioredis": "^6.1.1",
+    "nodemailer": "^10.6.4",
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",
     "reflect-metadata": "^0.2.2",

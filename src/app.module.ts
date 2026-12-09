@@ -38,6 +38,7 @@ import { StorageService } from './modules/storage/storage.service.js';
 import { InviteAcceptController, TeamController } from './modules/team/team.controller.js';
 import { TeamService } from './modules/team/team.service.js';
 import { RolesGuard } from './common/roles.guard.js';
+import { CapturingTransport, MAIL_TRANSPORT, MailService, SmtpTransport } from './mail/mail.service.js';
 
 @Global()
 @Module({})
@@ -95,6 +96,16 @@ export class AppModule {
         DevicesService,
         ReportsService,
         StorageService,
+        MailService,
+        // No SMTP host is a build without mail, not a crash: messages are captured instead of sent,
+        // the same way push behaves without its key.
+        {
+          provide: MAIL_TRANSPORT,
+          useFactory: () => {
+            const cfg = loadConfig();
+            return cfg.SMTP_HOST ? new SmtpTransport(cfg) : new CapturingTransport();
+          },
+        },
         BrandWorkspaceGuard,
         { provide: APP_GUARD, useClass: JwtAuthGuard },
         { provide: APP_GUARD, useClass: RolesGuard },
