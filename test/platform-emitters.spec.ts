@@ -47,4 +47,25 @@ describe("the platform's own decisions reach its journal", () => {
     const rows = feed.body.rows as { category: string; subject: { entityId: string | null } }[];
     expect(rows.some((r) => r.category === 'system' && r.subject.entityId === target.id)).toBe(true);
   });
+
+  it('a licence change writes a verification row the console can read back', async () => {
+    const [target] = await ctx.db
+      .select({ id: schema.influencers.id })
+      .from(schema.influencers)
+      .limit(1);
+
+    const patched = await request(ctx.http())
+      .patch(`/v1/admin/influencers/${target.id}`)
+      .set(admin())
+      .send({ licenseStatus: 'VERIFIED' });
+    expect(patched.status).toBeLessThan(300);
+
+    const feed = await request(ctx.http())
+      .get('/v1/admin/notifications')
+      .query({ categories: 'verification_licences' })
+      .set(admin());
+    expect(feed.status).toBe(200);
+    const rows = feed.body.rows as { category: string; subject: { entityId: string | null } }[];
+    expect(rows.some((r) => r.category === 'verification_licences' && r.subject.entityId === target.id)).toBe(true);
+  });
 });

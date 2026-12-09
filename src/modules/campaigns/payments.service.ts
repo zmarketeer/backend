@@ -6,6 +6,8 @@ import { DB, schema, type Db } from '../../db/db.js';
 import { releaseQueuedInvitees } from './campaigns.service.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { StorageService } from '../storage/storage.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { paymentReviewedRows, paymentSubmittedRows } from '../notifications/emitters.js';
 import { assertCampaignTransition, type CampaignStatusValue } from './state.js';
 
 /** How many transfers the queue draws at once. The total is counted separately and is not capped. */
@@ -43,6 +45,7 @@ export class PaymentsService {
     @Inject(DB) private readonly db: Db,
     private readonly settings: SettingsService,
     private readonly storage: StorageService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** The fee rate, or null when the platform has not set one. */
@@ -112,7 +115,7 @@ export class PaymentsService {
     const amounts = computePayment(campaign.budget ?? 0, rate);
     if (amounts.totalDue === null) throw new BadRequestException('The payment amount is not configured yet');
 
-    return this.db.transaction(async (tx) => {
+    const payment = await this.db.transaction(async (tx) => {
       // A brand may transfer while its campaign waits for approval and after the platform has taken
       // it: both mean money is outstanding. The old check demanded a transition into
       // AWAITING_PAYMENT, which refused the very state the payment page lists.
@@ -137,6 +140,9 @@ export class PaymentsService {
         .where(eq(schema.campaigns.id, campaignId));
       return payment;
     });
+    // Written after the money is recorded, best effort: see NotificationsService.emit.
+    await this.notifications.emit(this.db, await paymentSubmittedRows(this.db, campaignId, payment.id));
+    return payment;
   }
 
   /**
@@ -207,7 +213,7 @@ export class PaymentsService {
 
   /** Approval is the only path from a paid campaign to an active one, and it is one transaction. */
   async review(paymentId: string, adminUserId: string, decision: 'APPROVED' | 'REJECTED', note?: string) {
-    return this.db.transaction(async (tx) => {
+    const decided = await this.db.transaction(async (tx) => {
       const [payment] = await tx
         .select()
         .from(schema.campaignPayments)
@@ -229,5 +235,7 @@ export class PaymentsService {
       if (next === 'ACTIVE') await releaseQueuedInvitees(tx as unknown as Db, payment.campaignId);
       return updated;
     });
+    await this.notifications.emit(this.db, await paymentReviewedRows(this.db, paymentId, decision, note ?? null));
+    return decided;
   }
 }

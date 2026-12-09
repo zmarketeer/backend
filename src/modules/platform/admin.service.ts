@@ -6,7 +6,7 @@ import { categoryCodes, contentProfileCodes } from '../../common/taxonomy.js';
 import { CoveragesService } from '../coverages/coverages.service.js';
 import { campaignStatus, coverageStatus } from '../../db/schema/enums.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
-import { influencerApprovalRows } from '../notifications/emitters.js';
+import { influencerApprovalRows, influencerLicenceRows } from '../notifications/emitters.js';
 
 export const PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
 /** Codes come from the one taxonomy module, so a code cannot exist without an Arabic label. */
@@ -196,6 +196,11 @@ export class AdminService {
       `),
     );
     if (updated.length === 0) throw new NotFoundException('Influencer not found');
+    // A licence change is the platform's own act, so it reaches the influencer's bell and the
+    // platform's journal under التوثيق والتراخيص. Best effort: see NotificationsService.emit.
+    if (patch.licenseStatus !== undefined) {
+      await this.notifications.emit(this.db, await influencerLicenceRows(this.db, id, patch.licenseStatus));
+    }
     return updated[0];
   }
 
