@@ -23,6 +23,9 @@ export type NotificationListQuery = {
   to?: Date;
   search?: string;
   unreadOnly?: boolean;
+  /** One-based page inside the kept window. Omitted means the first page of the whole window. */
+  page?: number;
+  pageSize?: number;
 };
 
 @Injectable()
@@ -95,12 +98,28 @@ export class NotificationsService {
       );
     }
 
+    // The kept window is the ceiling on paging: past it the journal has promised to forget, so a page
+    // beyond the window is empty rather than a second promise about older rows.
+    const page = Math.max(1, Math.floor(q.page ?? 1));
+    const pageSize = Math.min(
+      Math.max(1, Math.floor(q.pageSize ?? NOTIFICATION_RETENTION.newest)),
+      NOTIFICATION_RETENTION.newest,
+    );
+    const offset = (page - 1) * pageSize;
+    const limit = Math.max(0, Math.min(pageSize, NOTIFICATION_RETENTION.newest - offset));
+
     const rows = await this.db
       .select()
       .from(n)
       .where(and(...where))
-      .orderBy(desc(n.createdAt))
-      .limit(NOTIFICATION_RETENTION.newest);
+      // A page boundary needs a stable order: two rows written in the same millisecond still sort the
+      // same way on every request.
+      .orderBy(desc(n.createdAt), desc(n.id))
+      .limit(limit)
+      .offset(offset);
+
+    const [counted] = await this.db.select({ total: count() }).from(n).where(and(...where));
+    const total = Math.min(Number(counted?.total ?? 0), NOTIFICATION_RETENTION.newest);
 
     // The counts describe the whole kept window, not the page: a chip that shrinks as you scroll is
     // a chip nobody can trust.
@@ -115,7 +134,7 @@ export class NotificationsService {
       .groupBy(n.category);
 
     const unread = counts.reduce((sum, c) => sum + c.unread, 0);
-    return { rows, unread, counts };
+    return { rows, unread, counts, total, page, pageSize };
   }
 
   /** One row's read state, for the toggle the console puts on each row. */

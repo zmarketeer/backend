@@ -6,41 +6,14 @@ import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { schema } from '../../db/db.js';
 import { NotificationsService } from './notifications.service.js';
-
-const rowSchema = z.object({
-  id: z.string().uuid(),
-  category: z.string(),
-  title: z.string(),
-  body: z.string(),
-  bodyParams: z.record(z.string(), z.union([z.string(), z.number()])),
-  subject: z.object({
-    entityType: z.string(),
-    entityId: z.string().uuid().nullable(),
-    names: z.record(z.string(), z.string()).default({}),
-  }),
-  actor: z
-    .object({
-      kind: z.string().nullable(),
-      id: z.string().uuid().nullable(),
-      displayName: z.string().nullable(),
-      initials: z.string().nullable(),
-    })
-    .nullable(),
-  read: z.boolean(),
-  readAt: z.coerce.date().nullable(),
-  status: z.string(),
-  statusLabel: z.string().nullable(),
-  deadlineAt: z.coerce.date().nullable(),
-  amount: z.number().int().nullable(),
-  currency: z.string().nullable(),
-  urgent: z.boolean(),
-  action: z.object({ label: z.string(), kind: z.string(), target: z.string() }),
-  icon: z.string(),
-  createdAt: z.coerce.date(),
-});
+import { journalRowSchema, toJournalRow } from './journal.js';
 
 const listSchema = z.object({
-  rows: z.array(rowSchema),
+  rows: z.array(journalRowSchema),
+  /** The page inside the kept window, and how many rows the window holds in total. */
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  total: z.number().int(),
   unread: z.number().int(),
   counts: z.array(z.object({ category: z.string(), total: z.number().int(), unread: z.number().int() })),
 });
@@ -51,6 +24,8 @@ const listQuery = z.object({
   to: z.coerce.date().optional(),
   search: z.string().trim().min(1).max(120).optional(),
   unread: z.coerce.boolean().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(100),
 });
 
 /**
@@ -68,39 +43,16 @@ export class NotificationsController {
   @Get()
   @ZodApi({ summary: 'The journal page: rows, unread total, per-category counts', query: listQuery, response: listSchema })
   async list(@Req() req: { user: { id: string } }, @Query(new ZodPipe(listQuery)) q: z.infer<typeof listQuery>) {
-    const { rows, unread, counts } = await this.notifications.list(req.user.id, {
+    const { rows, unread, counts, total, page, pageSize } = await this.notifications.list(req.user.id, {
       category: q.category,
       from: q.from,
       to: q.to,
       search: q.search,
       unreadOnly: q.unread,
+      page: q.page,
+      pageSize: q.pageSize,
     });
-    return {
-      rows: rows.map((r) => ({
-        id: r.id,
-        category: r.category,
-        title: r.title,
-        body: r.body,
-        bodyParams: r.bodyParams,
-        subject: { entityType: r.subjectType, entityId: r.subjectId, names: r.subjectNames },
-        actor: r.actorKind
-          ? { kind: r.actorKind, id: r.actorId, displayName: r.actorName, initials: r.actorInitials }
-          : null,
-        read: r.readAt !== null,
-        readAt: r.readAt,
-        status: r.status,
-        statusLabel: r.statusLabel,
-        deadlineAt: r.deadlineAt,
-        amount: r.amount,
-        currency: r.currency,
-        urgent: r.urgent,
-        action: { label: r.actionLabel, kind: r.actionKind, target: r.actionTarget },
-        icon: r.icon,
-        createdAt: r.createdAt,
-      })),
-      unread,
-      counts,
-    };
+    return { rows: rows.map(toJournalRow), page, pageSize, total, unread, counts };
   }
 
   @Post(':id/read')

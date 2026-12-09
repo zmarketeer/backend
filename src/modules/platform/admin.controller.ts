@@ -7,6 +7,8 @@ import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { CountriesService } from '../countries/countries.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { journalRowSchema, toJournalRow } from '../notifications/journal.js';
 import {
   AdminService,
   coverageReviewSchema,
@@ -29,6 +31,35 @@ const coverageMetricsSchema = z.object({
   comments: z.number().int().nonnegative().nullable().optional(),
   // Why a figure is missing, in the reader's own words. Never a guess at the number.
   note: z.string().max(500).nullable().optional(),
+});
+
+/**
+ * The console's notification centre, over the same journal the portal reads.
+ *
+ * The screen pages, filters by a period, searches, and draws five chips: البراندات والتغطيات,
+ * التوثيق والتراخيص, المالية والنظام, غير مقروءة, الكل. The payload carries the categories and their
+ * whole-window counts, never the chip names: a chip is a set over categories that each surface owns,
+ * and the counts have to describe the whole kept window rather than the page, or a chip shrinks as
+ * somebody scrolls.
+ */
+const adminNotificationQuery = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+  search: z.string().trim().min(1).max(120).optional(),
+  unread: z.coerce.boolean().optional(),
+  category: z.enum(schema.notificationCategory.enumValues).optional(),
+});
+
+const adminNotificationPage = z.object({
+  rows: z.array(journalRowSchema),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  /** Rows the window holds, not the rows on this page. */
+  total: z.number().int(),
+  unread: z.number().int(),
+  counts: z.array(z.object({ category: z.string(), total: z.number().int(), unread: z.number().int() })),
 });
 
 const countryPatch = z.object({
@@ -173,6 +204,7 @@ export class AdminController {
     private readonly settings: SettingsService,
     private readonly countries: CountriesService,
     private readonly admin: AdminService,
+    private readonly notifications: NotificationsService,
     @Inject(DB) private readonly db: Db,
   ) {}
 
@@ -401,5 +433,24 @@ export class AdminController {
       .returning();
     if (!row) throw new BadRequestException('Unknown country');
     return row;
+  }
+
+  @ZodApi({
+    summary: 'The notification centre page: rows, the whole-window category counts, the unread total',
+    query: adminNotificationQuery,
+    response: adminNotificationPage,
+  })
+  @Get('notifications')
+  async notificationFeed(@Req() req: any, @Query(new ZodPipe(adminNotificationQuery)) q: z.infer<typeof adminNotificationQuery>) {
+    const { rows, unread, counts, total, page, pageSize } = await this.notifications.list(req.user.id, {
+      category: q.category,
+      from: q.from,
+      to: q.to,
+      search: q.search,
+      unreadOnly: q.unread,
+      page: q.page,
+      pageSize: q.pageSize,
+    });
+    return { rows: rows.map(toJournalRow), page, pageSize, total, unread, counts };
   }
 }
