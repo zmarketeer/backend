@@ -6,7 +6,7 @@ import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
 import { InfluencersService } from '../influencers/influencers.service.js';
-import { COVERAGE_PLATFORMS, CoveragesService, reviewSchema, submitSchema } from './coverages.service.js';
+import { COVERAGE_PLATFORMS, CoveragesService, coverageCommentSchema, reviewSchema, submitSchema } from './coverages.service.js';
 
 /** A coverage as the brand review queue shows it: who, which campaign, what was published. */
 const reviewQueueItemSchema = z.object({
@@ -102,6 +102,20 @@ export class BrandCoveragesController {
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   review(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(reviewSchema)) body: any) {
     return this.coverages.review(req.brand, id, body, req.user?.id);
+  }
+
+  @ZodApi({ summary: 'The comment thread on one coverage', response: z.array(coverageCommentSchema.extend({ id: z.string().uuid(), coverageId: z.string().uuid(), authorKind: z.string(), authorName: z.string(), createdAt: z.coerce.date() })) })
+  @Get(':id/comments')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  comments(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.coverages.comments(req.brand, id);
+  }
+
+  @ZodApi({ summary: 'Add a comment to a coverage without changing its status', body: coverageCommentSchema, response: coverageCommentSchema.extend({ id: z.string().uuid(), coverageId: z.string().uuid(), authorKind: z.string(), authorName: z.string(), createdAt: z.coerce.date() }) })
+  @Post(':id/comments')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  addComment(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(coverageCommentSchema)) body: z.infer<typeof coverageCommentSchema>) {
+    return this.coverages.addComment(req.brand, id, body, req.user?.id);
   }
 }
 

@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -10,6 +10,14 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 /** The channels a coverage can be published on. One list, so a filter cannot drift from the enum. */
 export const COVERAGE_PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
 export type CoveragePlatform = (typeof COVERAGE_PLATFORMS)[number];
+
+/**
+ * A comment is a sentence and nothing else. No status, no decision, no figure: the moment a comment
+ * could carry any of those it would be a second way to decide, and the decision already has one door.
+ */
+export const coverageCommentSchema = z.object({
+  body: z.string().trim().min(1).max(2000),
+});
 
 export const submitSchema = z
   .object({
@@ -97,6 +105,76 @@ export class CoveragesService {
   /** Brand review of a coverage. A revision request or rejection must say why. */
   async review(ctx: BrandContext, coverageId: string, input: ReviewInput, decidedByUserId?: string) {
     return this.decide(coverageId, input, { brandId: ctx.brandId, kind: 'BRAND', reviewerId: decidedByUserId });
+  }
+
+
+  /**
+   * The comment thread on one deliverable, oldest first.
+   *
+   * Separate from `feedback` on purpose: feedback is the brand's decision note and is replaced every
+   * time the deliverable is reviewed, while a comment only ever gets added. The design's إضافة تعليق
+   * on a revision-requested card is this, and it must work without moving the status.
+   */
+  async comments(ctx: BrandContext, coverageId: string) {
+    await this.assertBrandCoverage(ctx.brandId, coverageId);
+    const rows = await this.db
+      .select({
+        id: schema.coverageComments.id,
+        coverageId: schema.coverageComments.coverageId,
+        body: schema.coverageComments.body,
+        authorKind: schema.coverageComments.authorKind,
+        authorName: schema.coverageComments.authorName,
+        createdAt: schema.coverageComments.createdAt,
+      })
+      .from(schema.coverageComments)
+      .where(eq(schema.coverageComments.coverageId, coverageId))
+      .orderBy(asc(schema.coverageComments.createdAt), asc(schema.coverageComments.id));
+    return rows;
+  }
+
+  /** Append a brand comment. Nothing about the coverage changes: not its status, not its reviewer. */
+  async addComment(
+    ctx: BrandContext,
+    coverageId: string,
+    input: { body: string },
+    userId?: string,
+  ) {
+    await this.assertBrandCoverage(ctx.brandId, coverageId);
+    const parsed = coverageCommentSchema.safeParse(input);
+    if (!parsed.success) throw new BadRequestException(parsed.error.issues[0]?.message ?? 'Invalid comment');
+    // The name is stored as it reads now: a thread must not rewrite itself when somebody renames.
+    const [author] = userId
+      ? await this.db.select({ fullName: schema.users.fullName }).from(schema.users).where(eq(schema.users.id, userId))
+      : [];
+    const [row] = await this.db
+      .insert(schema.coverageComments)
+      .values({
+        coverageId,
+        authorKind: 'BRAND',
+        authorUserId: userId ?? null,
+        authorName: author?.fullName ?? 'البراند',
+        body: parsed.data.body,
+      })
+      .returning();
+    return {
+      id: row.id,
+      coverageId: row.coverageId,
+      body: row.body,
+      authorKind: row.authorKind,
+      authorName: row.authorName,
+      createdAt: row.createdAt,
+    };
+  }
+
+  /** A brand reads and writes only its own campaign's coverages; anything else is not found. */
+  private async assertBrandCoverage(brandId: string, coverageId: string) {
+    const [row] = await this.db
+      .select({ brandId: schema.campaigns.brandId })
+      .from(schema.coverages)
+      .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .where(eq(schema.coverages.id, coverageId));
+    if (!row || row.brandId !== brandId) throw new NotFoundException('Coverage not found');
   }
 
   /**
