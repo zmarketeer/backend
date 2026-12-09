@@ -1,0 +1,46 @@
+# The infrastructure half of the split: postgres, redis and centrifugo live in their own Coolify
+# resource with their own volumes, so a deploy of the backend no longer recreates the data stores.
+#
+# The service names carry the `infra-` prefix on purpose. Docker registers every service name as a
+# network alias, and the backend stack still defines a service called `postgres` until it is cut
+# over: two services answering to one name on the same network is a coin toss at the moment it
+# matters most. Distinct names make the backend's connection strings say exactly which database
+# they mean, and there is no window where a restart can land on the wrong one.
+services:
+  infra-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-zmarketeer}
+    volumes: [ pgdata:/var/lib/postgresql/data ]
+    restart: unless-stopped
+    healthcheck:
+      test: [ 'CMD-SHELL', 'pg_isready -U $${POSTGRES_USER}' ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  infra-redis:
+    image: redis:7-alpine
+    command: [ 'redis-server', '--appendonly', 'yes' ]
+    volumes: [ redisdata:/data ]
+    restart: unless-stopped
+    healthcheck:
+      test: [ 'CMD', 'redis-cli', 'ping' ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  infra-centrifugo:
+    image: centrifugo/centrifugo:v5
+    command: [ 'centrifugo', '--config=/centrifugo/config.json' ]
+    environment:
+      CENTRIFUGO_TOKEN_HMAC_SECRET_KEY: ${CENTRIFUGO_TOKEN_SECRET:?set CENTRIFUGO_TOKEN_SECRET}
+      CENTRIFUGO_API_KEY: ${CENTRIFUGO_API_KEY:?set CENTRIFUGO_API_KEY}
+    volumes: [ './infra/centrifugo/config.json:/centrifugo/config.json:ro' ]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
