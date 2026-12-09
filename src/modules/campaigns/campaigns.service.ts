@@ -574,11 +574,37 @@ export class CampaignsService {
     const invitationBranchId = input.branchId ?? campaignBranches[0].id;
     // The brand picks a number of days, which means the whole of that day where the branch is, not
     // midnight UTC: an influencer planning against the date must still have the day it names.
-    const [deadlineBranch] = await this.db
-      .select({ countryCode: schema.branches.countryCode })
+    const [invitationBranch] = await this.db
+      .select({ id: schema.branches.id, name: schema.branches.name, countryCode: schema.branches.countryCode })
       .from(schema.branches)
       .where(eq(schema.branches.id, invitationBranchId));
-    const expiresAt = endOfDayInZone(deadlineBranch?.countryCode, input.expiresInDays);
+    const expiresAt = endOfDayInZone(invitationBranch?.countryCode, input.expiresInDays);
+    // Before anything is written: an invitation to a branch that prints visit hours but holds no
+    // window is an invitation nobody can book, and the execution behind it can never reach check-in.
+    // A branch in that state gets its windows derived here, and a branch that prints open visit hours
+    // it cannot turn into a single window refuses the invitation with the branch named, exactly as
+    // publish does. A branch that makes no visit promise passes through untouched.
+    const derivedVisitWindows = invitationBranch
+      ? await ensureBranchVisitWindows(this.db, invitationBranch)
+      : [];
+    // A branch that prints no open visit hours cannot be booked at all, so an invitation to it can
+    // never become a visit: check-in needs a slot booked for today, and the coverage waits on
+    // check-in. Sending it anyway leaves the influencer holding a campaign she cannot carry out, which
+    // reads as a broken app rather than as a branch that has not been set up. Ahmed's call: refuse it,
+    // name the branch and say what to set. A branch that does print open hours never reaches this:
+    // the derivation above has either filled its windows or refused with the days it prints as closed.
+    if (invitationBranch) {
+      const [window] = await this.db
+        .select({ id: schema.visitWindows.id })
+        .from(schema.visitWindows)
+        .where(eq(schema.visitWindows.branchId, invitationBranch.id))
+        .limit(1);
+      if (!window) {
+        throw new ConflictException(
+          `الفرع ${invitationBranch.name} لا يعرض مواعيد زيارة مفتوحة، فلا يمكن حجز زيارة فيه ولن يتمكن المؤثر من تنفيذ المشاركة. اضبط مواعيد الزيارة للفرع ثم أعد إرسال الدعوة.`,
+        );
+      }
+    }
 
     // A campaign that pays a fixed amount per influencer prefills every invitation with it, so the
     // offer the influencer sees is the number the brand chose at creation rather than an empty field
@@ -603,7 +629,9 @@ export class CampaignsService {
       .onConflictDoNothing()
       .returning();
     if (inserted.length > 0) await this.mailInvitations(campaign.name, inserted);
-    return { created: inserted.length, skipped: input.influencerIds.length - inserted.length, invitations: inserted };
+    // The windows the branch was missing come back with the batch, so the brand sees the capacity it
+    // now has rather than meeting it later as a booking limit.
+    return { created: inserted.length, skipped: input.influencerIds.length - inserted.length, invitations: inserted, derivedVisitWindows };
   }
 
   /** Public tracking redirect: counts the click for the campaign and forwards to the landing page. */
@@ -872,38 +900,60 @@ export async function ensureCampaignVisitWindows(db: Db, campaignId: string): Pr
 
   const derived: DerivedVisitWindowNotice[] = [];
   for (const branch of branches) {
-    const [existing] = await db
-      .select({ id: schema.visitWindows.id })
-      .from(schema.visitWindows)
-      .where(eq(schema.visitWindows.branchId, branch.id))
-      .limit(1);
-    if (existing) continue;
-
-    const hours = await db
-      .select({
-        kind: schema.branchWorkingHours.kind,
-        dayOfWeek: schema.branchWorkingHours.dayOfWeek,
-        isClosed: schema.branchWorkingHours.isClosed,
-        opensAt: schema.branchWorkingHours.opensAt,
-        closesAt: schema.branchWorkingHours.closesAt,
-      })
-      .from(schema.branchWorkingHours)
-      .where(eq(schema.branchWorkingHours.branchId, branch.id));
-
-    const windows = deriveVisitWindows(hours);
-    if (windows.length > 0) {
-      await db.insert(schema.visitWindows).values(windows.map((w) => ({ branchId: branch.id, ...w })));
-      derived.push(...windows.map((w) => ({ branchId: branch.id, branchName: branch.name, ...w })));
-      continue;
-    }
-    if (hasOpenVisitHours(hours)) {
-      const closed = closedVisitDayNames(hours);
-      throw new ConflictException(
-        `الفرع ${branch.name} يعرض مواعيد زيارة${closed.length ? ` وأيام الزيارة فيه مغلقة: ${closed.join('، ')}` : ''}، ولا يمكن اشتقاق أي نافذة زيارة منه. اضبط مواعيد الزيارة أو أنشئ النوافذ أولاً.`,
-      );
-    }
+    derived.push(...(await ensureBranchVisitWindows(db, branch)));
   }
   return derived;
+}
+
+/**
+ * The same derivation for one branch, because publish is not the only door that needs it.
+ *
+ * An invitation is a promise that a visit can happen at the branch it names. Publish fills a branch
+ * that prints visit hours and has none, but a campaign that went live before that derivation existed,
+ * or a branch whose hours arrived on another path, can still be holding an empty calendar: the
+ * invitation would then be unbookable, the execution could never reach check-in, and the coverage
+ * that depends on check-in could never be submitted. So sending an invitation asks the same question
+ * publish asks, through the same function, and gets the same answer.
+ *
+ * A branch that already has windows is left exactly as it is: the brand's capacity is the record
+ * bookings are counted against, and neither publish nor an invitation may overwrite it. A branch that
+ * prints no visit hours at all is also left alone: it makes no visit promise, so there is nothing to
+ * derive, and refusing here would be refusing to send an invitation the brand is entitled to send.
+ */
+export async function ensureBranchVisitWindows(
+  db: Db,
+  branch: { id: string; name: string },
+): Promise<DerivedVisitWindowNotice[]> {
+  const [existing] = await db
+    .select({ id: schema.visitWindows.id })
+    .from(schema.visitWindows)
+    .where(eq(schema.visitWindows.branchId, branch.id))
+    .limit(1);
+  if (existing) return [];
+
+  const hours = await db
+    .select({
+      kind: schema.branchWorkingHours.kind,
+      dayOfWeek: schema.branchWorkingHours.dayOfWeek,
+      isClosed: schema.branchWorkingHours.isClosed,
+      opensAt: schema.branchWorkingHours.opensAt,
+      closesAt: schema.branchWorkingHours.closesAt,
+    })
+    .from(schema.branchWorkingHours)
+    .where(eq(schema.branchWorkingHours.branchId, branch.id));
+
+  const windows = deriveVisitWindows(hours);
+  if (windows.length > 0) {
+    await db.insert(schema.visitWindows).values(windows.map((w) => ({ branchId: branch.id, ...w })));
+    return windows.map((w) => ({ branchId: branch.id, branchName: branch.name, ...w }));
+  }
+  if (hasOpenVisitHours(hours)) {
+    const closed = closedVisitDayNames(hours);
+    throw new ConflictException(
+      `الفرع ${branch.name} يعرض مواعيد زيارة${closed.length ? ` وأيام الزيارة فيه مغلقة: ${closed.join('، ')}` : ''}، ولا يمكن اشتقاق أي نافذة زيارة منه. اضبط مواعيد الزيارة أو أنشئ النوافذ أولاً.`,
+    );
+  }
+  return [];
 }
 
 export async function releaseQueuedInvitees(db: Db, campaignId: string) {
