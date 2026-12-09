@@ -75,6 +75,10 @@ services:
     command: [ 'node', 'dist/main.worker.js' ]
     environment: *appenv
     restart: unless-stopped
+    # The image's healthcheck fetches http://127.0.0.1:3000/health. The worker serves no HTTP, so that
+    # check can never pass in this container and the whole stack reports unhealthy while the API is fine.
+    healthcheck:
+      disable: true
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
