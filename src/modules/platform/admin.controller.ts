@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Inject, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -17,6 +17,19 @@ import {
   taxonomySchema,
 } from './admin.service.js';
 import { SettingsService } from './settings.service.js';
+
+/**
+ * The post's counters, as read off the post at the coverage's stored URL. Every figure is optional and
+ * nullable on purpose: a read that could not reach a number leaves it out rather than sending a zero,
+ * and a read that failed entirely sends only the note.
+ */
+const coverageMetricsSchema = z.object({
+  views: z.number().int().nonnegative().nullable().optional(),
+  likes: z.number().int().nonnegative().nullable().optional(),
+  comments: z.number().int().nonnegative().nullable().optional(),
+  // Why a figure is missing, in the reader's own words. Never a guess at the number.
+  note: z.string().max(500).nullable().optional(),
+});
 
 const countryPatch = z.object({
   campaignsEnabled: z.boolean().optional(),
@@ -256,6 +269,52 @@ export class AdminController {
     @Body(new ZodPipe(coverageReviewSchema)) body: z.infer<typeof coverageReviewSchema>,
   ) {
     return this.admin.reviewCoverage(id, body, req.user.id);
+  }
+
+  /**
+   * TEMPORARY until the scraping worker exists. Nothing collects a post's counters yet, and the card
+   * must not show a figure nobody read, so the platform records what it read by hand: the values it
+   * could read, the moment it read them, and the reason for anything it could not. The worker replaces
+   * this route and the brand never writes here. A read that failed sends the note alone, which leaves
+   * the figures null instead of turning an unread post into a post with zero views.
+   */
+  @ZodApi({
+    summary: 'Record the post counters read from a coverage URL (temporary, until the collector exists)',
+    body: coverageMetricsSchema,
+    response: z.object({
+      id: z.string().uuid(),
+      views: z.number().int().nullable(),
+      likes: z.number().int().nullable(),
+      comments: z.number().int().nullable(),
+      metricsReadAt: z.coerce.date().nullable(),
+      metricsNote: z.string().nullable(),
+    }),
+  })
+  @Post('coverages/:id/metrics')
+  async coverageMetrics(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(coverageMetricsSchema)) body: z.infer<typeof coverageMetricsSchema>,
+  ) {
+    const [row] = await this.db
+      .update(schema.coverages)
+      .set({
+        views: body.views ?? null,
+        likes: body.likes ?? null,
+        comments: body.comments ?? null,
+        metricsReadAt: new Date(),
+        metricsNote: body.note ?? null,
+      })
+      .where(eq(schema.coverages.id, id))
+      .returning({
+        id: schema.coverages.id,
+        views: schema.coverages.views,
+        likes: schema.coverages.likes,
+        comments: schema.coverages.comments,
+        metricsReadAt: schema.coverages.metricsReadAt,
+        metricsNote: schema.coverages.metricsNote,
+      });
+    if (!row) throw new NotFoundException('Coverage not found');
+    return row;
   }
 
   @ZodApi({

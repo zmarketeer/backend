@@ -61,6 +61,12 @@ const influencerCoverageSchema = z.object({
   mediaKey: z.string().nullable(),
   status: z.string(),
   feedback: z.string().nullable(),
+  // Null means the post has not been read, never zero. metricsNote says why when a read failed.
+  views: z.number().int().nullable(),
+  likes: z.number().int().nullable(),
+  comments: z.number().int().nullable(),
+  metricsReadAt: z.coerce.date().nullable(),
+  metricsNote: z.string().nullable(),
   reviewedAt: z.coerce.date().nullable(),
   reviewedBy: z.string().uuid().nullable(),
   createdAt: z.coerce.date(),
