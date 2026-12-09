@@ -282,6 +282,8 @@ export class AdminService {
       await this.db.execute(sql`
         select cv.id, cv.platform, cv.format, cv.url, cv.status, cv.feedback, cv.created_at as "createdAt",
           cv.reviewed_at as "reviewedAt",
+          -- What the platform read off the post, or null with the row's own note saying why it could not.
+          cv.views, cv.likes, cv.comments, cv.metrics_read_at as "metricsReadAt", cv.metrics_note as "metricsNote",
           -- A row a later submission replaced. The reviewer sees it in place with its own date, and
           -- the queue must not offer to decide it: the replacement is the row that decides.
           exists (select 1 from coverages c2 where c2.supersedes_id = cv.id) as "superseded",

@@ -62,6 +62,25 @@ describe('the post counters on a coverage', () => {
     expect(res.body.metricsNote).toContain('المشاهدات');
   });
 
+  it('carries what was recorded into the admin queue row', async () => {
+    // The console draws the row from this payload, so a figure the platform recorded has to be here
+    // or the row says nothing was recorded on a row that was.
+    const [current] = await ctx.db
+      .select({ status: schema.coverages.status })
+      .from(schema.coverages)
+      .where(eq(schema.coverages.id, coverageId));
+    const res = await request(ctx.http())
+      .get('/v1/admin/coverages')
+      .query({ status: current.status, pageSize: 100 })
+      .set({ Authorization: `Bearer ${seed.adminToken}` });
+    expect(res.status).toBe(200);
+    const item = res.body.items.find((row: { id: string }) => row.id === coverageId);
+    expect(item).toBeTruthy();
+    expect(item).toMatchObject({ views: null, likes: 44, comments: 2 });
+    expect(item.metricsNote).toContain('المشاهدات');
+    expect(item.metricsReadAt).not.toBeNull();
+  });
+
   it('is not a route the influencer or the brand can write', async () => {
     for (const token of [seed.influencerToken, seed.ownerToken]) {
       const res = await request(ctx.http())

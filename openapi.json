@@ -6294,6 +6294,56 @@
                     "null"
                   ]
                 },
+                "views": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "likes": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "comments": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "metricsReadAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "metricsNote": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "createdAt": {},
                 "reviewedAt": {
                   "anyOf": [
@@ -6327,6 +6377,11 @@
                 "status",
                 "superseded",
                 "feedback",
+                "views",
+                "likes",
+                "comments",
+                "metricsReadAt",
+                "metricsNote",
                 "createdAt",
                 "reviewedAt",
                 "influencerName",
@@ -6421,6 +6476,56 @@
               "null"
             ]
           },
+          "views": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "likes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comments": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metricsReadAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metricsNote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "createdAt": {},
           "reviewedAt": {
             "anyOf": [
@@ -6454,6 +6559,11 @@
           "status",
           "superseded",
           "feedback",
+          "views",
+          "likes",
+          "comments",
+          "metricsReadAt",
+          "metricsNote",
           "createdAt",
           "reviewedAt",
           "influencerName",
