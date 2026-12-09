@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { eq } from 'drizzle-orm';
+import { and, eq, gte, inArray } from 'drizzle-orm';
 import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 
@@ -8,6 +8,32 @@ let seed: Awaited<ReturnType<typeof seededContext>>;
 const brand = () => headers(seed.ownerToken, seed.brandId);
 const branchId = () => seed.branchIds[0];
 const url = () => `/v1/brand/branches/${branchId()}/visit-windows`;
+
+// The capacity guard refuses to replace a branch's windows when a future seated booking would be left
+// outside the new set. This spec is about the windows table, not bookings, so it releases the branch's
+// future seated bookings before each case instead of depending on what the seed left behind.
+const releaseSeated = async () => {
+  await ctx.db
+    .update(schema.invitations)
+    .set({ visitAt: null })
+    .where(
+      and(
+        eq(schema.invitations.branchId, branchId()),
+        gte(schema.invitations.visitAt, new Date()),
+        inArray(schema.invitations.status, [
+          'VISIT_BOOKED',
+          'CHECKED_IN',
+          'CONTENT_SUBMITTED',
+          'PUBLISHED',
+          'COMPLETED',
+        ]),
+      ),
+    );
+};
+
+beforeEach(async () => {
+  await releaseSeated();
+}, 60000);
 
 beforeAll(async () => {
   ctx = await createTestApp();
