@@ -9,6 +9,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-zmarketeer}
     volumes: [ pgdata:/var/lib/postgresql/data ]
     restart: unless-stopped
+    networks: [ shared ]
     healthcheck:
       test: [ 'CMD-SHELL', 'pg_isready -U $${POSTGRES_USER}' ]
       interval: 10s
@@ -20,6 +21,7 @@ services:
     command: [ 'redis-server', '--appendonly', 'yes' ]
     volumes: [ redisdata:/data ]
     restart: unless-stopped
+    networks: [ shared ]
     healthcheck:
       test: [ 'CMD', 'redis-cli', 'ping' ]
       interval: 10s
@@ -34,6 +36,7 @@ services:
       CENTRIFUGO_API_KEY: ${CENTRIFUGO_API_KEY:?set CENTRIFUGO_API_KEY}
     volumes: [ './infra/centrifugo/config.json:/centrifugo/config.json:ro' ]
     restart: unless-stopped
+    networks: [ shared ]
 
   migrate:
     image: ghcr.io/zmarketeer/backend:${IMAGE_TAG:-latest}
@@ -43,6 +46,7 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
     restart: 'no'
+    networks: [ shared ]
 
   api:
     image: ghcr.io/zmarketeer/backend:${IMAGE_TAG:-latest}
@@ -66,6 +70,7 @@ services:
     expose:
       - '3000'
     restart: unless-stopped
+    networks: [ shared ]
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
@@ -75,6 +80,7 @@ services:
     command: [ 'node', 'dist/main.worker.js' ]
     environment: *appenv
     restart: unless-stopped
+    networks: [ shared ]
     # The image's healthcheck fetches http://127.0.0.1:3000/health. The worker serves no HTTP, so that
     # check can never pass in this container and the whole stack reports unhealthy while the API is fine.
     healthcheck:
@@ -85,3 +91,8 @@ services:
 volumes:
   pgdata:
   redisdata:
+
+networks:
+  shared:
+    name: zmarketeer-network
+    external: true
