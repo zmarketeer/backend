@@ -838,8 +838,23 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
         .where(eq(schema.invitations.id, row.id));
       taken.set(window.id, seated + 1);
     }
+    // Capacity is what that window's one visible day actually holds: the seats this pass placed
+    // plus any visit the seed had already put there. Counting only the new seats set a window that
+    // already held a visit to a capacity below its own occupancy, so the day stopped reading as
+    // exactly full and the picker's all-full notice lost its branch as the date rolled over.
+    const seatedThere = await db
+      .select({ visitAt: schema.invitations.visitAt })
+      .from(schema.invitations)
+      .where(eq(schema.invitations.branchId, fillable.branchId));
     for (const window of fillable.windows) {
-      const count = taken.get(window.id) ?? 0;
+      const offset = country ? dayByWeekday.get(window.dayOfWeek) : undefined;
+      if (offset === undefined) continue;
+      const visible = zonedVisitSlot(country as string, instantInZone(country as string, offset, 16));
+      const count = seatedThere.filter((row) => {
+        if (!row.visitAt) return false;
+        const slot = zonedVisitSlot(country as string, new Date(row.visitAt));
+        return slot.dateKey === visible.dateKey && asHHMM(window.startsAt) <= slot.hhmm && slot.hhmm < asHHMM(window.endsAt);
+      }).length;
       // Written unconditionally: `windows` was read before the loop above changed it, so comparing
       // against window.maxVisitors here compares against a value that may no longer be stored.
       if (count > 0) {
