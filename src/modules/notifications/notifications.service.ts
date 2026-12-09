@@ -1,6 +1,7 @@
-import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { and, count, desc, eq, gte, ilike, isNull, lte, or, sql } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
+import { PushService } from '../push/push.service.js';
 
 export type NotificationRow = typeof schema.notifications.$inferInsert;
 type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -26,7 +27,12 @@ export type NotificationListQuery = {
 
 @Injectable()
 export class NotificationsService {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    // Optional because the worker builds this service by hand and a test wants the journal without
+    // a push path behind it. A deployment with no FCM credentials has the same shape.
+    @Optional() @Inject(PushService) private readonly push?: PushService,
+  ) {}
 
   /**
    * Write one row per recipient, inside the transaction that commits the event. Never call this in a
@@ -34,8 +40,10 @@ export class NotificationsService {
    * happened, and the fix afterwards is a manual reconciliation nobody does.
    */
   async write(exec: Executor, rows: NotificationRow[]) {
-    if (rows.length === 0) return;
-    await exec.insert(schema.notifications).values(rows);
+    if (rows.length === 0) return [] as { id: string }[];
+    // The ids come back because the push that follows is about these exact rows: a delivery record
+    // that cannot name its notification is a record nobody can reconcile.
+    return exec.insert(schema.notifications).values(rows).returning({ id: schema.notifications.id });
   }
 
   /**
@@ -46,14 +54,22 @@ export class NotificationsService {
    */
   async emit(exec: Executor, rows: NotificationRow[]) {
     if (rows.length === 0) return;
+    let written: { id: string }[];
     try {
-      await this.write(exec, rows);
+      written = await this.write(exec, rows);
     } catch (err) {
       // A stable marker plus the rows' identity, so a lost notification can be counted later
       // instead of hunted for: this line is what a check watches when the deploy signal exists.
       const ids = rows.map((r) => `${r.subjectType}:${r.subjectId ?? '-'}->${r.userId}`).join(',');
       new Logger('notifications').error(`NOTIFICATION_WRITE_FAILED ${ids} :: ${(err as Error).message}`);
+      return;
     }
+    // The row is committed, so the lock-screen copy of the same event goes out here rather than in a
+    // second pass that could disagree with the journal. dispatch never throws: a push that failed is
+    // a delivery row, not a failed decline.
+    await this.push?.dispatch(
+      written.map((row, index) => ({ notificationId: row.id, row: rows[index] })).filter((pair) => pair.row),
+    );
   }
 
   /**

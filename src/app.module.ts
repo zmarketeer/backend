@@ -18,6 +18,9 @@ import { NotificationsController } from './modules/notifications/notifications.c
 import { NotificationsService } from './modules/notifications/notifications.service.js';
 import { TrackingController } from './modules/campaigns/tracking.controller.js';
 import { CountriesController } from './modules/countries/countries.controller.js';
+import { DevicesController } from './modules/devices/devices.controller.js';
+import { DevicesService } from './modules/devices/devices.service.js';
+import { PushService } from './modules/push/push.service.js';
 import { CountriesService } from './modules/countries/countries.service.js';
 import { BrandCoveragesController, InfluencerCoveragesController } from './modules/coverages/coverages.controller.js';
 import { CoveragesService } from './modules/coverages/coverages.service.js';
@@ -70,6 +73,7 @@ export class AppModule {
         BranchOpsController,
         InfluencerInvitationsController,
         NotificationsController,
+        DevicesController,
         BrandCoveragesController,
         InfluencerCoveragesController,
         ReportsController,
@@ -87,6 +91,8 @@ export class AppModule {
         PaymentsService,
         CoveragesService,
         NotificationsService,
+        PushService,
+        DevicesService,
         ReportsService,
         StorageService,
         BrandWorkspaceGuard,
