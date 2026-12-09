@@ -5,6 +5,7 @@ import { coverageStatusFor, type CoverageStatus } from '../common/coverage-statu
 import { asHHMM, endOfDayInZone, instantInZone, zonedVisitSlot } from '../common/local-day.js';
 import { DEFAULT_SETTINGS } from '../modules/platform/settings.service.js';
 import { schema, type Db } from './db.js';
+import { deriveVisitWindows } from '../modules/brands/visit-windows.js';
 
 /**
  * The demo accounts' password comes from the environment and has no literal here: this repository is
@@ -304,17 +305,14 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
         })),
         { branchId: row.id, kind: 'VISIT', dayOfWeek: 5, isClosed: true, opensAt: null, closesAt: null },
       ]);
-      // Bookings are held against visit windows, so the demo needs them, not only the visit hours:
-      // one window per open visit day, carrying the same times, with room for one visitor.
-      await db.insert(schema.visitWindows).values(
-        VISIT_DAYS.map((dayOfWeek) => ({
-          branchId: row.id,
-          dayOfWeek,
-          startsAt: '16:00',
-          endsAt: '19:00',
-          maxVisitors: 1,
-        })),
-      );
+      // Bookings are held against visit windows, so the demo needs them, not only the visit hours.
+      // They come from the same derivation the hours save and campaign publish use, so demo data
+      // cannot drift from what a real branch would get.
+      const derivedWindows = deriveVisitWindows([
+        ...VISIT_DAYS.map((dayOfWeek) => ({ kind: 'VISIT', dayOfWeek, isClosed: false, opensAt: '16:00', closesAt: '19:00' })),
+        { kind: 'VISIT', dayOfWeek: 5, isClosed: true, opensAt: null, closesAt: null },
+      ]);
+      await db.insert(schema.visitWindows).values(derivedWindows.map((w) => ({ branchId: row.id, ...w })));
     }
 
     // Branch staff for the first branch, so QR check-in has a real account to use.

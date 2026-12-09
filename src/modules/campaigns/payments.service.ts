@@ -232,8 +232,12 @@ export class PaymentsService {
       await tx.update(schema.campaigns).set({ status: next, updatedAt: new Date() }).where(eq(schema.campaigns.id, payment.campaignId));
       // Approval is the path that makes a paid campaign live, so it is also where the wizard's queued
       // selection becomes real invitations: the two happen in one transaction or neither happens.
-      if (next === 'ACTIVE') await releaseQueuedInvitees(tx as unknown as Db, payment.campaignId);
-      return updated;
+      // Going live derives visit windows for any branch that has none, and refuses when a branch
+      // prints visit hours it cannot turn into a window. Both happen inside this transaction, so a
+      // campaign cannot end up live with a calendar nobody can book.
+      const derivedVisitWindows =
+        next === 'ACTIVE' ? (await releaseQueuedInvitees(tx as unknown as Db, payment.campaignId)).derivedVisitWindows : [];
+      return { ...updated, derivedVisitWindows };
     });
     await this.notifications.emit(this.db, await paymentReviewedRows(this.db, paymentId, decision, note ?? null));
     return decided;

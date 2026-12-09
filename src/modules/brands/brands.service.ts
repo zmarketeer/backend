@@ -5,6 +5,7 @@ import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { zonedVisitSlot } from '../../common/local-day.js';
+import { DAY_NAMES, deriveVisitWindows } from './visit-windows.js';
 
 export const DEFAULT_BRANCH_NAME = 'الفرع الافتراضي';
 
@@ -15,7 +16,6 @@ export const DEFAULT_BRANCH_NAME = 'الفرع الافتراضي';
 const SEATED_STATUSES = ['VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'PUBLISHED', 'COMPLETED'] as const;
 
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
-const DAY_NAMES = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
 /** 14:00 reads as 2:00 م, the way every screen writes it; a refusal is read by a person. */
 function timeAr(hhmm: string): string {
@@ -416,9 +416,7 @@ export class BrandsService {
         .where(eq(schema.visitWindows.branchId, branchId))
         .limit(1);
       if (!existing) {
-        const derived = rows
-          .filter((r) => r.kind === 'VISIT' && !r.isClosed && r.opensAt && r.closesAt)
-          .map((r) => ({ branchId, dayOfWeek: r.dayOfWeek, startsAt: r.opensAt as string, endsAt: r.closesAt as string, maxVisitors: 1 }));
+        const derived = deriveVisitWindows(rows).map((w) => ({ branchId, ...w }));
         if (derived.length) await tx.insert(schema.visitWindows).values(derived);
       }
     });
