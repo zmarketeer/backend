@@ -846,6 +846,54 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
         await db.update(schema.visitWindows).set({ maxVisitors: count }).where(eq(schema.visitWindows.id, window.id));
       }
     }
+
+    // The fill above counts only the invitations it seats itself, and a window can already hold visits
+    // from earlier seed steps on the same day the picker lists. Setting capacity from the fill alone
+    // then leaves that day over capacity instead of exactly full, and the picker's "every slot is
+    // full" state disappears on whichever weekday those pre-seeded bookings fall. So the last word on
+    // this branch's windows is the occupancy actually in the database for the day the picker will
+    // list: seat one more invitation when that day is empty, then set capacity to what is there.
+    if (country) {
+      const rowsNow = await db
+        .select({
+          id: schema.invitations.id,
+          visitAt: schema.invitations.visitAt,
+          executionStatus: schema.invitations.executionStatus,
+          influencerId: schema.invitations.influencerId,
+        })
+        .from(schema.invitations)
+        .where(eq(schema.invitations.branchId, fillable.branchId));
+      for (const window of fillable.windows) {
+        let offset: number | undefined;
+        for (let step = 1; step <= 7 && offset === undefined; step += 1) {
+          if (zonedVisitSlot(country, new Date(Date.now() + step * 86_400_000)).dayOfWeek === window.dayOfWeek) offset = step;
+        }
+        if (offset === undefined) continue;
+        const dateKey = zonedVisitSlot(country, new Date(Date.now() + offset * 86_400_000)).dateKey;
+        const seatedOn = (row: { visitAt: Date | null; executionStatus: string }) => {
+          if (!row.visitAt || !BOOKED.includes(row.executionStatus)) return false;
+          const slot = zonedVisitSlot(country, new Date(row.visitAt));
+          return slot.dateKey === dateKey && asHHMM(window.startsAt) <= slot.hhmm && slot.hhmm < asHHMM(window.endsAt);
+        };
+        let count = rowsNow.filter(seatedOn).length;
+        if (count === 0) {
+          // The demo account's unbooked invitation stays unbooked: it is the card that opens the
+          // picker on a branch with nothing left to book.
+          const spare = rowsNow.find((row) => !row.visitAt && row.influencerId !== demoInfluencer);
+          if (spare) {
+            const visitAt = instantInZone(country, offset, 17);
+            await db
+              .update(schema.invitations)
+              .set({ visitAt, status: 'COMPLETED', executionStatus: 'BOOKED', qrToken: `qr-${spare.id.slice(0, 8)}` })
+              .where(eq(schema.invitations.id, spare.id));
+            spare.visitAt = visitAt;
+            spare.executionStatus = 'BOOKED';
+            count = 1;
+          }
+        }
+        await db.update(schema.visitWindows).set({ maxVisitors: Math.max(1, count) }).where(eq(schema.visitWindows.id, window.id));
+      }
+    }
   }
 
   // The picker shows two states and the demo has to hold both at any hour: a day that is exactly full,
