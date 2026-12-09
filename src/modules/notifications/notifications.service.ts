@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
-import { and, count, desc, eq, gte, ilike, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gte, ilike, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
 import { PushService } from '../push/push.service.js';
 
@@ -19,6 +19,12 @@ export const NOTIFICATION_RETENTION = { days: 90, newest: 100 } as const;
 
 export type NotificationListQuery = {
   category?: (typeof schema.notificationCategory.enumValues)[number];
+  /**
+   * A chip can span categories (البراندات والتغطيات is campaigns + coverages), and a chip's rows and
+   * its total have to come from one filter: two paged requests merged on the client lie the moment
+   * either member hits its cap. Members are read as one filter here.
+   */
+  categories?: (typeof schema.notificationCategory.enumValues)[number][];
   from?: Date;
   to?: Date;
   search?: string;
@@ -84,7 +90,8 @@ export class NotificationsService {
     const floor = new Date(Date.now() - NOTIFICATION_RETENTION.days * 86_400_000);
     const where = [eq(n.userId, userId), gte(n.createdAt, q.from ?? floor)];
     if (q.to) where.push(lte(n.createdAt, q.to));
-    if (q.category) where.push(eq(n.category, q.category));
+    if (q.categories?.length) where.push(inArray(n.category, q.categories));
+    else if (q.category) where.push(eq(n.category, q.category));
     if (q.unreadOnly) where.push(isNull(n.readAt));
     if (q.search) {
       const like = `%${q.search}%`;

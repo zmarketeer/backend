@@ -1337,17 +1337,34 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string",
-              "enum": [
-                "campaigns",
-                "coverages",
-                "invitations",
-                "messages",
-                "branches_visits",
-                "payments",
-                "verification_licences",
-                "system",
-                "disputes"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "name": "categories",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
               ]
             }
           }
@@ -7210,17 +7227,29 @@
             "type": "boolean"
           },
           "category": {
-            "type": "string",
-            "enum": [
-              "campaigns",
-              "coverages",
-              "invitations",
-              "messages",
-              "branches_visits",
-              "payments",
-              "verification_licences",
-              "system",
-              "disputes"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "categories": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
             ]
           }
         },

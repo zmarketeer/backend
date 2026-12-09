@@ -136,6 +136,42 @@ describe('the notification centre feed', () => {
     expect(period.body.total).toBe(2);
   });
 
+  it('reads more than one category as a single filter, so a chip gets its rows and its total at once', async () => {
+    const repeated = await request(ctx.http())
+      .get('/v1/admin/notifications')
+      .query({ category: ['campaigns', 'coverages'], pageSize: 2, ...window })
+      .set({ Authorization: `Bearer ${adminToken}` });
+    expect(repeated.status).toBe(200);
+    // Two campaigns and one coverage: the total counts the filter, not the page.
+    expect(repeated.body.total).toBe(3);
+    expect(repeated.body.rows).toHaveLength(2);
+    expect(repeated.body.rows.every((row: { category: string }) => ['campaigns', 'coverages'].includes(row.category))).toBe(true);
+    // The counts still describe the whole window, so a chip next to this one does not go blank.
+    expect(repeated.body.counts).toEqual(expect.arrayContaining([{ category: 'payments', total: 1, unread: 1 }]));
+
+    // A comma list is the same filter.
+    const listed = await request(ctx.http())
+      .get('/v1/admin/notifications')
+      .query({ categories: 'campaigns,coverages', ...window })
+      .set({ Authorization: `Bearer ${adminToken}` });
+    expect(listed.status).toBe(200);
+    expect(listed.body.total).toBe(3);
+
+    // One category still means one category.
+    const single = await request(ctx.http())
+      .get('/v1/admin/notifications')
+      .query({ category: 'payments', ...window })
+      .set({ Authorization: `Bearer ${adminToken}` });
+    expect(single.body.total).toBe(1);
+
+    // An unknown name is refused rather than silently dropped.
+    const unknown = await request(ctx.http())
+      .get('/v1/admin/notifications')
+      .query({ category: 'campaigns,everything', ...window })
+      .set({ Authorization: `Bearer ${adminToken}` });
+    expect(unknown.status).toBe(400);
+  });
+
   it('is behind the admin session, not open to a brand', async () => {
     const res = await request(ctx.http())
       .get('/v1/admin/notifications')

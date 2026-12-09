@@ -49,8 +49,33 @@ const adminNotificationQuery = z.object({
   to: z.coerce.date().optional(),
   search: z.string().trim().min(1).max(120).optional(),
   unread: z.coerce.boolean().optional(),
-  category: z.enum(schema.notificationCategory.enumValues).optional(),
+  /**
+   * A chip spans categories, so the filter takes more than one: `category` may repeat and
+   * `categories` may be a comma list. Both are read as one filter for rows, total and counts, and a
+   * single value still means a single category.
+   */
+  category: z.union([z.string(), z.array(z.string())]).optional(),
+  categories: z.union([z.string(), z.array(z.string())]).optional(),
 });
+
+/**
+ * The category filter as one list. `category` may repeat and `categories` may be a comma list; an
+ * unknown name is refused rather than dropped, because a chip that silently loses a member lies.
+ */
+function notificationCategories(
+  single?: string | string[],
+  list?: string | string[],
+): (typeof schema.notificationCategory.enumValues)[number][] | undefined {
+  const raw = [...(Array.isArray(single) ? single : single ? [single] : []), ...(Array.isArray(list) ? list : list ? [list] : [])]
+    .flatMap((value) => value.split(','))
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (raw.length === 0) return undefined;
+  const allowed = schema.notificationCategory.enumValues;
+  const unknown = raw.filter((value) => !allowed.includes(value as never));
+  if (unknown.length) throw new BadRequestException(`Unknown notification category: ${unknown.join(', ')}`);
+  return [...new Set(raw)] as (typeof schema.notificationCategory.enumValues)[number][];
+}
 
 const adminNotificationPage = z.object({
   rows: z.array(journalRowSchema),
@@ -443,7 +468,7 @@ export class AdminController {
   @Get('notifications')
   async notificationFeed(@Req() req: any, @Query(new ZodPipe(adminNotificationQuery)) q: z.infer<typeof adminNotificationQuery>) {
     const { rows, unread, counts, total, page, pageSize } = await this.notifications.list(req.user.id, {
-      category: q.category,
+      categories: notificationCategories(q.category, q.categories),
       from: q.from,
       to: q.to,
       search: q.search,
