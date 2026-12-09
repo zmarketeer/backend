@@ -219,6 +219,31 @@ const listQuery = pageQuerySchema.extend({
   approvalStatus: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional(),
 });
 
+/**
+ * One delivery attempt, as the console shows it. The token is cut to its last six characters: enough
+ * to tell two handsets apart, never enough to send to one.
+ */
+const pushDeliveryRow = z.object({
+  id: z.string().uuid(),
+  createdAt: z.coerce.date(),
+  status: z.string(),
+  platform: z.string(),
+  errorCode: z.string().nullable(),
+  errorMessage: z.string().nullable(),
+  providerMessageId: z.string().nullable(),
+  notificationId: z.string().uuid().nullable(),
+  notificationTitle: z.string().nullable(),
+  notificationCategory: z.string().nullable(),
+  userEmail: z.string().nullable(),
+  tokenTail: z.string().nullable(),
+});
+
+const pushDeliveryQuery = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(50),
+  status: z.enum(['SENT', 'FAILED', 'SKIPPED']).optional(),
+});
+
 @ApiTags('admin')
 @ApiBearerAuth()
 @UseGuards(RolesGuard)
@@ -379,6 +404,16 @@ export class AdminController {
       });
     if (!row) throw new NotFoundException('Coverage not found');
     return row;
+  }
+
+  @ZodApi({
+    summary: 'Recent push attempts: what left, what the provider answered, and for whom',
+    query: pushDeliveryQuery,
+    response: z.object({ items: z.array(pushDeliveryRow), total: z.number().int(), page: z.number().int(), pageSize: z.number().int() }),
+  })
+  @Get('push-deliveries')
+  pushDeliveries(@Query(new ZodPipe(pushDeliveryQuery)) query: z.infer<typeof pushDeliveryQuery>) {
+    return this.admin.pushDeliveries(query);
   }
 
   @ZodApi({

@@ -178,6 +178,35 @@ export class AdminService {
     return { items: result.map(({ total: _t, ...rest }) => rest), total, page, pageSize };
   }
 
+  /**
+   * The recent push attempts, which is the one question a deployment cannot answer about itself:
+   * did this notification actually leave, and what did the provider say back. Read-only and small on
+   * purpose. The attempt row already holds the answer; the console only has to be able to show it.
+   */
+  async pushDeliveries(query: { page: number; pageSize: number; status?: 'SENT' | 'FAILED' | 'SKIPPED' }) {
+    const status = query.status ?? null;
+    const result = rows<Record<string, unknown>>(
+      await this.db.execute(sql`
+        select d.id, d.created_at as "createdAt", d.status, d.platform,
+          d.error_code as "errorCode", d.error_message as "errorMessage",
+          d.provider_message_id as "providerMessageId", d.notification_id as "notificationId",
+          n.title as "notificationTitle", n.category as "notificationCategory",
+          u.email as "userEmail",
+          right(t.token, 6) as "tokenTail",
+          count(*) over () as "total"
+        from push_deliveries d
+        left join notifications n on n.id = d.notification_id
+        left join users u on u.id = d.user_id
+        left join device_tokens t on t.id = d.device_id
+        where (${status}::text is null or d.status = ${status}::push_delivery_status)
+        order by d.created_at desc, d.id
+        limit ${query.pageSize} offset ${(query.page - 1) * query.pageSize}
+      `),
+    );
+    const total = Number(result[0]?.total ?? 0);
+    return { items: result.map(({ total: _t, ...rest }) => rest), total, page: query.page, pageSize: query.pageSize };
+  }
+
   async updateInfluencer(id: string, patch: z.infer<typeof influencerPatchSchema>) {
     const sets = [];
     if (patch.isVerified !== undefined) sets.push(sql`is_verified = ${patch.isVerified}`);
