@@ -6,7 +6,17 @@ import { asHHMM, endOfDayInZone, instantInZone, zonedVisitSlot } from '../common
 import { DEFAULT_SETTINGS } from '../modules/platform/settings.service.js';
 import { schema, type Db } from './db.js';
 
-const DEMO_PASSWORD = 'Demo12345!';
+/**
+ * The demo accounts' password comes from the environment and has no literal here: this repository is
+ * public, so a literal would be a working password on every deployment that ran the seed.
+ */
+export const SEED_PASSWORD_ENV = 'SEED_DEMO_PASSWORD';
+
+/** The password to seed the demo accounts with, or null when the environment does not supply one. */
+export function seedPassword(env: NodeJS.ProcessEnv = process.env): string | null {
+  const value = (env[SEED_PASSWORD_ENV] ?? '').trim();
+  return value.length >= 8 ? value : null;
+}
 
 function mulberry32(seed: number) {
   return () => {
@@ -172,9 +182,17 @@ const OCCUPIED_EXECUTION = ['BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'CONTEN
 
 export async function seedDemo(db: Db, options: SeedOptions = {}) {
   const { reset = true, influencerCount = 210, seed = 20261207 } = options;
+  // Refuse before touching a row. The seed creates sign-in accounts, so without a password from the
+  // environment it would have to invent one, and an invented one is a published one.
+  const password = seedPassword();
+  if (!password) {
+    throw new Error(
+      `${SEED_PASSWORD_ENV} is not set, or is shorter than 8 characters. The demo seed creates sign-in accounts, so it will not run without a password supplied by the environment. Nothing was written.`,
+    );
+  }
   if (reset) await resetAll(db);
   const rnd = mulberry32(seed);
-  const passwordHash = await hashPassword(DEMO_PASSWORD);
+  const passwordHash = await hashPassword(password);
 
   await db
     .insert(schema.countries)
@@ -878,6 +896,6 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     accounts: accounts.length,
     campaigns: campaignPlans.length,
     adminId: admin.id,
-    password: DEMO_PASSWORD,
+    passwordSource: SEED_PASSWORD_ENV,
   };
 }

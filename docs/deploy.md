@@ -44,7 +44,7 @@ docker compose --profile infra up -d
 # 5. Schema, then demo data. Both validate the environment first and name the variable that is
 #    missing rather than failing inside the driver.
 pnpm db:migrate      # prints: migrations applied
-pnpm db:seed         # prints: seed complete {"countries":2,...,"influencers":210,...,"password":"Demo12345!"}
+pnpm db:seed         # needs SEED_DEMO_PASSWORD in .env; prints: seed complete {"countries":2,...,"influencers":210,...}
 
 # 6. Build, then start. The start scripts run dist/, so the build is not optional.
 pnpm build
@@ -67,9 +67,9 @@ What "working" looks like, in the order it is worth checking:
 | `curl localhost:3000/health` | `{"status":"ok"}` |
 | `localhost:3000/docs` | the Swagger UI, every endpoint carrying its body and response schema |
 | `localhost:3000/v1/public/countries` | Egypt and Saudi Arabia only |
-| `localhost:3001/login` | brand portal; sign in as `owner1@zmarketeer.com` / `Demo12345!` |
-| `localhost:3002/login` | admin console; sign in as `admin@zmarketeer.com` / `Demo12345!` |
-| `localhost:3003` | influencer app; sign in as `influencer1@example.com` / `Demo12345!` |
+| `localhost:3001/login` | brand portal; sign in as `owner1@zmarketeer.com` with your `SEED_DEMO_PASSWORD` |
+| `localhost:3002/login` | admin console; sign in as `admin@zmarketeer.com` with your `SEED_DEMO_PASSWORD` |
+| `localhost:3003` | influencer app; sign in as `influencer1@example.com` with your `SEED_DEMO_PASSWORD` |
 
 There is no global prefix: the API answers at `/health` and `/v1/...`, never at `/api/...`, so a
 404 from `localhost:3000/api/` is correct behaviour rather than a broken mount.
@@ -357,12 +357,12 @@ Run from the compose file with `IMAGE_TAG` set.
    - Worker: `docker compose logs worker` shows the BullMQ worker attaching; it fails loudly if `REDIS_URL` is wrong.
 5. **First admin user**
    - There is no separate create-admin CLI. Two honest options:
-     - **Demo data (what the current build expects):** run the seed once — `docker compose --profile seed run --rm seed`. It creates `admin@zmarketeer.com` / `Demo12345!` (role `PLATFORM_ADMIN`), 210 influencers, 3 brands, 6 campaigns and 6 branches, and prints a JSON summary. (The demo environment we tested with passes `influencerCount: 240`; the shipped default is 210. To seed 240, run `node -e "import('./dist/db/seed-data.js').then(async m => { const {Pool}=await import('pg'); const {drizzle}=await import('drizzle-orm/node-postgres'); const schema=await import('./dist/db/schema/index.js'); const p=new Pool({connectionString:process.env.DATABASE_URL}); await m.seedDemo(drizzle(p,{schema}),{reset:true,influencerCount:240}); await p.end(); })"` inside the same image.)
-     - **Clean production:** run the seed once to get the admin, then change that password immediately through the admin UI/API, and delete the demo rows you do not want. Do not ship the demo password.
+     - **Demo data (what the current build expects):** set `SEED_DEMO_PASSWORD` in the deployment's environment to a password you choose and keep out of the repository, then run the seed once — `docker compose --profile seed run --rm seed`. It creates `admin@zmarketeer.com` (role `PLATFORM_ADMIN`) on that password, 210 influencers, 3 brands, 6 campaigns and 6 branches, and prints a JSON summary. Without the variable the seed exits with an error and writes nothing. (The demo environment we tested with passes `influencerCount: 240`; the shipped default is 210. To seed 240, run `node -e "import('./dist/db/seed-data.js').then(async m => { const {Pool}=await import('pg'); const {drizzle}=await import('drizzle-orm/node-postgres'); const schema=await import('./dist/db/schema/index.js'); const p=new Pool({connectionString:process.env.DATABASE_URL}); await m.seedDemo(drizzle(p,{schema}),{reset:true,influencerCount:240}); await p.end(); })"` inside the same image.)
+     - **Clean production:** the seed is the only way to get a first admin, and the product has no password-change endpoint yet, so treat the seeded password as that account's real password: choose a long one, keep it in the deployment's secrets rather than in this repository, and delete the demo rows you do not want.
 6. **`docker compose up -d client-portal admin influencer-app`**
    - Portal healthy when `/login` answers 200; admin the same; app when `/` answers 200.
    - Each app's own healthcheck does exactly that, so `docker compose ps` is the check.
-7. **Smoke test through the proxy**: open `https://<portal-domain>/login`, sign in with the brand owner (`owner1@zmarketeer.com` / `Demo12345!` on seeded data), confirm the campaigns list loads — that proves portal → API. Then admin login and the influencers table.
+7. **Smoke test through the proxy**: open `https://<portal-domain>/login`, sign in with the brand owner (`owner1@zmarketeer.com` and the `SEED_DEMO_PASSWORD` you set on seeded data), confirm the campaigns list loads — that proves portal → API. Then admin login and the influencers table.
 
 Seed against an already-deployed database (from outside compose):
 

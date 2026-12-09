@@ -74,8 +74,9 @@ docker compose --profile infra --profile api up -d --build
 ## Seed
 `pnpm db:seed` builds demo data: Egypt and Saudi Arabia only, 3 advertisers with brands and branches,
 210 influencers with 15-day histories, campaigns across every state, invitations, coverages and daily metrics.
-Demo logins use `Demo12345!`: admin@zmarketeer.com, owner1..3@zmarketeer.com, staff1..3@zmarketeer.com,
-influencer1..8@example.com.
+The seed creates the demo logins (admin@zmarketeer.com, owner1..3, staff1..3, influencer1..8@example.com)
+with the password in `SEED_DEMO_PASSWORD`. It refuses to run when that variable is unset or shorter than 8
+characters, and no password is stored in this repository.
 
 ## Images and deployment
 `ghcr.io/zmarketeer/backend` is published by `.github/workflows/deploy.yml` on every push to `main`
@@ -115,10 +116,10 @@ Seed the demo data first (`pnpm db:seed` in the backend). It creates 240 influen
 
 | Account | Password | Role |
 | --- | --- | --- |
-| admin@zmarketeer.com | Demo12345! | platform admin |
-| owner1@zmarketeer.com … owner3@zmarketeer.com | Demo12345! | brand owner (one per advertiser) |
-| staff1@zmarketeer.com … staff3@zmarketeer.com | Demo12345! | branch staff |
-| influencer1@example.com … influencer8@example.com | Demo12345! | influencer |
+| admin@zmarketeer.com | `SEED_DEMO_PASSWORD` | platform admin |
+| owner1@zmarketeer.com … owner3@zmarketeer.com | `SEED_DEMO_PASSWORD` | brand owner (one per advertiser) |
+| staff1@zmarketeer.com … staff3@zmarketeer.com | `SEED_DEMO_PASSWORD` | branch staff |
+| influencer1@example.com … influencer8@example.com | `SEED_DEMO_PASSWORD` | influencer |
 
 | Service | Port |
 | --- | --- |
