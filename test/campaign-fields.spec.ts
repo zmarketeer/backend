@@ -1,0 +1,71 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import { eq } from 'drizzle-orm';
+import { schema } from '../src/db/db.js';
+import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
+
+/**
+ * Two fields the campaign screens read and the API did not carry: what the campaign asks for as a
+ * set, so a chip can be drawn and the list filtered by it, and the reach of the period before the one
+ * the report is showing, so the KPI can print a change instead of a bare number.
+ */
+
+let ctx: TestCtx;
+let seed: Awaited<ReturnType<typeof seededContext>>;
+const h = () => headers(seed.ownerToken, seed.brandId);
+
+beforeAll(async () => {
+  ctx = await createTestApp();
+  seed = await seededContext(ctx, 6);
+}, 120000);
+afterAll(async () => {
+  await ctx.close();
+});
+
+async function campaignWithTypes(name: string, types: ('BRANCH_VISIT' | 'DELIVERY_REVIEW' | 'POST_SHARE' | 'POST_PUBLISH')[]) {
+  const created = await request(ctx.http())
+    .post('/v1/brand/campaigns')
+    .set(h())
+    .send({ name, startsOn: '2026-12-10', endsOn: '2026-12-31', budget: 50000, landingUrl: 'https://example.com/landing', types });
+  expect(created.status).toBe(201);
+  return created.body.id as string;
+}
+
+describe('campaign fields', () => {
+  it('carries the campaign types and filters the list by one', async () => {
+    const visit = await campaignWithTypes('حملة زيارة فقط', ['BRANCH_VISIT']);
+    const share = await campaignWithTypes('حملة نشر فقط', ['POST_SHARE']);
+
+    const all = await request(ctx.http()).get('/v1/brand/campaigns/search?pageSize=50').set(h());
+    expect(all.status).toBe(200);
+    const visitRow = all.body.items.find((item: any) => item.id === visit);
+    expect(visitRow.types).toEqual(['BRANCH_VISIT']);
+
+    const onlyShare = await request(ctx.http()).get('/v1/brand/campaigns/search?pageSize=50&type=POST_SHARE').set(h());
+    expect(onlyShare.status).toBe(200);
+    expect(onlyShare.body.items.every((item: any) => item.types.includes('POST_SHARE'))).toBe(true);
+    expect(onlyShare.body.items.some((item: any) => item.id === visit)).toBe(false);
+    expect(onlyShare.body.items.some((item: any) => item.id === share)).toBe(true);
+  });
+
+  it('reports the reach of the previous period, and null when that period has no day', async () => {
+    const campaignId = await campaignWithTypes('حملة بمقارنة', ['BRANCH_VISIT']);
+    const dayKey = (offset: number) => new Date(Date.now() - offset * 86_400_000).toISOString().slice(0, 10);
+    await ctx.db.insert(schema.campaignDailyMetrics).values([
+      { campaignId, day: dayKey(1), reach: 100, clicks: 1, couponRedemptions: 0, visits: 0 },
+      { campaignId, day: dayKey(35), reach: 40, clicks: 0, couponRedemptions: 0, visits: 0 },
+    ]);
+
+    const series = await request(ctx.http()).get(`/v1/brand/campaigns/${campaignId}/series?days=30`).set(h());
+    expect(series.status).toBe(200);
+    expect(series.body.totals.reach).toBe(100);
+    expect(series.body.previousReach).toBe(40);
+
+    const empty = await campaignWithTypes('حملة بلا تاريخ', ['BRANCH_VISIT']);
+    const none = await request(ctx.http()).get(`/v1/brand/campaigns/${empty}/series?days=30`).set(h());
+    expect(none.status).toBe(200);
+    expect(none.body.previousReach).toBeNull();
+
+    await ctx.db.delete(schema.campaignDailyMetrics).where(eq(schema.campaignDailyMetrics.campaignId, campaignId));
+  });
+});

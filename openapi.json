@@ -2916,6 +2916,20 @@
             }
           },
           {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "BRANCH_VISIT",
+                "DELIVERY_REVIEW",
+                "POST_SHARE",
+                "POST_PUBLISH"
+              ]
+            }
+          },
+          {
             "name": "X-Brand-Id",
             "in": "header",
             "required": true,
@@ -10784,6 +10798,12 @@
               "type": "string"
             }
           },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -10802,6 +10822,7 @@
           "accepted",
           "reach",
           "platforms",
+          "types",
           "createdAt",
           "updatedAt"
         ],
@@ -10833,6 +10854,15 @@
           },
           "q": {
             "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "BRANCH_VISIT",
+              "DELIVERY_REVIEW",
+              "POST_SHARE",
+              "POST_PUBLISH"
+            ]
           }
         },
         "additionalProperties": false
@@ -10908,6 +10938,12 @@
                     "type": "string"
                   }
                 },
+                "types": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "createdAt": {},
                 "updatedAt": {}
               },
@@ -10926,6 +10962,7 @@
                 "accepted",
                 "reach",
                 "platforms",
+                "types",
                 "createdAt",
                 "updatedAt"
               ],
@@ -11128,6 +11165,12 @@
               "type": "string"
             }
           },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -11146,6 +11189,7 @@
           "accepted",
           "reach",
           "platforms",
+          "types",
           "createdAt",
           "updatedAt"
         ],
@@ -11212,6 +11256,12 @@
             "maximum": 9007199254740991
           },
           "platforms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "types": {
             "type": "array",
             "items": {
               "type": "string"
@@ -11417,6 +11467,7 @@
           "accepted",
           "reach",
           "platforms",
+          "types",
           "createdAt",
           "updatedAt",
           "branchIds",
@@ -11530,6 +11581,12 @@
               "type": "string"
             }
           },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -11548,6 +11605,7 @@
           "accepted",
           "reach",
           "platforms",
+          "types",
           "createdAt",
           "updatedAt"
         ],
@@ -11639,6 +11697,12 @@
               "type": "string"
             }
           },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -11657,6 +11721,7 @@
           "accepted",
           "reach",
           "platforms",
+          "types",
           "createdAt",
           "updatedAt"
         ],
