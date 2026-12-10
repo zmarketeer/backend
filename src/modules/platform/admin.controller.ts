@@ -184,7 +184,6 @@ const adminInfluencerRow = z.object({
   birthYear: z.number().int().nullable(),
   categories: z.array(z.string()),
   contentProfile: z.array(z.string()),
-  credibilityScore: z.number().int(),
   tier: z.string().nullable(),
   licenseStatus: z.string(),
   licenseNumber: z.string().nullable(),

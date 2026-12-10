@@ -59,10 +59,11 @@ describe('platform admin', () => {
   });
 
   it('saves valid tiers', async () => {
+    // A band is followers and engagement now: the credibility floor went with the score it measured.
     const tiers = [
-      { name: 'A', minCredibilityScore: 85, minFollowers: 200000, minEngagementRate: 3.5 },
-      { name: 'B', minCredibilityScore: 65, minFollowers: 50000, minEngagementRate: 2 },
-      { name: 'C', minCredibilityScore: 0, minFollowers: 0, minEngagementRate: 0 },
+      { name: 'A', minFollowers: 200000, minEngagementRate: 3.5 },
+      { name: 'B', minFollowers: 50000, minEngagementRate: 2 },
+      { name: 'C', minFollowers: 0, minEngagementRate: 0 },
     ];
     const res = await request(ctx.http()).put('/v1/admin/settings/tiers').set(admin()).send(tiers);
     expect(res.status).toBe(200);
@@ -288,8 +289,10 @@ describe('platform admin console API', () => {
     const badStatus = await request(ctx.http()).patch(`/v1/admin/influencers/${id}`).set(admin()).send({ licenseStatus: 'MAYBE' });
     expect(badStatus.status).toBe(400);
 
-    const badScore = await request(ctx.http()).patch(`/v1/admin/influencers/${id}`).set(admin()).send({ credibilityScore: 101 });
-    expect(badScore.status).toBe(400);
+    // درجة المصداقية is retired: the patch schema no longer carries it, so sending it alone is the
+    // empty patch above and is refused for that reason, not as an out-of-range score.
+    const retiredScore = await request(ctx.http()).patch(`/v1/admin/influencers/${id}`).set(admin()).send({ credibilityScore: 101 });
+    expect(retiredScore.status).toBe(400);
 
     const missing = await request(ctx.http()).patch('/v1/admin/influencers/00000000-0000-4000-8000-000000000000').set(admin()).send({ isVerified: true });
     expect(missing.status).toBe(404);

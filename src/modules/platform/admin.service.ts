@@ -1,35 +1,36 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, type Db } from '../../db/db.js';
 import { isoInstant, withInstants } from '../../common/instant.js';
-import { categoryCodes, contentProfileCodes } from '../../common/taxonomy.js';
 import { CoveragesService } from '../coverages/coverages.service.js';
 import { campaignStatus, coverageStatus } from '../../db/schema/enums.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { recordAudit } from './audit.service.js';
 import { influencerApprovalRows, influencerLicenceRows } from '../notifications/emitters.js';
+import { SettingsService } from './settings.service.js';
+import { tierForBands } from '../influencers/tier.js';
 
-export const PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
-/** Codes come from the one taxonomy module, so a code cannot exist without an Arabic label. */
-export const CATEGORIES = categoryCodes as unknown as readonly [string, ...string[]];
-export const CONTENT_PROFILES = contentProfileCodes as unknown as readonly [string, ...string[]];
-export const GENDERS = ['FEMALE', 'MALE', 'OTHER'] as const;
-export const LICENSE_STATUSES = ['NONE', 'PENDING', 'VERIFIED', 'REJECTED', 'EXPIRED'] as const;
-
-export const matrixSchema = z.object({
-  countries: z
-    .array(z.object({ code: z.string().length(2), platforms: z.array(z.enum(PLATFORMS)) }))
-    .min(1)
-    .refine((rows) => new Set(rows.map((r) => r.code.toUpperCase())).size === rows.length, 'Duplicate country'),
-});
-
-export const taxonomySchema = z.object({
-  categories: z.array(z.string().min(1)).min(1),
-  contentProfiles: z.array(z.string().min(1)).min(1),
-  platforms: z.array(z.enum(PLATFORMS)).min(1),
-  genders: z.array(z.enum(GENDERS)).min(1),
-});
+/**
+ * How discovery can be ordered, in one place because two schemas and one service have to agree.
+ *
+ * `RECOMMENDED` is the default order and not a score: verified people first, then licensed, then reach.
+ * The other four are what a brand asks for by name.
+ */
+// The taxonomy, the sort list and the two schemas live in `settings-shapes.ts`, which imports nothing
+// from this file: settings needs them, and settings importing admin here would close a cycle that
+// resolves to an undefined provider at boot. Re-exported so existing importers keep working.
+import { LICENSE_STATUSES, PLATFORMS } from './settings-shapes.js';
+export {
+  CATEGORIES,
+  CONTENT_PROFILES,
+  DISCOVERY_SORTS,
+  GENDERS,
+  LICENSE_STATUSES,
+  PLATFORMS,
+  matrixSchema,
+  taxonomySchema,
+} from './settings-shapes.js';
 
 export const influencerPatchSchema = z
   .object({
@@ -37,8 +38,6 @@ export const influencerPatchSchema = z
     isVisible: z.boolean().optional(),
     licenseStatus: z.enum(LICENSE_STATUSES).optional(),
     licenseNumber: z.string().max(64).nullable().optional(),
-    tier: z.string().max(8).nullable().optional(),
-    credibilityScore: z.number().int().min(0).max(100).nullable().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
 
@@ -123,6 +122,9 @@ export class AdminService {
     @Inject(DB) private readonly db: Db,
     private readonly coverageReview: CoveragesService,
     private readonly notifications: NotificationsService,
+    // Settings imports this file's taxonomy constants, so the two modules point at each other. forwardRef
+    // keeps that a wiring detail instead of a provider that resolves to undefined at boot.
+    @Inject(forwardRef(() => SettingsService)) private readonly settings: SettingsService,
   ) {}
 
   async stats() {
@@ -392,11 +394,15 @@ export class AdminService {
         select i.id, i.display_name as "displayName", i.country_code as "countryCode", i.city,
           i.bio, i.gender, i.birth_year as "birthYear",
           i.categories, i.content_profile as "contentProfile", i.is_verified as "isVerified",
-          i.credibility_score as "credibilityScore", i.tier, i.license_status as "licenseStatus",
+          i.tier, i.license_status as "licenseStatus",
           i.license_number as "licenseNumber", i.rate_per_campaign_net as "ratePerCampaignNet",
           i.rate_currency as "rateCurrency", i.is_visible as "isVisible", i.created_at as "createdAt",
           i.approval_status as "approvalStatus", i.reviewed_at as "reviewedAt", i.rejection_reason as "rejectionReason",
           (select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = i.id) as followers,
+          -- The tier is read from the verified channels only, the same numbers a brand's card shows, so
+          -- the console and the card cannot call the same person two different things.
+          (select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = i.id and a.status = 'VERIFIED') as "tierFollowers",
+          (select max(a.engagement_rate) from influencer_accounts a where a.influencer_id = i.id and a.status = 'VERIFIED') as "engagementRate",
           (select coalesce(json_agg(json_build_object('platform', a.platform, 'handle', a.handle, 'followers', a.followers)), '[]'::json)
              from influencer_accounts a where a.influencer_id = i.id) as accounts,
           count(*) over () as "total"
@@ -410,8 +416,16 @@ export class AdminService {
       `),
     );
     const total = Number(result[0]?.total ?? 0);
+    // The tier is a function of the bands and the numbers on the row, not the column an operator used
+    // to type into: the console shows the same الفئة a brand sees on the card.
+    const bands = await this.settings.get('tiers');
     return {
-      items: result.map(({ total: _t, ...rest }) => withInstants(rest, ['createdAt', 'reviewedAt'])),
+      items: result.map(({ total: _t, ...rest }) =>
+        withInstants({ ...rest, tier: tierForBands(bands, { followers: rest.tierFollowers as number, engagementRate: rest.engagementRate as number | null }) }, [
+          'createdAt',
+          'reviewedAt',
+        ]),
+      ),
       total,
       page,
       pageSize,
@@ -467,11 +481,15 @@ export class AdminService {
           -- year she was born. Served by the same select as everything else about her.
           i.bio, i.gender, i.birth_year as "birthYear",
           i.categories, i.content_profile as "contentProfile", i.is_verified as "isVerified",
-          i.credibility_score as "credibilityScore", i.tier, i.license_status as "licenseStatus",
+          i.tier, i.license_status as "licenseStatus",
           i.license_number as "licenseNumber", i.rate_per_campaign_net as "ratePerCampaignNet",
           i.rate_currency as "rateCurrency", i.is_visible as "isVisible", i.created_at as "createdAt",
           i.approval_status as "approvalStatus", i.reviewed_at as "reviewedAt", i.rejection_reason as "rejectionReason",
           (select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = i.id) as followers,
+          -- The tier is read from the verified channels only, the same numbers a brand's card shows, so
+          -- the console and the card cannot call the same person two different things.
+          (select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = i.id and a.status = 'VERIFIED') as "tierFollowers",
+          (select max(a.engagement_rate) from influencer_accounts a where a.influencer_id = i.id and a.status = 'VERIFIED') as "engagementRate",
           (select coalesce(json_agg(json_build_object('platform', a.platform, 'handle', a.handle, 'followers', a.followers)), '[]'::json)
              from influencer_accounts a where a.influencer_id = i.id) as accounts
         from influencers i
@@ -479,7 +497,12 @@ export class AdminService {
       `),
     );
     if (result.length === 0) throw new NotFoundException('Influencer not found');
-    return withInstants(result[0] as Record<string, unknown>, ['createdAt', 'reviewedAt']);
+    const bands = await this.settings.get('tiers');
+    const row = result[0] as Record<string, unknown>;
+    return withInstants(
+      { ...row, tier: tierForBands(bands, { followers: row.tierFollowers as number, engagementRate: row.engagementRate as number | null }) },
+      ['createdAt', 'reviewedAt'],
+    );
   }
 
   async updateInfluencer(id: string, patch: z.infer<typeof influencerPatchSchema>, actorUserId?: string) {
@@ -488,14 +511,12 @@ export class AdminService {
     if (patch.isVisible !== undefined) sets.push(sql`is_visible = ${patch.isVisible}`);
     if (patch.licenseStatus !== undefined) sets.push(sql`license_status = ${patch.licenseStatus}::license_status`);
     if (patch.licenseNumber !== undefined) sets.push(sql`license_number = ${patch.licenseNumber}`);
-    if (patch.tier !== undefined) sets.push(sql`tier = ${patch.tier}`);
-    if (patch.credibilityScore !== undefined) sets.push(sql`credibility_score = ${patch.credibilityScore}`);
     if (sets.length === 0) throw new BadRequestException('Nothing to update');
     // What it was, before it is overwritten: the row is only a record if it says what changed.
     const before = rows<Record<string, unknown>>(
       await this.db.execute(sql`
         select is_verified as "isVerified", is_visible as "isVisible", license_status as "licenseStatus",
-          license_number as "licenseNumber", tier, credibility_score as "credibilityScore"
+          license_number as "licenseNumber", tier
         from influencers where id = ${id}::uuid
       `),
     )[0];
@@ -504,7 +525,7 @@ export class AdminService {
         update influencers set ${sql.join(sets, sql`, `)}, updated_at = now()
         where id = ${id}::uuid
         returning id, display_name as "displayName", is_verified as "isVerified", is_visible as "isVisible",
-          license_status as "licenseStatus", license_number as "licenseNumber", tier, credibility_score as "credibilityScore"
+          license_status as "licenseStatus", license_number as "licenseNumber", tier
       `),
     );
     if (updated.length === 0) throw new NotFoundException('Influencer not found');
@@ -523,8 +544,6 @@ export class AdminService {
         isVisible: updated[0]?.isVisible,
         licenseStatus: updated[0]?.licenseStatus,
         licenseNumber: updated[0]?.licenseNumber,
-        tier: updated[0]?.tier,
-        credibilityScore: updated[0]?.credibilityScore,
       },
       metadata: { changed: Object.keys(patch) },
     });

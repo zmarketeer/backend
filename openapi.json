@@ -9351,11 +9351,6 @@
                     "type": "string"
                   }
                 },
-                "credibilityScore": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                },
                 "tier": {
                   "type": [
                     "string",
@@ -9458,7 +9453,6 @@
                 "birthYear",
                 "categories",
                 "contentProfile",
-                "credibilityScore",
                 "tier",
                 "licenseStatus",
                 "licenseNumber",
@@ -9542,11 +9536,6 @@
           },
           "isVerified": {
             "type": "boolean"
-          },
-          "credibilityScore": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
           },
           "tier": {
             "type": [
@@ -9810,11 +9799,6 @@
                 "displayName": {
                   "type": "string"
                 },
-                "credibilityScore": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                },
                 "categories": {
                   "type": "array",
                   "items": {
@@ -9825,7 +9809,6 @@
               "required": [
                 "id",
                 "displayName",
-                "credibilityScore",
                 "categories"
               ],
               "additionalProperties": false
@@ -9909,7 +9892,6 @@
           "categories",
           "contentProfile",
           "isVerified",
-          "credibilityScore",
           "tier",
           "licenseStatus",
           "ratePerCampaignNet",
@@ -9990,11 +9972,6 @@
               "type": "string"
             }
           },
-          "credibilityScore": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
           "tier": {
             "type": [
               "string",
@@ -10097,7 +10074,6 @@
           "birthYear",
           "categories",
           "contentProfile",
-          "credibilityScore",
           "tier",
           "licenseStatus",
           "licenseNumber",
@@ -10138,29 +10114,6 @@
               {
                 "type": "string",
                 "maxLength": 64
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "tier": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 8
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "credibilityScore": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 100
               },
               {
                 "type": "null"
@@ -10228,11 +10181,6 @@
               "type": "string"
             }
           },
-          "credibilityScore": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
           "tier": {
             "type": [
               "string",
@@ -10335,7 +10283,6 @@
           "birthYear",
           "categories",
           "contentProfile",
-          "credibilityScore",
           "tier",
           "licenseStatus",
           "licenseNumber",
@@ -10410,11 +10357,6 @@
               "type": "string"
             }
           },
-          "credibilityScore": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
           "tier": {
             "type": [
               "string",
@@ -10517,7 +10459,6 @@
           "birthYear",
           "categories",
           "contentProfile",
-          "credibilityScore",
           "tier",
           "licenseStatus",
           "licenseNumber",
@@ -10603,11 +10544,6 @@
               "type": "string"
             }
           },
-          "credibilityScore": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
           "tier": {
             "type": [
               "string",
@@ -10710,7 +10646,6 @@
           "birthYear",
           "categories",
           "contentProfile",
-          "credibilityScore",
           "tier",
           "licenseStatus",
           "licenseNumber",
@@ -13849,12 +13784,14 @@
             "maximum": 100
           },
           "sort": {
-            "default": "CREDIBILITY",
+            "default": "RECOMMENDED",
             "type": "string",
             "enum": [
-              "CREDIBILITY",
+              "RECOMMENDED",
               "FOLLOWERS",
-              "ENGAGEMENT"
+              "ENGAGEMENT",
+              "COMPLETED_CAMPAIGNS",
+              "NEWEST"
             ]
           }
         },
@@ -13912,11 +13849,6 @@
                 },
                 "isVerified": {
                   "type": "boolean"
-                },
-                "credibilityScore": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
                 },
                 "tier": {
                   "type": [
@@ -13980,7 +13912,6 @@
                 "categories",
                 "contentProfile",
                 "isVerified",
-                "credibilityScore",
                 "tier",
                 "licenseStatus",
                 "ratePerCampaignNet",
@@ -14229,11 +14160,6 @@
           },
           "isVerified": {
             "type": "boolean"
-          },
-          "credibilityScore": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
           },
           "tier": {
             "type": [
@@ -14497,11 +14423,6 @@
                 "displayName": {
                   "type": "string"
                 },
-                "credibilityScore": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                },
                 "categories": {
                   "type": "array",
                   "items": {
@@ -14512,7 +14433,6 @@
               "required": [
                 "id",
                 "displayName",
-                "credibilityScore",
                 "categories"
               ],
               "additionalProperties": false
@@ -14596,7 +14516,6 @@
           "categories",
           "contentProfile",
           "isVerified",
-          "credibilityScore",
           "tier",
           "licenseStatus",
           "ratePerCampaignNet",
@@ -15268,11 +15187,6 @@
               "null"
             ]
           },
-          "credibilityScore": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
           "tier": {
             "type": [
               "string",
@@ -15374,7 +15288,6 @@
           "approvalStatus",
           "reviewedAt",
           "rejectionReason",
-          "credibilityScore",
           "tier",
           "licenseStatus",
           "licenseNumber",
@@ -15532,11 +15445,6 @@
               "null"
             ]
           },
-          "credibilityScore": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
           "tier": {
             "type": [
               "string",
@@ -15638,7 +15546,6 @@
           "approvalStatus",
           "reviewedAt",
           "rejectionReason",
-          "credibilityScore",
           "tier",
           "licenseStatus",
           "licenseNumber",
@@ -15700,18 +15607,6 @@
                 }
               ]
             },
-            "credibilityRating": {
-              "anyOf": [
-                {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
             "avatarUrl": {
               "type": [
                 "string",
@@ -15761,7 +15656,6 @@
             "followers",
             "engagementRate",
             "avgViews",
-            "credibilityRating",
             "avatarUrl",
             "series",
             "delta"
@@ -15843,18 +15737,6 @@
               }
             ]
           },
-          "credibilityRating": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "avatarUrl": {
             "type": [
               "string",
@@ -15904,7 +15786,6 @@
           "followers",
           "engagementRate",
           "avgViews",
-          "credibilityRating",
           "avatarUrl",
           "series",
           "delta"

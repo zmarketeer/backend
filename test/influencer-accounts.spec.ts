@@ -44,8 +44,9 @@ describe('the influencer linked-accounts screen', () => {
       expect(account.delta).toBeGreaterThan(0);
       // The platform's own last reading, not an average this code invented.
       expect(account.avgViews).toBeGreaterThan(0);
-      // Seeded accounts were never scored as accounts, and the person's score is not copied down.
-      expect(account.credibilityRating).toBeNull();
+      // Seeded accounts were never scored as accounts, and the field that used to carry a rating is
+      // gone with the profile score it echoed.
+      expect(account.credibilityRating).toBeUndefined();
       expect(account.status).toBe('VERIFIED');
     }
   });
@@ -59,11 +60,11 @@ describe('the influencer linked-accounts screen', () => {
     const mine = await myAccounts();
     const row = mine.body.find((a: any) => a.id === created.body.id);
     expect(row).toBeDefined();
-    // A row nobody has read yet has no readings: empty series, null delta, null views, null rating.
+    // A row nobody has read yet has no readings: empty series, null delta, null views.
     expect(row.series).toEqual([]);
     expect(row.delta).toBeNull();
     expect(row.avgViews).toBeNull();
-    expect(row.credibilityRating).toBeNull();
+    expect(row.credibilityRating).toBeUndefined();
     expect(row.followers).toBe(0);
   });
 

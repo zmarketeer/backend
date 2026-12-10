@@ -2,13 +2,14 @@ import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, schema, type Db } from '../../db/db.js';
-import { CATEGORIES, CONTENT_PROFILES, GENDERS, PLATFORMS, matrixSchema, taxonomySchema } from './admin.service.js';
+import { CATEGORIES, CONTENT_PROFILES, DISCOVERY_SORTS, GENDERS, PLATFORMS, matrixSchema, taxonomySchema } from './settings-shapes.js';
 
 export const tierSchema = z.object({
   // Eight characters, the same ceiling the admin patch enforces on an influencer's tier. Two limits for
   // one field meant the console's form was the only thing refusing a name the settings endpoint took.
   name: z.string().min(1).max(8),
-  minCredibilityScore: z.number().int().min(0).max(100),
+  // A tier is campaigns, followers and engagement. The credibility floor is gone with the score it
+  // measured: a band that no number can move is a control that looks like it works.
   minFollowers: z.number().int().min(0),
   minEngagementRate: z.number().min(0).max(100),
 });
@@ -16,7 +17,7 @@ export const tierSchema = z.object({
 export const settingsSchemas = {
   tiers: z.array(tierSchema).min(1).refine((rows) => new Set(rows.map((r) => r.name)).size === rows.length, 'Duplicate tier name'),
   features: z.object({ chat: z.boolean(), supportTicketSystem: z.boolean(), supportContactUrl: z.string().url().nullable() }),
-  discovery: z.object({ pageSize: z.number().int().min(1).max(100), defaultSort: z.enum(['CREDIBILITY', 'FOLLOWERS', 'ENGAGEMENT']) }),
+  discovery: z.object({ pageSize: z.number().int().min(1).max(100), defaultSort: z.enum(DISCOVERY_SORTS) }),
   matrix: matrixSchema,
   taxonomies: taxonomySchema,
   // The platform's fee, in basis points, and the account brands transfer to. A null rate means the
@@ -61,12 +62,12 @@ export type SettingKey = keyof typeof settingsSchemas;
 
 export const DEFAULT_SETTINGS = {
   tiers: [
-    { name: 'A', minCredibilityScore: 80, minFollowers: 100000, minEngagementRate: 3 },
-    { name: 'B', minCredibilityScore: 60, minFollowers: 25000, minEngagementRate: 2 },
-    { name: 'C', minCredibilityScore: 0, minFollowers: 0, minEngagementRate: 0 },
+    { name: 'A', minFollowers: 100000, minEngagementRate: 3 },
+    { name: 'B', minFollowers: 25000, minEngagementRate: 2 },
+    { name: 'C', minFollowers: 0, minEngagementRate: 0 },
   ],
   features: { chat: false, supportTicketSystem: false, supportContactUrl: null },
-  discovery: { pageSize: 20, defaultSort: 'CREDIBILITY' },
+  discovery: { pageSize: 20, defaultSort: 'RECOMMENDED' },
   matrix: {
     countries: [
       { code: 'EG', platforms: [...PLATFORMS] },

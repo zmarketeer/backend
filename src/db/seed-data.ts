@@ -354,7 +354,10 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
   const influencerValues = Array.from({ length: influencerCount }, () => {
     const country = rnd() < 0.62 ? 'EG' : 'SA';
     const city = pick(rnd, CITIES[country]);
-    const credibility = between(rnd, 42, 98);
+    // The retired score's draw stays, discarded, because this generator is a single stream: removing a
+    // draw reshuffles every profile, campaign and invitation after it, and a seed whose output moves is
+    // a seed nobody can compare against.
+    void between(rnd, 42, 98);
     const categoryCount = between(rnd, 1, 3);
     const categories = [...new Set(Array.from({ length: categoryCount }, () => pick(rnd, CATEGORIES)))];
     const licenseRoll = rnd();
@@ -369,8 +372,8 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       categories,
       contentProfile: [...new Set(Array.from({ length: between(rnd, 1, 3) }, () => pick(rnd, CONTENT_PROFILES)))],
       isVerified: rnd() < 0.35,
-      credibilityScore: credibility,
-      tier: credibility >= 80 ? 'A' : credibility >= 60 ? 'B' : 'C',
+      // Neither the score nor the tier is seeded any more. The tier is derived at read time from the
+      // bands and the channel numbers, so a seeded letter would be a third writer on the same word.
       licenseStatus: (licenseRoll < 0.45 ? 'VERIFIED' : licenseRoll < 0.7 ? 'PENDING' : 'NONE') as 'VERIFIED' | 'PENDING' | 'NONE',
       ratePerCampaignNet: between(rnd, 3, 120) * 1000,
       rateCurrency: country === 'EG' ? 'EGP' : 'SAR',

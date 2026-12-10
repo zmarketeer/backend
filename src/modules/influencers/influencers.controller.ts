@@ -37,7 +37,6 @@ const influencerCardSchema = z.object({
   categories: z.array(z.string()),
   contentProfile: z.array(z.string()),
   isVerified: z.boolean(),
-  credibilityScore: z.number().int(),
   tier: z.string().nullable(),
   licenseStatus: z.string(),
   ratePerCampaignNet: z.number().int().nullable(),
@@ -92,7 +91,6 @@ export const influencerDetailSchema = influencerCardSchema.extend({
     z.object({
       id: z.string().uuid(),
       displayName: z.string(),
-      credibilityScore: z.number().int(),
       categories: z.array(z.string()),
     }),
   ),
@@ -235,7 +233,6 @@ const myProfileSchema = z.object({
   approvalStatus: z.enum(['PENDING', 'APPROVED', 'REJECTED']),
   reviewedAt: z.coerce.date().nullable(),
   rejectionReason: z.string().nullable(),
-  credibilityScore: z.number().int(),
   tier: z.string().nullable(),
   licenseStatus: z.string(),
   licenseNumber: z.string().nullable(),
@@ -258,7 +255,6 @@ const linkedAccountSchema = z.object({
   engagementRate: z.number().nullable(),
   avgViews: z.number().int().nullable(),
   /** The account's own rating. Null when it has never been scored, never the person's score copied down. */
-  credibilityRating: z.number().int().nullable(),
   avatarUrl: z.string().nullable(),
   /** Up to 15 daily readings, oldest first. */
   series: z.array(z.object({ day: z.string(), followers: z.number().int() })),
