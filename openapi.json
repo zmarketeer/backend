@@ -4440,7 +4440,17 @@
         "tags": [
           "influencer"
         ],
-        "summary": "Rate the organization behind a completed campaign"
+        "summary": "Rate the organization behind a completed campaign",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InfluencerInvitationsController_rateOrganization_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/notifications": {
@@ -16740,6 +16750,72 @@
           "reason",
           "campaign",
           "tags"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerInvitationsController_rateOrganization_Body": {
+        "type": "object",
+        "properties": {
+          "overall": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "clarity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "welcome": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "reviewSpeed": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "tags": {
+            "default": [],
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "PUNCTUAL",
+                "SMOOTH_CONTACT",
+                "CLEAR_BRIEF",
+                "GREAT_WELCOME",
+                "FAST_PAYMENT"
+              ]
+            }
+          },
+          "comment": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "showName": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "overall",
+          "clarity",
+          "welcome",
+          "reviewSpeed",
+          "tags",
+          "comment",
+          "showName"
         ],
         "additionalProperties": false
       },

@@ -605,7 +605,7 @@ export class InfluencerInvitationsController {
   }
 
   /** One rating per campaign, corrected rather than stacked: the unique triple carries that rule. */
-  @ZodApi({ summary: 'Rate the organization behind a completed campaign', response: storedOrgRatingSchema })
+  @ZodApi({ summary: 'Rate the organization behind a completed campaign', body: orgRatingBodySchema, response: storedOrgRatingSchema })
   @Post(':id/org-rating')
   async rateOrganization(
     @Req() req: any,
