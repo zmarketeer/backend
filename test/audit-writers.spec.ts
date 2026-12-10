@@ -132,6 +132,16 @@ describe('the trail records what changed', () => {
     expect(actions).toContain('CAMPAIGN_CREATED');
     expect(actions).toContain('GROUP_CREATED');
     expect(actions).toContain('MEMBER_INVITED');
+    // The before-and-after pair reaches the wire: the screen renders these two fields directly, so a
+    // schema that documents them while the service sends them, or the reverse, is how a column ends up
+    // empty on exactly the rows that should show a change.
+    const created = page.body.items.find((item: { action: string }) => item.action === 'CAMPAIGN_CREATED');
+    expect(created).toHaveProperty('from');
+    expect(created.from).toBeNull();
+    expect(created.to).toMatchObject({ status: 'DRAFT' });
+    const deleted = page.body.items.find((item: { action: string }) => item.action === 'CAMPAIGN_DELETED');
+    expect(deleted).toHaveProperty('to');
+    expect(deleted.to).toBeNull();
     // The platform's own decisions are not a brand's to read.
     expect(actions).not.toContain('INFLUENCER_APPROVED');
     const withState = page.body.items.find((item: { action: string }) => item.action === 'GROUP_CREATED');

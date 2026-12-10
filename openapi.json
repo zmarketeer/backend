@@ -24230,6 +24230,34 @@
                   },
                   "additionalProperties": {}
                 },
+                "from": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "to": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "createdAt": {}
               },
               "required": [
@@ -24242,6 +24270,8 @@
                 "subjectKind",
                 "subjectId",
                 "metadata",
+                "from",
+                "to",
                 "createdAt"
               ],
               "additionalProperties": false
@@ -24383,6 +24413,34 @@
                   },
                   "additionalProperties": {}
                 },
+                "from": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "to": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "createdAt": {}
               },
               "required": [
@@ -24395,6 +24453,8 @@
                 "subjectKind",
                 "subjectId",
                 "metadata",
+                "from",
+                "to",
                 "createdAt"
               ],
               "additionalProperties": false

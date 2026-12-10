@@ -17,6 +17,12 @@ const auditRowSchema = z.object({
   subjectKind: z.string(),
   subjectId: z.string().uuid(),
   metadata: z.record(z.string(), z.unknown()),
+  // The subject's state before and after, exactly as the writer stored it. These are on the wire: the
+  // service selects them and nothing serializes this object, so leaving them out of this schema made
+  // the published document wrong, not the response. A create has no `from` and a delete has no `to`,
+  // and null there is the meaning rather than a missing value.
+  from: z.record(z.string(), z.unknown()).nullable(),
+  to: z.record(z.string(), z.unknown()).nullable(),
   createdAt: z.coerce.date(),
 });
 
