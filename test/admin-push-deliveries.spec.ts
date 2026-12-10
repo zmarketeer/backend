@@ -23,12 +23,20 @@ describe('the admin push-delivery read', () => {
       .insert(schema.deviceTokens)
       .values({ userId: user.id, platform: 'ANDROID', token: 'tok-abcdef123456' })
       .returning();
+    // The timestamps are set explicitly because the read orders by created_at and then by id, and the id is a
+    // random uuid: two rows inserted in the same millisecond come back in either order, which made this case
+    // fail about one run in ten on main (2026-12-10, run 48476069954). Nothing a person reads depends on the
+    // order of two attempts in the same millisecond, so the case pins the times instead of the sort growing a
+    // tiebreaker that would still be arbitrary.
+    const newest = new Date('2026-12-10T05:00:00.000Z');
+    const older = new Date(newest.getTime() - 1_000);
     await ctx.db.insert(schema.pushDeliveries).values({
       userId: user.id,
       deviceId: device.id,
       platform: 'ANDROID',
       status: 'SENT',
       providerMessageId: 'projects/zmarketeer/messages/1',
+      createdAt: older,
     });
     await ctx.db.insert(schema.pushDeliveries).values({
       userId: user.id,
@@ -37,6 +45,7 @@ describe('the admin push-delivery read', () => {
       status: 'FAILED',
       errorCode: 'UNREGISTERED',
       errorMessage: 'Requested entity was not found.',
+      createdAt: newest,
     });
     const admin = await login(ctx, 'admin@zmarketeer.com');
 
