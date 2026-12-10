@@ -390,6 +390,21 @@ describe('invitation, check-in and coverage flow', () => {
     const twice = await request(ctx.http()).post(`/v1/influencer/invitations/${invitationId}/accept`).set(influencer());
     expect(twice.status).toBe(409);
 
+    // Accepting is what opens the thread between her and the brand: her app already says so, and
+    // before this nothing wrote the row. She sees it on her side, the brand sees the same thread on
+    // its own, and the accept that was refused with 409 did not open a second one.
+    const herList = await request(ctx.http()).get('/v1/influencer/conversations').set(influencer());
+    const brandThreads = herList.body.items.filter((row: any) => row.kind === 'BRAND_INFLUENCER');
+    expect(brandThreads).toHaveLength(1);
+    expect(brandThreads[0].participants.influencer.id).toBe(seed.influencerProfileId);
+    expect(brandThreads[0].participants.brand.id).toBeTruthy();
+    expect(brandThreads[0].lastMessage).toBeNull();
+    const brandList = await request(ctx.http()).get('/v1/brand/conversations').set(brand());
+    const same = brandList.body.items.filter((row: any) => row.id === brandThreads[0].id);
+    expect(same).toHaveLength(1);
+    expect(same[0].participants.influencer.name).toBeTruthy();
+    expect(same[0].kind).toBe('BRAND_INFLUENCER');
+
     // A visit is booked into one of the branch's visit windows, so the branch has to have them.
     const slotOf = (at: Date) => {
       const parts = new Intl.DateTimeFormat('en-CA', {

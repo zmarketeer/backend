@@ -178,7 +178,7 @@ export class CampaignsController {
   @Post(':id/invitations/:invitationId/approve-price')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   approvePrice(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Param('invitationId', ParseUUIDPipe) invitationId: string) {
-    return this.campaigns.approvePrice(req.brand, id, invitationId);
+    return this.campaigns.approvePrice(req.brand, id, invitationId, req.user?.id ?? null);
   }
 
   @ZodApi({
