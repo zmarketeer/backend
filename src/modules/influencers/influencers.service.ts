@@ -45,6 +45,13 @@ const SORTS = {
   FOLLOWERS: () => sql`(select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED') desc`,
   ENGAGEMENT: () => sql`(select coalesce(max(a.engagement_rate), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED') desc`,
   // الأكثر حملات مكتملة
+  //
+  // What this counts, so the number cannot be read as something it is not: the invitations of this
+  // influencer whose agreement reached COMPLETED, which is the step where the brand accepted the work
+  // and the price was settled. It is not the number of campaigns that finished, and it is not a count
+  // of published content: an invitation can be COMPLETED with no coverage, and a campaign can finish
+  // with invitations that never got there. The brand-side number on the organization card counts the
+  // other thing, campaigns whose own status is COMPLETED, so the two must never be compared or added.
   COMPLETED_CAMPAIGNS: () => sql`(select count(*) from invitations i where i.influencer_id = ${OUTER_ID} and i.status = 'COMPLETED') desc`,
   // الأحدث
   NEWEST: () => sql`${schema.influencers.createdAt} desc`,
