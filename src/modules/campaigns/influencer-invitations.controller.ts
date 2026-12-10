@@ -260,9 +260,15 @@ export class InfluencerInvitationsController {
       : [];
     const visitAvailability: { date: string; dayOfWeek: number; startsAt: string; endsAt: string; remaining: number }[] = [];
     if (row.branchId && windows.length) {
-      for (let offset = 1; offset <= 7; offset += 1) {
-        const day = zonedVisitSlot(row.branchCountry, new Date(Date.now() + offset * 86_400_000));
+      // Today is a real day to visit, so the picker offers it: a brand inviting somebody at 10am for
+      // a 4pm visit is the ordinary case, and a window that opens in an hour is bookable. Inside
+      // today only the windows that have not started yet are offered, because a slot that already
+      // began is not a slot a person can plan a visit in.
+      const now = zonedVisitSlot(row.branchCountry, new Date());
+      for (let offset = 0; offset <= 7; offset += 1) {
+        const day = offset === 0 ? now : zonedVisitSlot(row.branchCountry, new Date(Date.now() + offset * 86_400_000));
         for (const window of windows.filter((w) => w.dayOfWeek === day.dayOfWeek)) {
+          if (offset === 0 && asHHMM(window.startsAt) <= now.hhmm) continue;
           const taken = held.filter((other) => {
             if (!other.visitAt) return false;
             const slot = zonedVisitSlot(row.branchCountry, new Date(other.visitAt));
