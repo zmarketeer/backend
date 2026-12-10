@@ -102,6 +102,32 @@ describe('platform admin console API', () => {
     expect((await request(ctx.http()).get('/v1/admin/stats').set(headers(seed.ownerToken, seed.brandId))).status).toBe(403);
   });
 
+  it('answers one organization with its registration date, its owner and its counts', async () => {
+    const [brand] = await ctx.db
+      .select({ organizationId: schema.brands.organizationId, name: schema.brands.name })
+      .from(schema.brands)
+      .limit(1);
+    const res = await request(ctx.http()).get(`/v1/admin/organizations/${brand.organizationId}`).set(admin());
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      id: brand.organizationId,
+      name: expect.any(String),
+      createdAt: expect.any(String),
+      owner: { id: expect.any(String), name: expect.any(String), email: expect.any(String) },
+      brandCount: expect.any(Number),
+      branchCount: expect.any(Number),
+      campaignCount: expect.any(Number),
+    });
+    // The counts are the whole set, not a page: the brand count agrees with the filtered list's total.
+    const brands = await request(ctx.http()).get(`/v1/admin/brands?pageSize=1&organizationId=${brand.organizationId}`).set(admin());
+    expect(res.body.brandCount).toBe(brands.body.total);
+    // No field pretends to be an account manager: nothing in the schema carries one.
+    expect(res.body).not.toHaveProperty('accountManager');
+
+    expect((await request(ctx.http()).get(`/v1/admin/organizations/${randomUUID()}`).set(admin())).status).toBe(404);
+    expect((await request(ctx.http()).get('/v1/admin/organizations/nope').set(admin())).status).toBe(400);
+  });
+
   it('lists organizations, brands and branches with their counts', async () => {
     const orgs = await request(ctx.http()).get('/v1/admin/organizations').set(admin());
     expect(orgs.status).toBe(200);

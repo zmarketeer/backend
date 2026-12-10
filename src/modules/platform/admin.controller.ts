@@ -304,6 +304,24 @@ export class AdminController {
   }
 
   @ZodApi({
+    summary: "One organization: its registration date, its owner, and its counts",
+    response: z.object({
+      id: z.string().uuid(),
+      name: z.string(),
+      // The row's own created_at: the organization's registration date, not a derived one.
+      createdAt: z.coerce.date(),
+      owner: z.object({ id: z.string().uuid(), name: z.string(), email: z.string() }),
+      brandCount: z.number().int(),
+      branchCount: z.number().int(),
+      campaignCount: z.number().int(),
+    }),
+  })
+  @Get('organizations/:id')
+  organization(@Param('id', ParseUUIDPipe) id: string) {
+    return this.admin.organization(id);
+  }
+
+  @ZodApi({
     summary: 'One page of brands, with the total',
     query: brandQuery,
     response: z.object({ items: z.array(brandRow), page: z.number().int(), pageSize: z.number().int(), total: z.number().int() }),

@@ -133,6 +133,35 @@ export class AdminService {
     return { items, page: query.page, pageSize: query.pageSize, total };
   }
 
+  /**
+   * One organization, for the header of its own page. The registration date is the row's own created_at
+   * and the owner is the person the organization names; there is no account-manager column anywhere in
+   * the schema, so no field here pretends to be one. The counts are over the whole set, not over a page.
+   */
+  async organization(id: string) {
+    const [org] = rows<Record<string, unknown>>(
+      await this.db.execute(sql`
+        select o.id, o.name, o.created_at as "createdAt",
+          u.id as "ownerId", u.full_name as "ownerName", u.email as "ownerEmail",
+          (select count(*)::int from brands b where b.organization_id = o.id) as "brandCount",
+          (select count(*)::int from branches br join brands b on b.id = br.brand_id where b.organization_id = o.id) as "branchCount",
+          (select count(*)::int from campaigns c join brands b on b.id = c.brand_id where b.organization_id = o.id) as "campaignCount"
+        from organizations o join users u on u.id = o.owner_user_id
+        where o.id = ${id}::uuid
+      `),
+    );
+    if (!org) throw new NotFoundException('Organization not found');
+    return {
+      id: org.id,
+      name: org.name,
+      createdAt: org.createdAt,
+      owner: { id: org.ownerId, name: org.ownerName, email: org.ownerEmail },
+      brandCount: org.brandCount,
+      branchCount: org.branchCount,
+      campaignCount: org.campaignCount,
+    };
+  }
+
   /** One page of branches, with the count the console shows. */
   async branches(query: { page: number; pageSize: number }) {
     const [{ total }] = rows<{ total: number }>(await this.db.execute(sql`select count(*)::int as total from branches`));
