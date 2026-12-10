@@ -369,7 +369,9 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       categories,
       contentProfile: [...new Set(Array.from({ length: between(rnd, 1, 3) }, () => pick(rnd, CONTENT_PROFILES)))],
       isVerified: rnd() < 0.35,
-      credibilityScore: credibility,
+      // درجة المصداقية is retired, so the seed stops writing one. The tier still rolls here so demo
+      // data keeps its spread; the platform's own rule reads followers and engagement, and the seed
+      // has no follower counts until the accounts below are written.
       tier: credibility >= 80 ? 'A' : credibility >= 60 ? 'B' : 'C',
       licenseStatus: (licenseRoll < 0.45 ? 'VERIFIED' : licenseRoll < 0.7 ? 'PENDING' : 'NONE') as 'VERIFIED' | 'PENDING' | 'NONE',
       ratePerCampaignNet: between(rnd, 3, 120) * 1000,

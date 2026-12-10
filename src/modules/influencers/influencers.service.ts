@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { SettingsService } from '../platform/settings.service.js';
+import { DISCOVERY_SORTS } from '../platform/admin.service.js';
 import { compileFilter, filterNodeSchema, PLATFORMS } from './filters.js';
 import { linearForecast } from './forecast.js';
 
@@ -13,7 +14,7 @@ export const searchSchema = z.object({
   filter: filterNodeSchema.optional(),
   page: z.number().int().min(1).default(1),
   pageSize: z.number().int().min(1).max(100).default(20),
-  sort: z.enum(['CREDIBILITY', 'FOLLOWERS', 'ENGAGEMENT']).default('CREDIBILITY'),
+  sort: z.enum(DISCOVERY_SORTS).default('RECOMMENDED'),
 });
 export type SearchInput = z.infer<typeof searchSchema>;
 
@@ -26,10 +27,26 @@ const OUTER_ID = sql.raw('influencers.id');
  */
 const discoverable = sql`${schema.influencers.approvalStatus} = 'APPROVED' and ${schema.influencers.isVisible}`;
 
+/**
+ * The orders discovery can be read in.
+ *
+ * درجة المصداقية used to be the default order and the number behind it was seeded, never computed, so
+ * the list was sorted by a claim the platform could not stand behind. The default is now what the
+ * platform can actually show: the verified and licensed people first, then by reach, and a stable
+ * tie-break so a page boundary never repeats or skips a person. The two explicit orders a brand asks
+ * for by name are here as well.
+ */
 const SORTS = {
-  CREDIBILITY: () => sql`${schema.influencers.credibilityScore} desc nulls last`,
+  RECOMMENDED: () => sql`${schema.influencers.isVerified} desc,
+    (${schema.influencers.licenseStatus} = 'VERIFIED') desc,
+    (select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED') desc,
+    ${schema.influencers.createdAt} desc`,
   FOLLOWERS: () => sql`(select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED') desc`,
   ENGAGEMENT: () => sql`(select coalesce(max(a.engagement_rate), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED') desc`,
+  // الأكثر حملات مكتملة
+  COMPLETED_CAMPAIGNS: () => sql`(select count(*) from invitations i where i.influencer_id = ${OUTER_ID} and i.status = 'COMPLETED') desc`,
+  // الأحدث
+  NEWEST: () => sql`${schema.influencers.createdAt} desc`,
 };
 
 /**
@@ -63,7 +80,6 @@ const publicColumns = {
   categories: schema.influencers.categories,
   contentProfile: schema.influencers.contentProfile,
   isVerified: schema.influencers.isVerified,
-  credibilityScore: schema.influencers.credibilityScore,
   tier: schema.influencers.tier,
   licenseStatus: schema.influencers.licenseStatus,
   ratePerCampaignNet: schema.influencers.ratePerCampaignNet,
@@ -339,7 +355,6 @@ export class InfluencersService {
       .select({
         id: schema.influencers.id,
         displayName: schema.influencers.displayName,
-        credibilityScore: schema.influencers.credibilityScore,
         categories: schema.influencers.categories,
       })
       .from(pairs)

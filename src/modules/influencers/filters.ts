@@ -36,7 +36,6 @@ export const FIELDS: Record<string, FieldDef> = {
   contentProfile: { group: 'category', kind: 'string', label: 'Content format' },
   followers: { group: 'performance', kind: 'number', label: 'Followers' },
   engagementRate: { group: 'performance', kind: 'number', label: 'Engagement rate' },
-  credibilityScore: { group: 'performance', kind: 'number', label: 'Credibility score' },
   ratePerCampaignNet: { group: 'pricing', kind: 'number', label: 'Net rate per campaign' },
   rateCurrency: { group: 'pricing', kind: 'string', label: 'Rate currency' },
   isVerified: { group: 'verification', kind: 'boolean', label: 'Verified' },
@@ -156,8 +155,6 @@ function compileCondition(node: Extract<FilterNode, { type: 'condition' }>, ctx:
       return numeric(engagementExpr);
     case 'age':
       return numeric(ageExpr);
-    case 'credibilityScore':
-      return numeric(sql`${schema.influencers.credibilityScore}`);
     case 'ratePerCampaignNet':
       return numeric(sql`${schema.influencers.ratePerCampaignNet}`);
     case 'completedCampaigns':

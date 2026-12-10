@@ -10,6 +10,14 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { recordAudit } from './audit.service.js';
 import { influencerApprovalRows, influencerLicenceRows } from '../notifications/emitters.js';
 
+/**
+ * How discovery can be ordered, in one place because two schemas and one service have to agree.
+ *
+ * `RECOMMENDED` is the default order and not a score: verified people first, then licensed, then reach.
+ * The other four are what a brand asks for by name.
+ */
+export const DISCOVERY_SORTS = ['RECOMMENDED', 'FOLLOWERS', 'ENGAGEMENT', 'COMPLETED_CAMPAIGNS', 'NEWEST'] as const;
+
 export const PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
 /** Codes come from the one taxonomy module, so a code cannot exist without an Arabic label. */
 export const CATEGORIES = categoryCodes as unknown as readonly [string, ...string[]];
@@ -38,7 +46,6 @@ export const influencerPatchSchema = z
     licenseStatus: z.enum(LICENSE_STATUSES).optional(),
     licenseNumber: z.string().max(64).nullable().optional(),
     tier: z.string().max(8).nullable().optional(),
-    credibilityScore: z.number().int().min(0).max(100).nullable().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
 
@@ -392,7 +399,7 @@ export class AdminService {
         select i.id, i.display_name as "displayName", i.country_code as "countryCode", i.city,
           i.bio, i.gender, i.birth_year as "birthYear",
           i.categories, i.content_profile as "contentProfile", i.is_verified as "isVerified",
-          i.credibility_score as "credibilityScore", i.tier, i.license_status as "licenseStatus",
+          i.tier, i.license_status as "licenseStatus",
           i.license_number as "licenseNumber", i.rate_per_campaign_net as "ratePerCampaignNet",
           i.rate_currency as "rateCurrency", i.is_visible as "isVisible", i.created_at as "createdAt",
           i.approval_status as "approvalStatus", i.reviewed_at as "reviewedAt", i.rejection_reason as "rejectionReason",
@@ -467,7 +474,7 @@ export class AdminService {
           -- year she was born. Served by the same select as everything else about her.
           i.bio, i.gender, i.birth_year as "birthYear",
           i.categories, i.content_profile as "contentProfile", i.is_verified as "isVerified",
-          i.credibility_score as "credibilityScore", i.tier, i.license_status as "licenseStatus",
+          i.tier, i.license_status as "licenseStatus",
           i.license_number as "licenseNumber", i.rate_per_campaign_net as "ratePerCampaignNet",
           i.rate_currency as "rateCurrency", i.is_visible as "isVisible", i.created_at as "createdAt",
           i.approval_status as "approvalStatus", i.reviewed_at as "reviewedAt", i.rejection_reason as "rejectionReason",
@@ -489,13 +496,12 @@ export class AdminService {
     if (patch.licenseStatus !== undefined) sets.push(sql`license_status = ${patch.licenseStatus}::license_status`);
     if (patch.licenseNumber !== undefined) sets.push(sql`license_number = ${patch.licenseNumber}`);
     if (patch.tier !== undefined) sets.push(sql`tier = ${patch.tier}`);
-    if (patch.credibilityScore !== undefined) sets.push(sql`credibility_score = ${patch.credibilityScore}`);
     if (sets.length === 0) throw new BadRequestException('Nothing to update');
     // What it was, before it is overwritten: the row is only a record if it says what changed.
     const before = rows<Record<string, unknown>>(
       await this.db.execute(sql`
         select is_verified as "isVerified", is_visible as "isVisible", license_status as "licenseStatus",
-          license_number as "licenseNumber", tier, credibility_score as "credibilityScore"
+          license_number as "licenseNumber", tier
         from influencers where id = ${id}::uuid
       `),
     )[0];
@@ -504,7 +510,7 @@ export class AdminService {
         update influencers set ${sql.join(sets, sql`, `)}, updated_at = now()
         where id = ${id}::uuid
         returning id, display_name as "displayName", is_verified as "isVerified", is_visible as "isVisible",
-          license_status as "licenseStatus", license_number as "licenseNumber", tier, credibility_score as "credibilityScore"
+          license_status as "licenseStatus", license_number as "licenseNumber", tier
       `),
     );
     if (updated.length === 0) throw new NotFoundException('Influencer not found');
@@ -524,7 +530,6 @@ export class AdminService {
         licenseStatus: updated[0]?.licenseStatus,
         licenseNumber: updated[0]?.licenseNumber,
         tier: updated[0]?.tier,
-        credibilityScore: updated[0]?.credibilityScore,
       },
       metadata: { changed: Object.keys(patch) },
     });
