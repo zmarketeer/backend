@@ -16,7 +16,7 @@ function service(name: string): string {
   const start = compose.indexOf(`\n  ${name}:`);
   expect(start, `service ${name} is missing from the compose file`).toBeGreaterThan(-1);
   const rest = compose.slice(start + 1);
-  const next = rest.slice(1).search(/\n {2}[a-z][a-z0-9_-]*:\n/);
+  const next = rest.slice(1).search(/\n[ ]{2}[a-z][a-z0-9_-]*:\n/);
   return next === -1 ? rest : rest.slice(0, next + 1);
 }
 
@@ -31,7 +31,7 @@ describe('migrating before serving', () => {
   });
 
   it('has no migrate service and no dependency on one', () => {
-    expect(compose).not.toMatch(/\n  migrate:\n/);
+    expect(compose).not.toMatch(/\n {2}migrate:\n/);
     expect(service('api')).not.toContain('depends_on');
     expect(service('worker')).not.toContain('depends_on');
   });
