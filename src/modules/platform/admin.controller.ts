@@ -102,9 +102,15 @@ const countryPatch = z.object({
 
 
 /** Admin list rows. Each is a join of the tables the console reads, declared as the wire shape. */
+// Both switches take one boolean and nothing else, so a console cannot send a second field and have it
+// silently ignored.
+const organizationActiveSchema = z.object({ isActive: z.boolean() });
+
 const organizationRow = z.object({
   id: z.string().uuid(),
   name: z.string(),
+  // The sign-in switch. Off refuses every account under this organization, and nothing else.
+  isActive: z.boolean(),
   createdAt: z.coerce.date(),
   brandCount: z.number().int(),
   branchCount: z.number().int(),
@@ -177,6 +183,9 @@ const adminCoverageRow = z.object({
 const adminInfluencerRow = z.object({
   id: z.string().uuid(),
   displayName: z.string(),
+  // The login account's state, null when the profile has no account at all. The console draws its
+  // suspend switch from this and cannot offer one on a null.
+  isActive: z.boolean().nullable(),
   countryCode: z.string().length(2),
   city: z.string().nullable(),
   // On the row for the review pane: the person's own words, how she describes herself, and the year
@@ -371,6 +380,63 @@ export class AdminController {
   }
 
   @ZodApi({
+    summary: 'Suspend or restore an organization: whether its people can sign in, and nothing else',
+    body: organizationActiveSchema,
+    response: z.object({ id: z.string().uuid(), isActive: z.boolean() }),
+  })
+  @Patch('organizations/:id')
+  updateOrganization(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(organizationActiveSchema)) body: z.infer<typeof organizationActiveSchema>,
+  ) {
+    return this.admin.updateOrganizationActive(id, body.isActive, req.user.id);
+  }
+
+  @ZodApi({
+    summary: 'Suspend or restore a platform admin account, refusing self-lockout and the last active admin',
+    body: organizationActiveSchema,
+    response: z.object({ id: z.string().uuid(), isActive: z.boolean() }),
+  })
+  @Patch('staff/:id')
+  updateStaff(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(organizationActiveSchema)) body: z.infer<typeof organizationActiveSchema>,
+  ) {
+    return this.admin.updateStaffActive(id, body.isActive, req.user.id);
+  }
+
+  @ZodApi({
+    summary: "One campaign's invitations, with the moment each agreement was accepted",
+    response: z.object({
+      items: z.array(
+        z.object({
+          id: z.string().uuid(),
+          status: z.string(),
+          executionStatus: z.string(),
+          offerNet: z.number().int().nullable(),
+          // Null on every invitation completed before the column existed. The console says unknown.
+          acceptedAt: z.coerce.date().nullable(),
+          visitAt: z.coerce.date().nullable(),
+          checkedInAt: z.coerce.date().nullable(),
+          expiresAt: z.coerce.date().nullable(),
+          createdAt: z.coerce.date(),
+          influencerId: z.string().uuid(),
+          influencerName: z.string(),
+          branchName: z.string().nullable(),
+          coverageCount: z.number().int(),
+        }),
+      ),
+      total: z.number().int(),
+    }),
+  })
+  @Get('campaigns/:id/invitations')
+  campaignInvitations(@Param('id', ParseUUIDPipe) id: string) {
+    return this.admin.campaignInvitations(id);
+  }
+
+  @ZodApi({
     summary: 'Mark a payable settlement paid. One row, one payment; a second attempt is a conflict',
     body: markSettlementPaidSchema,
     response: settlementRowSchema,
@@ -497,6 +563,7 @@ export class AdminController {
     response: z.object({
       id: z.string().uuid(),
       name: z.string(),
+      isActive: z.boolean(),
       // The row's own created_at: the organization's registration date, not a derived one.
       createdAt: z.coerce.date(),
       owner: z.object({ id: z.string().uuid(), name: z.string(), email: z.string() }),

@@ -619,6 +619,172 @@
         "summary": "One campaign's settlement ledger: the rows and the totals above them"
       }
     },
+    "/v1/admin/organizations/{id}": {
+      "patch": {
+        "operationId": "AdminController_updateOrganization",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminController_updateOrganization_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Suspend or restore an organization: whether its people can sign in, and nothing else",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminController_updateOrganization_Body"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "AdminController_organization",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminController_organization_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "One organization: its registration date, its owner, and its counts"
+      }
+    },
+    "/v1/admin/staff/{id}": {
+      "patch": {
+        "operationId": "AdminController_updateStaff",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminController_updateStaff_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Suspend or restore a platform admin account, refusing self-lockout and the last active admin",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminController_updateStaff_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/campaigns/{id}/invitations": {
+      "get": {
+        "operationId": "AdminController_campaignInvitations",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminController_campaignInvitations_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "One campaign's invitations, with the moment each agreement was accepted"
+      }
+    },
     "/v1/admin/settlements/{id}/mark-paid": {
       "post": {
         "operationId": "AdminController_markSettlementPaid",
@@ -969,43 +1135,6 @@
           "admin"
         ],
         "summary": "Every organization matching the list filters, as a CSV file"
-      }
-    },
-    "/v1/admin/organizations/{id}": {
-      "get": {
-        "operationId": "AdminController_organization",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AdminController_organization_Response"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "tags": [
-          "admin"
-        ],
-        "summary": "One organization: its registration date, its owner, and its counts"
       }
     },
     "/v1/admin/brands": {
@@ -9369,6 +9498,180 @@
         ],
         "additionalProperties": false
       },
+      "AdminController_updateOrganization_Body": {
+        "type": "object",
+        "properties": {
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "isActive"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_updateOrganization_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "isActive"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_updateStaff_Body": {
+        "type": "object",
+        "properties": {
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "isActive"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_updateStaff_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "isActive"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_campaignInvitations_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "executionStatus": {
+                  "type": "string"
+                },
+                "offerNet": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "acceptedAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "visitAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "checkedInAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "expiresAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "createdAt": {},
+                "influencerId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "influencerName": {
+                  "type": "string"
+                },
+                "branchName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "coverageCount": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "id",
+                "status",
+                "executionStatus",
+                "offerNet",
+                "acceptedAt",
+                "visitAt",
+                "checkedInAt",
+                "expiresAt",
+                "createdAt",
+                "influencerId",
+                "influencerName",
+                "branchName",
+                "coverageCount"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "additionalProperties": false
+      },
       "AdminController_markSettlementPaid_Body": {
         "type": "object",
         "properties": {
@@ -9942,6 +10245,9 @@
                 "name": {
                   "type": "string"
                 },
+                "isActive": {
+                  "type": "boolean"
+                },
                 "createdAt": {},
                 "brandCount": {
                   "type": "integer",
@@ -9957,6 +10263,7 @@
               "required": [
                 "id",
                 "name",
+                "isActive",
                 "createdAt",
                 "brandCount",
                 "branchCount"
@@ -10021,6 +10328,9 @@
           "name": {
             "type": "string"
           },
+          "isActive": {
+            "type": "boolean"
+          },
           "createdAt": {},
           "owner": {
             "type": "object",
@@ -10063,6 +10373,7 @@
         "required": [
           "id",
           "name",
+          "isActive",
           "createdAt",
           "owner",
           "brandCount",
@@ -10610,6 +10921,12 @@
                 "displayName": {
                   "type": "string"
                 },
+                "isActive": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
                 "countryCode": {
                   "type": "string",
                   "minLength": 2,
@@ -10752,6 +11069,7 @@
               "required": [
                 "id",
                 "displayName",
+                "isActive",
                 "countryCode",
                 "city",
                 "bio",
@@ -11231,6 +11549,12 @@
           "displayName": {
             "type": "string"
           },
+          "isActive": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "countryCode": {
             "type": "string",
             "minLength": 2,
@@ -11373,6 +11697,7 @@
         "required": [
           "id",
           "displayName",
+          "isActive",
           "countryCode",
           "city",
           "bio",
@@ -11425,6 +11750,9 @@
                 "type": "null"
               }
             ]
+          },
+          "isActive": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -11439,6 +11767,12 @@
           },
           "displayName": {
             "type": "string"
+          },
+          "isActive": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "countryCode": {
             "type": "string",
@@ -11582,6 +11916,7 @@
         "required": [
           "id",
           "displayName",
+          "isActive",
           "countryCode",
           "city",
           "bio",
@@ -11616,6 +11951,12 @@
           "displayName": {
             "type": "string"
           },
+          "isActive": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "countryCode": {
             "type": "string",
             "minLength": 2,
@@ -11758,6 +12099,7 @@
         "required": [
           "id",
           "displayName",
+          "isActive",
           "countryCode",
           "city",
           "bio",
@@ -11803,6 +12145,12 @@
           "displayName": {
             "type": "string"
           },
+          "isActive": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "countryCode": {
             "type": "string",
             "minLength": 2,
@@ -11945,6 +12293,7 @@
         "required": [
           "id",
           "displayName",
+          "isActive",
           "countryCode",
           "city",
           "bio",

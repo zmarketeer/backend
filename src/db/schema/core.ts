@@ -60,6 +60,9 @@ export const organizations = pgTable('organizations', {
   id: id(),
   name: text('name').notNull(),
   ownerUserId: uuid('owner_user_id').notNull().references(() => users.id),
+  // Whether this organization may sign in at all. Off refuses every account under it, at login and on
+  // every request. It is deliberately not a campaign or brand switch: those keep their own state.
+  isActive: boolean('is_active').notNull().default(true),
   createdAt: createdAt(),
 });
 
