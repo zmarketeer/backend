@@ -861,6 +861,43 @@ export class CampaignsService {
     return updated;
   }
 
+  /**
+   * Accepts an invitation, and refuses when the campaign behind it is not running.
+   *
+   * The agreement axis says nothing about whether the campaign is live: a paused campaign is still a
+   * row the influencer can see, and accepting into it would put her on the hook for a visit the brand
+   * has stopped paying for. The check and the write are one statement, so a pause that lands between
+   * reading and writing cannot slip through, and the refusal carries the campaign's own state so the
+   * screen can say why instead of offering a button that fails.
+   */
+  async acceptInvitation(invitationId: string) {
+    const [invitation] = await this.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
+    if (!invitation) throw new NotFoundException('Invitation not found');
+    assertAgreementTransition(invitation.status as never, 'COMPLETED');
+    const [updated] = await this.db
+      .update(schema.invitations)
+      .set({ status: 'COMPLETED', updatedAt: new Date() })
+      .where(
+        and(
+          eq(schema.invitations.id, invitationId),
+          sql`exists (select 1 from ${schema.campaigns} c where c.id = ${schema.invitations.campaignId} and c.status = 'ACTIVE')`,
+        ),
+      )
+      .returning();
+    if (!updated) {
+      const [campaign] = await this.db
+        .select({ status: schema.campaigns.status })
+        .from(schema.campaigns)
+        .where(eq(schema.campaigns.id, invitation.campaignId));
+      throw new ConflictException({
+        code: 'CAMPAIGN_NOT_ACTIVE',
+        message: 'Campaign is not active',
+        campaignStatus: campaign?.status ?? null,
+      });
+    }
+    return updated;
+  }
+
   async setInvitationStatus(invitationId: string, to: 'ACCEPTED' | 'DECLINED' | 'CANCELED' | 'COMPLETED') {
     const [invitation] = await this.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
     if (!invitation) throw new NotFoundException('Invitation not found');
