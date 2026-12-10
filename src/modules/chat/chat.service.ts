@@ -1,0 +1,633 @@
+import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { and, desc, eq, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import type { Role } from '../../common/auth.types.js';
+import { DB, schema, type Db } from '../../db/db.js';
+import { chatMessageRows } from '../notifications/emitters.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { ChatRealtimeService, conversationChannel, userChannel } from './chat.realtime.js';
+
+/**
+ * Chat, as one model for all three relationships.
+ *
+ * A conversation is a pair of sides: the platform with an influencer, the platform with a brand, a
+ * brand with an influencer. Everything else about it is derived, which is why this file has no
+ * per-relationship branch in the read path: `scope` says what a viewer may list, `membership` says
+ * which side of one thread they are on, and the kind of the thread is the only place the three
+ * differ. The one place they genuinely differ is who may speak, and that is one rule, stated once in
+ * `assertCanPost`.
+ */
+
+export const CONVERSATION_KINDS = ['ADMIN_INFLUENCER', 'ADMIN_BRAND', 'BRAND_INFLUENCER'] as const;
+export const CONVERSATION_SIDES = ['PLATFORM', 'BRAND', 'INFLUENCER'] as const;
+export const MESSAGE_REF_KINDS = ['CAMPAIGN', 'INVITATION', 'COVERAGE'] as const;
+
+/** A sentence, not a document. The same ceiling a coverage comment has, for the same reason. */
+export const MESSAGE_MAX_LENGTH = 2000;
+
+export const sendMessageSchema = z.object({
+  body: z.string().trim().min(1).max(MESSAGE_MAX_LENGTH),
+  // The app's retry token. Optional: a caller that sends once needs no identity for the send, and a
+  // nonce is only there so a retried request lands as the same message rather than a second one.
+  clientNonce: z.string().trim().min(1).max(64).optional(),
+  // What this message is about, when it is about something. Checked against the thread's subjects
+  // before it is stored, so a message can never carry another brand's coverage into a conversation.
+  ref: z.object({ kind: z.enum(MESSAGE_REF_KINDS), id: z.string().uuid() }).optional(),
+});
+
+export const messageQuerySchema = z.object({
+  /** The oldest message the caller already has; the page ends there. */
+  before: z.coerce.date().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+});
+
+export const conversationQuerySchema = z.object({
+  kind: z.enum(CONVERSATION_KINDS).optional(),
+  q: z.string().trim().max(120).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+export const messageSchema = z.object({
+  id: z.string().uuid(),
+  conversationId: z.string().uuid(),
+  senderSide: z.enum(CONVERSATION_SIDES),
+  senderName: z.string(),
+  body: z.string(),
+  ref: z.object({ kind: z.enum(MESSAGE_REF_KINDS), id: z.string().uuid() }).nullable(),
+  /** Whether the caller wrote it. Every surface draws the two sides differently, so the answer travels. */
+  mine: z.boolean(),
+  createdAt: z.coerce.date(),
+});
+
+export const messagePageSchema = z.object({
+  items: z.array(messageSchema),
+  /** True when older messages exist past the page. The list is read newest-first and reversed here. */
+  hasMore: z.boolean(),
+});
+
+export const conversationRowSchema = z.object({
+  id: z.string().uuid(),
+  kind: z.enum(CONVERSATION_KINDS),
+  // Both subjects, named. An influencer reading a thread needs the brand's name; a brand needs hers;
+  // an admin watching a brand-to-influencer thread needs both. One shape answers all three, so no
+  // surface has to know which side it is on to read a row.
+  participants: z.object({
+    influencer: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
+    brand: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
+  }),
+  lastMessage: z
+    .object({ body: z.string(), senderSide: z.enum(CONVERSATION_SIDES), senderName: z.string(), createdAt: z.coerce.date() })
+    .nullable(),
+  lastMessageAt: z.coerce.date().nullable(),
+  unreadCount: z.number().int(),
+  createdAt: z.coerce.date(),
+});
+
+export const conversationPageSchema = z.object({
+  items: z.array(conversationRowSchema),
+  total: z.number().int(),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+});
+
+export const realtimeTokenSchema = z.object({
+  /** Null when the deployment has no Centrifugo token secret; the surfaces then poll over HTTP. */
+  token: z.string().nullable(),
+  url: z.string().nullable(),
+  channels: z.array(z.string()),
+  enabled: z.boolean(),
+});
+
+/** Who is asking, and in which brand context. `brandId` is resolved by BrandWorkspaceGuard. */
+export interface ChatViewer {
+  userId: string;
+  role: Role;
+  brandId?: string;
+}
+
+type ConversationRow = typeof schema.conversations.$inferSelect;
+type MessageRow = typeof schema.messages.$inferSelect;
+type Side = (typeof CONVERSATION_SIDES)[number];
+
+@Injectable()
+export class ChatService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly notifications: NotificationsService,
+    private readonly realtime: ChatRealtimeService,
+  ) {}
+
+  // ---------------------------------------------------------------------------------------------
+  // Reading
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * What a viewer may list. The platform sees every thread because it is a side of two of the three
+   * and the moderator of the third; an influencer sees the threads she is the influencer of; a brand
+   * sees the threads of the brand it is working in, never another brand's.
+   */
+  private async scope(viewer: ChatViewer) {
+    if (viewer.role === 'PLATFORM_ADMIN') return undefined;
+    if (viewer.role === 'INFLUENCER') {
+      const me = await this.influencerFor(viewer.userId);
+      return and(
+        eq(schema.conversations.influencerId, me.id),
+        inArray(schema.conversations.kind, ['ADMIN_INFLUENCER', 'BRAND_INFLUENCER']),
+      );
+    }
+    if (!viewer.brandId) throw new ForbiddenException('A brand context is required');
+    return and(
+      eq(schema.conversations.brandId, viewer.brandId),
+      inArray(schema.conversations.kind, ['ADMIN_BRAND', 'BRAND_INFLUENCER']),
+    );
+  }
+
+  async list(viewer: ChatViewer, query: z.infer<typeof conversationQuerySchema>) {
+    const scope = await this.scope(viewer);
+    const where = and(
+      scope,
+      query.kind ? eq(schema.conversations.kind, query.kind) : undefined,
+      // Search is over the counterpart's name, because a person looking for a thread remembers who
+      // it was with, not what was said in it.
+      query.q
+        ? or(ilike(schema.influencers.displayName, `%${query.q}%`), ilike(schema.brands.name, `%${query.q}%`))
+        : undefined,
+    );
+
+    const [{ total }] = await this.db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(schema.conversations)
+      .leftJoin(schema.influencers, eq(schema.influencers.id, schema.conversations.influencerId))
+      .leftJoin(schema.brands, eq(schema.brands.id, schema.conversations.brandId))
+      .where(where);
+
+    const rows = await this.db
+      .select({
+        id: schema.conversations.id,
+        kind: schema.conversations.kind,
+        influencerId: schema.conversations.influencerId,
+        influencerName: schema.influencers.displayName,
+        brandId: schema.conversations.brandId,
+        brandName: schema.brands.name,
+        lastMessageAt: schema.conversations.lastMessageAt,
+        createdAt: schema.conversations.createdAt,
+      })
+      .from(schema.conversations)
+      .leftJoin(schema.influencers, eq(schema.influencers.id, schema.conversations.influencerId))
+      .leftJoin(schema.brands, eq(schema.brands.id, schema.conversations.brandId))
+      .where(where)
+      // A thread nobody has written in yet sorts by when it was opened, so a brand that starts one
+      // sees it at the top instead of at the bottom of its own list.
+      .orderBy(desc(sql`coalesce(${schema.conversations.lastMessageAt}, ${schema.conversations.createdAt})`))
+      .limit(query.pageSize)
+      .offset((query.page - 1) * query.pageSize);
+
+    return {
+      items: await this.decorate(viewer, rows),
+      total,
+      page: query.page,
+      pageSize: query.pageSize,
+    };
+  }
+
+  /** One page of a thread, newest last, so a surface can append it under what it already has. */
+  async messages(viewer: ChatViewer, conversationId: string, query: z.infer<typeof messageQuerySchema>) {
+    await this.loadFor(viewer, conversationId);
+    const rows = await this.db
+      .select()
+      .from(schema.messages)
+      .where(
+        and(
+          eq(schema.messages.conversationId, conversationId),
+          query.before ? lt(schema.messages.createdAt, query.before) : undefined,
+        ),
+      )
+      .orderBy(desc(schema.messages.createdAt), desc(schema.messages.id))
+      .limit(query.limit + 1);
+    const hasMore = rows.length > query.limit;
+    return {
+      items: rows.slice(0, query.limit).reverse().map((row) => this.viewMessage(row, viewer)),
+      hasMore,
+    };
+  }
+
+  /** Where a surface opens its socket. Null when the deployment names no public host for it. */
+  get websocketUrl(): string | null {
+    return this.realtime.websocketUrl;
+  }
+
+  /** A connection token for these channels, or null when no token secret is configured. */
+  tokenFor(viewer: ChatViewer, channels: string[]): string | null {
+    return this.realtime.connectionToken(viewer.userId, channels);
+  }
+
+  /** The channels this viewer's socket may subscribe to: their own, and one per thread they can read. */
+  async channelsFor(viewer: ChatViewer): Promise<string[]> {
+    const rows = await this.db
+      .select({ id: schema.conversations.id })
+      .from(schema.conversations)
+      .where(await this.scope(viewer));
+    return [userChannel(viewer.userId), ...rows.map((row) => conversationChannel(row.id))];
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Writing
+  // ---------------------------------------------------------------------------------------------
+
+  async send(viewer: ChatViewer, conversationId: string, input: z.infer<typeof sendMessageSchema>) {
+    const { conversation, side, name } = await this.loadFor(viewer, conversationId);
+    this.assertCanPost(side, conversation);
+    if (input.ref) await this.assertRefVisible(conversation, input.ref);
+
+    const [inserted] = await this.db
+      .insert(schema.messages)
+      .values({
+        conversationId,
+        senderUserId: viewer.userId,
+        senderSide: side,
+        senderName: name,
+        body: input.body,
+        clientNonce: input.clientNonce ?? null,
+        refKind: input.ref?.kind ?? null,
+        refId: input.ref?.id ?? null,
+      })
+      // The nonce is unique per (conversation, sender). A retried send conflicts here and falls
+      // through to the row the first attempt wrote, so the second request answers the same message
+      // instead of writing a second one.
+      .onConflictDoNothing()
+      .returning();
+
+    if (!inserted) {
+      const [prior] = await this.db
+        .select()
+        .from(schema.messages)
+        .where(
+          and(
+            eq(schema.messages.conversationId, conversationId),
+            eq(schema.messages.senderUserId, viewer.userId),
+            eq(schema.messages.clientNonce, input.clientNonce ?? ''),
+          ),
+        );
+      if (!prior) throw new BadRequestException('The message could not be written');
+      return this.viewMessage(prior, viewer);
+    }
+
+    await this.db
+      .update(schema.conversations)
+      .set({ lastMessageAt: inserted.createdAt, updatedAt: new Date() })
+      .where(eq(schema.conversations.id, conversationId));
+
+    // The journal rows are also the audience list: whoever is told about the message is exactly
+    // whoever may read it, so the socket notice and the notification cannot disagree about that.
+    const rows = await chatMessageRows(this.db, conversationId, inserted.id);
+    await this.notifications.emit(this.db, rows);
+    await Promise.all([
+      this.realtime.publish(conversationChannel(conversationId), {
+        type: 'message',
+        conversationId,
+        message: this.viewMessage(inserted, viewer),
+      }),
+      // A thread the other side has never opened has a channel they are not subscribed to, so the
+      // personal channel is what tells them it exists.
+      ...rows.map((row) =>
+        this.realtime.publish(userChannel(row.userId), { type: 'conversation', conversationId }),
+      ),
+    ]);
+
+    return this.viewMessage(inserted, viewer);
+  }
+
+  async markRead(viewer: ChatViewer, conversationId: string) {
+    await this.loadFor(viewer, conversationId);
+    const now = new Date();
+    await this.db
+      .insert(schema.conversationReads)
+      .values({ conversationId, userId: viewer.userId, lastReadAt: now })
+      .onConflictDoUpdate({
+        target: [schema.conversationReads.conversationId, schema.conversationReads.userId],
+        // Reading again can only move the mark forward: a late request must not unread what a
+        // person has already seen.
+        set: { lastReadAt: sql`greatest(${schema.conversationReads.lastReadAt}, ${now})` },
+      });
+    return { conversationId, lastReadAt: now };
+  }
+
+  /** The influencer's thread with the platform, opened the first time either side needs it. */
+  async openSupport(viewer: ChatViewer) {
+    if (viewer.role !== 'INFLUENCER') throw new ForbiddenException('Only an influencer has a support thread');
+    const me = await this.influencerFor(viewer.userId);
+    const conversation = await this.getOrCreate({
+      kind: 'ADMIN_INFLUENCER',
+      influencerId: me.id,
+      brandId: null,
+      createdByUserId: viewer.userId,
+    });
+    return (await this.decorate(viewer, [this.rowOf(conversation, me, null)]))[0];
+  }
+
+  async openAdminInfluencer(viewer: ChatViewer, influencerId: string) {
+    const [influencer] = await this.db
+      .select({ id: schema.influencers.id, name: schema.influencers.displayName })
+      .from(schema.influencers)
+      .where(eq(schema.influencers.id, influencerId));
+    if (!influencer) throw new NotFoundException('No such influencer');
+    const conversation = await this.getOrCreate({
+      kind: 'ADMIN_INFLUENCER',
+      influencerId,
+      brandId: null,
+      createdByUserId: viewer.userId,
+    });
+    return (await this.decorate(viewer, [this.rowOf(conversation, influencer, null)]))[0];
+  }
+
+  async openAdminBrand(viewer: ChatViewer, brandId: string) {
+    const [brand] = await this.db
+      .select({ id: schema.brands.id, name: schema.brands.name })
+      .from(schema.brands)
+      .where(eq(schema.brands.id, brandId));
+    if (!brand) throw new NotFoundException('No such brand');
+    const conversation = await this.getOrCreate({
+      kind: 'ADMIN_BRAND',
+      influencerId: null,
+      brandId,
+      createdByUserId: viewer.userId,
+    });
+    return (await this.decorate(viewer, [this.rowOf(conversation, null, brand)]))[0];
+  }
+
+  /**
+   * A brand opening a thread with an influencer. Only a profile the platform stands behind can be
+   * written to: a pending signup is not a person an advertiser has been introduced to.
+   */
+  async openBrandInfluencer(viewer: ChatViewer, influencerId: string) {
+    if (!viewer.brandId) throw new ForbiddenException('A brand context is required');
+    const [influencer] = await this.db
+      .select({ id: schema.influencers.id, name: schema.influencers.displayName })
+      .from(schema.influencers)
+      .where(
+        and(
+          eq(schema.influencers.id, influencerId),
+          eq(schema.influencers.approvalStatus, 'APPROVED'),
+          eq(schema.influencers.isVisible, true),
+        ),
+      );
+    if (!influencer) throw new NotFoundException('No such influencer');
+    const [brand] = await this.db
+      .select({ id: schema.brands.id, name: schema.brands.name })
+      .from(schema.brands)
+      .where(eq(schema.brands.id, viewer.brandId));
+    const conversation = await this.getOrCreate({
+      kind: 'BRAND_INFLUENCER',
+      influencerId,
+      brandId: viewer.brandId,
+      createdByUserId: viewer.userId,
+    });
+    return (await this.decorate(viewer, [this.rowOf(conversation, influencer, brand ?? null)]))[0];
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Rules
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * Who may read one thread, and as which side. A thread that exists but is not this person's answers
+   * "not found" rather than "forbidden", the same way a brand's coverage does: an id somebody may not
+   * use must not be confirmed to exist.
+   */
+  private async loadFor(viewer: ChatViewer, conversationId: string) {
+    const [conversation] = await this.db
+      .select()
+      .from(schema.conversations)
+      .where(eq(schema.conversations.id, conversationId));
+    if (!conversation) throw new NotFoundException('No such conversation');
+    return { conversation, ...(await this.membership(viewer, conversation)) };
+  }
+
+  private async membership(viewer: ChatViewer, conversation: ConversationRow): Promise<{ side: Side; name: string }> {
+    if (viewer.role === 'PLATFORM_ADMIN') {
+      return { side: 'PLATFORM', name: (await this.nameOf(viewer.userId)) ?? 'ZMarketeer' };
+    }
+    if (viewer.role === 'INFLUENCER') {
+      const me = await this.influencerFor(viewer.userId);
+      if (conversation.influencerId !== me.id) throw new NotFoundException('No such conversation');
+      return { side: 'INFLUENCER', name: me.name };
+    }
+    if (!viewer.brandId || conversation.brandId !== viewer.brandId) {
+      throw new NotFoundException('No such conversation');
+    }
+    return { side: 'BRAND', name: (await this.nameOf(viewer.userId)) ?? 'البراند' };
+  }
+
+  /**
+   * The one rule that is not the same for all three: the platform moderates a brand-to-influencer
+   * thread and does not speak in it. A staff message there would be a third voice in a two-party
+   * conversation, signed by neither party, and the brand and the influencer would both have to
+   * decide whether it counted.
+   */
+  private assertCanPost(side: Side, conversation: ConversationRow) {
+    if (side === 'PLATFORM' && conversation.kind === 'BRAND_INFLUENCER') {
+      throw new ForbiddenException('The platform reads this thread and does not post in it');
+    }
+  }
+
+  /**
+   * A reference is a claim about an entity, so it is checked against what the thread's subjects can
+   * see before it is stored: a campaign of the thread's brand, a coverage or invitation of one of its
+   * two people. A reference nobody can resolve would render as a card pointing at a stranger's work.
+   */
+  private async assertRefVisible(conversation: ConversationRow, ref: { kind: string; id: string }) {
+    if (ref.kind === 'CAMPAIGN') {
+      const [row] = await this.db
+        .select({ brandId: schema.campaigns.brandId })
+        .from(schema.campaigns)
+        .where(eq(schema.campaigns.id, ref.id));
+      if (!row) throw new BadRequestException('No such campaign');
+      if (conversation.brandId && row.brandId !== conversation.brandId) {
+        throw new BadRequestException('That campaign is not part of this conversation');
+      }
+      return;
+    }
+    if (ref.kind === 'COVERAGE') {
+      const [row] = await this.db
+        .select({ brandId: schema.campaigns.brandId, influencerId: schema.invitations.influencerId })
+        .from(schema.coverages)
+        .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
+        .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+        .where(eq(schema.coverages.id, ref.id));
+      if (!row) throw new BadRequestException('No such coverage');
+      this.assertSubject(conversation, row);
+      return;
+    }
+    const [row] = await this.db
+      .select({ brandId: schema.campaigns.brandId, influencerId: schema.invitations.influencerId })
+      .from(schema.invitations)
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .where(eq(schema.invitations.id, ref.id));
+    if (!row) throw new BadRequestException('No such invitation');
+    this.assertSubject(conversation, row);
+  }
+
+  private assertSubject(conversation: ConversationRow, row: { brandId: string; influencerId: string }) {
+    if (conversation.brandId && row.brandId !== conversation.brandId) {
+      throw new BadRequestException('That is not part of this conversation');
+    }
+    if (conversation.influencerId && row.influencerId !== conversation.influencerId) {
+      throw new BadRequestException('That is not part of this conversation');
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Pieces
+  // ---------------------------------------------------------------------------------------------
+
+  /**
+   * One thread per pair, created on first use. The unique indexes in the schema are what make that
+   * true under two simultaneous first messages, so a lost race re-reads instead of failing.
+   */
+  private async getOrCreate(input: {
+    kind: ConversationRow['kind'];
+    influencerId: string | null;
+    brandId: string | null;
+    createdByUserId: string;
+  }): Promise<ConversationRow> {
+    const match = and(
+      eq(schema.conversations.kind, input.kind),
+      input.influencerId
+        ? eq(schema.conversations.influencerId, input.influencerId)
+        : isNull(schema.conversations.influencerId),
+      input.brandId ? eq(schema.conversations.brandId, input.brandId) : isNull(schema.conversations.brandId),
+    );
+    const [existing] = await this.db.select().from(schema.conversations).where(match);
+    if (existing) return existing;
+    const [created] = await this.db
+      .insert(schema.conversations)
+      .values({
+        kind: input.kind,
+        influencerId: input.influencerId,
+        brandId: input.brandId,
+        createdByUserId: input.createdByUserId,
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (created) return created;
+    const [raced] = await this.db.select().from(schema.conversations).where(match);
+    if (!raced) throw new BadRequestException('The conversation could not be opened');
+    return raced;
+  }
+
+  private async influencerFor(userId: string): Promise<{ id: string; name: string }> {
+    const [row] = await this.db
+      .select({ id: schema.influencers.id, name: schema.influencers.displayName })
+      .from(schema.influencers)
+      .where(eq(schema.influencers.userId, userId));
+    if (!row) throw new ForbiddenException('No influencer profile for this account');
+    return row;
+  }
+
+  private async nameOf(userId: string): Promise<string | null> {
+    const [row] = await this.db
+      .select({ name: schema.users.fullName })
+      .from(schema.users)
+      .where(eq(schema.users.id, userId));
+    return row?.name ?? null;
+  }
+
+  private rowOf(
+    conversation: ConversationRow,
+    influencer: { id: string; name: string } | null,
+    brand: { id: string; name: string } | null,
+  ) {
+    return {
+      id: conversation.id,
+      kind: conversation.kind,
+      influencerId: conversation.influencerId,
+      influencerName: influencer?.id === conversation.influencerId ? influencer.name : null,
+      brandId: conversation.brandId,
+      brandName: brand?.id === conversation.brandId ? brand.name : null,
+      lastMessageAt: conversation.lastMessageAt,
+      createdAt: conversation.createdAt,
+    };
+  }
+
+  /** Adds the two things a list row needs and a row cannot know about itself: preview and unread. */
+  private async decorate(viewer: ChatViewer, rows: Array<ReturnType<ChatService['rowOf']>>) {
+    if (rows.length === 0) return [] as z.infer<typeof conversationRowSchema>[];
+    const ids = rows.map((row) => row.id);
+
+    // The preview is the message that set lastMessageAt, so it is one join and not a max() per row.
+    const previews = await this.db
+      .select({
+        conversationId: schema.messages.conversationId,
+        body: schema.messages.body,
+        senderSide: schema.messages.senderSide,
+        senderName: schema.messages.senderName,
+        createdAt: schema.messages.createdAt,
+      })
+      .from(schema.messages)
+      .innerJoin(
+        schema.conversations,
+        and(
+          eq(schema.messages.conversationId, schema.conversations.id),
+          eq(schema.messages.createdAt, schema.conversations.lastMessageAt),
+        ),
+      )
+      .where(inArray(schema.messages.conversationId, ids))
+      .orderBy(desc(schema.messages.createdAt));
+    const preview = new Map<string, (typeof previews)[number]>();
+    for (const row of previews) if (!preview.has(row.conversationId)) preview.set(row.conversationId, row);
+
+    // Unread is counted from the reader's own mark, and a person's own messages are never unread to
+    // them: a thread with no mark at all is unread from its first message.
+    const unread = await this.db
+      .select({ conversationId: schema.messages.conversationId, count: sql<number>`count(*)::int` })
+      .from(schema.messages)
+      .leftJoin(
+        schema.conversationReads,
+        and(
+          eq(schema.conversationReads.conversationId, schema.messages.conversationId),
+          eq(schema.conversationReads.userId, viewer.userId),
+        ),
+      )
+      .where(
+        and(
+          inArray(schema.messages.conversationId, ids),
+          sql`${schema.messages.createdAt} > coalesce(${schema.conversationReads.lastReadAt}, 'epoch'::timestamptz)`,
+          or(isNull(schema.messages.senderUserId), sql`${schema.messages.senderUserId} <> ${viewer.userId}`),
+        ),
+      )
+      .groupBy(schema.messages.conversationId);
+    const unreadBy = new Map(unread.map((row) => [row.conversationId, row.count]));
+
+    return rows.map((row) => {
+      const last = preview.get(row.id);
+      return {
+        id: row.id,
+        kind: row.kind,
+        participants: {
+          influencer: row.influencerId && row.influencerName ? { id: row.influencerId, name: row.influencerName } : null,
+          brand: row.brandId && row.brandName ? { id: row.brandId, name: row.brandName } : null,
+        },
+        lastMessage: last
+          ? { body: last.body, senderSide: last.senderSide, senderName: last.senderName, createdAt: last.createdAt }
+          : null,
+        lastMessageAt: row.lastMessageAt,
+        unreadCount: unreadBy.get(row.id) ?? 0,
+        createdAt: row.createdAt,
+      } satisfies z.infer<typeof conversationRowSchema>;
+    });
+  }
+
+  private viewMessage(row: MessageRow, viewer: ChatViewer): z.infer<typeof messageSchema> {
+    return {
+      id: row.id,
+      conversationId: row.conversationId,
+      senderSide: row.senderSide,
+      senderName: row.senderName,
+      body: row.body,
+      ref: row.refKind && row.refId ? { kind: row.refKind, id: row.refId } : null,
+      mine: row.senderUserId === viewer.userId,
+      createdAt: row.createdAt,
+    };
+  }
+}

@@ -1,0 +1,290 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import { and, eq, ne } from 'drizzle-orm';
+import { schema } from '../src/db/db.js';
+import { signConnectionToken } from '../src/modules/chat/chat.realtime.js';
+import { createTestApp, seededContext, tokenFor, type TestCtx } from './helpers.js';
+
+let ctx: TestCtx;
+let adminToken: string;
+let influencerToken: string;
+let ownerToken: string;
+let glowOwnerToken: string;
+let brandId: string;
+let glowBrandId: string;
+let influencerProfileId: string;
+let influencerUserId: string;
+let otherInfluencerToken: string;
+
+const asInfluencer = () => ({ Authorization: `Bearer ${influencerToken}` });
+const asAdmin = () => ({ Authorization: `Bearer ${adminToken}` });
+const asBrand = (brand: string, token = ownerToken) => ({ Authorization: `Bearer ${token}`, 'X-Brand-Id': brand });
+
+beforeAll(async () => {
+  ctx = await createTestApp();
+  const s = await seededContext(ctx);
+  adminToken = s.adminToken;
+  influencerToken = s.influencerToken;
+  ownerToken = s.ownerToken;
+  glowOwnerToken = s.glowOwnerToken;
+  brandId = s.brandId;
+  glowBrandId = s.mixedCurrencyBrandId;
+  influencerProfileId = s.influencerProfileId;
+
+  const [mine] = await ctx.db
+    .select({ userId: schema.influencers.userId })
+    .from(schema.influencers)
+    .where(eq(schema.influencers.id, influencerProfileId));
+  influencerUserId = mine.userId!;
+
+  // A second influencer, so "her thread" can be asked for by somebody it is not hers to read.
+  const [other] = await ctx.db
+    .select({ userId: schema.influencers.userId })
+    .from(schema.influencers)
+    .where(and(ne(schema.influencers.id, influencerProfileId), ne(schema.influencers.userId, influencerUserId)));
+  otherInfluencerToken = await tokenFor(ctx, other.userId!, 'INFLUENCER');
+}, 60000);
+
+afterAll(async () => {
+  await ctx.close();
+});
+
+describe('the influencer thread with the platform', () => {
+  it('opens once, and the first message is unread for the platform and read for her', async () => {
+    const opened = await request(ctx.http()).post('/v1/influencer/conversations/support').set(asInfluencer()).send({});
+    expect(opened.status).toBe(201);
+    expect(opened.body.kind).toBe('ADMIN_INFLUENCER');
+    expect(opened.body.participants.influencer.name).toBeTruthy();
+    expect(opened.body.participants.brand).toBeNull();
+
+    // Opening it again is the same thread, not a second inbox.
+    const again = await request(ctx.http()).post('/v1/influencer/conversations/support').set(asInfluencer()).send({});
+    expect(again.body.id).toBe(opened.body.id);
+
+    const sent = await request(ctx.http())
+      .post(`/v1/influencer/conversations/${opened.body.id}/messages`)
+      .set(asInfluencer())
+      .send({ body: 'محتاجة أعدل التغطية، الصورة اتشالت من الحساب.', clientNonce: 'n-1' });
+    expect(sent.status).toBe(201);
+    expect(sent.body.senderSide).toBe('INFLUENCER');
+    expect(sent.body.mine).toBe(true);
+
+    const mine = await request(ctx.http()).get('/v1/influencer/conversations').set(asInfluencer());
+    expect(mine.body.total).toBe(1);
+    // Her own message is never unread to her.
+    expect(mine.body.items[0].unreadCount).toBe(0);
+    expect(mine.body.items[0].lastMessage.body).toContain('أعدل التغطية');
+
+    const platform = await request(ctx.http()).get('/v1/admin/conversations').set(asAdmin());
+    const row = platform.body.items.find((item: any) => item.id === opened.body.id);
+    expect(row.unreadCount).toBe(1);
+
+    const reply = await request(ctx.http())
+      .post(`/v1/admin/conversations/${opened.body.id}/messages`)
+      .set(asAdmin())
+      .send({ body: 'تمام، ابعتيلي الرابط الجديد.' });
+    expect(reply.status).toBe(201);
+    expect(reply.body.senderSide).toBe('PLATFORM');
+    expect(reply.body.mine).toBe(true);
+
+    const afterReply = await request(ctx.http()).get('/v1/influencer/conversations').set(asInfluencer());
+    expect(afterReply.body.items[0].unreadCount).toBe(1);
+
+    const read = await request(ctx.http()).post(`/v1/influencer/conversations/${opened.body.id}/read`).set(asInfluencer()).send({});
+    expect(read.status).toBe(201);
+    const afterRead = await request(ctx.http()).get('/v1/influencer/conversations').set(asInfluencer());
+    expect(afterRead.body.items[0].unreadCount).toBe(0);
+  });
+
+  it('answers a retried send with the message the first attempt wrote', async () => {
+    const opened = await request(ctx.http()).post('/v1/influencer/conversations/support').set(asInfluencer()).send({});
+    const send = () =>
+      request(ctx.http())
+        .post(`/v1/influencer/conversations/${opened.body.id}/messages`)
+        .set(asInfluencer())
+        .send({ body: 'رسالة واحدة', clientNonce: 'retry-1' });
+
+    const first = await send();
+    const second = await send();
+    expect(second.status).toBe(201);
+    expect(second.body.id).toBe(first.body.id);
+
+    const page = await request(ctx.http()).get(`/v1/influencer/conversations/${opened.body.id}/messages`).set(asInfluencer());
+    const bodies = page.body.items.filter((item: any) => item.body === 'رسالة واحدة');
+    expect(bodies).toHaveLength(1);
+  });
+
+  it('pages backwards from the newest message', async () => {
+    const opened = await request(ctx.http()).post('/v1/influencer/conversations/support').set(asInfluencer()).send({});
+    for (const body of ['واحد', 'اتنين', 'تلاتة']) {
+      await request(ctx.http()).post(`/v1/influencer/conversations/${opened.body.id}/messages`).set(asInfluencer()).send({ body });
+    }
+    const first = await request(ctx.http())
+      .get(`/v1/influencer/conversations/${opened.body.id}/messages?limit=2`)
+      .set(asInfluencer());
+    expect(first.body.hasMore).toBe(true);
+    expect(first.body.items).toHaveLength(2);
+    // The page is the newest two, oldest last, so a surface can append under what it already shows.
+    expect(first.body.items[1].body).toBe('تلاتة');
+
+    const older = await request(ctx.http())
+      .get(`/v1/influencer/conversations/${opened.body.id}/messages?limit=2&before=${first.body.items[0].createdAt}`)
+      .set(asInfluencer());
+    expect(older.body.items.every((item: any) => item.body !== 'تلاتة')).toBe(true);
+  });
+
+  it('is not hers to read for another influencer, and not a brand’s either', async () => {
+    const opened = await request(ctx.http()).post('/v1/influencer/conversations/support').set(asInfluencer()).send({});
+    const stranger = await request(ctx.http())
+      .get(`/v1/influencer/conversations/${opened.body.id}/messages`)
+      .set({ Authorization: `Bearer ${otherInfluencerToken}` });
+    expect(stranger.status).toBe(404);
+
+    const brand = await request(ctx.http())
+      .get(`/v1/brand/conversations/${opened.body.id}/messages`)
+      .set(asBrand(brandId));
+    expect(brand.status).toBe(404);
+  });
+});
+
+describe('a brand thread with an influencer', () => {
+  it('is created from the brand side, and the platform can read it but not speak in it', async () => {
+    const opened = await request(ctx.http())
+      .post(`/v1/brand/conversations/with/${influencerProfileId}`)
+      .set(asBrand(brandId))
+      .send({});
+    expect(opened.status).toBe(201);
+    expect(opened.body.kind).toBe('BRAND_INFLUENCER');
+    expect(opened.body.participants.brand.name).toBeTruthy();
+
+    const sent = await request(ctx.http())
+      .post(`/v1/brand/conversations/${opened.body.id}/messages`)
+      .set(asBrand(brandId))
+      .send({ body: 'عايزين نأجل التغطية لبكرة.' });
+    expect(sent.status).toBe(201);
+    expect(sent.body.senderSide).toBe('BRAND');
+
+    // Her side of the same thread, with the brand named.
+    const hers = await request(ctx.http()).get('/v1/influencer/conversations').set(asInfluencer());
+    const row = hers.body.items.find((item: any) => item.id === opened.body.id);
+    expect(row.participants.brand.id).toBe(brandId);
+    expect(row.unreadCount).toBe(1);
+
+    // The platform reads it, and does not become a third voice in it.
+    const read = await request(ctx.http()).get(`/v1/admin/conversations/${opened.body.id}/messages`).set(asAdmin());
+    expect(read.status).toBe(200);
+    expect(read.body.items).toHaveLength(1);
+    const speak = await request(ctx.http())
+      .post(`/v1/admin/conversations/${opened.body.id}/messages`)
+      .set(asAdmin())
+      .send({ body: 'أنا هنا.' });
+    expect(speak.status).toBe(403);
+
+    // And another brand has no way in.
+    const other = await request(ctx.http())
+      .get(`/v1/brand/conversations/${opened.body.id}/messages`)
+      .set(asBrand(glowBrandId, glowOwnerToken));
+    expect(other.status).toBe(404);
+  });
+
+  it('does not list another brand’s threads', async () => {
+    const glow = await request(ctx.http()).get('/v1/brand/conversations').set(asBrand(glowBrandId, glowOwnerToken));
+    expect(glow.status).toBe(200);
+    expect(glow.body.items.every((item: any) => item.participants.brand?.id === glowBrandId)).toBe(true);
+  });
+
+  it('refuses a reference to something the thread’s subjects cannot see', async () => {
+    const opened = await request(ctx.http())
+      .post(`/v1/brand/conversations/with/${influencerProfileId}`)
+      .set(asBrand(brandId))
+      .send({});
+    const [otherCampaign] = await ctx.db
+      .select({ id: schema.campaigns.id })
+      .from(schema.campaigns)
+      .where(ne(schema.campaigns.brandId, brandId));
+    const res = await request(ctx.http())
+      .post(`/v1/brand/conversations/${opened.body.id}/messages`)
+      .set(asBrand(brandId))
+      .send({ body: 'شوفوا الحملة دي', ref: { kind: 'CAMPAIGN', id: otherCampaign.id } });
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('what a message sets off', () => {
+  it('writes one journal row for the other side, and none for the writer', async () => {
+    const opened = await request(ctx.http()).post('/v1/influencer/conversations/support').set(asInfluencer()).send({});
+    // The support thread is the same row across this file, so the assertion is about what this send
+    // wrote, not about every row the thread has ever produced.
+    const seen = async () =>
+      ctx.db
+        .select({ id: schema.notifications.id, userId: schema.notifications.userId })
+        .from(schema.notifications)
+        .where(and(eq(schema.notifications.category, 'messages'), eq(schema.notifications.subjectId, opened.body.id)));
+    const before = new Set((await seen()).map((row) => row.id));
+
+    await request(ctx.http())
+      .post(`/v1/influencer/conversations/${opened.body.id}/messages`)
+      .set(asInfluencer())
+      .send({ body: 'رسالة لازم توصل.' });
+
+    const rows = (await seen()).filter((row) => !before.has(row.id));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((row) => row.userId !== influencerUserId)).toBe(true);
+
+    const admins = await ctx.db
+      .select({ id: schema.users.id })
+      .from(schema.users)
+      .where(eq(schema.users.role, 'PLATFORM_ADMIN'));
+    for (const row of rows) expect(admins.some((admin) => admin.id === row.userId)).toBe(true);
+  });
+
+  it('mints a token that names only the channels the reader may open', async () => {
+    const res = await request(ctx.http()).get('/v1/realtime/token').set(asInfluencer());
+    expect(res.status).toBe(200);
+    // No token secret in the test environment: the surfaces fall back to HTTP, and the answer says so.
+    expect(res.body.token).toBeNull();
+    expect(res.body.enabled).toBe(false);
+    expect(res.body.channels[0]).toBe(`chat:user:${influencerUserId}`);
+    expect(res.body.channels.length).toBeGreaterThan(1);
+  });
+});
+
+describe('the connection token', () => {
+  it('is an HS256 JWT over the secret, carrying the channels and an expiry', () => {
+    const token = signConnectionToken('s3cret', { sub: 'user-1', channels: ['chat:user:user-1'], ttlSeconds: 600, now: 1000 });
+    const [header, payload, signature] = token.split('.');
+    expect(JSON.parse(Buffer.from(header, 'base64url').toString())).toEqual({ alg: 'HS256', typ: 'JWT' });
+    expect(JSON.parse(Buffer.from(payload, 'base64url').toString())).toEqual({
+      sub: 'user-1',
+      channels: ['chat:user:user-1'],
+      iat: 1000,
+      exp: 1600,
+    });
+    expect(signature).toMatch(/^[A-Za-z0-9_-]+$/);
+  });
+});
+
+describe('the schema', () => {
+  it('refuses a thread that does not name the subjects its kind joins', async () => {
+    await expect(
+      ctx.db.insert(schema.conversations).values({ kind: 'BRAND_INFLUENCER', influencerId: influencerProfileId }),
+    ).rejects.toThrow();
+    await expect(
+      ctx.db.insert(schema.conversations).values({ kind: 'ADMIN_INFLUENCER', brandId }),
+    ).rejects.toThrow();
+  });
+
+  it('refuses a message that names a reference kind without an id', async () => {
+    const opened = await request(ctx.http()).post('/v1/influencer/conversations/support').set(asInfluencer()).send({});
+    await expect(
+      ctx.db.insert(schema.messages).values({
+        conversationId: opened.body.id,
+        senderUserId: influencerUserId,
+        senderSide: 'INFLUENCER',
+        senderName: 'سلمى',
+        body: 'بلا مرجع',
+        refKind: 'COVERAGE',
+      }),
+    ).rejects.toThrow();
+  });
+});

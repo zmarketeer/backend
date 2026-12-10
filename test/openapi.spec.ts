@@ -18,6 +18,16 @@ const BODYLESS_POSTS = new Set([
   // Approving a self-signed-up influencer carries no argument either: the profile being approved is
   // the one in the path, and the decision is the call.
   'post /v1/admin/influencers/{id}/approve',
+  // Opening a conversation and marking one read are the same shape: the thread is in the path and the
+  // call is the whole decision. There is nothing for a caller to send that the server would not
+  // ignore, so there is no body to describe.
+  'post /v1/admin/conversations/with/influencer/{influencerId}',
+  'post /v1/admin/conversations/with/brand/{brandId}',
+  'post /v1/admin/conversations/{id}/read',
+  'post /v1/brand/conversations/with/{influencerId}',
+  'post /v1/brand/conversations/{id}/read',
+  'post /v1/influencer/conversations/support',
+  'post /v1/influencer/conversations/{id}/read',
 ]);
 const VERBS = ['get', 'post', 'put', 'patch', 'delete'];
 
@@ -135,6 +145,14 @@ describe('openapi document', () => {
       'get /v1/brand/campaigns/{id}/series': ['days'],
       // The reset page asks before the person types, so a dead link is not discovered after the work.
       'get /v1/auth/reset-password/check': ['token'],
+      // Chat: every inbox is paged and searchable by the counterpart's name, and a thread is read a
+      // page at a time backwards from the newest message.
+      'get /v1/admin/conversations': ['kind', 'q', 'page', 'pageSize'],
+      'get /v1/brand/conversations': ['kind', 'q', 'page', 'pageSize'],
+      'get /v1/influencer/conversations': ['kind', 'q', 'page', 'pageSize'],
+      'get /v1/admin/conversations/{id}/messages': ['before', 'limit'],
+      'get /v1/brand/conversations/{id}/messages': ['before', 'limit'],
+      'get /v1/influencer/conversations/{id}/messages': ['before', 'limit'],
     };
     const found: Record<string, string[]> = {};
     for (const { key, op } of operations(doc)) {

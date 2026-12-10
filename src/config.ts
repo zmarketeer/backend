@@ -33,6 +33,11 @@ const schema = z.object({
   CENTRIFUGO_API_URL: z.string().default('http://localhost:8001/api'),
   CENTRIFUGO_API_KEY: z.string().default(''),
   CENTRIFUGO_TOKEN_SECRET: z.string().default(''),
+  // Where a browser or the app opens the socket. The API talks to CENTRIFUGO_API_URL inside the
+  // compose network, which no client can reach, so the public host is its own value. Empty means the
+  // surfaces read over HTTP alone: a deployment without a public host is a chat without live updates,
+  // not a broken one.
+  CENTRIFUGO_WS_URL: z.string().default(''),
   // Push, through FCM HTTP v1. The service account can be supplied whole (the contents of the JSON
   // file) or as the three values it is made of, which is the shape a secret form can collect. A
   // deployment with none of them is a build without push, not a crash: every send path says so.
