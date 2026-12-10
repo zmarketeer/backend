@@ -8890,6 +8890,12 @@
                   "type": "integer",
                   "minimum": -9007199254740991,
                   "maximum": 9007199254740991
+                },
+                "decisionReason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -8903,7 +8909,8 @@
                 "brandName",
                 "organizationName",
                 "invitationCount",
-                "pendingCoverages"
+                "pendingCoverages",
+                "decisionReason"
               ],
               "additionalProperties": false
             }
