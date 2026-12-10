@@ -1,10 +1,11 @@
-import { Body, Controller, Get, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Post, Query, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
-import { StorageService } from './storage.service.js';
+import { StorageService, UPLOAD_MAX_BYTES } from './storage.service.js';
 
 const presignedSchema = z.object({
   url: z.string(),
@@ -33,6 +34,30 @@ export class StorageController {
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   presign(@Req() req: any, @Body(new ZodPipe(uploadSchema)) body: any) {
     return this.storage.upload(req.brand.brandId, body);
+  }
+
+  /**
+   * The file itself, posted here and written by the server.
+   *
+   * This is the path a browser uses now: it talks to the API, which holds the object credential, and
+   * no bucket CORS rule is needed because nothing is written from the browser. The multipart body is
+   * declared in the document as a binary `file` field, which is what a caller has to send.
+   */
+  @ZodApi({
+    summary: 'Upload a coverage file; the server writes it to object storage',
+    multipart: { field: 'file' },
+    response: z.object({ key: z.string(), url: z.string().nullable(), bytes: z.number().int() }),
+  })
+  @Post('object')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: UPLOAD_MAX_BYTES } }))
+  putObject(@Req() req: any, @UploadedFile() file: any) {
+    if (!file?.buffer?.length) throw new BadRequestException('No file was sent in the "file" field');
+    return this.storage.putForBrand(req.brand.brandId, {
+      fileName: String(file.originalname ?? 'upload'),
+      contentType: String(file.mimetype ?? 'application/octet-stream'),
+      bytes: file.buffer,
+    });
   }
 
   @ZodApi({

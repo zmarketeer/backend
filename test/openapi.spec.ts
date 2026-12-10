@@ -102,7 +102,10 @@ describe('openapi document', () => {
     const missing = operations(doc)
       .filter((o) => ['post', 'put', 'patch'].includes(o.verb))
       .filter((o) => !BODYLESS_POSTS.has(o.key))
-      .filter((o) => !o.op.requestBody?.content?.['application/json']?.schema);
+      // A JSON body, or a documented multipart one: the upload takes the file's bytes in a form, and
+      // that is what its document says, so a rule that only knew JSON would call it undocumented.
+      .filter((o) => !o.op.requestBody?.content?.['application/json']?.schema)
+      .filter((o) => !o.op.requestBody?.content?.['multipart/form-data']?.schema);
     expect(missing.map((o) => o.key)).toEqual([]);
   });
 
