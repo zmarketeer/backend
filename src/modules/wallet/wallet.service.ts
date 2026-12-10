@@ -264,6 +264,7 @@ export class WalletService {
         decisionReason: schema.withdrawals.decisionReason,
         influencerId: schema.withdrawals.influencerId,
         influencerName: schema.influencers.displayName,
+        decidedByUserId: schema.withdrawals.decidedByUserId,
       })
       .from(schema.withdrawals)
       .innerJoin(schema.influencers, eq(schema.influencers.id, schema.withdrawals.influencerId))
@@ -273,7 +274,21 @@ export class WalletService {
     // The list stops at the cap so the screen stays a screen; the count does not, so the number beside
     // it is how many requests are in that state rather than how many rows were drawn.
     const [{ count }] = await this.db.select({ count: sql<number>`count(*)::int` }).from(schema.withdrawals).where(where);
-    return { items: rows.map((row) => ({ ...row, decidedByName: null })), total: count, limit: WITHDRAWAL_QUEUE_LIMIT };
+    // Who decided, named in one query rather than one per row. Null on a row still waiting, which is a
+    // different thing from a name nobody could find.
+    const deciderIds = [...new Set(rows.map((row) => row.decidedByUserId).filter((id): id is string => Boolean(id)))];
+    const deciders = deciderIds.length
+      ? await this.db.select({ id: schema.users.id, fullName: schema.users.fullName }).from(schema.users).where(inArray(schema.users.id, deciderIds))
+      : [];
+    const nameOf = new Map(deciders.map((user) => [user.id, user.fullName]));
+    return {
+      items: rows.map((row) => ({
+        ...row,
+        decidedByName: row.decidedByUserId ? (nameOf.get(row.decidedByUserId) ?? null) : null,
+      })),
+      total: count,
+      limit: WITHDRAWAL_QUEUE_LIMIT,
+    };
   }
 
   /** One request, with the person and the decision on it. */
