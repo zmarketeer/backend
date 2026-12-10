@@ -24,14 +24,16 @@ const hmac = (key: Buffer | string, value: string) => createHmac('sha256', key).
 const uriEncode = (value: string) =>
   encodeURIComponent(value).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
-/** AWS SigV4 query presign, path style, for any S3-compatible store (Cloudflare R2 included). */
+/** AWS SigV4 query presign, path style, for any S3-compatible store (Cloudflare R2 included).
+ *  HEAD is signed the same way as GET: the signature covers the method, so a HEAD URL reads the
+ *  object's own headers (its size and type) without pulling the bytes down. */
 export function presignUrl(
   cfg: PresignConfig,
-  method: 'PUT' | 'GET',
+  method: 'PUT' | 'GET' | 'HEAD',
   key: string,
   expiresIn = 900,
   now = new Date(),
-): { url: string; key: string; method: 'PUT' | 'GET'; expiresAt: string } {
+): { url: string; key: string; method: 'PUT' | 'GET' | 'HEAD'; expiresAt: string } {
   const host = new URL(cfg.endpoint).host;
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
   const dateStamp = amzDate.slice(0, 8);

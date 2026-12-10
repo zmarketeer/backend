@@ -6,12 +6,16 @@ import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { ZodPipe } from '../../common/zod.js';
 import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
 import {
+  attachmentKeyQuerySchema,
+  attachmentTicketSchema,
+  attachmentUrlSchema,
   ChatService,
   conversationPageSchema,
   conversationQuerySchema,
   messagePageSchema,
   messageQuerySchema,
   messageSchema,
+  presignAttachmentSchema,
   realtimeTokenSchema,
   sendMessageSchema,
 } from './chat.service.js';
@@ -72,6 +76,31 @@ export class AdminChatController {
     return this.chat.send(viewerOf(req), id, body);
   }
 
+  /**
+   * Attachments arrive in two steps: this door mints an upload inside the thread, and the message
+   * that follows names the key. The key is minted here rather than by the caller, so a file can only
+   * ever be attached to the conversation it was uploaded for.
+   */
+  @ZodApi({ summary: 'Where to upload one attachment for a message in this thread', body: presignAttachmentSchema, response: attachmentTicketSchema })
+  @Post(':id/attachments/presign')
+  presignAttachment(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(presignAttachmentSchema)) body: z.infer<typeof presignAttachmentSchema>,
+  ) {
+    return this.chat.presignAttachment(viewerOf(req), id, body);
+  }
+
+  @ZodApi({ summary: 'A short-lived link to one attachment of a thread', query: attachmentKeyQuerySchema, response: attachmentUrlSchema })
+  @Get(':id/attachments')
+  attachment(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query(new ZodPipe(attachmentKeyQuerySchema)) query: z.infer<typeof attachmentKeyQuerySchema>,
+  ) {
+    return this.chat.attachmentUrl(viewerOf(req), id, query.key);
+  }
+
   @ZodApi({ summary: 'Move this reader’s mark to now', response: readSchema })
   @Post(':id/read')
   read(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
@@ -123,6 +152,33 @@ export class BrandChatController {
     return this.chat.send(viewerOf(req), id, body);
   }
 
+  /**
+   * Attachments arrive in two steps: this door mints an upload inside the thread, and the message
+   * that follows names the key. The key is minted here rather than by the caller, so a file can only
+   * ever be attached to the conversation it was uploaded for.
+   */
+  @ZodApi({ summary: 'Where to upload one attachment for a message in this thread', body: presignAttachmentSchema, response: attachmentTicketSchema })
+  @Post(':id/attachments/presign')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  presignAttachment(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(presignAttachmentSchema)) body: z.infer<typeof presignAttachmentSchema>,
+  ) {
+    return this.chat.presignAttachment(viewerOf(req), id, body);
+  }
+
+  @ZodApi({ summary: 'A short-lived link to one attachment of a thread', query: attachmentKeyQuerySchema, response: attachmentUrlSchema })
+  @Get(':id/attachments')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  attachment(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query(new ZodPipe(attachmentKeyQuerySchema)) query: z.infer<typeof attachmentKeyQuerySchema>,
+  ) {
+    return this.chat.attachmentUrl(viewerOf(req), id, query.key);
+  }
+
   @ZodApi({ summary: 'Move this reader’s mark to now', response: readSchema })
   @Post(':id/read')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
@@ -165,6 +221,31 @@ export class InfluencerChatController {
   @Post(':id/messages')
   send(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(sendMessageSchema)) body: z.infer<typeof sendMessageSchema>) {
     return this.chat.send(viewerOf(req), id, body);
+  }
+
+  /**
+   * Attachments arrive in two steps: this door mints an upload inside the thread, and the message
+   * that follows names the key. The key is minted here rather than by the caller, so a file can only
+   * ever be attached to the conversation it was uploaded for.
+   */
+  @ZodApi({ summary: 'Where to upload one attachment for a message in this thread', body: presignAttachmentSchema, response: attachmentTicketSchema })
+  @Post(':id/attachments/presign')
+  presignAttachment(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(presignAttachmentSchema)) body: z.infer<typeof presignAttachmentSchema>,
+  ) {
+    return this.chat.presignAttachment(viewerOf(req), id, body);
+  }
+
+  @ZodApi({ summary: 'A short-lived link to one attachment of a thread', query: attachmentKeyQuerySchema, response: attachmentUrlSchema })
+  @Get(':id/attachments')
+  attachment(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query(new ZodPipe(attachmentKeyQuerySchema)) query: z.infer<typeof attachmentKeyQuerySchema>,
+  ) {
+    return this.chat.attachmentUrl(viewerOf(req), id, query.key);
   }
 
   @ZodApi({ summary: 'Move her mark to now', response: readSchema })

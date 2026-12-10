@@ -4932,6 +4932,16 @@
             }
           },
           {
+            "name": "campaignId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "required": true,
@@ -5148,6 +5158,100 @@
         }
       }
     },
+    "/v1/admin/conversations/{id}/attachments/presign": {
+      "post": {
+        "operationId": "AdminChatController_presignAttachment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminChatController_presignAttachment_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Where to upload one attachment for a message in this thread",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminChatController_presignAttachment_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/conversations/{id}/attachments": {
+      "get": {
+        "operationId": "AdminChatController_attachment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "key",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminChatController_attachment_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "A short-lived link to one attachment of a thread"
+      }
+    },
     "/v1/admin/conversations/{id}/read": {
       "post": {
         "operationId": "AdminChatController_read",
@@ -5209,6 +5313,16 @@
             "schema": {
               "type": "string",
               "maxLength": 120
+            }
+          },
+          {
+            "name": "campaignId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             }
           },
           {
@@ -5424,6 +5538,116 @@
         }
       }
     },
+    "/v1/brand/conversations/{id}/attachments/presign": {
+      "post": {
+        "operationId": "BrandChatController_presignAttachment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Brand-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandChatController_presignAttachment_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "brand"
+        ],
+        "summary": "Where to upload one attachment for a message in this thread",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrandChatController_presignAttachment_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/brand/conversations/{id}/attachments": {
+      "get": {
+        "operationId": "BrandChatController_attachment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "key",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "X-Brand-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandChatController_attachment_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "brand"
+        ],
+        "summary": "A short-lived link to one attachment of a thread"
+      }
+    },
     "/v1/brand/conversations/{id}/read": {
       "post": {
         "operationId": "BrandChatController_read",
@@ -5493,6 +5717,16 @@
             "schema": {
               "type": "string",
               "maxLength": 120
+            }
+          },
+          {
+            "name": "campaignId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             }
           },
           {
@@ -5665,6 +5899,100 @@
             }
           }
         }
+      }
+    },
+    "/v1/influencer/conversations/{id}/attachments/presign": {
+      "post": {
+        "operationId": "InfluencerChatController_presignAttachment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerChatController_presignAttachment_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "influencer"
+        ],
+        "summary": "Where to upload one attachment for a message in this thread",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InfluencerChatController_presignAttachment_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/influencer/conversations/{id}/attachments": {
+      "get": {
+        "operationId": "InfluencerChatController_attachment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "key",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerChatController_attachment_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "influencer"
+        ],
+        "summary": "A short-lived link to one attachment of a thread"
       }
     },
     "/v1/influencer/conversations/{id}/read": {
@@ -17036,6 +17364,11 @@
             "type": "string",
             "maxLength": 120
           },
+          "campaignId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
           "page": {
             "default": 1,
             "type": "integer",
@@ -17155,13 +17488,42 @@
                         "senderName": {
                           "type": "string"
                         },
+                        "hasAttachment": {
+                          "type": "boolean"
+                        },
                         "createdAt": {}
                       },
                       "required": [
                         "body",
                         "senderSide",
                         "senderName",
+                        "hasAttachment",
                         "createdAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "campaign": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
                       ],
                       "additionalProperties": false
                     },
@@ -17190,6 +17552,7 @@
                 "kind",
                 "participants",
                 "lastMessage",
+                "campaign",
                 "lastMessageAt",
                 "unreadCount",
                 "createdAt"
@@ -17316,13 +17679,42 @@
                   "senderName": {
                     "type": "string"
                   },
+                  "hasAttachment": {
+                    "type": "boolean"
+                  },
                   "createdAt": {}
                 },
                 "required": [
                   "body",
                   "senderSide",
                   "senderName",
+                  "hasAttachment",
                   "createdAt"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "campaign": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
                 ],
                 "additionalProperties": false
               },
@@ -17351,6 +17743,7 @@
           "kind",
           "participants",
           "lastMessage",
+          "campaign",
           "lastMessageAt",
           "unreadCount",
           "createdAt"
@@ -17452,13 +17845,42 @@
                   "senderName": {
                     "type": "string"
                   },
+                  "hasAttachment": {
+                    "type": "boolean"
+                  },
                   "createdAt": {}
                 },
                 "required": [
                   "body",
                   "senderSide",
                   "senderName",
+                  "hasAttachment",
                   "createdAt"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "campaign": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
                 ],
                 "additionalProperties": false
               },
@@ -17487,6 +17909,7 @@
           "kind",
           "participants",
           "lastMessage",
+          "campaign",
           "lastMessageAt",
           "unreadCount",
           "createdAt"
@@ -17571,6 +17994,52 @@
                     }
                   ]
                 },
+                "attachment": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "mime": {
+                          "type": "string"
+                        },
+                        "bytes": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "durationSeconds": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "name",
+                        "mime",
+                        "bytes",
+                        "durationSeconds"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "mine": {
                   "type": "boolean"
                 },
@@ -17583,6 +18052,7 @@
                 "senderName",
                 "body",
                 "ref",
+                "attachment",
                 "mine",
                 "createdAt"
               ],
@@ -17604,8 +18074,32 @@
         "properties": {
           "body": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 2000
+          },
+          "attachment": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "durationSeconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 21600
+              }
+            },
+            "required": [
+              "key",
+              "name"
+            ],
+            "additionalProperties": false
           },
           "clientNonce": {
             "type": "string",
@@ -17698,6 +18192,52 @@
               }
             ]
           },
+          "attachment": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "mime": {
+                    "type": "string"
+                  },
+                  "bytes": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "durationSeconds": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "name",
+                  "mime",
+                  "bytes",
+                  "durationSeconds"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "mine": {
             "type": "boolean"
           },
@@ -17710,8 +18250,109 @@
           "senderName",
           "body",
           "ref",
+          "attachment",
           "mine",
           "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "AdminChatController_presignAttachment_Body": {
+        "type": "object",
+        "properties": {
+          "fileName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "contentType": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp",
+              "application/pdf",
+              "video/mp4",
+              "video/quicktime"
+            ]
+          },
+          "byteSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 52428800
+          }
+        },
+        "required": [
+          "fileName",
+          "contentType",
+          "byteSize"
+        ],
+        "additionalProperties": false
+      },
+      "AdminChatController_presignAttachment_Response": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "const": "PUT"
+          },
+          "expiresAt": {},
+          "maxBytes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "allowedTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "url",
+          "key",
+          "method",
+          "expiresAt",
+          "maxBytes",
+          "allowedTypes"
+        ],
+        "additionalProperties": false
+      },
+      "AdminChatController_attachment_Query": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "AdminChatController_attachment_Response": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "expiresAt": {}
+        },
+        "required": [
+          "url",
+          "key",
+          "expiresAt"
         ],
         "additionalProperties": false
       },
@@ -17745,6 +18386,11 @@
           "q": {
             "type": "string",
             "maxLength": 120
+          },
+          "campaignId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
           "page": {
             "default": 1,
@@ -17865,13 +18511,42 @@
                         "senderName": {
                           "type": "string"
                         },
+                        "hasAttachment": {
+                          "type": "boolean"
+                        },
                         "createdAt": {}
                       },
                       "required": [
                         "body",
                         "senderSide",
                         "senderName",
+                        "hasAttachment",
                         "createdAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "campaign": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
                       ],
                       "additionalProperties": false
                     },
@@ -17900,6 +18575,7 @@
                 "kind",
                 "participants",
                 "lastMessage",
+                "campaign",
                 "lastMessageAt",
                 "unreadCount",
                 "createdAt"
@@ -18026,13 +18702,42 @@
                   "senderName": {
                     "type": "string"
                   },
+                  "hasAttachment": {
+                    "type": "boolean"
+                  },
                   "createdAt": {}
                 },
                 "required": [
                   "body",
                   "senderSide",
                   "senderName",
+                  "hasAttachment",
                   "createdAt"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "campaign": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
                 ],
                 "additionalProperties": false
               },
@@ -18061,6 +18766,7 @@
           "kind",
           "participants",
           "lastMessage",
+          "campaign",
           "lastMessageAt",
           "unreadCount",
           "createdAt"
@@ -18145,6 +18851,52 @@
                     }
                   ]
                 },
+                "attachment": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "mime": {
+                          "type": "string"
+                        },
+                        "bytes": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "durationSeconds": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "name",
+                        "mime",
+                        "bytes",
+                        "durationSeconds"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "mine": {
                   "type": "boolean"
                 },
@@ -18157,6 +18909,7 @@
                 "senderName",
                 "body",
                 "ref",
+                "attachment",
                 "mine",
                 "createdAt"
               ],
@@ -18178,8 +18931,32 @@
         "properties": {
           "body": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 2000
+          },
+          "attachment": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "durationSeconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 21600
+              }
+            },
+            "required": [
+              "key",
+              "name"
+            ],
+            "additionalProperties": false
           },
           "clientNonce": {
             "type": "string",
@@ -18272,6 +19049,52 @@
               }
             ]
           },
+          "attachment": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "mime": {
+                    "type": "string"
+                  },
+                  "bytes": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "durationSeconds": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "name",
+                  "mime",
+                  "bytes",
+                  "durationSeconds"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "mine": {
             "type": "boolean"
           },
@@ -18284,8 +19107,109 @@
           "senderName",
           "body",
           "ref",
+          "attachment",
           "mine",
           "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "BrandChatController_presignAttachment_Body": {
+        "type": "object",
+        "properties": {
+          "fileName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "contentType": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp",
+              "application/pdf",
+              "video/mp4",
+              "video/quicktime"
+            ]
+          },
+          "byteSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 52428800
+          }
+        },
+        "required": [
+          "fileName",
+          "contentType",
+          "byteSize"
+        ],
+        "additionalProperties": false
+      },
+      "BrandChatController_presignAttachment_Response": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "const": "PUT"
+          },
+          "expiresAt": {},
+          "maxBytes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "allowedTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "url",
+          "key",
+          "method",
+          "expiresAt",
+          "maxBytes",
+          "allowedTypes"
+        ],
+        "additionalProperties": false
+      },
+      "BrandChatController_attachment_Query": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "BrandChatController_attachment_Response": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "expiresAt": {}
+        },
+        "required": [
+          "url",
+          "key",
+          "expiresAt"
         ],
         "additionalProperties": false
       },
@@ -18319,6 +19243,11 @@
           "q": {
             "type": "string",
             "maxLength": 120
+          },
+          "campaignId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
           "page": {
             "default": 1,
@@ -18439,13 +19368,42 @@
                         "senderName": {
                           "type": "string"
                         },
+                        "hasAttachment": {
+                          "type": "boolean"
+                        },
                         "createdAt": {}
                       },
                       "required": [
                         "body",
                         "senderSide",
                         "senderName",
+                        "hasAttachment",
                         "createdAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "campaign": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
                       ],
                       "additionalProperties": false
                     },
@@ -18474,6 +19432,7 @@
                 "kind",
                 "participants",
                 "lastMessage",
+                "campaign",
                 "lastMessageAt",
                 "unreadCount",
                 "createdAt"
@@ -18600,13 +19559,42 @@
                   "senderName": {
                     "type": "string"
                   },
+                  "hasAttachment": {
+                    "type": "boolean"
+                  },
                   "createdAt": {}
                 },
                 "required": [
                   "body",
                   "senderSide",
                   "senderName",
+                  "hasAttachment",
                   "createdAt"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "campaign": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
                 ],
                 "additionalProperties": false
               },
@@ -18635,6 +19623,7 @@
           "kind",
           "participants",
           "lastMessage",
+          "campaign",
           "lastMessageAt",
           "unreadCount",
           "createdAt"
@@ -18719,6 +19708,52 @@
                     }
                   ]
                 },
+                "attachment": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "mime": {
+                          "type": "string"
+                        },
+                        "bytes": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "durationSeconds": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "name",
+                        "mime",
+                        "bytes",
+                        "durationSeconds"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "mine": {
                   "type": "boolean"
                 },
@@ -18731,6 +19766,7 @@
                 "senderName",
                 "body",
                 "ref",
+                "attachment",
                 "mine",
                 "createdAt"
               ],
@@ -18752,8 +19788,32 @@
         "properties": {
           "body": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 2000
+          },
+          "attachment": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "durationSeconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 21600
+              }
+            },
+            "required": [
+              "key",
+              "name"
+            ],
+            "additionalProperties": false
           },
           "clientNonce": {
             "type": "string",
@@ -18846,6 +19906,52 @@
               }
             ]
           },
+          "attachment": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "mime": {
+                    "type": "string"
+                  },
+                  "bytes": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "durationSeconds": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "key",
+                  "name",
+                  "mime",
+                  "bytes",
+                  "durationSeconds"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "mine": {
             "type": "boolean"
           },
@@ -18858,8 +19964,109 @@
           "senderName",
           "body",
           "ref",
+          "attachment",
           "mine",
           "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerChatController_presignAttachment_Body": {
+        "type": "object",
+        "properties": {
+          "fileName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "contentType": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp",
+              "application/pdf",
+              "video/mp4",
+              "video/quicktime"
+            ]
+          },
+          "byteSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 52428800
+          }
+        },
+        "required": [
+          "fileName",
+          "contentType",
+          "byteSize"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerChatController_presignAttachment_Response": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "const": "PUT"
+          },
+          "expiresAt": {},
+          "maxBytes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "allowedTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "url",
+          "key",
+          "method",
+          "expiresAt",
+          "maxBytes",
+          "allowedTypes"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerChatController_attachment_Query": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerChatController_attachment_Response": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "expiresAt": {}
+        },
+        "required": [
+          "url",
+          "key",
+          "expiresAt"
         ],
         "additionalProperties": false
       },
