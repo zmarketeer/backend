@@ -359,14 +359,14 @@ export class AdminController {
 
   @ZodApi({ summary: 'Verify, license or hide an influencer', body: influencerPatchSchema, response: adminInfluencerRow })
   @Patch('influencers/:id')
-  updateInfluencer(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(influencerPatchSchema)) body: z.infer<typeof influencerPatchSchema>) {
-    return this.admin.updateInfluencer(id, body);
+  updateInfluencer(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(influencerPatchSchema)) body: z.infer<typeof influencerPatchSchema>) {
+    return this.admin.updateInfluencer(id, body, req.user.id);
   }
 
   @ZodApi({ summary: 'Approve a self-signed-up influencer, which puts her in front of advertisers', response: adminInfluencerRow })
   @Post('influencers/:id/approve')
-  approveInfluencer(@Param('id', ParseUUIDPipe) id: string) {
-    return this.admin.approveInfluencer(id);
+  approveInfluencer(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.admin.approveInfluencer(id, req.user.id);
   }
 
   @ZodApi({
@@ -375,8 +375,8 @@ export class AdminController {
     response: adminInfluencerRow,
   })
   @Post('influencers/:id/reject')
-  rejectInfluencer(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(influencerRejectSchema)) body: z.infer<typeof influencerRejectSchema>) {
-    return this.admin.rejectInfluencer(id, body);
+  rejectInfluencer(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(influencerRejectSchema)) body: z.infer<typeof influencerRejectSchema>) {
+    return this.admin.rejectInfluencer(id, body, req.user.id);
   }
 
   @ZodApi({ summary: 'One page of campaigns, with the total', query: campaignQuery, response: paged(adminCampaignRow) })

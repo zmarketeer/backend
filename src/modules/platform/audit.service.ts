@@ -29,6 +29,43 @@ export const auditQuerySchema = z.object({
 
 export type AuditQuery = z.infer<typeof auditQuerySchema>;
 
+/**
+ * One row of the trail, written through one function so its shape cannot drift action by action.
+ *
+ * `from` and `to` are the subject's state before and after: a status, a role, a set of branches. They
+ * are what makes the row answer "from what to what" without a reader having to know which writer wrote
+ * it. A create has no `from` and a delete has no `to`, and both of those are meaningful.
+ */
+export type AuditEntry = {
+  scope: 'PLATFORM' | 'BRAND';
+  /** Required for BRAND, refused by the table's check constraint without it. */
+  organizationId?: string | null;
+  actorUserId?: string | null;
+  actorKind?: 'USER' | 'SYSTEM';
+  action: string;
+  subjectKind: string;
+  subjectId: string;
+  from?: unknown;
+  to?: unknown;
+  metadata?: Record<string, unknown>;
+};
+
+/** Write one audit row. Pass the transaction when the change it records is inside one. */
+export async function recordAudit(db: Db, entry: AuditEntry) {
+  await db.insert(schema.auditEvents).values({
+    scope: entry.scope,
+    organizationId: entry.organizationId ?? null,
+    actorUserId: entry.actorUserId ?? null,
+    actorKind: entry.actorKind ?? (entry.actorUserId ? 'USER' : 'SYSTEM'),
+    action: entry.action,
+    subjectKind: entry.subjectKind,
+    subjectId: entry.subjectId,
+    fromValue: (entry.from ?? null) as never,
+    toValue: (entry.to ?? null) as never,
+    metadata: (entry.metadata ?? {}) as never,
+  });
+}
+
 const DEFAULT_PAGE_SIZE = 50;
 
 @Injectable()
@@ -62,6 +99,8 @@ export class AuditService {
         subjectKind: schema.auditEvents.subjectKind,
         subjectId: schema.auditEvents.subjectId,
         metadata: schema.auditEvents.metadata,
+        from: schema.auditEvents.fromValue,
+        to: schema.auditEvents.toValue,
         createdAt: schema.auditEvents.createdAt,
       })
       .from(schema.auditEvents)

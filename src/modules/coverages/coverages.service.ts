@@ -6,6 +6,7 @@ import { DB, schema, type Db } from '../../db/db.js';
 import { assertExecutionTransition } from '../campaigns/state.js';
 import { coverageReviewedRows, coverageSubmittedRows } from '../notifications/emitters.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { recordAudit } from '../platform/audit.service.js';
 
 /** The channels a coverage can be published on. One list, so a filter cannot drift from the enum. */
 export const COVERAGE_PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
@@ -237,6 +238,23 @@ export class CoveragesService {
       })
       .where(eq(schema.coverages.id, coverageId))
       .returning();
+    // The coverage decision is the one that releases payment for a deliverable, so it is in the trail
+    // with the state it moved from and to, on whichever side decided it.
+    const [brand] = await this.db
+      .select({ organizationId: schema.brands.organizationId })
+      .from(schema.brands)
+      .where(eq(schema.brands.id, row.brandId));
+    await recordAudit(this.db, {
+      scope: who.kind === 'PLATFORM' ? 'PLATFORM' : 'BRAND',
+      organizationId: who.kind === 'PLATFORM' ? null : (brand?.organizationId ?? null),
+      actorUserId: who.reviewerId ?? null,
+      action: input.status === 'APPROVED' ? 'COVERAGE_APPROVED' : input.status === 'REJECTED' ? 'COVERAGE_REJECTED' : 'COVERAGE_REVISION_REQUESTED',
+      subjectKind: 'COVERAGE',
+      subjectId: coverageId,
+      from: { status: row.status },
+      to: { status: input.status },
+      metadata: { invitationId: row.invitationId, feedback: input.feedback ?? null },
+    });
     await this.publishIfEveryCoverageApproved(row.invitationId);
     await this.notifications.emit(this.db, await coverageReviewedRows(this.db, coverageId, input.status));
     return updated;
