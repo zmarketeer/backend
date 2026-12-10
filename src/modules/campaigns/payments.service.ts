@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -209,6 +209,68 @@ export class PaymentsService {
       .from(schema.campaignPayments)
       .where(where);
     return { items: rows.map((row) => ({ ...row, feeAmount: row.budget === null ? null : row.amount - row.budget })), total: count, limit: QUEUE_LIMIT };
+  }
+
+  /**
+   * One transfer, with everything an admin needs to decide on it in the answer itself: the amount and
+   * its currency, the state, and the campaign it belongs to. The queue row already carries most of it,
+   * but a decision made from a list cell is a decision made without the thing being decided, so the
+   * detail read names the campaign, its brand and its organization, and who submitted and reviewed it.
+   */
+  async detail(paymentId: string) {
+    const [row] = await this.db
+      .select({
+        id: schema.campaignPayments.id,
+        amount: schema.campaignPayments.amount,
+        currency: schema.campaignPayments.currency,
+        status: schema.campaignPayments.status,
+        feeRateBp: schema.campaignPayments.feeRateBp,
+        reference: schema.campaignPayments.reference,
+        receiptKey: schema.campaignPayments.receiptKey,
+        submittedAt: schema.campaignPayments.submittedAt,
+        reviewedAt: schema.campaignPayments.reviewedAt,
+        reviewNote: schema.campaignPayments.reviewNote,
+        campaignId: schema.campaigns.id,
+        campaignName: schema.campaigns.name,
+        campaignStatus: schema.campaigns.status,
+        // The brief's budget and its own currency: the fee was charged on the budget, and the payment's
+        // currency is the one that was actually transferred. Both travel, and neither is converted.
+        budget: schema.campaigns.budget,
+        campaignCurrency: schema.campaigns.currency,
+        brandId: schema.brands.id,
+        brandName: schema.brands.name,
+        organizationId: schema.organizations.id,
+        organizationName: schema.organizations.name,
+      })
+      .from(schema.campaignPayments)
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.campaignPayments.campaignId))
+      .innerJoin(schema.brands, eq(schema.brands.id, schema.campaigns.brandId))
+      .innerJoin(schema.organizations, eq(schema.organizations.id, schema.brands.organizationId))
+      .where(eq(schema.campaignPayments.id, paymentId));
+    if (!row) throw new NotFoundException('Payment not found');
+
+    const [payment] = await this.db
+      .select({ submittedByUserId: schema.campaignPayments.submittedByUserId, reviewedByUserId: schema.campaignPayments.reviewedByUserId })
+      .from(schema.campaignPayments)
+      .where(eq(schema.campaignPayments.id, paymentId));
+
+    const ids = [payment.submittedByUserId, payment.reviewedByUserId].filter((id): id is string => Boolean(id));
+    const named = ids.length
+      ? await this.db
+          .select({ id: schema.users.id, fullName: schema.users.fullName })
+          .from(schema.users)
+          .where(inArray(schema.users.id, ids))
+      : [];
+    const nameOf = new Map(named.map((user) => [user.id, user.fullName]));
+
+    return {
+      ...row,
+      feeAmount: row.budget === null ? null : row.amount - row.budget,
+      submittedBy: { id: payment.submittedByUserId, name: nameOf.get(payment.submittedByUserId) ?? null },
+      reviewedBy: payment.reviewedByUserId
+        ? { id: payment.reviewedByUserId, name: nameOf.get(payment.reviewedByUserId) ?? null }
+        : null,
+    };
   }
 
   /** Approval is the only path from a paid campaign to an active one, and it is one transaction. */
