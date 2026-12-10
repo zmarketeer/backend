@@ -13513,6 +13513,36 @@
                     "type": "string"
                   }
                 },
+                "avatarUrl": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "followers": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "engagementRate": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "categories": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "availability": {
                   "type": "string",
                   "enum": [
@@ -13541,6 +13571,10 @@
                 "displayName",
                 "handle",
                 "platforms",
+                "avatarUrl",
+                "followers",
+                "engagementRate",
+                "categories",
                 "availability",
                 "unavailableReason"
               ],
@@ -13651,6 +13685,36 @@
                     "type": "string"
                   }
                 },
+                "avatarUrl": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "followers": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "engagementRate": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "categories": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "availability": {
                   "type": "string",
                   "enum": [
@@ -13679,6 +13743,10 @@
                 "displayName",
                 "handle",
                 "platforms",
+                "avatarUrl",
+                "followers",
+                "engagementRate",
+                "categories",
                 "availability",
                 "unavailableReason"
               ],
