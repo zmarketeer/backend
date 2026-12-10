@@ -3,13 +3,41 @@ import { loadDatabaseConfig } from '../config.js';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool } from 'pg';
+import { MIGRATION_LOCK_KEY, MIGRATION_LOCK_WAIT_MS } from './migration-lock.js';
 
 async function main() {
   const cfg = loadDatabaseConfig();
   const pool = new Pool({ connectionString: cfg.DATABASE_URL, max: cfg.DATABASE_POOL_MAX });
-  await migrate(drizzle(pool), { migrationsFolder: './drizzle' });
-  await pool.end();
-  console.log('migrations applied');
+  const client = await pool.connect();
+  let held = false;
+  try {
+    const deadline = Date.now() + MIGRATION_LOCK_WAIT_MS;
+    for (;;) {
+      const { rows } = await client.query<{ ok: boolean }>('select pg_try_advisory_lock($1) as ok', [
+        MIGRATION_LOCK_KEY,
+      ]);
+      if (rows[0]?.ok) {
+        held = true;
+        break;
+      }
+      if (Date.now() >= deadline) {
+        // Not a retry: a container that cannot get the lock must not start serving, so this exits non-zero and
+        // the container restarts loudly rather than waiting forever behind a migration that never finishes.
+        throw new Error(
+          `migrations: another process held the migration lock for ${MIGRATION_LOCK_WAIT_MS / 1000}s; refusing to start`,
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+    }
+    await migrate(drizzle(pool), { migrationsFolder: './drizzle' });
+    console.log('migrations applied');
+  } finally {
+    if (held) {
+      await client.query('select pg_advisory_unlock($1)', [MIGRATION_LOCK_KEY]).catch(() => undefined);
+    }
+    client.release();
+    await pool.end();
+  }
 }
 
 main().catch((err) => {

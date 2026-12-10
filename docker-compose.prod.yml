@@ -4,22 +4,23 @@
 # The data stores are not in this file any more. postgres, redis and centrifugo live in the `infra`
 # resource (docker-compose.infra.yml) on their own volumes, so a deploy of this stack no longer
 # recreates the database, which was the outage every code deploy used to cause.
+#
 # Everything here reaches them by name on the external zmarketeer-network: infra-postgres,
 # infra-redis, infra-centrifugo.
+# There is no migrate service either. Each container runs the migration from its own image before it starts
+# serving, serialised by a Postgres advisory lock, so a deploy no longer stops the api and then waits for a
+# separate one-shot container to finish before starting the replacement. On 2026-12-10 that ordering cost
+# 2m28s of 503s on every backend deploy: the old api was removed first, migrate ran, and only then did the new
+# api start. The old build never survived a failed migration either, because it was already gone.
 services:
-  migrate:
-    image: ghcr.io/zmarketeer/backend:${IMAGE_TAG:-latest}
-    command: [ 'node', 'dist/db/migrate.js' ]
-    environment:
-      # No default. A missing DATABASE_URL must fail the deploy loudly, not silently migrate a
-      # database nobody meant to touch.
-      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
-    networks: [ shared ]
-    restart: 'no'
-
   api:
     image: ghcr.io/zmarketeer/backend:${IMAGE_TAG:-latest}
-    command: [ 'node', 'dist/main.api.js' ]
+    # Migrate, then serve, in one container. The migration runs from this image, so the schema and the code
+    # that reads it always belong to the same build. The migration runner takes a Postgres advisory lock, so
+    # whichever of api and worker starts first applies the schema and the other waits for it: there is no
+    # dependency edge to express, and no ordering to get wrong. A migration that fails exits non-zero, so the
+    # container restarts loudly instead of serving against a schema it does not match.
+    command: [ 'sh', '-c', 'node dist/db/migrate.js && exec node dist/main.api.js' ]
     environment: &appenv
       NODE_ENV: ${NODE_ENV:?set NODE_ENV}
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
@@ -40,15 +41,12 @@ services:
       - '3000'
     restart: unless-stopped
     networks: [ shared ]
-    depends_on:
-      # The only dependency left inside this stack. redis used to be here too, but a health condition
-      # on a service in another compose project cannot be expressed, so the app's own reconnect covers
-      # a redis that is still starting.
-      migrate: { condition: service_completed_successfully }
 
   worker:
     image: ghcr.io/zmarketeer/backend:${IMAGE_TAG:-latest}
-    command: [ 'node', 'dist/main.worker.js' ]
+    # The same migrate-then-run prefix as the api, for the same reason: the worker reads the schema too, and
+    # whichever container starts first holds the advisory lock while it migrates.
+    command: [ 'sh', '-c', 'node dist/db/migrate.js && exec node dist/main.worker.js' ]
     environment: *appenv
     restart: unless-stopped
     networks: [ shared ]
@@ -56,8 +54,6 @@ services:
     # check can never pass in this container and the whole stack reports unhealthy while the API is fine.
     healthcheck:
       disable: true
-    depends_on:
-      migrate: { condition: service_completed_successfully }
 
 networks:
   shared:

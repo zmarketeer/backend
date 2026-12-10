@@ -29,6 +29,8 @@ describe('the healthcheck the image ships', () => {
   it('still runs for the api, which is the container it was written for', () => {
     const api = service('api');
     expect(api).not.toMatch(/disable:\s*true/);
-    expect(api).toContain("'node', 'dist/main.api.js'");
+    // The api command now migrates first and then execs the server, so the assertion is on the exec half:
+    // the container that keeps the HTTP healthcheck is still the one that serves HTTP.
+    expect(api).toContain('exec node dist/main.api.js');
   });
 });
