@@ -1,7 +1,8 @@
+import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 
 let ctx: TestCtx;
 let organizationId: string;
@@ -88,5 +89,76 @@ describe('the audit record', () => {
     // And the row is still exactly what was written.
     const [again] = await ctx.db.select().from(schema.auditEvents).where(eq(schema.auditEvents.id, written.id));
     expect(again.action).toBe('SETTINGS_CHANGED');
+  });
+});
+
+describe('reading the audit trail', () => {
+  const admin = () => ({ Authorization: `Bearer ${seed.adminToken}` });
+  const brand = () => headers(seed.ownerToken, seed.brandId);
+  const otherBrand = () => headers(seed.glowOwnerToken, seed.mixedCurrencyBrandId);
+
+  let seed: Awaited<ReturnType<typeof seededContext>>;
+
+  beforeAll(async () => {
+    seed = await seededContext(ctx);
+  }, 120000);
+
+  it('gives the platform every row, newest first, with the filters applied', async () => {
+    const mine = `PROBE_${Date.now()}`;
+    await ctx.db.insert(schema.auditEvents).values(row({ action: mine, subjectKind: 'CAMPAIGN' }));
+    const page = await request(ctx.http()).get(`/v1/admin/audit-events?action=${mine}`).set(admin());
+    expect(page.status).toBe(200);
+    expect(page.body.total).toBe(1);
+    expect(page.body.items[0].action).toBe(mine);
+    expect(page.body.items[0].scope).toBe('PLATFORM');
+  });
+
+  it('gives a brand only its own rows, and never another brand\'s', async () => {
+    const marker = `PROBE_BRAND_${Date.now()}`;
+    const [nileOrg] = await ctx.db
+      .select({ organizationId: schema.brands.organizationId })
+      .from(schema.brands)
+      .where(eq(schema.brands.id, seed.brandId));
+    const [glowOrg] = await ctx.db
+      .select({ organizationId: schema.brands.organizationId })
+      .from(schema.brands)
+      .where(eq(schema.brands.id, seed.mixedCurrencyBrandId));
+    await ctx.db.insert(schema.auditEvents).values([
+      row({ scope: 'BRAND', organizationId: nileOrg.organizationId, action: marker, subjectKind: 'CAMPAIGN' }),
+      row({ scope: 'BRAND', organizationId: glowOrg.organizationId, action: marker, subjectKind: 'CAMPAIGN' }),
+    ]);
+
+    const own = await request(ctx.http()).get(`/v1/brand/audit-events?action=${marker}`).set(brand());
+    expect(own.status).toBe(200);
+    expect(own.body.total).toBe(1);
+    expect(own.body.items[0].organizationId).toBe(nileOrg.organizationId);
+
+    // The other brand sees its own row and not this one, from the same query.
+    const other = await request(ctx.http()).get(`/v1/brand/audit-events?action=${marker}`).set(otherBrand());
+    expect(other.status).toBe(200);
+    expect(other.body.items.every((item: { organizationId: string }) => item.organizationId === glowOrg.organizationId)).toBe(true);
+  });
+
+  it('does not let a brand ask for another organization by naming it in the query', async () => {
+    const [glowOrg] = await ctx.db
+      .select({ organizationId: schema.brands.organizationId })
+      .from(schema.brands)
+      .where(eq(schema.brands.id, seed.mixedCurrencyBrandId));
+    const marker = `PROBE_ASK_${Date.now()}`;
+    await ctx.db.insert(schema.auditEvents).values(
+      row({ scope: 'BRAND', organizationId: glowOrg.organizationId, action: marker, subjectKind: 'CAMPAIGN' }),
+    );
+    const asked = await request(ctx.http())
+      .get(`/v1/brand/audit-events?action=${marker}&organizationId=${glowOrg.organizationId}`)
+      .set(brand());
+    expect(asked.status).toBe(200);
+    expect(asked.body.total).toBe(0);
+  });
+
+  it('refuses a brand user who is not an owner or manager, and refuses no session at all', async () => {
+    const staff = await request(ctx.http()).get('/v1/brand/audit-events').set(headers(seed.staffToken, seed.brandId));
+    expect([401, 403]).toContain(staff.status);
+    const anonymous = await request(ctx.http()).get('/v1/admin/audit-events');
+    expect(anonymous.status).toBe(401);
   });
 });

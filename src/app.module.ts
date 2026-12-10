@@ -29,6 +29,8 @@ import { BrandInfluencersController, InfluencerMeController } from './modules/in
 import { AdminVerificationController, InfluencerVerificationController } from './modules/influencers/verification.controller.js';
 import { VerificationService } from './modules/influencers/verification.service.js';
 import { InfluencersService } from './modules/influencers/influencers.service.js';
+import { AdminAuditController, BrandAuditController } from './modules/platform/audit.controller.js';
+import { AuditService } from './modules/platform/audit.service.js';
 import { AdminController } from './modules/platform/admin.controller.js';
 import { AdminService } from './modules/platform/admin.service.js';
 import { SettingsService } from './modules/platform/settings.service.js';
@@ -90,6 +92,8 @@ export class AppModule {
         BrandChatController,
         InfluencerChatController,
         RealtimeController,
+        AdminAuditController,
+        BrandAuditController,
       ],
       providers: [
         AuthService,
@@ -97,6 +101,7 @@ export class AppModule {
         CountriesService,
         SettingsService,
         AdminService,
+        AuditService,
         TeamService,
         InfluencersService,
         VerificationService,
