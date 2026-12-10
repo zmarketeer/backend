@@ -36,13 +36,13 @@ export class StorageController {
   }
 
   @ZodApi({
-    summary: 'A URL a screen can render for a stored object',
+    summary: 'A URL a screen can render for one of this brand’s stored objects',
     query: z.object({ key: z.string().min(1) }),
     response: downloadSchema,
   })
   @Get('download')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
-  download(@Query('key') key: string) {
-    return this.storage.download(key);
+  download(@Req() req: any, @Query('key') key: string) {
+    return this.storage.downloadForBrand(req.brand.brandId, key);
   }
 }

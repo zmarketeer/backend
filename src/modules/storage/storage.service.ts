@@ -1,10 +1,20 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { loadConfig } from '../../config.js';
 import { localDir, localDownloadUrl, localUploadUrl } from './local-storage.js';
 import { objectUrl, presignUrl, type PresignConfig } from './presign.js';
 
 // A transfer receipt is usually a PDF, so the upload path has to take one.
 const ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'video/mp4', 'video/quicktime'];
+
+/**
+ * The brand a key belongs to: every key this API mints is `brands/<brandId>/<area>/<object>`. Exported
+ * because the rule is worth testing on its own, without a signed URL in the way.
+ */
+const KEY_BRAND = /^brands\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\//i;
+
+export function brandOfKey(key: string): string | null {
+  return KEY_BRAND.exec(key)?.[1]?.toLowerCase() ?? null;
+}
 
 @Injectable()
 export class StorageService {
@@ -37,6 +47,21 @@ export class StorageService {
     const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
     const key = `brands/${brandId}/coverage/${Date.now()}-${Math.random().toString(36).slice(2, 10)}-${safeName}`;
     return presignUrl(cfg, 'PUT', key, 900);
+  }
+
+  /**
+   * A URL for one brand's object, and only that brand's.
+   *
+   * The key is the authorization, because every key this API mints starts with `brands/<brandId>/`.
+   * Without this check the endpoint handed a signed URL to anybody who could name a key, and keys are
+   * not secret: one travels in every coverage row and every payment receipt the API returns. A key
+   * that names no brand at all is refused rather than trusted, because an object with no owner is an
+   * object nobody can be shown to own.
+   */
+  downloadForBrand(brandId: string, key: string) {
+    const owner = brandOfKey(key);
+    if (!owner || owner !== brandId.toLowerCase()) throw new NotFoundException('No such object');
+    return this.download(key);
   }
 
   /**
