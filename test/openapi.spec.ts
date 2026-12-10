@@ -173,6 +173,10 @@ describe('openapi document', () => {
       'get /v1/admin/conversations/{id}/attachments': ['key'],
       'get /v1/brand/conversations/{id}/attachments': ['key'],
       'get /v1/influencer/conversations/{id}/attachments': ['key'],
+      // The audit trail is read by both audiences, and each narrows the same page: the platform over
+      // every row, a brand over its own organization, which is why the query is one shape on both.
+      'get /v1/admin/audit-events': ['scope', 'action', 'subjectKind', 'subjectId', 'actorUserId', 'from', 'to', 'page', 'pageSize'],
+      'get /v1/brand/audit-events': ['scope', 'action', 'subjectKind', 'subjectId', 'actorUserId', 'from', 'to', 'page', 'pageSize'],
     };
     const found: Record<string, string[]> = {};
     for (const { key, op } of operations(doc)) {
