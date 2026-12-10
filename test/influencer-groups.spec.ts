@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 
@@ -32,6 +32,24 @@ describe('saved influencer groups', () => {
       availability: 'AVAILABLE',
       unavailableReason: null,
     });
+
+    // The figures the member row draws come from her largest channel, and the specialties from her
+    // profile: followers and engagement from one platform, never one from each.
+    const [largest] = await ctx.db
+      .select()
+      .from(schema.influencerAccounts)
+      .where(eq(schema.influencerAccounts.influencerId, seed.influencerProfileId))
+      .orderBy(desc(schema.influencerAccounts.followers))
+      .limit(1);
+    expect(largest).toBeTruthy();
+    expect(created.body.members[0]).toMatchObject({
+      followers: largest.followers,
+      engagementRate: largest.engagementRate,
+      avatarUrl: largest.avatarUrl,
+      handle: largest.handle,
+    });
+    const [profile] = await ctx.db.select().from(schema.influencers).where(eq(schema.influencers.id, seed.influencerProfileId));
+    expect(created.body.members[0].categories).toEqual(profile.categories);
 
     const list = await request(ctx.http()).get('/v1/brand/influencer-groups').set(brand());
     expect(list.status).toBe(200);

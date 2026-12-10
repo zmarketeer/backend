@@ -36,6 +36,15 @@ export const groupMemberSchema = z.object({
   displayName: z.string().nullable(),
   handle: z.string().nullable(),
   platforms: z.array(z.string()),
+  // The figures the member row draws. Followers and engagement come from the same channel, the largest
+  // one, because a follower count from one platform beside an engagement figure from another is a
+  // number no platform reports and it reads as precise. All of these are stored columns, not a live
+  // platform fetch, so they are exactly as fresh as the rest of the influencer's profile.
+  avatarUrl: z.string().nullable(),
+  followers: z.number().int().nullable(),
+  engagementRate: z.number().nullable(),
+  // The specialty codes, which the console labels from its own taxonomy.
+  categories: z.array(z.string()),
   availability: z.enum(['AVAILABLE', 'UNAVAILABLE']),
   unavailableReason: z.enum(['NOT_APPROVED', 'HIDDEN', 'GONE']).nullable(),
 });
@@ -218,6 +227,7 @@ export class InfluencerGroupsService {
         displayName: schema.influencers.displayName,
         approvalStatus: schema.influencers.approvalStatus,
         isVisible: schema.influencers.isVisible,
+        categories: schema.influencers.categories,
       })
       .from(schema.influencerGroupMembers)
       .leftJoin(schema.influencers, eq(schema.influencers.id, schema.influencerGroupMembers.influencerId))
@@ -233,6 +243,8 @@ export class InfluencerGroupsService {
             platform: schema.influencerAccounts.platform,
             handle: schema.influencerAccounts.handle,
             followers: schema.influencerAccounts.followers,
+            engagementRate: schema.influencerAccounts.engagementRate,
+            avatarUrl: schema.influencerAccounts.avatarUrl,
           })
           .from(schema.influencerAccounts)
           .where(inArray(schema.influencerAccounts.influencerId, ids))
@@ -257,9 +269,15 @@ export class InfluencerGroupsService {
         influencerId: row.influencerId ?? null,
         // A name kept for a gone influencer would be the copy this table exists to avoid, so it is null.
         displayName: row.influencerId ? (row.displayName ?? null) : null,
-        // The handle of the largest channel: one line per member, and the channel a brand reads first.
+        // The handle, the followers and the engagement figure all come from the largest channel: one
+        // line per member, and the channel a brand reads first. Mixing channels would produce a number
+        // that belongs to no platform.
         handle: channels[0]?.handle ?? null,
         platforms: channels.map((channel) => channel.platform),
+        avatarUrl: channels[0]?.avatarUrl ?? null,
+        followers: channels[0]?.followers ?? null,
+        engagementRate: channels[0]?.engagementRate ?? null,
+        categories: row.influencerId ? (row.categories ?? []) : [],
         ...availability,
       };
     });
