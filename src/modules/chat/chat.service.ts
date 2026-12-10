@@ -65,6 +65,13 @@ export const conversationQuerySchema = z.object({
    * invitation in without having to know what was last said there.
    */
   campaignId: z.string().uuid().optional(),
+  /**
+   * Threads with something new in them, or threads with nothing new. Read from the caller's own
+   * mark, the same way a row's unreadCount is, so the filter and the badge can never disagree.
+   * Spelled out as true/false rather than coerced, because a coerced boolean reads the string
+   * 'false' as true.
+   */
+  unread: z.enum(['true', 'false']).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
@@ -234,6 +241,7 @@ export class ChatService {
       // The same resolution the strip uses, in one statement: a message names the campaign directly,
       // or names an invitation of it, or names a coverage of one of its invitations.
       query.campaignId ? this.campaignFilter(query.campaignId) : undefined,
+      query.unread === undefined ? undefined : this.unreadFilter(viewer, query.unread === 'true'),
     );
 
     const [{ total }] = await this.db
@@ -659,6 +667,24 @@ export class ChatService {
    * after the conversation moves on. Both resolve a reference the same way, so they cannot disagree
    * about what a message is about.
    */
+  /**
+   * Threads with something unread for this caller, or threads with nothing unread. The condition is
+   * the same one the row's unreadCount is counted from: a message newer than the caller's own mark,
+   * and never one they wrote. A thread they have never opened has no mark, so it is unread from its
+   * first message.
+   */
+  private unreadFilter(viewer: ChatViewer, want: boolean) {
+    const any = sql`exists (
+      select 1 from ${schema.messages} m
+      left join ${schema.conversationReads} r
+        on r.conversation_id = m.conversation_id and r.user_id = ${viewer.userId}
+      where m.conversation_id = ${schema.conversations.id}
+        and m.created_at > coalesce(r.last_read_at, 'epoch'::timestamptz)
+        and (m.sender_user_id is null or m.sender_user_id <> ${viewer.userId})
+    )`;
+    return want ? any : sql`not ${any}`;
+  }
+
   private campaignFilter(campaignId: string) {
     return sql`exists (
       select 1 from ${schema.messages} m
