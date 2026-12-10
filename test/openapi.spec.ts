@@ -28,6 +28,8 @@ const BODYLESS_POSTS = new Set([
   'post /v1/brand/conversations/with/{influencerId}',
   'post /v1/brand/conversations/{id}/read',
   'post /v1/influencer/conversations/support',
+  // Approving a verification request carries no argument: the request in the path is the decision.
+  'post /v1/admin/verification-requests/{id}/approve',
   'post /v1/influencer/conversations/{id}/read',
 ]);
 const VERBS = ['get', 'post', 'put', 'patch', 'delete'];
@@ -150,6 +152,7 @@ describe('openapi document', () => {
       // The delivery read is paged and can be narrowed to the status the operator is chasing.
       'get /v1/admin/push-deliveries': ['page', 'pageSize', 'status'],
       'get /v1/admin/payments': ['status'],
+      'get /v1/admin/verification-requests': ['status', 'page', 'pageSize'],
       // The discovery rail refills its city select when the country changes.
       'get /v1/brand/influencers/cities': ['country'],
       'get /v1/brand/influencers/{id}/channels': ['days'],

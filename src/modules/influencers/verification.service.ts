@@ -1,0 +1,205 @@
+import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { and, desc, eq, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { DB, schema, type Db } from '../../db/db.js';
+
+/**
+ * How long she waits after a refusal before she may ask again. Days rather than hours: the queue is a
+ * person's work, and a re-request the same afternoon turns the queue into a loop nobody can clear. The
+ * number lives here, in one place, and travels to the app so it can say when she may ask again instead
+ * of leaving her with a button that refuses.
+ */
+export const VERIFICATION_COOLDOWN_DAYS = 7;
+
+export const verificationRequestSchema = z.object({
+  id: z.string().uuid(),
+  status: z.enum(['PENDING', 'APPROVED', 'REJECTED']),
+  note: z.string().nullable(),
+  requestedAt: z.coerce.date(),
+  decidedAt: z.coerce.date().nullable(),
+  /** Why it was refused. She is told why, so this is on the read and not only on the decision. */
+  decisionReason: z.string().nullable(),
+});
+
+export const myVerificationSchema = z.object({
+  /** The badge. It stays the only truth for the badge. */
+  isVerified: z.boolean(),
+  canRequest: z.boolean(),
+  /** Days she waits after a refusal, so the app phrases the wait without inventing a number. */
+  cooldownDays: z.number().int(),
+  /** Set only while the wait is running: when she may ask again. Null otherwise. */
+  cooldownEndsAt: z.coerce.date().nullable(),
+  /** The newest request, or null when she has never asked. */
+  request: verificationRequestSchema.nullable(),
+});
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+@Injectable()
+export class VerificationService {
+  constructor(@Inject(DB) private readonly db: Db) {}
+
+  /** Her profile, which the request hangs off. A user with no profile has nothing to verify. */
+  private async profileOf(userId: string) {
+    const [profile] = await this.db
+      .select({ id: schema.influencers.id, isVerified: schema.influencers.isVerified })
+      .from(schema.influencers)
+      .where(eq(schema.influencers.userId, userId));
+    if (!profile) throw new NotFoundException('Influencer profile not found');
+    return profile;
+  }
+
+  private async latestFor(influencerId: string) {
+    const [latest] = await this.db
+      .select()
+      .from(schema.verificationRequests)
+      .where(eq(schema.verificationRequests.influencerId, influencerId))
+      .orderBy(desc(schema.verificationRequests.requestedAt), desc(schema.verificationRequests.id))
+      .limit(1);
+    return latest ?? null;
+  }
+
+  /** When the wait after a refusal ends, or null when there is no wait running. */
+  private cooldownEndsAt(latest: { status: string; decidedAt: Date | null } | null): Date | null {
+    if (!latest || latest.status !== 'REJECTED' || !latest.decidedAt) return null;
+    const ends = new Date(latest.decidedAt.getTime() + VERIFICATION_COOLDOWN_DAYS * DAY_MS);
+    return ends.getTime() > Date.now() ? ends : null;
+  }
+
+  async mine(userId: string) {
+    const profile = await this.profileOf(userId);
+    const latest = await this.latestFor(profile.id);
+    const cooldownEndsAt = this.cooldownEndsAt(latest);
+    return {
+      isVerified: profile.isVerified,
+      // True again after a refusal, once the wait has passed; never true while a request is open.
+      canRequest: latest === null || (latest.status === 'REJECTED' && cooldownEndsAt === null),
+      cooldownDays: VERIFICATION_COOLDOWN_DAYS,
+      cooldownEndsAt,
+      request: latest
+        ? {
+            id: latest.id,
+            status: latest.status,
+            note: latest.note,
+            requestedAt: latest.requestedAt,
+            decidedAt: latest.decidedAt,
+            decisionReason: latest.decisionReason,
+          }
+        : null,
+    };
+  }
+
+  async request(userId: string, note?: string) {
+    const profile = await this.profileOf(userId);
+    const latest = await this.latestFor(profile.id);
+    if (latest?.status === 'PENDING') {
+      throw new ConflictException({ code: 'VERIFICATION_REQUEST_OPEN', message: 'A verification request is already open' });
+    }
+    const cooldownEndsAt = this.cooldownEndsAt(latest);
+    if (cooldownEndsAt) {
+      throw new ConflictException({
+        code: 'VERIFICATION_COOLDOWN',
+        message: 'A new request may be made after the wait that follows a refusal',
+        cooldownEndsAt,
+        cooldownDays: VERIFICATION_COOLDOWN_DAYS,
+      });
+    }
+    const [created] = await this.db
+      .insert(schema.verificationRequests)
+      .values({ influencerId: profile.id, note: note ?? null })
+      .returning();
+    return { id: created.id, status: created.status, requestedAt: created.requestedAt };
+  }
+
+  /** The admin queue: requests that are actually pending, newest first. */
+  async queue(status: 'PENDING' | 'APPROVED' | 'REJECTED', page: number, pageSize: number) {
+    const where = eq(schema.verificationRequests.status, status);
+    const items = await this.db
+      .select({
+        id: schema.verificationRequests.id,
+        influencerId: schema.verificationRequests.influencerId,
+        displayName: schema.influencers.displayName,
+        note: schema.verificationRequests.note,
+        status: schema.verificationRequests.status,
+        requestedAt: schema.verificationRequests.requestedAt,
+        decidedAt: schema.verificationRequests.decidedAt,
+        decisionReason: schema.verificationRequests.decisionReason,
+        decidedByName: schema.users.fullName,
+        isVerified: schema.influencers.isVerified,
+      })
+      .from(schema.verificationRequests)
+      .innerJoin(schema.influencers, eq(schema.influencers.id, schema.verificationRequests.influencerId))
+      .leftJoin(schema.users, eq(schema.users.id, schema.verificationRequests.decidedByUserId))
+      .where(where)
+      .orderBy(desc(schema.verificationRequests.requestedAt), desc(schema.verificationRequests.id))
+      .limit(pageSize)
+      .offset((page - 1) * pageSize);
+    const [{ total }] = await this.db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(schema.verificationRequests)
+      .where(where);
+    return { items, total, page, pageSize };
+  }
+
+  /**
+   * Approve or refuse one request, and the badge with it. A repeat in the same direction answers with
+   * the state that is already there rather than an error: a double-click on approve is not a failure,
+   * and the console would draw it as one. A decision that contradicts the one already taken is a real
+   * conflict and says so.
+   */
+  async decide(requestId: string, adminUserId: string, decision: 'APPROVED' | 'REJECTED', reason?: string) {
+    return this.db.transaction(async (tx) => {
+      const [request] = await tx.select().from(schema.verificationRequests).where(eq(schema.verificationRequests.id, requestId));
+      if (!request) throw new NotFoundException('Verification request not found');
+
+      if (request.status === decision) {
+        return {
+          id: request.id,
+          status: request.status,
+          decidedAt: request.decidedAt,
+          decisionReason: request.decisionReason,
+          isVerified: decision === 'APPROVED',
+        };
+      }
+      if (request.status !== 'PENDING') {
+        throw new ConflictException({
+          code: 'VERIFICATION_ALREADY_DECIDED',
+          message: 'This request was already decided the other way',
+        });
+      }
+
+      const decidedAt = new Date();
+      const [updated] = await tx
+        .update(schema.verificationRequests)
+        .set({ status: decision, decidedAt, decidedByUserId: adminUserId, decisionReason: decision === 'REJECTED' ? (reason ?? null) : null })
+        .where(and(eq(schema.verificationRequests.id, requestId), eq(schema.verificationRequests.status, 'PENDING')))
+        .returning();
+      if (!updated) throw new ConflictException({ code: 'VERIFICATION_ALREADY_DECIDED', message: 'This request was already decided' });
+
+      // The badge follows the approval and nothing else. A refusal leaves it exactly as it was, so a
+      // verified profile that asks again and is refused does not lose its badge.
+      if (decision === 'APPROVED') {
+        await tx.update(schema.influencers).set({ isVerified: true }).where(eq(schema.influencers.id, request.influencerId));
+      }
+
+      // The audit row is the record of the decision, written in the same transaction as the decision.
+      await tx.insert(schema.auditEvents).values({
+        scope: 'PLATFORM',
+        actorKind: 'USER',
+        actorUserId: adminUserId,
+        action: decision === 'APPROVED' ? 'VERIFICATION_APPROVED' : 'VERIFICATION_REJECTED',
+        subjectKind: 'VERIFICATION_REQUEST',
+        subjectId: request.id,
+        metadata: { influencerId: request.influencerId, reason: decision === 'REJECTED' ? (reason ?? null) : null },
+      });
+
+      return {
+        id: updated.id,
+        status: updated.status,
+        decidedAt: updated.decidedAt,
+        decisionReason: updated.decisionReason,
+        isVerified: decision === 'APPROVED',
+      };
+    });
+  }
+}

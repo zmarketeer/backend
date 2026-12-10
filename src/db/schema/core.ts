@@ -3,7 +3,7 @@ import {
   boolean, check, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { auditActorKind, auditScope, brandMemberEventAction, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole } from './enums.js';
+import { auditActorKind, auditScope, brandMemberEventAction, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -596,4 +596,30 @@ export const auditEvents = pgTable('audit_events', {
   check('audit_events_actor_is_whole', sql`(${t.actorKind} = 'USER' and ${t.actorUserId} is not null) or (${t.actorKind} = 'SYSTEM' and ${t.actorUserId} is null)`),
   index('audit_events_org_idx').on(t.organizationId, t.createdAt),
   index('audit_events_created_idx').on(t.createdAt),
+]);
+
+/**
+ * Her ask to be verified, kept apart from the two facts it is easily confused with: `is_verified` is the
+ * badge and the only truth for it, and `approval_status` is the signup gate. Every request is a row, so a
+ * rejection followed by a new request is two rows and the newest one is the current state; a refused
+ * verification therefore never reads as a refused signup.
+ *
+ * At most one request is open at a time, which the partial unique index below enforces rather than the
+ * service: two taps on the same button must not put two rows in an admin's queue.
+ */
+export const verificationRequests = pgTable('verification_requests', {
+  id: id(),
+  influencerId: uuid('influencer_id').notNull().references(() => influencers.id, { onDelete: 'cascade' }),
+  status: verificationRequestStatus('status').notNull().default('PENDING'),
+  /** What she wrote when asking. Optional: a request is the ask, not an essay. */
+  note: text('note'),
+  requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  decidedByUserId: uuid('decided_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  /** Why it was refused, on the request rather than on the profile: the app shows it to her. */
+  decisionReason: text('decision_reason'),
+}, (t) => [
+  uniqueIndex('verification_requests_open_uq').on(t.influencerId).where(sql`${t.status} = 'PENDING'`),
+  index('verification_requests_influencer_idx').on(t.influencerId, t.requestedAt),
+  index('verification_requests_status_idx').on(t.status, t.requestedAt),
 ]);
