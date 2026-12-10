@@ -1,5 +1,5 @@
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
 
 /** A database handle, so every write here can join the transaction that moved the agreement. */
@@ -129,6 +129,60 @@ export class SettlementsService {
       .where(and(eq(schema.settlements.invitationId, invitationId), eq(schema.settlements.status, 'ACCRUED')))
       .returning();
     return row ?? null;
+  }
+
+  /**
+   * One campaign's ledger: every row, and the totals a screen puts above them.
+   *
+   * The totals are per currency, and the campaign has exactly one, so a settlement is never added to a
+   * settlement in another currency. `committed` is what the agreements have taken out of the budget,
+   * `settled` what has been paid, and `remaining` is the ceiling left for the next agreement.
+   */
+  async forCampaign(campaignId: string) {
+    const [campaign] = await this.db
+      .select({ id: schema.campaigns.id, currency: schema.campaigns.currency, budget: schema.campaigns.budget, brandId: schema.campaigns.brandId })
+      .from(schema.campaigns)
+      .where(eq(schema.campaigns.id, campaignId));
+    if (!campaign) return null;
+    const rows = await this.db
+      .select({
+        id: schema.settlements.id,
+        invitationId: schema.settlements.invitationId,
+        influencerId: schema.settlements.influencerId,
+        influencerName: schema.influencers.displayName,
+        amount: schema.settlements.amount,
+        currency: schema.settlements.currency,
+        basis: schema.settlements.basis,
+        status: schema.settlements.status,
+        agreedAt: schema.settlements.agreedAt,
+        payableAt: schema.settlements.payableAt,
+        paidAt: schema.settlements.paidAt,
+        paymentReference: schema.settlements.paymentReference,
+        voidedAt: schema.settlements.voidedAt,
+        voidReason: schema.settlements.voidReason,
+        reversalOfId: schema.settlements.reversalOfId,
+      })
+      .from(schema.settlements)
+      .innerJoin(schema.influencers, eq(schema.influencers.id, schema.settlements.influencerId))
+      .where(eq(schema.settlements.campaignId, campaignId))
+      .orderBy(asc(schema.settlements.agreedAt));
+    const live = rows.filter((row) => row.status !== 'VOID' && row.reversalOfId === null);
+    const sum = (list: typeof rows) => list.reduce((total, row) => total + row.amount, 0);
+    const budget = campaign.budget ?? 0;
+    const committed = sum(live);
+    return {
+      campaignId,
+      currency: campaign.currency,
+      budget,
+      totals: {
+        committed,
+        accrued: sum(live.filter((row) => row.status === 'ACCRUED')),
+        payable: sum(live.filter((row) => row.status === 'PAYABLE')),
+        paid: sum(live.filter((row) => row.status === 'PAID')),
+        remaining: budget - committed,
+      },
+      rows,
+    };
   }
 
   /** Voids a row that will never be paid, with the reason a person reads. A paid row cannot be voided. */
