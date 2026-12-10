@@ -128,9 +128,12 @@ export class AdminCampaignReviewController {
   reject(
     @Req() req: any,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body(new ZodPipe(z.object({ note: z.string().max(1000).optional() }))) body: { note?: string },
+    @Body(new ZodPipe(z.object({ note: z.string().min(1).max(1000) }))) body: { note: string },
   ) {
-    return this.payments.reviewSubmission(id, req.user.id, 'REJECTED', body.note ?? null);
+    // Required here rather than only in the form: the reason is what the brand reads on its own
+    // campaign, so a rejection that says nothing is the dead end this note exists to close. A direct
+    // call cannot produce a silent rejection either.
+    return this.payments.reviewSubmission(id, req.user.id, 'REJECTED', body.note);
   }
 }
 

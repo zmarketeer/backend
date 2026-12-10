@@ -329,3 +329,15 @@ describe('deciding a submitted campaign', () => {
     expect(row.decisionReason).toBeNull();
   });
 });
+
+describe('a rejection without a reason', () => {
+  it('is refused, because the brand has nothing to read', async () => {
+    const id = await awaitingPayment('Rejected with no note');
+    const refused = await request(ctx.http()).post(`/v1/admin/campaigns/${id}/reject`).set(admin()).send({});
+    expect(refused.status).toBe(400);
+    // And the campaign has not moved: a refused decision decides nothing.
+    const [row] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, id));
+    expect(row.status).toBe('AWAITING_APPROVAL');
+    expect(row.decisionReason).toBeNull();
+  });
+});
