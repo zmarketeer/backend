@@ -60,9 +60,9 @@ export const conversationQuerySchema = z.object({
   kind: z.enum(CONVERSATION_KINDS).optional(),
   q: z.string().trim().max(120).optional(),
   /**
-   * The campaign strip's filter: threads whose latest word on a campaign resolves to this one. An
-   * invitation and a coverage resolve to their campaign, so a brand filtering by campaign finds the
-   * thread it discussed the invitation in without having to know what was last said there.
+   * The campaign strip's filter: threads that named this campaign. An invitation and a coverage
+   * resolve to their campaign, so a brand filtering by campaign finds the thread it discussed the
+   * invitation in without having to know what was last said there.
    */
   campaignId: z.string().uuid().optional(),
   page: z.coerce.number().int().min(1).default(1),
@@ -231,9 +231,8 @@ export class ChatService {
       query.q
         ? or(ilike(schema.influencers.displayName, `%${query.q}%`), ilike(schema.brands.name, `%${query.q}%`))
         : undefined,
-      // The same resolution the strip uses, in one statement: a thread matches the campaign its
-      // latest referenced message names, whether that message named the campaign, an invitation of
-      // it, or a coverage of one of its invitations.
+      // The same resolution the strip uses, in one statement: a message names the campaign directly,
+      // or names an invitation of it, or names a coverage of one of its invitations.
       query.campaignId ? this.campaignFilter(query.campaignId) : undefined,
     );
 
@@ -654,8 +653,11 @@ export class ChatService {
   }
 
   /**
-   * Threads whose latest referenced message resolves to this campaign. Written as one exists() so it
-   * filters in the database, where the list is paged, and so it cannot drift from the strip.
+   * Threads that named this campaign in any message, resolving an invitation and a coverage to the
+   * campaign they hang off. Broader than the strip on purpose: the strip says what a thread is about
+   * now, and the filter is how a person finds a thread they discussed a campaign in, which stays true
+   * after the conversation moves on. Both resolve a reference the same way, so they cannot disagree
+   * about what a message is about.
    */
   private campaignFilter(campaignId: string) {
     return sql`exists (
