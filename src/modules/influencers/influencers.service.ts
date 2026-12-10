@@ -297,16 +297,15 @@ export class InfluencersService {
       return { accountId: account.id, platform: account.platform, handle: account.handle, series, forecast: linearForecast(series) };
     });
 
-    const lookalikes = await this.db
-      .select({
-        id: schema.influencers.id,
-        displayName: schema.influencers.displayName,
-        credibilityScore: schema.influencers.credibilityScore,
-        categories: schema.influencers.categories,
-      })
-      .from(schema.influencerLookalikes)
-      .innerJoin(schema.influencers, eq(schema.influencers.id, schema.influencerLookalikes.lookalikeInfluencerId))
-      .where(eq(schema.influencerLookalikes.influencerId, id));
+    // A pair is one row naming two people, and it does not say which of them the row was written for:
+    // whoever is named by the row is as similar as whoever owns it. Reading only the forward column hid
+    // every pair from the profile on the other side of it, which is how a person could be named by a pair
+    // and still see an empty section.
+    const [forward, backward] = await Promise.all([
+      this.lookalikesFrom('influencerId', id),
+      this.lookalikesFrom('lookalikeInfluencerId', id),
+    ]);
+    const lookalikes = [...new Map([...forward, ...backward].map((person) => [person.id, person])).values()];
 
     const [worked] = await this.db
       .select({ count: sql<number>`count(*)::int` })
@@ -329,6 +328,23 @@ export class InfluencersService {
       followerBand: await this.followerBand(largest),
       advertiserRating: await this.advertiserRating(id),
     };
+  }
+
+  /** Everyone paired with this profile on one side of the pair table, in the console's row shape. */
+  private lookalikesFrom(side: 'influencerId' | 'lookalikeInfluencerId', id: string) {
+    const pairs = schema.influencerLookalikes;
+    const mine = pairs[side];
+    const theirs = side === 'influencerId' ? pairs.lookalikeInfluencerId : pairs.influencerId;
+    return this.db
+      .select({
+        id: schema.influencers.id,
+        displayName: schema.influencers.displayName,
+        credibilityScore: schema.influencers.credibilityScore,
+        categories: schema.influencers.categories,
+      })
+      .from(pairs)
+      .innerJoin(schema.influencers, eq(schema.influencers.id, theirs))
+      .where(eq(mine, id));
   }
 
   /** Resolves the influencer row behind an INFLUENCER account, or refuses. */

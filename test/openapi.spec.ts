@@ -45,11 +45,14 @@ function operations(doc: any): Array<{ key: string; path: string; verb: string; 
   return out;
 }
 
+// A schema in whatever the operation says it produces: almost everything is JSON, and a download that
+// streams CSV documents a string under text/csv rather than pretending to answer JSON.
 function successSchema(op: Op): any {
   for (const [status, response] of Object.entries(op.responses ?? {}) as Array<[string, any]>) {
-    if (status.startsWith('2') && response?.content?.['application/json']?.schema) {
-      return response.content['application/json'].schema;
-    }
+    if (!status.startsWith('2')) continue;
+    const media = Object.values(response?.content ?? {}) as Array<{ schema?: unknown }>;
+    const withSchema = media.find((entry) => entry?.schema);
+    if (withSchema) return withSchema.schema;
   }
   return null;
 }
