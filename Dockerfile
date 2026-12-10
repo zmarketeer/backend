@@ -27,7 +27,11 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lo
 
 # One image runs either entrypoint: `node dist/main.api.js` or `node dist/main.worker.js`.
 FROM node:22-bookworm-slim AS runtime
+# The commit the image was built from, so the running process can say which code it is. The build
+# passes it; an image built without it answers "unknown" rather than inventing a sha.
+ARG BUILD_COMMIT=unknown
 ENV NODE_ENV=production \
+    BUILD_COMMIT=$BUILD_COMMIT \
     PORT=3000
 WORKDIR /app
 COPY --from=prod-deps /app/node_modules ./node_modules
