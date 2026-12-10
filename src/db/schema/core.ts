@@ -198,6 +198,43 @@ export const influencerLookalikes = pgTable('influencer_lookalikes', {
   lookalikeInfluencerId: uuid('lookalike_influencer_id').notNull().references(() => influencers.id, { onDelete: 'cascade' }),
 }, (t) => [primaryKey({ columns: [t.influencerId, t.lookalikeInfluencerId] })]);
 
+// A brand's saved influencer groups: a named shortcut list, so the same set can be invited again
+// without rebuilding it. A list, not a record: deleting one never touches an invitation already sent
+// from it. Membership is a reference, so the numbers a screen draws are always current, and the
+// nullable influencer key is what lets a member whose influencer is gone read as unavailable instead
+// of disappearing from a group the brand believes it still has.
+export const influencerGroups = pgTable(
+  'influencer_groups',
+  {
+    id: id(),
+    brandId: uuid('brand_id')
+      .notNull()
+      .references(() => brands.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    // lower(trim(name)): the uniqueness key, so a brand cannot hold two groups that look identical.
+    nameKey: text('name_key').notNull(),
+    createdBy: uuid('created_by').references(() => users.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [uniqueIndex('influencer_groups_brand_name_key').on(table.brandId, table.nameKey)],
+);
+
+export const influencerGroupMembers = pgTable(
+  'influencer_group_members',
+  {
+    id: id(),
+    groupId: uuid('group_id')
+      .notNull()
+      .references(() => influencerGroups.id, { onDelete: 'cascade' }),
+    // Null once the influencer row is gone: the member stays and reads as unavailable, rather than
+    // vanishing from a list the brand still sees.
+    influencerId: uuid('influencer_id').references(() => influencers.id, { onDelete: 'set null' }),
+    addedAt: timestamp('added_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('influencer_group_members_group_influencer').on(table.groupId, table.influencerId)],
+);
+
 export const influencerAccounts = pgTable('influencer_accounts', {
   id: id(),
   influencerId: uuid('influencer_id').notNull().references(() => influencers.id, { onDelete: 'cascade' }),

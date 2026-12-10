@@ -155,6 +155,9 @@ describe('openapi document', () => {
       'get /v1/admin/payments': ['status'],
       'get /v1/admin/verification-requests': ['status', 'page', 'pageSize'],
       // The discovery rail refills its city select when the country changes.
+      // Saved groups: the list is paged, and a group's members are read a page at a time.
+      'get /v1/brand/influencer-groups': ['page', 'pageSize'],
+      'get /v1/brand/influencer-groups/{id}': ['page', 'pageSize'],
       'get /v1/brand/influencers/cities': ['country'],
       'get /v1/brand/influencers/{id}/channels': ['days'],
       'get /v1/brand/campaigns/{id}/series': ['days'],

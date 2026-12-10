@@ -1,0 +1,268 @@
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { DB, schema, type Db } from '../../db/db.js';
+
+// A group name is what a brand types and what it will see in a list, so it is trimmed and capped
+// rather than stored as sent: the uniqueness key is the trimmed, lowercased name, so two groups that
+// read the same to a person cannot both exist inside one brand.
+export const groupNameSchema = z.string().trim().min(1).max(80);
+
+export const createGroupSchema = z.object({
+  name: groupNameSchema,
+  influencerIds: z.array(z.string().uuid()).max(200).optional(),
+});
+
+export const renameGroupSchema = z.object({ name: groupNameSchema });
+
+export const groupMembersSchema = z.object({ influencerIds: z.array(z.string().uuid()).min(1).max(200) });
+
+export const pageQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+});
+
+export const groupSummarySchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  memberCount: z.number().int(),
+  updatedAt: z.string(),
+});
+
+export const groupMemberSchema = z.object({
+  // Null when the influencer row is gone: the member is still listed, so the brand sees why its count
+  // does not match what it can invite.
+  influencerId: z.string().uuid().nullable(),
+  displayName: z.string().nullable(),
+  handle: z.string().nullable(),
+  platforms: z.array(z.string()),
+  availability: z.enum(['AVAILABLE', 'UNAVAILABLE']),
+  unavailableReason: z.enum(['NOT_APPROVED', 'HIDDEN', 'GONE']).nullable(),
+});
+
+export const groupDetailSchema = groupSummarySchema.extend({
+  members: z.array(groupMemberSchema),
+  total: z.number().int(),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+});
+
+@Injectable()
+export class InfluencerGroupsService {
+  constructor(@Inject(DB) private readonly db: Db) {}
+
+  private nameKey(name: string) {
+    return name.trim().toLowerCase();
+  }
+
+  async list(brandId: string, page: number, pageSize: number) {
+    const [total] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(schema.influencerGroups)
+      .where(eq(schema.influencerGroups.brandId, brandId));
+    const rows = await this.db
+      .select({
+        id: schema.influencerGroups.id,
+        name: schema.influencerGroups.name,
+        updatedAt: schema.influencerGroups.updatedAt,
+      })
+      .from(schema.influencerGroups)
+      .where(eq(schema.influencerGroups.brandId, brandId))
+      .orderBy(desc(schema.influencerGroups.updatedAt))
+      .limit(pageSize)
+      .offset((page - 1) * pageSize);
+    // A count over the whole group, never the slice a screen happens to hold.
+    const counts = rows.length
+      ? await this.db
+          .select({ groupId: schema.influencerGroupMembers.groupId, count: sql<number>`count(*)::int` })
+          .from(schema.influencerGroupMembers)
+          .where(inArray(schema.influencerGroupMembers.groupId, rows.map((row) => row.id)))
+          .groupBy(schema.influencerGroupMembers.groupId)
+      : [];
+    const byGroup = new Map(counts.map((row) => [row.groupId, row.count]));
+    const groups = rows.map((row) => ({ ...row, memberCount: byGroup.get(row.id) ?? 0 }));
+    return { groups, total: total.count, page, pageSize };
+  }
+
+  private async owned(brandId: string, id: string) {
+    const [group] = await this.db
+      .select()
+      .from(schema.influencerGroups)
+      .where(and(eq(schema.influencerGroups.id, id), eq(schema.influencerGroups.brandId, brandId)));
+    // Another brand's group is not found rather than forbidden: a 403 would confirm the id exists.
+    if (!group) throw new NotFoundException({ code: 'GROUP_NOT_FOUND', message: 'No such group' });
+    return group;
+  }
+
+  /**
+   * Availability is a write-time fact. An id that does not exist, is not approved, or is not visible is
+   * refused with one code for all three, so this call cannot be used to probe which ids exist, and a
+   * group can never hold an influencer a brand could not invite.
+   */
+  private async assertAvailable(influencerIds: string[]) {
+    const wanted = [...new Set(influencerIds)];
+    if (wanted.length === 0) return;
+    const rows = await this.db
+      .select({ id: schema.influencers.id })
+      .from(schema.influencers)
+      .where(
+        and(
+          inArray(schema.influencers.id, wanted),
+          eq(schema.influencers.approvalStatus, 'APPROVED'),
+          eq(schema.influencers.isVisible, true),
+        ),
+      );
+    const available = new Set(rows.map((row) => row.id));
+    const missing = wanted.filter((id) => !available.has(id));
+    if (missing.length > 0) {
+      throw new BadRequestException({
+        code: 'INFLUENCER_NOT_AVAILABLE',
+        message: 'Some of these influencers cannot be added to a group',
+        influencerIds: missing,
+      });
+    }
+  }
+
+  private async assertNameFree(brandId: string, key: string, exceptId?: string) {
+    const [clash] = await this.db
+      .select({ id: schema.influencerGroups.id })
+      .from(schema.influencerGroups)
+      .where(and(eq(schema.influencerGroups.brandId, brandId), eq(schema.influencerGroups.nameKey, key)));
+    if (clash && clash.id !== exceptId) {
+      throw new ConflictException({ code: 'GROUP_NAME_TAKEN', message: 'This brand already has a group with that name' });
+    }
+  }
+
+  private async memberCount(groupId: string) {
+    const [row] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(schema.influencerGroupMembers)
+      .where(eq(schema.influencerGroupMembers.groupId, groupId));
+    return row.count;
+  }
+
+  async create(brandId: string, userId: string | null, input: { name: string; influencerIds?: string[] }) {
+    const key = this.nameKey(input.name);
+    await this.assertNameFree(brandId, key);
+    await this.assertAvailable(input.influencerIds ?? []);
+    const [group] = await this.db
+      .insert(schema.influencerGroups)
+      .values({ brandId, name: input.name.trim(), nameKey: key, createdBy: userId })
+      .returning();
+    if (input.influencerIds?.length) {
+      await this.db
+        .insert(schema.influencerGroupMembers)
+        .values([...new Set(input.influencerIds)].map((influencerId) => ({ groupId: group.id, influencerId })))
+        .onConflictDoNothing();
+    }
+    const page = await this.members(group.id, 1, 100);
+    return { id: group.id, name: group.name, memberCount: page.total, updatedAt: group.updatedAt, ...page };
+  }
+
+  async detail(brandId: string, id: string, page: number, pageSize: number) {
+    const group = await this.owned(brandId, id);
+    const members = await this.members(group.id, page, pageSize);
+    return { id: group.id, name: group.name, memberCount: members.total, updatedAt: group.updatedAt, ...members };
+  }
+
+  async rename(brandId: string, id: string, name: string) {
+    const group = await this.owned(brandId, id);
+    const key = this.nameKey(name);
+    await this.assertNameFree(brandId, key, group.id);
+    const [updated] = await this.db
+      .update(schema.influencerGroups)
+      .set({ name: name.trim(), nameKey: key, updatedAt: new Date() })
+      .where(eq(schema.influencerGroups.id, group.id))
+      .returning();
+    return { id: updated.id, name: updated.name, memberCount: await this.memberCount(updated.id), updatedAt: updated.updatedAt };
+  }
+
+  async addMembers(brandId: string, id: string, influencerIds: string[]) {
+    const group = await this.owned(brandId, id);
+    await this.assertAvailable(influencerIds);
+    const wanted = [...new Set(influencerIds)];
+    const inserted = await this.db
+      .insert(schema.influencerGroupMembers)
+      .values(wanted.map((influencerId) => ({ groupId: group.id, influencerId })))
+      .onConflictDoNothing()
+      .returning({ id: schema.influencerGroupMembers.id });
+    await this.db.update(schema.influencerGroups).set({ updatedAt: new Date() }).where(eq(schema.influencerGroups.id, group.id));
+    return { added: inserted.length, alreadyIn: wanted.length - inserted.length };
+  }
+
+  async removeMembers(brandId: string, id: string, influencerIds: string[]) {
+    const group = await this.owned(brandId, id);
+    const removed = await this.db
+      .delete(schema.influencerGroupMembers)
+      .where(and(eq(schema.influencerGroupMembers.groupId, group.id), inArray(schema.influencerGroupMembers.influencerId, influencerIds)))
+      .returning({ id: schema.influencerGroupMembers.id });
+    await this.db.update(schema.influencerGroups).set({ updatedAt: new Date() }).where(eq(schema.influencerGroups.id, group.id));
+    return { removed: removed.length };
+  }
+
+  /** A group is a list, not a record of what happened: deleting it touches nothing already sent from it. */
+  async remove(brandId: string, id: string) {
+    const group = await this.owned(brandId, id);
+    await this.db.delete(schema.influencerGroups).where(eq(schema.influencerGroups.id, group.id));
+    return { deleted: true };
+  }
+
+  private async members(groupId: string, page: number, pageSize: number) {
+    const [total] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(schema.influencerGroupMembers)
+      .where(eq(schema.influencerGroupMembers.groupId, groupId));
+    const rows = await this.db
+      .select({
+        influencerId: schema.influencerGroupMembers.influencerId,
+        displayName: schema.influencers.displayName,
+        approvalStatus: schema.influencers.approvalStatus,
+        isVisible: schema.influencers.isVisible,
+      })
+      .from(schema.influencerGroupMembers)
+      .leftJoin(schema.influencers, eq(schema.influencers.id, schema.influencerGroupMembers.influencerId))
+      .where(eq(schema.influencerGroupMembers.groupId, groupId))
+      .orderBy(asc(schema.influencerGroupMembers.addedAt))
+      .limit(pageSize)
+      .offset((page - 1) * pageSize);
+    const ids = rows.map((row) => row.influencerId).filter((value): value is string => Boolean(value));
+    const accounts = ids.length
+      ? await this.db
+          .select({
+            influencerId: schema.influencerAccounts.influencerId,
+            platform: schema.influencerAccounts.platform,
+            handle: schema.influencerAccounts.handle,
+            followers: schema.influencerAccounts.followers,
+          })
+          .from(schema.influencerAccounts)
+          .where(inArray(schema.influencerAccounts.influencerId, ids))
+          .orderBy(desc(schema.influencerAccounts.followers))
+      : [];
+    const byInfluencer = new Map<string, typeof accounts>();
+    for (const account of accounts) {
+      const list = byInfluencer.get(account.influencerId) ?? [];
+      list.push(account);
+      byInfluencer.set(account.influencerId, list);
+    }
+    const members = rows.map((row) => {
+      const channels = row.influencerId ? (byInfluencer.get(row.influencerId) ?? []) : [];
+      const availability = !row.influencerId
+        ? ({ availability: 'UNAVAILABLE', unavailableReason: 'GONE' } as const)
+        : row.approvalStatus !== 'APPROVED'
+          ? ({ availability: 'UNAVAILABLE', unavailableReason: 'NOT_APPROVED' } as const)
+          : !row.isVisible
+            ? ({ availability: 'UNAVAILABLE', unavailableReason: 'HIDDEN' } as const)
+            : ({ availability: 'AVAILABLE', unavailableReason: null } as const);
+      return {
+        influencerId: row.influencerId ?? null,
+        // A name kept for a gone influencer would be the copy this table exists to avoid, so it is null.
+        displayName: row.influencerId ? (row.displayName ?? null) : null,
+        // The handle of the largest channel: one line per member, and the channel a brand reads first.
+        handle: channels[0]?.handle ?? null,
+        platforms: channels.map((channel) => channel.platform),
+        ...availability,
+      };
+    });
+    return { members, total: total.count, page, pageSize };
+  }
+}
