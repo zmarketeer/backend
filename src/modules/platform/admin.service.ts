@@ -82,9 +82,9 @@ export class AdminService {
           (select count(*)::int from coverages where status = 'PENDING') as pending_coverages,
           -- Self signup puts a profile here until an operator approves or refuses it.
           (select count(*)::int from influencers where approval_status = 'PENDING') as pending_influencers,
-          -- There is no separate verification-request record yet: an influencer profile
-          -- that is not verified is one waiting on a platform decision.
-          (select count(*)::int from influencers where not is_verified) as pending_verifications
+          -- Verification is its own request now. An unverified profile is not a waiting request: it may
+          -- never have asked, or it may have been refused. The tile counts the queue it names.
+          (select count(*)::int from verification_requests where status = 'PENDING') as pending_verifications
       `),
     );
     return row;

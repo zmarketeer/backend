@@ -94,3 +94,8 @@ export const messageRefKind = pgEnum('message_ref_kind', ['CAMPAIGN', 'INVITATIO
 export const auditScope = pgEnum('audit_scope', ['BRAND', 'PLATFORM']);
 // A person acted, or the platform did: the no-show sweep and a migration have no user behind them.
 export const auditActorKind = pgEnum('audit_actor_kind', ['USER', 'SYSTEM']);
+
+// A verification request is her own ask, separate from is_verified (the badge) and from approval_status
+// (the signup gate). A REJECTED request must be readable as a refused verification, never as a refused
+// signup, so it carries its own state and its own reason.
+export const verificationRequestStatus = pgEnum('verification_request_status', ['PENDING', 'APPROVED', 'REJECTED']);

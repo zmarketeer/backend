@@ -26,6 +26,8 @@ import { BrandCoveragesController, InfluencerCoveragesController } from './modul
 import { CoveragesService } from './modules/coverages/coverages.service.js';
 import { HealthController } from './modules/health/health.controller.js';
 import { BrandInfluencersController, InfluencerMeController } from './modules/influencers/influencers.controller.js';
+import { AdminVerificationController, InfluencerVerificationController } from './modules/influencers/verification.controller.js';
+import { VerificationService } from './modules/influencers/verification.service.js';
 import { InfluencersService } from './modules/influencers/influencers.service.js';
 import { AdminController } from './modules/platform/admin.controller.js';
 import { AdminService } from './modules/platform/admin.service.js';
@@ -70,6 +72,8 @@ export class AppModule {
         TeamController,
         BrandInfluencersController,
         InfluencerMeController,
+        InfluencerVerificationController,
+        AdminVerificationController,
         CampaignsController,
         BrandPaymentsController,
         AdminPaymentsController,
@@ -95,6 +99,7 @@ export class AppModule {
         AdminService,
         TeamService,
         InfluencersService,
+        VerificationService,
         CampaignsService,
         PaymentsService,
         CoveragesService,
