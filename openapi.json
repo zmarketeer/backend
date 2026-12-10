@@ -10552,13 +10552,19 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "ownerCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
           "items",
           "total",
           "limit",
-          "page"
+          "page",
+          "ownerCount"
         ],
         "additionalProperties": false
       },

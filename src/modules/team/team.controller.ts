@@ -74,7 +74,7 @@ export class TeamController {
   @ZodApi({
     summary: 'One page of the team table: the members, then the pending invites, with the count',
     query: rosterQuery,
-    response: z.object({ items: z.array(rosterRowSchema), total: z.number().int(), limit: z.number().int(), page: z.number().int() }),
+    response: z.object({ items: z.array(rosterRowSchema), total: z.number().int(), limit: z.number().int(), page: z.number().int(), ownerCount: z.number().int() }),
   })
   @Get('roster')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')

@@ -179,9 +179,13 @@ export class TeamService {
   async listRoster(ctx: BrandContext, paging: { page: number; pageSize: number; status: RosterStatus }) {
     const memberWhere = eq(schema.brandMembers.brandId, ctx.brandId);
     const inviteWhere = and(eq(schema.teamInvites.brandId, ctx.brandId), isNull(schema.teamInvites.acceptedAt));
-    const [memberCount, inviteCount] = await Promise.all([
+    const [memberCount, inviteCount, ownerCount] = await Promise.all([
       paging.status === 'invites' ? Promise.resolve(0) : this.countOf(schema.brandMembers, memberWhere),
       paging.status === 'members' ? Promise.resolve(0) : this.countOf(schema.teamInvites, inviteWhere),
+      // How many owners the brand has, not how many are on this page. The screen disables a row action
+      // on the last owner, and a count taken from the rows it happens to be holding would disable the
+      // wrong row as soon as the team outgrows one page.
+      this.countOf(schema.brandMembers, and(memberWhere, eq(schema.brandMembers.role, 'ORG_OWNER'))),
     ]);
     const offset = (paging.page - 1) * paging.pageSize;
     const items: RosterRow[] = [];
@@ -195,7 +199,7 @@ export class TeamService {
       const inviteOffset = Math.max(0, offset - memberCount);
       items.push(...(await this.inviteRows(inviteWhere, paging.pageSize - items.length, inviteOffset)));
     }
-    return { items, total: memberCount + inviteCount, limit: paging.pageSize, page: paging.page };
+    return { items, total: memberCount + inviteCount, limit: paging.pageSize, page: paging.page, ownerCount };
   }
 
   private countOf(table: any, where: any) {

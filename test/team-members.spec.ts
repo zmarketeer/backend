@@ -96,6 +96,13 @@ describe('team member update and removal', () => {
     expect(removed.status).toBe(404);
   });
 
+  it('reports how many owners the brand has, not how many are on the page', async () => {
+    const before = await request(ctx.http()).get('/v1/brand/team/roster?page=1&pageSize=1&status=all').set(h());
+    expect(before.status).toBe(200);
+    expect(before.body.items).toHaveLength(1);
+    expect(before.body.ownerCount).toBe(1);
+  });
+
   it('refuses to demote or remove the last owner', async () => {
     const owners = await ctx.db
       .select()
