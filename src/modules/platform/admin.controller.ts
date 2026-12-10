@@ -316,6 +316,12 @@ export class AdminController {
     return this.admin.influencers(query);
   }
 
+  @ZodApi({ summary: 'One influencer, for the verification review pane', response: adminInfluencerRow })
+  @Get('influencers/:id')
+  influencer(@Param('id', ParseUUIDPipe) id: string) {
+    return this.admin.influencerById(id);
+  }
+
   @ZodApi({ summary: 'Verify, license or hide an influencer', body: influencerPatchSchema, response: adminInfluencerRow })
   @Patch('influencers/:id')
   updateInfluencer(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(influencerPatchSchema)) body: z.infer<typeof influencerPatchSchema>) {
