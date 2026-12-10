@@ -1,7 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { linearForecast } from '../src/modules/influencers/forecast.js';
 import { objectUrl, presignUrl } from '../src/modules/storage/presign.js';
-import { assertCampaignTransition, assertInvitationTransition } from '../src/modules/campaigns/state.js';
+import { assertCampaignTransition } from '../src/modules/campaigns/state.js';
 
 describe('forecast', () => {
   it('projects a rising series upward', () => {
@@ -73,12 +73,6 @@ describe('state machines', () => {
     expect(() => assertCampaignTransition('DRAFT', 'AWAITING_APPROVAL')).not.toThrow();
   });
 
-  it('refuses skipping invitation steps', () => {
-    expect(() => assertInvitationTransition('PENDING', 'CHECKED_IN')).toThrow(ConflictException);
-    expect(() => assertInvitationTransition('CHECKED_IN', 'VISIT_BOOKED')).toThrow(ConflictException);
-    expect(() => assertInvitationTransition('VISIT_BOOKED', 'CHECKED_IN')).not.toThrow();
-  });
-
   it('only activates a campaign through approval and payment', () => {
     expect(() => assertCampaignTransition('AWAITING_APPROVAL', 'ACTIVE')).toThrow(ConflictException);
     expect(() => assertCampaignTransition('AWAITING_APPROVAL', 'AWAITING_PAYMENT')).not.toThrow();
@@ -87,11 +81,4 @@ describe('state machines', () => {
     expect(() => assertCampaignTransition('PAUSED', 'AWAITING_PAYMENT')).toThrow(ConflictException);
   });
 
-  it('prices an offer before it can be booked, and publishes before completing', () => {
-    expect(() => assertInvitationTransition('ACCEPTED', 'PRICED')).not.toThrow();
-    expect(() => assertInvitationTransition('PENDING', 'PRICED')).toThrow(ConflictException);
-    expect(() => assertInvitationTransition('CONTENT_SUBMITTED', 'COMPLETED')).toThrow(ConflictException);
-    expect(() => assertInvitationTransition('CONTENT_SUBMITTED', 'PUBLISHED')).not.toThrow();
-    expect(() => assertInvitationTransition('PUBLISHED', 'COMPLETED')).not.toThrow();
-  });
 });

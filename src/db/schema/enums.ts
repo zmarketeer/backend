@@ -25,6 +25,12 @@ export const invitationExecutionStatus = pgEnum('invitation_execution_status', [
 // recorded who decided" must not share a representation, or an audit cannot tell them apart.
 export const coverageDeciderKind = pgEnum('coverage_decider_kind', ['BRAND', 'PLATFORM', 'UNKNOWN']);
 export const coverageStatus = pgEnum('coverage_status', ['PENDING', 'APPROVED', 'REVISION_REQUESTED', 'REJECTED']);
+// What the platform owes a person for a campaign. ACCRUED is an agreement with no delivery behind it yet;
+// PAYABLE is the same row once the execution axis shows the work happened; PAID is money sent, and a
+// correction after that is a REVERSED pair of rows rather than an edit.
+export const settlementStatus = pgEnum('settlement_status', ['ACCRUED', 'PAYABLE', 'PAID', 'VOID', 'REVERSED']);
+// Which agreement number the row carries: the offer she accepted, or the counter the brand approved.
+export const settlementBasis = pgEnum('settlement_basis', ['OFFER_ACCEPTED', 'COUNTER_APPROVED']);
 // What a campaign asks influencers to do. Stored and shown, and gating nothing yet: only BRANCH_VISIT
 // and POST_SHARE have mechanics behind them today, and a type that promised a mechanic it does not
 // have would be a label lying about behaviour.

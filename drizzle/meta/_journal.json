@@ -274,6 +274,13 @@
       "when": 1797065000000,
       "tag": "0038_discovery_default_sort",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797070000000,
+      "tag": "0039_settlements",
+      "breakpoints": true
     }
   ]
 }
