@@ -5,6 +5,7 @@ import { PASSWORD, createTestApp, seededContext, type TestCtx } from './helpers.
 import { buildDocument } from '../src/bootstrap.js';
 import { tokenPairSchema, signupResponseSchema } from '../src/modules/auth/auth.service.js';
 import { taxonomyResponse } from '../src/modules/platform/taxonomy.controller.js';
+import { settingsSchemas } from '../src/modules/platform/settings.service.js';
 
 type Op = Record<string, any>;
 
@@ -97,6 +98,16 @@ describe('openapi document', () => {
       .filter((o) => !BODYLESS_POSTS.has(o.key))
       .filter((o) => !o.op.requestBody?.content?.['application/json']?.schema);
     expect(missing.map((o) => o.key)).toEqual([]);
+  });
+
+  it('names every platform setting the service can return', () => {
+    // The console reads this response as the list of settings there are. A key the service returns
+    // but the document does not name is a screen nobody builds, which is how follower bands and
+    // industries went unbuilt while the service had served them all along.
+    const op = operations(doc).find((o) => o.key === 'get /v1/admin/settings')!.op;
+    const schema = successSchema(op);
+    const resolved = schema?.$ref ? doc.components.schemas[schema.$ref.split('/').pop()!] : schema;
+    expect(Object.keys(resolved?.properties ?? {}).sort()).toEqual(Object.keys(settingsSchemas).sort());
   });
 
   it('declares every path parameter the route carries', () => {

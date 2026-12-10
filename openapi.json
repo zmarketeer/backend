@@ -9374,7 +9374,9 @@
           "tiers": {},
           "features": {},
           "discovery": {},
-          "billing": {}
+          "billing": {},
+          "followerBands": {},
+          "industries": {}
         },
         "required": [
           "matrix",
@@ -9382,7 +9384,9 @@
           "tiers",
           "features",
           "discovery",
-          "billing"
+          "billing",
+          "followerBands",
+          "industries"
         ],
         "additionalProperties": false
       },
@@ -9401,7 +9405,9 @@
           "tiers": {},
           "features": {},
           "discovery": {},
-          "billing": {}
+          "billing": {},
+          "followerBands": {},
+          "industries": {}
         },
         "required": [
           "matrix",
@@ -9409,7 +9415,9 @@
           "tiers",
           "features",
           "discovery",
-          "billing"
+          "billing",
+          "followerBands",
+          "industries"
         ],
         "additionalProperties": false
       },
