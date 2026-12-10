@@ -4902,7 +4902,7 @@
         "tags": [
           "brand"
         ],
-        "summary": "A URL a screen can render for a stored object"
+        "summary": "A URL a screen can render for one of this brand’s stored objects"
       }
     },
     "/v1/admin/conversations": {
