@@ -34,7 +34,7 @@ async function invitationFor(): Promise<string> {
   const created = await request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
-    .send({ name: 'Today availability campaign', startsOn: '2026-12-10', endsOn: '2026-12-31', budget: 50000, landingUrl: 'https://example.com/landing' });
+    .send({ name: 'Today availability campaign', startsOn: '2026-12-11', endsOn: '2026-12-31', budget: 50000, landingUrl: 'https://example.com/landing' });
   expect(created.status).toBe(201);
   await request(ctx.http()).post(`/v1/admin/campaigns/${created.body.id}/status`).set(platform()).send({ status: 'ACTIVE' });
   const invited = await request(ctx.http())

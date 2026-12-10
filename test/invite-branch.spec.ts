@@ -25,7 +25,7 @@ async function activeCampaign(branchIds: string[], name: string) {
   const created = await request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
-    .send({ name, startsOn: '2026-12-10', endsOn: '2026-12-31', budget: 50000, branchIds });
+    .send({ name, startsOn: '2026-12-11', endsOn: '2026-12-31', budget: 50000, branchIds });
   expect(created.status).toBe(201);
   const activated = await request(ctx.http())
     .post(`/v1/admin/campaigns/${created.body.id}/status`)

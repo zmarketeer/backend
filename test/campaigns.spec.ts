@@ -24,14 +24,14 @@ const createCampaign = (overrides: Record<string, unknown> = {}) =>
   request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
-    .send({ name: 'Test campaign', startsOn: '2026-12-10', endsOn: '2026-12-31', budget: 50000, landingUrl: 'https://example.com/landing', ...overrides });
+    .send({ name: 'Test campaign', startsOn: '2026-12-11', endsOn: '2026-12-31', budget: 50000, landingUrl: 'https://example.com/landing', ...overrides });
 
 describe('campaigns', () => {
   it('refuses a campaign that would mix currencies', async () => {
     const res = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(headers(seed.glowOwnerToken, seed.mixedCurrencyBrandId))
-      .send({ name: 'Mixed', startsOn: '2026-12-10', endsOn: '2026-12-31', branchIds: seed.mixedCurrencyBranchIds });
+      .send({ name: 'Mixed', startsOn: '2026-12-11', endsOn: '2026-12-31', branchIds: seed.mixedCurrencyBranchIds });
     expect(res.status).toBe(400);
     expect(JSON.stringify(res.body)).toContain('currencies');
   });
@@ -150,6 +150,59 @@ describe('campaigns', () => {
       .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0] });
     expect(again.body.created).toBe(0);
     expect(again.body.skipped).toBe(1);
+  });
+
+  it('sends a 48-hour window by default and refuses a longer one', async () => {
+    const active = await createCampaign({ name: 'Window default', startsOn: '2026-12-20' });
+    await activateAsPlatform(active.body.id);
+    const before = Date.now();
+    const sent = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${active.body.id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0] });
+    expect(sent.status).toBe(201);
+    const expiresAt = new Date(sent.body.invitations[0].expiresAt).getTime();
+    // Forty-eight hours, to the minute: the default is the maximum, not a shorter guess.
+    expect(expiresAt - before).toBeGreaterThan(47 * 60 * 60 * 1000);
+    expect(expiresAt - before).toBeLessThanOrEqual(48 * 60 * 60 * 1000 + 60 * 1000);
+
+    // A window longer than the ceiling is refused rather than quietly shortened.
+    const longer = await createCampaign({ name: 'Window too long', startsOn: '2026-12-20' });
+    await activateAsPlatform(longer.body.id);
+    const refused = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${longer.body.id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0], expiresInHours: 49 });
+    expect(refused.status).toBe(400);
+  });
+
+  it('ends the window at the campaign start, and refuses a campaign that has already begun', async () => {
+    const active = await createCampaign({ name: 'Window clamped' });
+    await activateAsPlatform(active.body.id);
+    // A campaign that starts tomorrow: the branch is in Cairo, so its first instant is Cairo midnight.
+    await ctx.db.update(schema.campaigns).set({ startsOn: '2026-12-11' }).where(eq(schema.campaigns.id, active.body.id));
+    const sent = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${active.body.id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0], expiresInHours: 48 });
+    expect(sent.status).toBe(201);
+    const expiresAt = new Date(sent.body.invitations[0].expiresAt);
+    const [branch] = await ctx.db.select({ countryCode: schema.branches.countryCode }).from(schema.branches).where(eq(schema.branches.id, seed.branchIds[0]));
+    const startOfDay = new Intl.DateTimeFormat('en-CA', { timeZone: branch.countryCode === 'SA' ? 'Asia/Riyadh' : 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false }).format(expiresAt);
+    // Midnight where the branch is, which is earlier than the 48 hours the caller asked for.
+    expect(startOfDay).toBe('00:00');
+
+    // And once the campaign has started, there is no invitation to give at all.
+    await ctx.db.update(schema.campaigns).set({ startsOn: '2026-12-09' }).where(eq(schema.campaigns.id, active.body.id));
+    const started = await createCampaign({ name: 'Already started' });
+    await activateAsPlatform(started.body.id);
+    await ctx.db.update(schema.campaigns).set({ startsOn: '2026-12-09' }).where(eq(schema.campaigns.id, started.body.id));
+    const refused = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${started.body.id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0] });
+    expect(refused.status).toBe(400);
+    expect(refused.body.code).toBe('CAMPAIGN_ALREADY_STARTED');
   });
 
   it('rejects unknown influencers on invite', async () => {
@@ -696,7 +749,7 @@ describe('campaign country rule', () => {
       const res = await request(ctx.http())
         .post('/v1/brand/campaigns')
         .set(brand())
-        .send({ name: 'Two countries', startsOn: '2026-12-10', endsOn: '2026-12-31', branchIds: [seed.branchIds[0], foreign.id] });
+        .send({ name: 'Two countries', startsOn: '2026-12-11', endsOn: '2026-12-31', branchIds: [seed.branchIds[0], foreign.id] });
       expect(res.status).toBe(400);
       expect(JSON.stringify(res.body)).toContain('country');
     } finally {

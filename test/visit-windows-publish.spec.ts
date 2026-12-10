@@ -36,7 +36,7 @@ async function draftCampaignForBranch(name: string) {
   const created = await request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
-    .send({ name, startsOn: '2026-12-10', endsOn: '2026-12-31', budget: 50000, landingUrl: 'https://example.com/landing' });
+    .send({ name, startsOn: '2026-12-11', endsOn: '2026-12-31', budget: 50000, landingUrl: 'https://example.com/landing' });
   expect(created.status).toBe(201);
   // The campaign is created against the brand's default branch, which is the one these cases edit.
   const linked = await ctx.db

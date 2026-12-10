@@ -3,7 +3,7 @@ import { and, asc, desc, eq, getTableColumns, gte, ilike, inArray, sql } from 'd
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { randomToken, readableCode } from '../../common/crypto.js';
-import { endOfDayInZone, endOfDayOn, zonedVisitSlot, asHHMM } from '../../common/local-day.js';
+import { endOfDayOn, startOfDayOn, zonedVisitSlot, asHHMM } from '../../common/local-day.js';
 import { closedVisitDayNames, deriveVisitWindows, hasOpenVisitHours } from '../brands/visit-windows.js';
 import { withLate } from './lateness.js';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -141,7 +141,9 @@ export const inviteSchema = z.object({
   influencerIds: z.array(z.string().uuid()).min(1).max(100),
   branchId: z.string().uuid().optional(),
   offerNet: z.number().int().min(0).optional(),
-  expiresInDays: z.number().int().min(1).max(60).default(7),
+  // Hours, not days, and never more than 48 of them: an invitation is a short window, and a window a
+  // brand can stretch to two months is one an influencer can accept into a campaign that already began.
+  expiresInHours: z.number().int().min(1).max(48).default(48),
 });
 
 const day = () => new Date().toISOString().slice(0, 10);
@@ -600,7 +602,22 @@ export class CampaignsService {
       .select({ id: schema.branches.id, name: schema.branches.name, countryCode: schema.branches.countryCode })
       .from(schema.branches)
       .where(eq(schema.branches.id, invitationBranchId));
-    const expiresAt = endOfDayInZone(invitationBranch?.countryCode, input.expiresInDays);
+    // The window is hours, and it ends no later than the campaign itself: an invitation expires the
+    // moment the campaign starts, because an influencer accepting a campaign that has already begun is
+    // the thing this rule exists to stop. Both bounds are real, so the earlier one wins.
+    const now = new Date();
+    const windowEnd = new Date(now.getTime() + input.expiresInHours * 60 * 60 * 1000);
+    const campaignStart = campaign.startsOn ? startOfDayOn(invitationBranch?.countryCode, campaign.startsOn) : null;
+    const expiresAt = campaignStart && campaignStart < windowEnd ? campaignStart : windowEnd;
+    // A campaign that has already started has no invitation to give: refusing here says why, where
+    // writing the row and letting it expire on arrival would look like a bug to both sides.
+    if (expiresAt.getTime() <= now.getTime()) {
+      throw new BadRequestException({
+        code: 'CAMPAIGN_ALREADY_STARTED',
+        message: 'The campaign has already started, so an invitation to it would expire on arrival',
+        campaignStart,
+      });
+    }
     // Before anything is written: an invitation to a branch that prints visit hours but holds no
     // window is an invitation nobody can book, and the execution behind it can never reach check-in.
     // A branch in that state gets its windows derived here, and a branch that prints open visit hours

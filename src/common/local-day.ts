@@ -54,6 +54,23 @@ export function endOfDayInZone(countryCode: string | null | undefined, daysFromN
 }
 
 /**
+ * The first instant of a given calendar day in the country's own zone. An invitation expires the moment
+ * its campaign starts, and a campaign starts at the beginning of its own first day where the branch is,
+ * which is the only instant a date column can mean.
+ */
+export function startOfDayOn(countryCode: string | null | undefined, isoDate: string): Date {
+  const zone = countryCode ? COUNTRY_TIMEZONE[countryCode] : undefined;
+  if (!zone) {
+    throw new BadRequestException(`No timezone is configured for country ${countryCode ?? '(none)'}, so the start of the campaign day is undefined`);
+  }
+  const [year, month, day] = isoDate.split('-').map(Number);
+  const target = Date.UTC(year, month - 1, day, 0, 0, 0, 0);
+  let instant = target - offsetMs(zone, new Date(target));
+  instant = target - offsetMs(zone, new Date(instant));
+  return new Date(instant);
+}
+
+/**
  * The last instant of a given calendar day in the country's own zone. Used where the day is already
  * known as a date (a campaign's end date) rather than as an offset from today.
  */
