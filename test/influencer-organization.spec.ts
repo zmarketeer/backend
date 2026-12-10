@@ -1,0 +1,166 @@
+import request from 'supertest';
+import { eq, ne } from 'drizzle-orm';
+import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { schema } from '../src/db/db.js';
+
+let ctx: TestCtx;
+let seed: Awaited<ReturnType<typeof seededContext>>;
+let invitationId: string;
+let campaignId: string;
+let otherInvitationId: string;
+
+/** The screens read the campaign's state, so each test sets it rather than inheriting the seed's. */
+async function campaignStatus(status: 'ACTIVE' | 'COMPLETED') {
+  await ctx.db.update(schema.campaigns).set({ status }).where(eq(schema.campaigns.id, campaignId));
+}
+
+const auth = () => ({ Authorization: `Bearer ${seed.influencerToken}` });
+
+beforeAll(async () => {
+  ctx = await createTestApp();
+  seed = await seededContext(ctx, 24);
+  const [row] = await ctx.db
+    .select({ invitationId: schema.invitations.id, campaignId: schema.campaigns.id })
+    .from(schema.invitations)
+    .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+    .where(eq(schema.invitations.influencerId, seed.influencerProfileId))
+    .limit(1);
+  invitationId = row.invitationId;
+  campaignId = row.campaignId;
+  // An invitation that belongs to somebody else: it must not be found at all.
+  const [other] = await ctx.db
+    .select({ id: schema.invitations.id })
+    .from(schema.invitations)
+    .where(ne(schema.invitations.influencerId, seed.influencerProfileId))
+    .limit(1);
+  otherInvitationId = other.id;
+}, 120000);
+
+afterAll(async () => {
+  await ctx.close();
+});
+
+describe('the organization behind a campaign', () => {
+  it('is named, with its branches, and with no rating until somebody rates it', async () => {
+    const res = await request(ctx.http()).get(`/v1/influencer/invitations/${invitationId}/organization`).set(auth());
+    expect(res.status).toBe(200);
+    expect(res.body.name.length).toBeGreaterThan(0);
+    expect(res.body.branches.length).toBeGreaterThan(0);
+    expect(res.body.branches.filter((b: { isCampaignBranch: boolean }) => b.isCampaignBranch).length).toBe(1);
+    // No rows means no average: null and a count of zero, never a drawn zero.
+    expect(res.body.rating).toMatchObject({ average: null, count: 0 });
+  });
+
+  it('reports what the platform does not hold as not available, not as a zero', async () => {
+    const res = await request(ctx.http()).get(`/v1/influencer/invitations/${invitationId}/organization`).set(auth());
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ about: null, website: null, registry: null, accounts: [] });
+    expect(res.body.rating.paymentCommitmentPct).toBeNull();
+    expect(res.body.branches[0].hours).toBeNull();
+    expect(res.body.reviews).toMatchObject({ count: 0, items: [] });
+  });
+
+  it('is not found for an invitation that belongs to somebody else', async () => {
+    const res = await request(ctx.http()).get(`/v1/influencer/invitations/${otherInvitationId}/organization`).set(auth());
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('the rating screen', () => {
+  it('stays closed before the campaign completes, and says why in words a screen can print', async () => {
+    await campaignStatus('ACTIVE');
+    const res = await request(ctx.http()).get(`/v1/influencer/invitations/${invitationId}/org-rating`).set(auth());
+    expect(res.status).toBe(200);
+    expect(res.body.canRate).toBe(false);
+    expect(typeof res.body.reason).toBe('string');
+    // A wire code must never reach a screen, so the reason is a sentence, not a token like NOT_COMPLETED.
+    expect(res.body.reason).not.toMatch(/[A-Z]{3,}_/);
+  });
+
+  it('opens on a completed campaign and the server supplies the chips', async () => {
+    await campaignStatus('COMPLETED');
+    const res = await request(ctx.http()).get(`/v1/influencer/invitations/${invitationId}/org-rating`).set(auth());
+    expect(res.status).toBe(200);
+    expect(res.body.canRate).toBe(true);
+    expect(res.body.reason).toBeNull();
+    expect(res.body.tags.map((t: { code: string }) => t.code)).toEqual([
+      'PUNCTUAL',
+      'SMOOTH_CONTACT',
+      'CLEAR_BRIEF',
+      'GREAT_WELCOME',
+      'FAST_PAYMENT',
+    ]);
+    expect(res.body.tags[0].label.length).toBeGreaterThan(0);
+    expect(res.body.campaign.completedOn).not.toBeUndefined();
+  });
+
+  it('is refused while the campaign is still running', async () => {
+    await campaignStatus('ACTIVE');
+    const res = await request(ctx.http())
+      .post(`/v1/influencer/invitations/${invitationId}/org-rating`)
+      .set(auth())
+      .send({ overall: 4, clarity: 4, welcome: 4, reviewSpeed: 4, tags: [], comment: null, showName: true });
+    expect(res.status).toBe(409);
+    await campaignStatus('COMPLETED');
+  });
+
+  it('is stored, and then shows on the organization', async () => {
+    const res = await request(ctx.http())
+      .post(`/v1/influencer/invitations/${invitationId}/org-rating`)
+      .set(auth())
+      .send({ overall: 4, clarity: 5, welcome: 4, reviewSpeed: 3, tags: ['PUNCTUAL', 'FAST_PAYMENT'], comment: 'زيارة منظمة', showName: true });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ overall: 4, tags: ['PUNCTUAL', 'FAST_PAYMENT'], showName: true });
+
+    const org = await request(ctx.http()).get(`/v1/influencer/invitations/${invitationId}/organization`).set(auth());
+    expect(org.body.rating).toMatchObject({ average: 4, count: 1 });
+    expect(org.body.reviews.count).toBe(1);
+    expect(org.body.reviews.items[0]).toMatchObject({ rating: 4, text: 'زيارة منظمة' });
+    expect(org.body.reviews.items[0].authorName.length).toBeGreaterThan(0);
+  });
+
+  it('corrects the same campaign rating rather than stacking another', async () => {
+    const res = await request(ctx.http())
+      .post(`/v1/influencer/invitations/${invitationId}/org-rating`)
+      .set(auth())
+      .send({ overall: 2, clarity: 2, welcome: 2, reviewSpeed: 2, tags: [], comment: 'تأخرت المراجعة', showName: false });
+    expect(res.status).toBe(201);
+
+    const org = await request(ctx.http()).get(`/v1/influencer/invitations/${invitationId}/organization`).set(auth());
+    expect(org.body.rating).toMatchObject({ average: 2, count: 1 });
+    // She asked not to be named: the rating still counts, the review carries no author.
+    expect(org.body.reviews.items[0]).toMatchObject({ authorName: null, text: 'تأخرت المراجعة' });
+  });
+
+  it('refuses a chip that is not on the server list', async () => {
+    const res = await request(ctx.http())
+      .post(`/v1/influencer/invitations/${invitationId}/org-rating`)
+      .set(auth())
+      .send({ overall: 4, clarity: 4, welcome: 4, reviewSpeed: 4, tags: ['MADE_UP'], comment: null, showName: true });
+    expect(res.status).toBe(400);
+  });
+
+  it('refuses a comment longer than the box under it', async () => {
+    const res = await request(ctx.http())
+      .post(`/v1/influencer/invitations/${invitationId}/org-rating`)
+      .set(auth())
+      .send({ overall: 4, clarity: 4, welcome: 4, reviewSpeed: 4, tags: [], comment: 'x'.repeat(301), showName: true });
+    expect(res.status).toBe(400);
+  });
+
+  it('refuses a score outside the five stars', async () => {
+    const res = await request(ctx.http())
+      .post(`/v1/influencer/invitations/${invitationId}/org-rating`)
+      .set(auth())
+      .send({ overall: 6, clarity: 4, welcome: 4, reviewSpeed: 4, tags: [], comment: null, showName: true });
+    expect(res.status).toBe(400);
+  });
+
+  it('does not let one invitation be rated through another', async () => {
+    const res = await request(ctx.http())
+      .post(`/v1/influencer/invitations/${otherInvitationId}/org-rating`)
+      .set(auth())
+      .send({ overall: 4, clarity: 4, welcome: 4, reviewSpeed: 4, tags: [], comment: null, showName: true });
+    expect(res.status).toBe(404);
+  });
+});

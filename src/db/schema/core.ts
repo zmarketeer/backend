@@ -339,6 +339,30 @@ export const influencerRatings = pgTable('influencer_ratings', {
   index('influencer_ratings_influencer_idx').on(t.influencerId),
 ]);
 
+// One influencer's rating of the organization behind a campaign: the mirror of influencer_ratings.
+// The triple is unique, so a person rates an organization once per campaign and corrects that rating
+// rather than stacking another. Nothing is seeded: an unrated organization has no rows, and its
+// average is null with a count of zero rather than a drawn zero.
+export const organizationRatings = pgTable('organization_ratings', {
+  id: id(),
+  organizationId: uuid('organization_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+  campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
+  influencerId: uuid('influencer_id').notNull().references(() => influencers.id, { onDelete: 'cascade' }),
+  overall: integer('overall').notNull(),
+  clarity: integer('clarity').notNull(),
+  welcome: integer('welcome').notNull(),
+  reviewSpeed: integer('review_speed').notNull(),
+  tags: jsonb('tags').$type<string[]>().notNull().default([]),
+  comment: text('comment'),
+  // Whether the review carries her name. A rating with this off still counts; it just has no author.
+  showName: boolean('show_name').notNull().default(true),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex('organization_ratings_triple_uq').on(t.organizationId, t.campaignId, t.influencerId),
+  index('organization_ratings_org_idx').on(t.organizationId),
+]);
+
 // One bank-transfer receipt a brand submits for a campaign. An admin approves or rejects it, and
 // approval is what activates the campaign, so the two rows move together in one transaction.
 export const campaignPayments = pgTable('campaign_payments', {

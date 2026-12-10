@@ -1,7 +1,7 @@
-import { Body, Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
 import QRCode from 'qrcode';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { and, asc, desc, eq, inArray, notInArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, notInArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { asHHMM, zonedVisitSlot } from '../../common/local-day.js';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
@@ -48,6 +48,94 @@ const offerRowSchema = z.object({
   branchCity: z.string().nullable(),
   // Display only: the visit date has passed and nothing was submitted. No state, no field.
   late: z.boolean(),
+});
+
+/**
+ * The five chips the rating screen draws. The server owns the list: a second client reads it from
+ * here instead of keeping its own copy, and a stored tag is always one of these codes.
+ */
+const ORG_RATING_TAGS = [
+  { code: 'PUNCTUAL', label: 'التزام بالمواعيد' },
+  { code: 'SMOOTH_CONTACT', label: 'تواصل سلس' },
+  { code: 'CLEAR_BRIEF', label: 'وضوح البريف' },
+  { code: 'GREAT_WELCOME', label: 'استقبال مميز' },
+  { code: 'FAST_PAYMENT', label: 'سرعة الدفع' },
+] as const;
+
+const orgRatingSummarySchema = z.object({
+  // Null, never zero, until somebody rates: an unrated organization has no average.
+  average: z.number().nullable(),
+  count: z.number().int(),
+  paymentCommitmentPct: z.number().nullable(),
+  completedCampaigns: z.number().int(),
+});
+
+const orgBranchSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  address: z.string().nullable(),
+  hours: z.string().nullable(),
+  isCampaignBranch: z.boolean(),
+});
+
+const orgReviewSchema = z.object({
+  authorName: z.string().nullable(),
+  rating: z.number().int().nullable(),
+  campaignTitle: z.string().nullable(),
+  whenLabel: z.string().nullable(),
+  text: z.string().nullable(),
+});
+
+/** GET /v1/influencer/invitations/:id/organization */
+const organizationProfileSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  verified: z.boolean(),
+  sectorLabel: z.string().nullable(),
+  city: z.string().nullable(),
+  country: z.string().nullable(),
+  about: z.string().nullable(),
+  rating: orgRatingSummarySchema,
+  registry: z.object({ status: z.string(), label: z.string().nullable() }).nullable(),
+  website: z.string().nullable(),
+  accounts: z.array(z.object({ platform: z.string(), handle: z.string() })),
+  branches: z.array(orgBranchSchema),
+  reviews: z.object({ count: z.number().int(), items: z.array(orgReviewSchema) }),
+});
+
+const orgRatingTagSchema = z.object({ code: z.string(), label: z.string() });
+
+/** GET /v1/influencer/invitations/:id/org-rating */
+const orgRatingContextSchema = z.object({
+  canRate: z.boolean(),
+  reason: z.string().nullable(),
+  campaign: z
+    .object({ organizationName: z.string().nullable(), title: z.string().nullable(), completedOn: z.string().nullable() })
+    .nullable(),
+  tags: z.array(orgRatingTagSchema),
+});
+
+/** What the rating screen sends. A tag outside the server's list is refused, not stored. */
+const orgRatingBodySchema = z.object({
+  overall: z.number().int().min(1).max(5),
+  clarity: z.number().int().min(1).max(5),
+  welcome: z.number().int().min(1).max(5),
+  reviewSpeed: z.number().int().min(1).max(5),
+  tags: z.array(z.enum(ORG_RATING_TAGS.map((t) => t.code))).max(ORG_RATING_TAGS.length).default([]),
+  comment: z.string().trim().max(300).nullable().default(null),
+  showName: z.boolean().default(true),
+});
+
+const storedOrgRatingSchema = z.object({
+  id: z.string().uuid(),
+  overall: z.number().int(),
+  clarity: z.number().int(),
+  welcome: z.number().int(),
+  reviewSpeed: z.number().int(),
+  tags: z.array(z.string()),
+  comment: z.string().nullable(),
+  showName: z.boolean(),
+  createdAt: z.coerce.date(),
 });
 
 const workingHourSchema = z.object({
@@ -359,6 +447,204 @@ export class InfluencerInvitationsController {
     const me = await this.influencers.requireByUserId(req.user.id);
     const owned = await this.owned(me.id, id);
     return this.campaigns.bookVisit(owned.id, new Date(body.visitAt));
+  }
+
+  /**
+   * The invitation, its campaign and the organization behind the brand, in one read. Both
+   * organization screens need this join, and both answer 404 for an invitation that is not hers: a
+   * 403 would confirm that somebody else's invitation exists.
+   */
+  private async ownedOrganization(influencerId: string, invitationId: string) {
+    const [row] = await this.db
+      .select({
+        invitationId: schema.invitations.id,
+        branchId: schema.invitations.branchId,
+        campaignId: schema.campaigns.id,
+        campaignName: schema.campaigns.name,
+        campaignStatus: schema.campaigns.status,
+        campaignEndsOn: schema.campaigns.endsOn,
+        brandId: schema.brands.id,
+        brandIndustry: schema.brands.industry,
+        organizationId: schema.organizations.id,
+        organizationName: schema.organizations.name,
+      })
+      .from(schema.invitations)
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .innerJoin(schema.brands, eq(schema.brands.id, schema.campaigns.brandId))
+      .innerJoin(schema.organizations, eq(schema.organizations.id, schema.brands.organizationId))
+      .where(and(eq(schema.invitations.id, invitationId), eq(schema.invitations.influencerId, influencerId)))
+      .limit(1);
+    if (!row) throw new NotFoundException('Invitation not found');
+    return row;
+  }
+
+  /**
+   * The organization screen. Everything here is read from what the platform actually holds: the
+   * sector from the admin-editable industry list, the branches from the brand, the rating from what
+   * other influencers said. The fields the platform does not collect (about, website, registry,
+   * accounts) go out null, and the app writes "غير متاح" instead of a zero or an invented figure.
+   */
+  @ZodApi({ summary: 'The organization behind the campaign, for the invited influencer', response: organizationProfileSchema })
+  @Get(':id/organization')
+  async organization(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    const me = await this.influencers.requireByUserId(req.user.id);
+    const owned = await this.ownedOrganization(me.id, id);
+    const industries = await this.settings.get('industries');
+
+    const [allBranches, ratings, reviewRows, reviewCount, completedCampaigns] = await Promise.all([
+      this.db
+        .select({
+          id: schema.branches.id,
+          name: schema.branches.name,
+          address: schema.branches.address,
+          city: schema.branches.city,
+          countryCode: schema.branches.countryCode,
+          isActive: schema.branches.isActive,
+        })
+        .from(schema.branches)
+        .where(eq(schema.branches.brandId, owned.brandId))
+        .orderBy(asc(schema.branches.createdAt)),
+      this.db
+        .select({
+          average: sql<number | null>`avg(${schema.organizationRatings.overall})`,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(schema.organizationRatings)
+        .where(eq(schema.organizationRatings.organizationId, owned.organizationId)),
+      this.db
+        .select({
+          rating: schema.organizationRatings.overall,
+          comment: schema.organizationRatings.comment,
+          showName: schema.organizationRatings.showName,
+          createdAt: schema.organizationRatings.createdAt,
+          authorName: schema.influencers.displayName,
+          campaignTitle: schema.campaigns.name,
+        })
+        .from(schema.organizationRatings)
+        .innerJoin(schema.influencers, eq(schema.influencers.id, schema.organizationRatings.influencerId))
+        .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.organizationRatings.campaignId))
+        .where(and(eq(schema.organizationRatings.organizationId, owned.organizationId), isNotNull(schema.organizationRatings.comment)))
+        .orderBy(desc(schema.organizationRatings.createdAt))
+        .limit(20),
+      this.db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(schema.organizationRatings)
+        .where(and(eq(schema.organizationRatings.organizationId, owned.organizationId), isNotNull(schema.organizationRatings.comment))),
+      this.db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(schema.campaigns)
+        .where(and(eq(schema.campaigns.brandId, owned.brandId), eq(schema.campaigns.status, 'COMPLETED'))),
+    ]);
+
+    // The campaign's own branch decides the place line; without one, the brand's default branch does.
+    const campaignBranch = allBranches.find((b) => b.id === owned.branchId) ?? null;
+    const average = ratings[0]?.average;
+
+    return {
+      id: owned.organizationId,
+      name: owned.organizationName,
+      // Nothing on the platform verifies an organization today, so no badge is claimed.
+      verified: false,
+      sectorLabel: industries.find((i) => i.code === owned.brandIndustry)?.labelAr ?? null,
+      city: campaignBranch?.city ?? null,
+      country: campaignBranch?.countryCode ?? null,
+      about: null,
+      rating: {
+        average: average === null || average === undefined ? null : Math.round(Number(average) * 10) / 10,
+        count: Number(ratings[0]?.count ?? 0),
+        // The platform records no payment commitment, so the screen is told it is not available.
+        paymentCommitmentPct: null,
+        completedCampaigns: Number(completedCampaigns[0]?.count ?? 0),
+      },
+      registry: null,
+      website: null,
+      accounts: [],
+      branches: allBranches
+        .filter((b) => b.isActive)
+        .map((b) => ({
+          id: b.id,
+          name: b.name,
+          address: b.address,
+          // One line of opening hours has no designed format yet; the app says "غير متاح" until it does.
+          hours: null,
+          isCampaignBranch: b.id === owned.branchId,
+        })),
+      reviews: {
+        count: Number(reviewCount[0]?.count ?? 0),
+        items: reviewRows.map((row) => ({
+          authorName: row.showName ? row.authorName : null,
+          rating: row.rating,
+          campaignTitle: row.campaignTitle,
+          whenLabel: null,
+          text: row.comment,
+        })),
+      },
+    };
+  }
+
+  /**
+   * The rating screen. Rating opens once the campaign is completed: before that there is nothing to
+   * judge, and the screen is told why in a sentence it can print rather than a wire code.
+   */
+  @ZodApi({ summary: 'Whether the invited influencer can rate this organization', response: orgRatingContextSchema })
+  @Get(':id/org-rating')
+  async orgRating(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    const me = await this.influencers.requireByUserId(req.user.id);
+    const owned = await this.ownedOrganization(me.id, id);
+    const completed = owned.campaignStatus === 'COMPLETED';
+    return {
+      canRate: completed,
+      reason: completed ? null : 'التقييم متاح بعد إكمال الحملة',
+      campaign: {
+        organizationName: owned.organizationName,
+        title: owned.campaignName,
+        completedOn: completed ? owned.campaignEndsOn : null,
+      },
+      tags: ORG_RATING_TAGS.map((tag) => ({ code: tag.code, label: tag.label })),
+    };
+  }
+
+  /** One rating per campaign, corrected rather than stacked: the unique triple carries that rule. */
+  @ZodApi({ summary: 'Rate the organization behind a completed campaign', body: orgRatingBodySchema, response: storedOrgRatingSchema })
+  @Post(':id/org-rating')
+  async rateOrganization(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(orgRatingBodySchema)) body: any,
+  ) {
+    const me = await this.influencers.requireByUserId(req.user.id);
+    const owned = await this.ownedOrganization(me.id, id);
+    if (owned.campaignStatus !== 'COMPLETED') throw new ConflictException('التقييم متاح بعد إكمال الحملة');
+
+    const [row] = await this.db
+      .insert(schema.organizationRatings)
+      .values({
+        organizationId: owned.organizationId,
+        campaignId: owned.campaignId,
+        influencerId: me.id,
+        overall: body.overall,
+        clarity: body.clarity,
+        welcome: body.welcome,
+        reviewSpeed: body.reviewSpeed,
+        tags: body.tags,
+        comment: body.comment,
+        showName: body.showName,
+      })
+      .onConflictDoUpdate({
+        target: [schema.organizationRatings.organizationId, schema.organizationRatings.campaignId, schema.organizationRatings.influencerId],
+        set: {
+          overall: body.overall,
+          clarity: body.clarity,
+          welcome: body.welcome,
+          reviewSpeed: body.reviewSpeed,
+          tags: body.tags,
+          comment: body.comment,
+          showName: body.showName,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    return row;
   }
 
   private async owned(influencerId: string, invitationId: string) {
