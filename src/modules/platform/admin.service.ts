@@ -602,6 +602,46 @@ export class AdminService {
   }
 
   /**
+   * One campaign, for the console's detail screen.
+   *
+   * A missing row is the only thing that answers 404. The screen cannot tell a campaign that does not
+   * exist from a read that failed, so a failure must never be dressed as absence: a query error throws
+   * and reaches the client as a 500, and only "no row" is a 404.
+   *
+   * Everything here is the campaign's own row plus the two counts the list already carries, so the detail
+   * and the list cannot disagree about the same campaign.
+   */
+  async campaign(id: string) {
+    const [row] = rows<Record<string, unknown>>(
+      await this.db.execute(sql`
+        select c.id, c.name, c.status, c.decision_reason as "decisionReason",
+          c.starts_on as "startsOn", c.ends_on as "endsOn", c.currency, c.budget, c.brief,
+          c.landing_url as "landingUrl", c.payment_model as "paymentModel",
+          c.amount_per_influencer as "amountPerInfluencer", c.created_at as "createdAt",
+          b.name as "brandName", o.name as "organizationName",
+          (select count(*)::int from invitations i where i.campaign_id = c.id) as "invitationCount",
+          (select count(*)::int from coverages cv join invitations i on i.id = cv.invitation_id
+            where i.campaign_id = c.id and cv.status = 'PENDING') as "pendingCoverages"
+        from campaigns c join brands b on b.id = c.brand_id join organizations o on o.id = b.organization_id
+        where c.id = ${id}::uuid
+      `),
+    );
+    if (!row) throw new NotFoundException('Campaign not found');
+    const types = rows<{ type: string }>(
+      await this.db.execute(sql`select type from campaign_types where campaign_id = ${id}::uuid order by type`),
+    ).map((entry) => entry.type);
+    const branches = rows<{ id: string; name: string; city: string | null }>(
+      await this.db.execute(sql`
+        select br.id, br.name, br.city
+        from campaign_branches cb join branches br on br.id = cb.branch_id
+        where cb.campaign_id = ${id}::uuid
+        order by br.name, br.id
+      `),
+    );
+    return { ...row, types, branches };
+  }
+
+  /**
    * One page of the moderation queue, with the count the console shows.
    *
    * An unknown or absent status falls back to PENDING, which is what the queue is for; the values

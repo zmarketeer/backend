@@ -314,6 +314,42 @@ export class AdminController {
     return this.admin.stats();
   }
 
+  /**
+   * One campaign for the console's detail screen. Declared before nothing else matches it: the admin
+   * campaign list is a different path, so this cannot be shadowed by it.
+   *
+   * 404 means one thing here: there is no campaign with that id. A read that fails is a 500, because the
+   * screen refuses to call a failed read a missing campaign and must not be handed the chance.
+   */
+  @ZodApi({
+    summary: 'One campaign: its own row, its types and its branches, with the list counts',
+    response: z.object({
+      id: z.string().uuid(),
+      name: z.string(),
+      status: z.string(),
+      decisionReason: z.string().nullable(),
+      startsOn: z.string().nullable(),
+      endsOn: z.string().nullable(),
+      currency: z.string(),
+      budget: z.number().int().nullable(),
+      brief: z.string().nullable(),
+      landingUrl: z.string().nullable(),
+      paymentModel: z.string().nullable(),
+      amountPerInfluencer: z.number().int().nullable(),
+      createdAt: z.coerce.date(),
+      brandName: z.string(),
+      organizationName: z.string(),
+      invitationCount: z.number().int(),
+      pendingCoverages: z.number().int(),
+      types: z.array(z.string()),
+      branches: z.array(z.object({ id: z.string().uuid(), name: z.string(), city: z.string().nullable() })),
+    }),
+  })
+  @Get('campaigns/:id')
+  campaign(@Param('id', ParseUUIDPipe) id: string) {
+    return this.admin.campaign(id);
+  }
+
   @ZodApi({
     summary: 'The three counts the reports screen opens with: completed campaigns, invitations sent and accepted',
     response: z.object({
