@@ -24219,6 +24219,13 @@
                 "body": {
                   "type": "string"
                 },
+                "visibility": {
+                  "type": "string",
+                  "enum": [
+                    "PUBLIC",
+                    "INTERNAL"
+                  ]
+                },
                 "ref": {
                   "anyOf": [
                     {
@@ -24306,6 +24313,7 @@
                 "senderSide",
                 "senderName",
                 "body",
+                "visibility",
                 "ref",
                 "attachment",
                 "mine",
@@ -24383,6 +24391,13 @@
               "id"
             ],
             "additionalProperties": false
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "PUBLIC",
+              "INTERNAL"
+            ]
           }
         },
         "required": [
@@ -24416,6 +24431,13 @@
           },
           "body": {
             "type": "string"
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "PUBLIC",
+              "INTERNAL"
+            ]
           },
           "ref": {
             "anyOf": [
@@ -24504,6 +24526,7 @@
           "senderSide",
           "senderName",
           "body",
+          "visibility",
           "ref",
           "attachment",
           "mine",
@@ -25249,6 +25272,13 @@
                 "body": {
                   "type": "string"
                 },
+                "visibility": {
+                  "type": "string",
+                  "enum": [
+                    "PUBLIC",
+                    "INTERNAL"
+                  ]
+                },
                 "ref": {
                   "anyOf": [
                     {
@@ -25336,6 +25366,7 @@
                 "senderSide",
                 "senderName",
                 "body",
+                "visibility",
                 "ref",
                 "attachment",
                 "mine",
@@ -25413,6 +25444,13 @@
               "id"
             ],
             "additionalProperties": false
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "PUBLIC",
+              "INTERNAL"
+            ]
           }
         },
         "required": [
@@ -25446,6 +25484,13 @@
           },
           "body": {
             "type": "string"
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "PUBLIC",
+              "INTERNAL"
+            ]
           },
           "ref": {
             "anyOf": [
@@ -25534,6 +25579,7 @@
           "senderSide",
           "senderName",
           "body",
+          "visibility",
           "ref",
           "attachment",
           "mine",
@@ -26113,6 +26159,13 @@
                 "body": {
                   "type": "string"
                 },
+                "visibility": {
+                  "type": "string",
+                  "enum": [
+                    "PUBLIC",
+                    "INTERNAL"
+                  ]
+                },
                 "ref": {
                   "anyOf": [
                     {
@@ -26200,6 +26253,7 @@
                 "senderSide",
                 "senderName",
                 "body",
+                "visibility",
                 "ref",
                 "attachment",
                 "mine",
@@ -26277,6 +26331,13 @@
               "id"
             ],
             "additionalProperties": false
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "PUBLIC",
+              "INTERNAL"
+            ]
           }
         },
         "required": [
@@ -26310,6 +26371,13 @@
           },
           "body": {
             "type": "string"
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "PUBLIC",
+              "INTERNAL"
+            ]
           },
           "ref": {
             "anyOf": [
@@ -26398,6 +26466,7 @@
           "senderSide",
           "senderName",
           "body",
+          "visibility",
           "ref",
           "attachment",
           "mine",
