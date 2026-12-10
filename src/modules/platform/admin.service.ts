@@ -1,4 +1,4 @@
-import { BadRequestException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -140,6 +140,87 @@ export class AdminService {
     const ledger = await this.ledger.forCampaign(campaignId);
     if (!ledger) throw new NotFoundException('Campaign not found');
     return ledger;
+  }
+
+  /**
+   * Marks a payable settlement paid, and writes the audit row in the same transaction as the money.
+   *
+   * One row, one payment: only a PAYABLE row is matched, so a second attempt is a conflict rather than
+   * a second payment, and an ACCRUED row is refused until the execution axis makes it payable.
+   */
+  async markSettlementPaid(settlementId: string, adminUserId: string, input: { paymentReference: string | null }) {
+    return this.db.transaction(async (tx) => {
+      const [before] = await tx
+        .select({
+          status: schema.settlements.status,
+          invitationId: schema.settlements.invitationId,
+          amount: schema.settlements.amount,
+          currency: schema.settlements.currency,
+        })
+        .from(schema.settlements)
+        .where(eq(schema.settlements.id, settlementId));
+      if (!before) throw new NotFoundException('Settlement not found');
+      const row = await this.ledger.markPaid(tx as unknown as Db, settlementId, {
+        paidByUserId: adminUserId,
+        paymentReference: input.paymentReference,
+      });
+      if (!row) {
+        throw new ConflictException({
+          code: 'SETTLEMENT_NOT_PAYABLE',
+          message: `This settlement is ${before.status}; only a PAYABLE row can be paid`,
+          status: before.status,
+        });
+      }
+      await recordAudit(tx as unknown as Db, {
+        scope: 'PLATFORM',
+        actorUserId: adminUserId,
+        action: 'SETTLEMENT_PAID',
+        subjectKind: 'SETTLEMENT',
+        subjectId: settlementId,
+        from: { status: before.status },
+        to: { status: 'PAID', amount: row.amount, currency: row.currency },
+        metadata: { invitationId: before.invitationId, paymentReference: input.paymentReference },
+      });
+      return row;
+    });
+  }
+
+  /**
+   * Voids a settlement that will never be paid, with the reason a person reads, and the audit row in the
+   * same transaction. A paid row is refused here: after payment a correction is a reversal, not an edit.
+   */
+  async voidSettlement(settlementId: string, adminUserId: string, input: { reason: string }) {
+    return this.db.transaction(async (tx) => {
+      const [before] = await tx
+        .select({
+          status: schema.settlements.status,
+          invitationId: schema.settlements.invitationId,
+          amount: schema.settlements.amount,
+          currency: schema.settlements.currency,
+        })
+        .from(schema.settlements)
+        .where(eq(schema.settlements.id, settlementId));
+      if (!before) throw new NotFoundException('Settlement not found');
+      const row = await this.ledger.voidById(tx as unknown as Db, settlementId, input.reason);
+      if (!row) {
+        throw new ConflictException({
+          code: 'SETTLEMENT_NOT_VOIDABLE',
+          message: `This settlement is ${before.status}; a paid row is corrected by a reversal, not a void`,
+          status: before.status,
+        });
+      }
+      await recordAudit(tx as unknown as Db, {
+        scope: 'PLATFORM',
+        actorUserId: adminUserId,
+        action: 'SETTLEMENT_VOIDED',
+        subjectKind: 'SETTLEMENT',
+        subjectId: settlementId,
+        from: { status: before.status },
+        to: { status: 'VOID', reason: input.reason },
+        metadata: { invitationId: before.invitationId, amount: before.amount, currency: before.currency },
+      });
+      return row;
+    });
   }
 
   async stats() {

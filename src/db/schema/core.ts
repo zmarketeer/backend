@@ -410,6 +410,10 @@ export const campaignPayments = pgTable('campaign_payments', {
   id: id(),
   campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
   amount: integer('amount').notNull(),
+  // The budget this payment was computed on. The fee included is `amount - budget` by construction, so
+  // the release row never has to invert the rounding and a later edit to the campaign's budget cannot
+  // rewrite what the brand already paid. Null on rows written before the column existed.
+  budget: integer('budget'),
   currency: varchar('currency', { length: 3 }).notNull(),
   // The rate applied when this receipt was submitted, in basis points (1000 = 10%). Stored, never
   // recomputed: changing the setting later must not rewrite what a brand was already quoted.

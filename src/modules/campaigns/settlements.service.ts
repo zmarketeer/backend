@@ -185,6 +185,36 @@ export class SettlementsService {
     };
   }
 
+  /**
+   * Marks one payable row as paid. One row, one payment: the update only matches a PAYABLE row, so a
+   * second attempt answers null instead of paying twice, and an ACCRUED row is refused until the
+   * execution axis makes it payable. Nothing is partially paid and nothing is edited after the fact.
+   */
+  async markPaid(tx: Handle, settlementId: string, input: { paidByUserId: string; paymentReference: string | null }) {
+    const [row] = await tx
+      .update(schema.settlements)
+      .set({
+        status: 'PAID',
+        paidAt: new Date(),
+        paidByUserId: input.paidByUserId,
+        paymentReference: input.paymentReference,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(schema.settlements.id, settlementId), eq(schema.settlements.status, 'PAYABLE')))
+      .returning();
+    return row ?? null;
+  }
+
+  /** Voids a row by its own id. A paid row is never voided; a correction after payment is a reversal. */
+  async voidById(tx: Handle, settlementId: string, reason: string) {
+    const [row] = await tx
+      .update(schema.settlements)
+      .set({ status: 'VOID', voidedAt: new Date(), voidReason: reason, updatedAt: new Date() })
+      .where(and(eq(schema.settlements.id, settlementId), inArray(schema.settlements.status, ['ACCRUED', 'PAYABLE'])))
+      .returning();
+    return row ?? null;
+  }
+
   /** Voids a row that will never be paid, with the reason a person reads. A paid row cannot be voided. */
   async void(tx: Handle, invitationId: string, reason: string) {
     const [row] = await tx
