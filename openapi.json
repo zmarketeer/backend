@@ -570,6 +570,34 @@
               "minimum": 1,
               "maximum": 100
             }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "countryCode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 2
+            }
+          },
+          {
+            "name": "industry",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
           }
         ],
         "responses": {
@@ -1486,6 +1514,36 @@
             }
           }
         }
+      }
+    },
+    "/v1/admin/industries": {
+      "get": {
+        "operationId": "AdminController_industries",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminController_industries_Response"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "The industry vocabulary the organization filter offers, code and Arabic label"
       }
     },
     "/v1/admin/countries": {
@@ -8251,6 +8309,19 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 100
+          },
+          "q": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "countryCode": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2
+          },
+          "industry": {
+            "type": "string",
+            "maxLength": 64
           }
         },
         "required": [
@@ -10510,6 +10581,22 @@
           "invitations",
           "followerBands",
           "industries"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_industries_Response": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "labelAr": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "labelAr"
         ],
         "additionalProperties": false
       },
