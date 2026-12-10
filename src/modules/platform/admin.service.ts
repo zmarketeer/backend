@@ -174,6 +174,9 @@ export class AdminService {
     const [row] = rows<{ completedCampaigns: number; sent: number; accepted: number }>(
       await this.db.execute(sql`
         select
+          -- Campaigns that reached their own COMPLETED status, not invitations that were fulfilled. The
+          -- discovery sort named COMPLETED_CAMPAIGNS counts the other thing: one influencer's invitations
+          -- at COMPLETED. Two different measures share the phrase, so this one is stated where it is read.
           (select count(*)::int from campaigns where status = 'COMPLETED') as "completedCampaigns",
           (select count(*)::int from invitations) as sent,
           (select count(*)::int from invitations where status in (

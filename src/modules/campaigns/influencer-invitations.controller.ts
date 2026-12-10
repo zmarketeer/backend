@@ -560,6 +560,9 @@ export class InfluencerInvitationsController {
         count: Number(ratings[0]?.count ?? 0),
         // The platform records no payment commitment, so the screen is told it is not available.
         paymentCommitmentPct: null,
+        // Campaigns of this brand whose own status is COMPLETED: finished work, from the brand's side. The
+        // influencer's own card counts the other measure, her invitations that reached COMPLETED, so the two
+        // numbers answer different questions and are never added or compared.
         completedCampaigns: Number(completedCampaigns[0]?.count ?? 0),
       },
       registry: null,
