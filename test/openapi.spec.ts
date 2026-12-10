@@ -144,7 +144,7 @@ describe('openapi document', () => {
       'get /v1/brand/coverages/search': ['status', 'campaignId', 'platform', 'page', 'pageSize'],
       'get /v1/admin/organizations': ['page', 'pageSize'],
       'get /v1/admin/brands': ['page', 'pageSize', 'organizationId'],
-      'get /v1/admin/branches': ['page', 'pageSize'],
+      'get /v1/admin/branches': ['page', 'pageSize', 'organizationId'],
       'get /v1/admin/campaigns': ['page', 'pageSize', 'status'],
       'get /v1/admin/coverages': ['page', 'pageSize', 'status', 'platform'],
       // The delivery read is paged and can be narrowed to the status the operator is chasing.
