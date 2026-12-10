@@ -545,6 +545,33 @@
         "summary": "Platform counters, the same numbers the console tiles read"
       }
     },
+    "/v1/admin/reports/summary": {
+      "get": {
+        "operationId": "AdminController_reportsSummary",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminController_reportsSummary_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "The three counts the reports screen opens with: completed campaigns, invitations sent and accepted"
+      }
+    },
     "/v1/admin/staff": {
       "get": {
         "operationId": "AdminController_staff",
@@ -8445,6 +8472,41 @@
           "pending_coverages",
           "pending_influencers",
           "pending_verifications"
+        ],
+        "additionalProperties": false
+      },
+      "AdminController_reportsSummary_Response": {
+        "type": "object",
+        "properties": {
+          "completedCampaigns": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "invitations": {
+            "type": "object",
+            "properties": {
+              "sent": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "accepted": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "sent",
+              "accepted"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "completedCampaigns",
+          "invitations"
         ],
         "additionalProperties": false
       },
