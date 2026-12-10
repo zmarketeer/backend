@@ -207,6 +207,33 @@ export class AdminService {
     return { items: result.map(({ total: _t, ...rest }) => rest), total, page: query.page, pageSize: query.pageSize };
   }
 
+  /**
+   * One influencer by id, for the verification review pane.
+   *
+   * The same row the queue carries, read directly: the pane is opened on one person and has no page to
+   * take her from, and rebuilding her facts from whichever list row happened to be in memory is how a
+   * review ends up describing somebody else.
+   */
+  async influencerById(id: string) {
+    const result = rows<Record<string, unknown>>(
+      await this.db.execute(sql`
+        select i.id, i.display_name as "displayName", i.country_code as "countryCode", i.city,
+          i.categories, i.content_profile as "contentProfile", i.is_verified as "isVerified",
+          i.credibility_score as "credibilityScore", i.tier, i.license_status as "licenseStatus",
+          i.license_number as "licenseNumber", i.rate_per_campaign_net as "ratePerCampaignNet",
+          i.rate_currency as "rateCurrency", i.is_visible as "isVisible", i.created_at as "createdAt",
+          i.approval_status as "approvalStatus", i.reviewed_at as "reviewedAt", i.rejection_reason as "rejectionReason",
+          (select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = i.id) as followers,
+          (select coalesce(json_agg(json_build_object('platform', a.platform, 'handle', a.handle, 'followers', a.followers)), '[]'::json)
+             from influencer_accounts a where a.influencer_id = i.id) as accounts
+        from influencers i
+        where i.id = ${id}::uuid
+      `),
+    );
+    if (result.length === 0) throw new NotFoundException('Influencer not found');
+    return result[0];
+  }
+
   async updateInfluencer(id: string, patch: z.infer<typeof influencerPatchSchema>) {
     const sets = [];
     if (patch.isVerified !== undefined) sets.push(sql`is_verified = ${patch.isVerified}`);
