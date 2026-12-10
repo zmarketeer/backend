@@ -295,6 +295,13 @@
       "when": 1797089000000,
       "tag": "0041_branch_phone",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797100000000,
+      "tag": "0042_release_and_reversal",
+      "breakpoints": true
     }
   ]
 }

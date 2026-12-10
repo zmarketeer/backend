@@ -461,7 +461,34 @@ export const settlements = pgTable('settlements', {
   index('settlements_campaign_idx').on(t.campaignId),
   index('settlements_influencer_idx').on(t.influencerId),
   index('settlements_status_idx').on(t.status),
+  // A paid row is reversed once. Two admins pressing the button at the same moment would otherwise
+  // each write a reversal and owe the person twice.
+  uniqueIndex('settlements_reversal_uq').on(t.reversalOfId).where(sql`${t.reversalOfId} is not null and ${t.status} <> 'VOID'`),
 ]);
+
+// What goes back to the brand when its campaign closes: the budget that was never committed, plus the
+// fee that was charged on money that never settled. One row per campaign, written in the transaction
+// that closes it, and never edited: the amounts are the arithmetic of that moment, stored.
+export const campaignReleases = pgTable('campaign_releases', {
+  id: id(),
+  campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
+  paymentId: uuid('payment_id').notNull().references(() => campaignPayments.id),
+  currency: varchar('currency', { length: 3 }).notNull(),
+  // From the payment, not from the campaign: editing the budget afterwards changes neither.
+  budget: integer('budget').notNull(),
+  feeRateBp: integer('fee_rate_bp').notNull(),
+  feePaid: integer('fee_paid').notNull(),
+  settled: integer('settled').notNull(),
+  feeOnSettled: integer('fee_on_settled').notNull(),
+  unusedBudget: integer('unused_budget').notNull(),
+  feeDifference: integer('fee_difference').notNull(),
+  // unusedBudget + feeDifference: the amount the platform owes the brand back.
+  released: integer('released').notNull(),
+  // Agreed work that never became payable. Not part of `settled`, and left as it was: recorded so the
+  // difference between "closed with work owed" and "closed clean" is readable later.
+  accruedAtClose: integer('accrued_at_close').notNull().default(0),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('campaign_releases_campaign_uq').on(t.campaignId)]);
 
 export const coverages = pgTable('coverages', {
   id: id(),

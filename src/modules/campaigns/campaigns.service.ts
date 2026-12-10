@@ -477,24 +477,30 @@ export class CampaignsService {
     }
     assertCampaignTransition(campaign.status, to);
     if (to === 'ACTIVE') await this.assertStartNotPassed(campaign);
-    const [updated] = await this.db
-      .update(schema.campaigns)
-      .set({ status: to, updatedAt: new Date() })
-      .where(eq(schema.campaigns.id, id))
-      .returning();
-    await recordAudit(this.db, {
-      scope: 'BRAND',
-      organizationId: await this.organizationOf(ctx.brandId),
-      actorUserId: null,
-      actorKind: 'SYSTEM',
-      action: 'CAMPAIGN_STATUS_CHANGED',
-      subjectKind: 'CAMPAIGN',
-      subjectId: id,
-      from: { status: campaign.status },
-      to: { status: to },
-      metadata: { brandId: ctx.brandId },
+    const organizationId = await this.organizationOf(ctx.brandId);
+    // One transaction: closing a campaign and what goes back to the brand are one fact, so a failed
+    // release rolls the close back instead of leaving a closed campaign with money unaccounted for.
+    return this.db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(schema.campaigns)
+        .set({ status: to, updatedAt: new Date() })
+        .where(eq(schema.campaigns.id, id))
+        .returning();
+      await recordAudit(tx as unknown as Db, {
+        scope: 'BRAND',
+        organizationId,
+        actorUserId: null,
+        actorKind: 'SYSTEM',
+        action: 'CAMPAIGN_STATUS_CHANGED',
+        subjectKind: 'CAMPAIGN',
+        subjectId: id,
+        from: { status: campaign.status },
+        to: { status: to },
+        metadata: { brandId: ctx.brandId },
+      });
+      if (to === 'COMPLETED') await this.recordRelease(tx as unknown as Db, id);
+      return updated;
     });
-    return updated;
   }
 
 
@@ -534,6 +540,44 @@ export class CampaignsService {
     }
   }
 
+  /**
+   * The release row at close, inside the closing transaction, with its audit row. Every campaign that
+   * closes goes through here, and the answer is always written down: a release, or the reason there is
+   * none (nothing was ever paid in, or the payment predates the stored budget).
+   */
+  private async recordRelease(tx: Db, campaignId: string) {
+    const result = await this.settlements.release(tx, campaignId);
+    if (result.kind === 'ALREADY_RELEASED') return;
+    if (result.kind === 'RELEASED') {
+      const { row } = result;
+      await recordAudit(tx, {
+        scope: 'PLATFORM',
+        actorUserId: null,
+        actorKind: 'SYSTEM',
+        action: 'CAMPAIGN_RELEASE_RECORDED',
+        subjectKind: 'CAMPAIGN',
+        subjectId: campaignId,
+        from: { budget: row.budget, feePaid: row.feePaid },
+        to: { released: row.released, unusedBudget: row.unusedBudget, feeDifference: row.feeDifference, currency: row.currency },
+        metadata: { settled: row.settled, feeOnSettled: row.feeOnSettled, feeRateBp: row.feeRateBp, accruedAtClose: row.accruedAtClose, paymentId: row.paymentId },
+      });
+      return;
+    }
+    if (result.kind === 'NO_BUDGET') {
+      await recordAudit(tx, {
+        scope: 'PLATFORM',
+        actorUserId: null,
+        actorKind: 'SYSTEM',
+        action: 'CAMPAIGN_RELEASE_SKIPPED',
+        subjectKind: 'CAMPAIGN',
+        subjectId: campaignId,
+        from: {},
+        to: { reason: 'PAYMENT_HAS_NO_STORED_BUDGET' },
+        metadata: { paymentId: result.paymentId },
+      });
+    }
+  }
+
   /** The platform's own way to move a campaign, used where a brand is not allowed to. */
   async adminTransition(id: string, to: CampaignStatusValue) {
     const [campaign] = await this.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, id));
@@ -556,6 +600,7 @@ export class CampaignsService {
         .where(eq(schema.campaigns.id, id))
         .returning();
       const released = to === 'ACTIVE' ? await releaseQueuedInvitees(tx as unknown as Db, id) : null;
+      if (to === 'COMPLETED') await this.recordRelease(tx as unknown as Db, id);
       await recordAudit(tx as unknown as Db, {
         scope: 'PLATFORM',
         actorUserId: null,
