@@ -72,7 +72,9 @@ describe('influencer self signup', () => {
       countryCode: 'EG',
       city: SIGNUP.city,
       approvalStatus: 'PENDING',
-      isVisible: false,
+      // Visible by default: what keeps her out of discovery is the approval gate, not a hidden flag a
+      // later approval would have to undo.
+      isVisible: true,
     });
 
     // The mobile is stored without the spaces it was typed with, like every other mobile in the system.
@@ -179,4 +181,28 @@ describe('influencer self signup', () => {
     const seededSearch = await search({ pageSize: 100 });
     expect(seededSearch.body.total).toBeGreaterThanOrEqual(24);
   });
+  it('leaves the hidden flag to a person: no decision publishes her again', async () => {
+    const [profile] = await ctx.db.select().from(schema.influencers).where(eq(schema.influencers.displayName, SIGNUP.fullName));
+    // The console's مخفي من الاكتشاف control. A decision taken afterwards must not undo it, which is
+    // what the old coupling did by writing is_visible = (status === 'APPROVED') on every approval.
+    const hidden = await request(ctx.http()).patch(`/v1/admin/influencers/${profile.id}`).set(platform()).send({ isVisible: false } as never);
+    expect(hidden.status).toBe(200);
+    expect(hidden.body.isVisible).toBe(false);
+
+    const approved = await request(ctx.http()).post(`/v1/admin/influencers/${profile.id}/approve`).set(platform());
+    expect(approved.status).toBe(201);
+    expect(approved.body.isVisible).toBe(false);
+    const found = await search({ q: SIGNUP.fullName });
+    expect(found.body.total).toBe(0);
+
+    // And a refusal does not touch it either, in the other direction.
+    await request(ctx.http()).patch(`/v1/admin/influencers/${profile.id}`).set(platform()).send({ isVisible: true } as never);
+    const rejected = await request(ctx.http()).post(`/v1/admin/influencers/${profile.id}/reject`).set(platform()).send({ reason: 'اختبار' } as never);
+    expect(rejected.status).toBe(201);
+    expect(rejected.body.isVisible).toBe(true);
+
+    // Back to approved and visible for the cases after this one.
+    await request(ctx.http()).post(`/v1/admin/influencers/${profile.id}/approve`).set(platform());
+  });
+
 });
