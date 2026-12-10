@@ -148,9 +148,9 @@ describe('openapi document', () => {
       // Chat: every inbox is paged and searchable by the counterpart's name, and a thread is read a
       // page at a time backwards from the newest message.
       // The campaign select at the top of the thread list filters on the campaign the thread is about.
-      'get /v1/admin/conversations': ['kind', 'q', 'page', 'pageSize', 'campaignId'],
-      'get /v1/brand/conversations': ['kind', 'q', 'page', 'pageSize', 'campaignId'],
-      'get /v1/influencer/conversations': ['kind', 'q', 'page', 'pageSize', 'campaignId'],
+      'get /v1/admin/conversations': ['kind', 'q', 'page', 'pageSize', 'campaignId', 'unread'],
+      'get /v1/brand/conversations': ['kind', 'q', 'page', 'pageSize', 'campaignId', 'unread'],
+      'get /v1/influencer/conversations': ['kind', 'q', 'page', 'pageSize', 'campaignId', 'unread'],
       'get /v1/admin/conversations/{id}/messages': ['before', 'limit'],
       'get /v1/brand/conversations/{id}/messages': ['before', 'limit'],
       'get /v1/influencer/conversations/{id}/messages': ['before', 'limit'],

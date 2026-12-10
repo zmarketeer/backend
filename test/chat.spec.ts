@@ -264,6 +264,36 @@ describe('the connection token', () => {
   });
 });
 
+describe('the unread filter', () => {
+  it('splits the list into threads with something new and threads with nothing new', async () => {
+    // Two threads, one of each state, set up rather than inherited: the support thread is marked read
+    // here, and the brand thread carries a message she has not opened.
+    const support = await request(ctx.http()).post('/v1/influencer/conversations/support').set(asInfluencer()).send({});
+    await request(ctx.http()).post(`/v1/influencer/conversations/${support.body.id}/read`).set(asInfluencer()).send({});
+    const brand = await request(ctx.http()).post(`/v1/brand/conversations/with/${influencerProfileId}`).set(asBrand(brandId)).send({});
+    await request(ctx.http())
+      .post(`/v1/brand/conversations/${brand.body.id}/messages`)
+      .set(asBrand(brandId))
+      .send({ body: 'لسه محتاجين ردك.' });
+
+    const all = await request(ctx.http()).get('/v1/influencer/conversations').set(asInfluencer());
+    const unread = await request(ctx.http()).get('/v1/influencer/conversations?unread=true').set(asInfluencer());
+    const read = await request(ctx.http()).get('/v1/influencer/conversations?unread=false').set(asInfluencer());
+
+    const ids = (res: any) => res.body.items.map((item: any) => item.id);
+    expect(ids(unread)).toContain(brand.body.id);
+    expect(ids(unread)).not.toContain(support.body.id);
+    expect(ids(read)).toContain(support.body.id);
+    expect(ids(read)).not.toContain(brand.body.id);
+
+    // The filter agrees with the badge on every row it returns, and the two halves add up to the whole.
+    expect(unread.body.items.every((item: any) => item.unreadCount > 0)).toBe(true);
+    expect(read.body.items.every((item: any) => item.unreadCount === 0)).toBe(true);
+    expect(unread.body.total).toBeLessThan(all.body.total);
+    expect(unread.body.total + read.body.total).toBe(all.body.total);
+  });
+});
+
 describe('the schema', () => {
   it('refuses a thread that does not name the subjects its kind joins', async () => {
     await expect(
