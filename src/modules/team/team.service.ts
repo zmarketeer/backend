@@ -17,6 +17,11 @@ export const acceptSchema = z.object({
   password: z.string().min(8).optional(),
 });
 
+export const updateMemberSchema = z.object({
+  role: z.enum(['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF']),
+  branchIds: z.array(z.string().uuid()).default([]),
+});
+
 const INVITE_TTL_DAYS = 7;
 
 export const inviteStatuses = ['pending', 'accepted', 'all'] as const;
@@ -342,5 +347,103 @@ export class TeamService {
 
     const [user] = await this.db.select().from(schema.users).where(eq(schema.users.id, userId));
     return { ...(await this.auth.issueTokens(user.id, user.role)), brandId: invite.brandId };
+  }
+
+  /**
+   * Change one member's role and branch scope.
+   *
+   * The brand's memberships are locked for the duration, because the last-owner rule is a count and a
+   * count outside a lock is a race: two owners demoting each other at the same moment would both read
+   * "there is another owner" and both succeed, and the brand would be left with nobody who can pay a
+   * bill or invite a replacement. Only an owner may touch an owner's role, whatever else the actor is.
+   */
+  async updateMember(ctx: BrandContext, actorUserId: string, memberId: string, input: z.infer<typeof updateMemberSchema>) {
+    return this.db.transaction(async (tx) => {
+      const members = await tx
+        .select()
+        .from(schema.brandMembers)
+        .where(eq(schema.brandMembers.brandId, ctx.brandId))
+        .for('update');
+      // A member of another brand is not found here rather than forbidden: a 403 would confirm the id.
+      const target = members.find((m) => m.id === memberId);
+      if (!target) throw new NotFoundException('Member not found');
+      if (target.role === 'ORG_OWNER' && ctx.role !== 'ORG_OWNER') {
+        throw new ForbiddenException('Only an owner can change an owner');
+      }
+      if (target.role === 'ORG_OWNER' && input.role !== 'ORG_OWNER' && members.filter((m) => m.role === 'ORG_OWNER').length <= 1) {
+        throw new ConflictException('A brand must keep at least one owner');
+      }
+      if (input.role === 'BRANCH_STAFF' && input.branchIds.length === 0) {
+        throw new BadRequestException('Branch staff must be scoped to at least one branch');
+      }
+      if (input.branchIds.length) {
+        const owned = await tx.select({ id: schema.branches.id }).from(schema.branches).where(eq(schema.branches.brandId, ctx.brandId));
+        const ownedIds = new Set(owned.map((b) => b.id));
+        const unknown = input.branchIds.filter((id) => !ownedIds.has(id));
+        if (unknown.length) throw new BadRequestException({ message: 'Branches do not belong to this brand', unknown });
+      }
+
+      const before = await tx
+        .select({ branchId: schema.brandMemberBranches.branchId })
+        .from(schema.brandMemberBranches)
+        .where(eq(schema.brandMemberBranches.memberId, memberId));
+      await tx.update(schema.brandMembers).set({ role: input.role }).where(eq(schema.brandMembers.id, memberId));
+      await tx.delete(schema.brandMemberBranches).where(eq(schema.brandMemberBranches.memberId, memberId));
+      if (input.branchIds.length) {
+        await tx.insert(schema.brandMemberBranches).values(input.branchIds.map((branchId) => ({ memberId, branchId })));
+      }
+      await tx.insert(schema.brandMemberEvents).values({
+        brandId: ctx.brandId,
+        memberId,
+        targetUserId: target.userId,
+        actorUserId,
+        action: 'UPDATED',
+        fromRole: target.role,
+        toRole: input.role,
+        fromBranchIds: before.map((b) => b.branchId),
+        toBranchIds: input.branchIds,
+      });
+      return { memberId, role: input.role, branchIds: input.branchIds };
+    });
+  }
+
+  /**
+   * Remove one member from the brand. The account itself survives: the person may belong to another
+   * brand, and deleting a login to take away one membership would be a lie about who they are. The
+   * branch links cascade with the membership, so they are read first and kept on the event row.
+   */
+  async removeMember(ctx: BrandContext, actorUserId: string, memberId: string) {
+    return this.db.transaction(async (tx) => {
+      const members = await tx
+        .select()
+        .from(schema.brandMembers)
+        .where(eq(schema.brandMembers.brandId, ctx.brandId))
+        .for('update');
+      const target = members.find((m) => m.id === memberId);
+      if (!target) throw new NotFoundException('Member not found');
+      if (target.role === 'ORG_OWNER' && ctx.role !== 'ORG_OWNER') {
+        throw new ForbiddenException('Only an owner can remove an owner');
+      }
+      if (target.role === 'ORG_OWNER' && members.filter((m) => m.role === 'ORG_OWNER').length <= 1) {
+        throw new ConflictException('A brand must keep at least one owner');
+      }
+      const before = await tx
+        .select({ branchId: schema.brandMemberBranches.branchId })
+        .from(schema.brandMemberBranches)
+        .where(eq(schema.brandMemberBranches.memberId, memberId));
+      await tx.delete(schema.brandMembers).where(eq(schema.brandMembers.id, memberId));
+      await tx.insert(schema.brandMemberEvents).values({
+        brandId: ctx.brandId,
+        memberId,
+        targetUserId: target.userId,
+        actorUserId,
+        action: 'REMOVED',
+        fromRole: target.role,
+        toRole: null,
+        fromBranchIds: before.map((b) => b.branchId),
+        toBranchIds: [],
+      });
+      return { memberId, removed: true };
+    });
   }
 }

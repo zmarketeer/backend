@@ -73,6 +73,11 @@ export const devicePlatform = pgEnum('device_platform', ['IOS', 'ANDROID']);
 // off until the Firebase project has an APNs key, and a row that says why beats one that says FAILED.
 export const pushDeliveryStatus = pgEnum('push_delivery_status', ['SENT', 'FAILED', 'SKIPPED']);
 
+// A change to a brand's team. Kept as an event rather than a column because the membership row it
+// describes may not exist afterwards: a removal deletes it. UPDATED carries role and branch scope on
+// both sides in one row, since one request can change both and splitting them would invent two acts.
+export const brandMemberEventAction = pgEnum('brand_member_event_action', ['UPDATED', 'REMOVED']);
+
 // Chat, one model for all three relationships: the kind names the pair of sides a thread joins, and
 // that is the whole permission rule. A fourth kind is a new pair, not a new table.
 export const conversationKind = pgEnum('conversation_kind', ['ADMIN_INFLUENCER', 'ADMIN_BRAND', 'BRAND_INFLUENCER']);

@@ -1,10 +1,10 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { Public } from '../auth/jwt-auth.guard.js';
 import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
-import { acceptSchema, inviteSchema, inviteStatuses, rosterStatuses, TeamService } from './team.service.js';
+import { acceptSchema, inviteSchema, inviteStatuses, rosterStatuses, TeamService, updateMemberSchema } from './team.service.js';
 import { signupResponseSchema } from '../auth/auth.service.js';
 import { z } from 'zod';
 
@@ -109,6 +109,24 @@ export class TeamController {
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   invite(@Req() req: any, @Body(new ZodPipe(inviteSchema)) body: any) {
     return this.team.invite(req.brand, body);
+  }
+
+  @ZodApi({
+    summary: 'Change one member role and branch scope',
+    body: updateMemberSchema,
+    response: z.object({ memberId: z.string().uuid(), role: roleSchema, branchIds: z.array(z.string().uuid()) }),
+  })
+  @Patch('members/:memberId')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  updateMember(@Req() req: any, @Param('memberId', ParseUUIDPipe) memberId: string, @Body(new ZodPipe(updateMemberSchema)) body: any) {
+    return this.team.updateMember(req.brand, req.user?.id, memberId, body);
+  }
+
+  @ZodApi({ summary: 'Remove one member from the brand', response: z.object({ memberId: z.string().uuid(), removed: z.boolean() }) })
+  @Delete('members/:memberId')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  removeMember(@Req() req: any, @Param('memberId', ParseUUIDPipe) memberId: string) {
+    return this.team.removeMember(req.brand, req.user?.id, memberId);
   }
 }
 

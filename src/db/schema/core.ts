@@ -3,7 +3,7 @@ import {
   boolean, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole } from './enums.js';
+import { brandMemberEventAction, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -130,6 +130,25 @@ export const brandMemberBranches = pgTable('brand_member_branches', {
   memberId: uuid('member_id').notNull().references(() => brandMembers.id, { onDelete: 'cascade' }),
   branchId: uuid('branch_id').notNull().references(() => branches.id, { onDelete: 'cascade' }),
 }, (t) => [primaryKey({ columns: [t.memberId, t.branchId] })]);
+
+// Append-only: one row per change to a brand's team, written in the transaction that makes the change.
+// A removal deletes the membership, so this is the only place that fact survives. member_id carries no
+// foreign key for that reason: it names a row that may be gone by design.
+export const brandMemberEvents = pgTable('brand_member_events', {
+  id: id(),
+  brandId: uuid('brand_id').notNull().references(() => brands.id, { onDelete: 'cascade' }),
+  memberId: uuid('member_id').notNull(),
+  targetUserId: uuid('target_user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  // Nullable and set-null: the record of the act outlives the actor's account, and an unattributed row
+  // is still a true row.
+  actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+  action: brandMemberEventAction('action').notNull(),
+  fromRole: userRole('from_role'),
+  toRole: userRole('to_role'),
+  fromBranchIds: jsonb('from_branch_ids').$type<string[]>().notNull().default([]),
+  toBranchIds: jsonb('to_branch_ids').$type<string[]>().notNull().default([]),
+  createdAt: createdAt(),
+}, (t) => [index('brand_member_events_brand_idx').on(t.brandId, t.createdAt)]);
 
 export const teamInvites = pgTable('team_invites', {
   id: id(),
