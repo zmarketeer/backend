@@ -102,9 +102,15 @@ const countryPatch = z.object({
 
 
 /** Admin list rows. Each is a join of the tables the console reads, declared as the wire shape. */
+// Both switches take one boolean and nothing else, so a console cannot send a second field and have it
+// silently ignored.
+const organizationActiveSchema = z.object({ isActive: z.boolean() });
+
 const organizationRow = z.object({
   id: z.string().uuid(),
   name: z.string(),
+  // The sign-in switch. Off refuses every account under this organization, and nothing else.
+  isActive: z.boolean(),
   createdAt: z.coerce.date(),
   brandCount: z.number().int(),
   branchCount: z.number().int(),
@@ -374,6 +380,34 @@ export class AdminController {
   }
 
   @ZodApi({
+    summary: 'Suspend or restore an organization: whether its people can sign in, and nothing else',
+    body: organizationActiveSchema,
+    response: z.object({ id: z.string().uuid(), isActive: z.boolean() }),
+  })
+  @Patch('organizations/:id')
+  updateOrganization(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(organizationActiveSchema)) body: z.infer<typeof organizationActiveSchema>,
+  ) {
+    return this.admin.updateOrganizationActive(id, body.isActive, req.user.id);
+  }
+
+  @ZodApi({
+    summary: 'Suspend or restore a platform admin account, refusing self-lockout and the last active admin',
+    body: organizationActiveSchema,
+    response: z.object({ id: z.string().uuid(), isActive: z.boolean() }),
+  })
+  @Patch('staff/:id')
+  updateStaff(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(organizationActiveSchema)) body: z.infer<typeof organizationActiveSchema>,
+  ) {
+    return this.admin.updateStaffActive(id, body.isActive, req.user.id);
+  }
+
+  @ZodApi({
     summary: "One campaign's invitations, with the moment each agreement was accepted",
     response: z.object({
       items: z.array(
@@ -529,6 +563,7 @@ export class AdminController {
     response: z.object({
       id: z.string().uuid(),
       name: z.string(),
+      isActive: z.boolean(),
       // The row's own created_at: the organization's registration date, not a derived one.
       createdAt: z.coerce.date(),
       owner: z.object({ id: z.string().uuid(), name: z.string(), email: z.string() }),

@@ -222,7 +222,40 @@ export class AuthService {
   async login(email: string, password: string) {
     const [user] = await this.db.select().from(schema.users).where(sql`lower(${schema.users.email}) = lower(${email})`);
     if (!user || !user.isActive || !(await verifyPassword(password, user.passwordHash))) throw new UnauthorizedException('Invalid credentials');
+    // An organization that is switched off takes its people with it. Said as its own refusal, because
+    // "wrong password" for a correct password is a person retyping it forever.
+    if (await this.organizationSuspended(user.id)) throw new UnauthorizedException('Organization suspended');
     return this.issueTokens(user.id, user.role);
+  }
+
+  /**
+   * Whether every organization this account belongs to is suspended.
+   *
+   * Membership is the two ways it exists: owning the organization, or being on a brand inside it. An
+   * account with no organization at all (an influencer, a platform admin) is never suspended by this
+   * rule, and one suspended organization among an active one leaves the account able to sign in: the
+   * refusal is only for a person whose every door is shut.
+   */
+  private async organizationSuspended(userId: string): Promise<boolean> {
+    const result = (await this.db.execute(sql`
+      select
+        exists (
+          select 1 from organizations o
+          where o.owner_user_id = ${userId}::uuid
+             or exists (select 1 from brand_members m join brands b on b.id = m.brand_id
+                        where m.user_id = ${userId}::uuid and b.organization_id = o.id)
+        ) as "hasOrg",
+        exists (
+          select 1 from organizations o
+          where o.is_active and (
+            o.owner_user_id = ${userId}::uuid
+            or exists (select 1 from brand_members m join brands b on b.id = m.brand_id
+                       where m.user_id = ${userId}::uuid and b.organization_id = o.id)
+          )
+        ) as "hasActiveOrg"
+    `)) as unknown as { rows?: { hasOrg: boolean; hasActiveOrg: boolean }[] };
+    const row = (result.rows ?? (result as unknown as { hasOrg: boolean; hasActiveOrg: boolean }[]))[0];
+    return Boolean(row?.hasOrg) && !row?.hasActiveOrg;
   }
 
   async refresh(refreshToken: string) {
@@ -235,6 +268,7 @@ export class AuthService {
     await this.db.update(schema.refreshTokens).set({ revokedAt: new Date() }).where(eq(schema.refreshTokens.id, row.id));
     const [user] = await this.db.select().from(schema.users).where(eq(schema.users.id, row.userId));
     if (!user || !user.isActive) throw new UnauthorizedException('Invalid refresh token');
+    if (await this.organizationSuspended(user.id)) throw new UnauthorizedException('Organization suspended');
     return this.issueTokens(user.id, user.role);
   }
 

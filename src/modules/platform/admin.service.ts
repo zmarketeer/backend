@@ -375,7 +375,7 @@ export class AdminService {
     );
     const items = rows(
       await this.db.execute(sql`
-        select o.id, o.name, o.created_at as "createdAt",
+        select o.id, o.name, o.created_at as "createdAt", o.is_active as "isActive",
           (select count(*)::int from brands b where b.organization_id = o.id) as "brandCount",
           (select count(*)::int from branches br join brands b on b.id = br.brand_id where b.organization_id = o.id) as "branchCount"
         from organizations o
@@ -495,7 +495,7 @@ export class AdminService {
   async organization(id: string) {
     const [org] = rows<Record<string, unknown>>(
       await this.db.execute(sql`
-        select o.id, o.name, o.created_at as "createdAt",
+        select o.id, o.name, o.created_at as "createdAt", o.is_active as "isActive",
           u.id as "ownerId", u.full_name as "ownerName", u.email as "ownerEmail",
           (select count(*)::int from brands b where b.organization_id = o.id) as "brandCount",
           (select count(*)::int from branches br join brands b on b.id = br.brand_id where b.organization_id = o.id) as "branchCount",
@@ -508,6 +508,7 @@ export class AdminService {
     return {
       id: org.id,
       name: org.name,
+      isActive: org.isActive as boolean,
       createdAt: isoInstant(org.createdAt) as string,
       owner: { id: org.ownerId, name: org.ownerName, email: org.ownerEmail },
       brandCount: org.brandCount,
@@ -957,6 +958,71 @@ export class AdminService {
       `),
     );
     return { ...withInstants(row as Record<string, unknown>, ['createdAt']), types, branches };
+  }
+
+  /**
+   * Suspend or restore an organization.
+   *
+   * This is the sign-in switch and nothing else: a suspended organization's accounts are refused at
+   * login and on every request, and its campaigns, brands and branches keep whatever state they were
+   * in. Saying more than that on a console screen would be a promise this write does not keep.
+   */
+  async updateOrganizationActive(id: string, isActive: boolean, actorUserId?: string) {
+    const [before] = rows<{ id: string; isActive: boolean }>(
+      await this.db.execute(sql`select id, is_active as "isActive" from organizations where id = ${id}::uuid`),
+    );
+    if (!before) throw new NotFoundException('Organization not found');
+    if (before.isActive === isActive) return { id, isActive };
+    await this.db.execute(sql`update organizations set is_active = ${isActive} where id = ${id}::uuid`);
+    await recordAudit(this.db, {
+      scope: 'PLATFORM',
+      actorUserId: actorUserId ?? null,
+      actorKind: actorUserId ? 'USER' : 'SYSTEM',
+      action: isActive ? 'ORGANIZATION_RESTORED' : 'ORGANIZATION_SUSPENDED',
+      subjectKind: 'ORGANIZATION',
+      subjectId: id,
+      from: { isActive: before.isActive },
+      to: { isActive },
+      metadata: { effect: 'SIGN_IN_ONLY' },
+    });
+    return { id, isActive };
+  }
+
+  /**
+   * Suspend or restore a platform admin account.
+   *
+   * Two refusals, both in words the console shows: nobody suspends themselves mid-session, and the last
+   * active admin cannot be suspended, because the switch that would undo it would be behind the lock.
+   */
+  async updateStaffActive(id: string, isActive: boolean, actorUserId: string) {
+    const [target] = rows<{ id: string; role: string; isActive: boolean }>(
+      await this.db.execute(sql`select id, role, is_active as "isActive" from users where id = ${id}::uuid`),
+    );
+    if (!target || target.role !== 'PLATFORM_ADMIN') throw new NotFoundException('Staff account not found');
+    if (!isActive) {
+      if (target.id === actorUserId) {
+        throw new BadRequestException('لا يمكنك إيقاف حسابك أنت. اطلب من مدير آخر أن يوقفه.');
+      }
+      const [{ count }] = rows<{ count: number }>(
+        await this.db.execute(sql`select count(*)::int as count from users where role = 'PLATFORM_ADMIN' and is_active`),
+      );
+      if (count <= 1) {
+        throw new BadRequestException('لا يمكن إيقاف آخر حساب إدارة نشط. أضف مديراً آخر أولاً.');
+      }
+    }
+    if (target.isActive === isActive) return { id, isActive };
+    await this.db.execute(sql`update users set is_active = ${isActive}, updated_at = now() where id = ${id}::uuid`);
+    await recordAudit(this.db, {
+      scope: 'PLATFORM',
+      actorUserId,
+      actorKind: 'USER',
+      action: isActive ? 'STAFF_RESTORED' : 'STAFF_SUSPENDED',
+      subjectKind: 'USER',
+      subjectId: id,
+      from: { isActive: target.isActive },
+      to: { isActive },
+    });
+    return { id, isActive };
   }
 
   /**
