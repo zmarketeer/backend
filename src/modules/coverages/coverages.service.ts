@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { assertExecutionTransition } from '../campaigns/state.js';
+import { SettlementsService } from '../campaigns/settlements.service.js';
 import { coverageReviewedRows, coverageSubmittedRows } from '../notifications/emitters.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { recordAudit } from '../platform/audit.service.js';
@@ -51,6 +52,7 @@ export class CoveragesService {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly notifications: NotificationsService,
+    private readonly settlements: SettlementsService,
   ) {}
 
   /** Influencer submits coverage after the visit is checked in. */
@@ -283,10 +285,16 @@ export class CoveragesService {
       .where(eq(schema.invitations.id, invitationId));
     if (invitation?.executionStatus !== 'CONTENT_SUBMITTED') return;
     assertExecutionTransition('CONTENT_SUBMITTED', 'CONTENT_APPROVED');
-    await this.db
-      .update(schema.invitations)
-      .set({ executionStatus: 'CONTENT_APPROVED', updatedAt: new Date() })
-      .where(eq(schema.invitations.id, invitationId));
+    // Approving the content is what releases the money, so the execution change and the settlement's move
+    // to PAYABLE land in one transaction: a payable row behind no approval would be money released by a
+    // state nobody wrote, and an approval that never moved the row would leave her owed work unpaid.
+    await this.db.transaction(async (tx) => {
+      await tx
+        .update(schema.invitations)
+        .set({ executionStatus: 'CONTENT_APPROVED', updatedAt: new Date() })
+        .where(eq(schema.invitations.id, invitationId));
+      await this.settlements.markPayable(tx as unknown as Db, invitationId);
+    });
   }
 
   /**

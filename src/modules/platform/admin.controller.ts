@@ -24,7 +24,7 @@ import {
 import { SettingsService } from './settings.service.js';
 import { InfluencersService } from '../influencers/influencers.service.js';
 import { influencerDetailSchema } from '../influencers/influencers.controller.js';
-import { settlementLedgerSchema } from '../campaigns/settlements.schema.js';
+import { markSettlementPaidSchema, settlementLedgerSchema, settlementRowSchema, voidSettlementSchema } from '../campaigns/settlements.schema.js';
 
 /**
  * The post's counters, as read off the post at the coverage's stored URL. Every figure is optional and
@@ -360,6 +360,34 @@ export class AdminController {
   @Get('campaigns/:id/settlements')
   settlements(@Param('id', ParseUUIDPipe) id: string) {
     return this.admin.settlements(id);
+  }
+
+  @ZodApi({
+    summary: 'Mark a payable settlement paid. One row, one payment; a second attempt is a conflict',
+    body: markSettlementPaidSchema,
+    response: settlementRowSchema,
+  })
+  @Post('settlements/:id/mark-paid')
+  markSettlementPaid(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(markSettlementPaidSchema)) body: z.infer<typeof markSettlementPaidSchema>,
+    @Req() req: any,
+  ) {
+    return this.admin.markSettlementPaid(id, req.user.id, body);
+  }
+
+  @ZodApi({
+    summary: 'Void a settlement that will never be paid, with the reason a person reads',
+    body: voidSettlementSchema,
+    response: settlementRowSchema,
+  })
+  @Post('settlements/:id/void')
+  voidSettlement(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(voidSettlementSchema)) body: z.infer<typeof voidSettlementSchema>,
+    @Req() req: any,
+  ) {
+    return this.admin.voidSettlement(id, req.user.id, body);
   }
 
   @ZodApi({
