@@ -17,6 +17,7 @@ import {
   type CampaignStatusValue,
 } from './state.js';
 import { campaignStatusChangedRows, invitationAnsweredRows, priceApprovedRows, priceProposedRows } from '../notifications/emitters.js';
+import { ChatService } from '../chat/chat.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { MailService } from '../../mail/mail.service.js';
@@ -164,6 +165,7 @@ export class CampaignsService {
     private readonly notifications: NotificationsService,
     private readonly mail: MailService,
     private readonly settings: SettingsService,
+    private readonly chat: ChatService,
   ) {}
 
   /**
@@ -1010,7 +1012,7 @@ export class CampaignsService {
    * agreement. The invitation is reached through the campaign, so a brand cannot approve an
    * invitation that belongs to someone else.
    */
-  async approvePrice(ctx: BrandContext, campaignId: string, invitationId: string) {
+  async approvePrice(ctx: BrandContext, campaignId: string, invitationId: string, actorUserId: string | null = null) {
     const [campaign] = await this.db
       .select()
       .from(schema.campaigns)
@@ -1030,6 +1032,7 @@ export class CampaignsService {
       .where(eq(schema.invitations.id, invitationId))
       .returning();
     await this.notifications.emit(this.db, await priceApprovedRows(this.db, invitationId));
+    await this.openAgreementThread(invitationId, actorUserId);
     return updated;
   }
 
@@ -1042,7 +1045,7 @@ export class CampaignsService {
    * reading and writing cannot slip through, and the refusal carries the campaign's own state so the
    * screen can say why instead of offering a button that fails.
    */
-  async acceptInvitation(invitationId: string) {
+  async acceptInvitation(invitationId: string, actorUserId: string | null = null) {
     const [invitation] = await this.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
     if (!invitation) throw new NotFoundException('Invitation not found');
     assertAgreementTransition(invitation.status as never, 'COMPLETED');
@@ -1067,7 +1070,34 @@ export class CampaignsService {
         campaignStatus: campaign?.status ?? null,
       });
     }
+    await this.openAgreementThread(invitationId, actorUserId);
     return updated;
+  }
+
+  /**
+   * The thread a reached agreement opens between the brand and the influencer.
+   *
+   * At acceptance, not at the invitation: an invitation that is declined, ignored or never opened must
+   * not leave an inbox behind for a relationship that never existed. Not at the first coverage either,
+   * because a reschedule and a visit code that will not scan both happen before the visit, and that is
+   * exactly when the two sides need somewhere to say so.
+   *
+   * Idempotent by the database rather than by a check: (brand, influencer) is unique for this kind, so
+   * a second agreement between the same two people, or a retried request, finds the thread already
+   * there instead of opening a second inbox.
+   */
+  private async openAgreementThread(invitationId: string, createdByUserId: string | null) {
+    const [row] = await this.db
+      .select({ brandId: schema.campaigns.brandId, influencerId: schema.invitations.influencerId })
+      .from(schema.invitations)
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .where(eq(schema.invitations.id, invitationId));
+    if (!row) return;
+    await this.chat.ensureBrandInfluencerThread({
+      brandId: row.brandId,
+      influencerId: row.influencerId,
+      createdByUserId,
+    });
   }
 
   async setInvitationStatus(invitationId: string, to: 'ACCEPTED' | 'DECLINED' | 'CANCELED' | 'COMPLETED') {

@@ -75,6 +75,23 @@ describe('the influencer thread with the platform', () => {
     expect(mine.body.items[0].unreadCount).toBe(0);
     expect(mine.body.items[0].lastMessage.body).toContain('أعدل التغطية');
 
+    // The preview is the newest message in the thread, not the message whose created_at equals the
+    // stored last_message_at. That equality was between a microsecond column and a millisecond value
+    // written back from JavaScript, so it missed and every row read as empty; move the sort key off
+    // the message by a millisecond and the sentence still has to be there.
+    const [thread] = await ctx.db.select().from(schema.conversations).where(eq(schema.conversations.id, opened.body.id));
+    await ctx.db
+      .update(schema.conversations)
+      .set({ lastMessageAt: new Date(thread.lastMessageAt!.getTime() + 1) })
+      .where(eq(schema.conversations.id, opened.body.id));
+    const mismatched = await request(ctx.http()).get('/v1/influencer/conversations').set(asInfluencer());
+    expect(mismatched.body.items[0].lastMessage.body).toContain('أعدل التغطية');
+    expect(mismatched.body.items[0].lastMessage.hasAttachment).toBe(false);
+    await ctx.db
+      .update(schema.conversations)
+      .set({ lastMessageAt: thread.lastMessageAt })
+      .where(eq(schema.conversations.id, opened.body.id));
+
     const platform = await request(ctx.http()).get('/v1/admin/conversations').set(asAdmin());
     const row = platform.body.items.find((item: any) => item.id === opened.body.id);
     expect(row.unreadCount).toBe(1);

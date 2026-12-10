@@ -419,7 +419,8 @@ export class InfluencerInvitationsController {
     // The campaign carries the offer, so accepting it settles the price and completes the agreement.
     // A counter-offer is a separate move that goes to PRICED and waits for the brand. A campaign that
     // is not running refuses the acceptance with 409: she must not agree to a visit nobody will pay for.
-    return this.campaigns.acceptInvitation(owned.id);
+    // Accepting is what opens the thread between her and the brand, and she is the one opening it.
+    return this.campaigns.acceptInvitation(owned.id, req.user.id);
   }
 
   @ZodApi({

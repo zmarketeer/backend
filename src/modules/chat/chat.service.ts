@@ -493,6 +493,27 @@ export class ChatService {
    * A brand opening a thread with an influencer. Only a profile the platform stands behind can be
    * written to: a pending signup is not a person an advertiser has been introduced to.
    */
+  /**
+   * The thread a brand and an influencer get once they have reached an agreement, opened by whichever
+   * side completed it. It is the same one-thread-per-pair rule as the rest of the module, so a second
+   * campaign between the same two people returns the thread they already have instead of a new inbox.
+   *
+   * Deliberately not guarded on the influencer being approved or visible: the invitation exists, so
+   * the relationship does, and a thread the campaign side is owed must not depend on a badge.
+   */
+  async ensureBrandInfluencerThread(input: {
+    brandId: string;
+    influencerId: string;
+    createdByUserId: string | null;
+  }): Promise<ConversationRow> {
+    return this.getOrCreate({
+      kind: 'BRAND_INFLUENCER',
+      influencerId: input.influencerId,
+      brandId: input.brandId,
+      createdByUserId: input.createdByUserId,
+    });
+  }
+
   async openBrandInfluencer(viewer: ChatViewer, influencerId: string) {
     if (!viewer.brandId) throw new ForbiddenException('A brand context is required');
     const [influencer] = await this.db
@@ -622,7 +643,7 @@ export class ChatService {
     kind: ConversationRow['kind'];
     influencerId: string | null;
     brandId: string | null;
-    createdByUserId: string;
+    createdByUserId: string | null;
   }): Promise<ConversationRow> {
     const match = and(
       eq(schema.conversations.kind, input.kind),
@@ -824,9 +845,13 @@ export class ChatService {
     if (rows.length === 0) return [] as z.infer<typeof conversationRowSchema>[];
     const ids = rows.map((row) => row.id);
 
-    // The preview is the message that set lastMessageAt, so it is one join and not a max() per row.
+    // The preview is the newest message in each thread, read as one row per conversation rather than
+    // by matching last_message_at. That match was an equality between the message's microsecond
+    // created_at and a millisecond value written back from JavaScript, so it missed and every row
+    // fell back to "no messages yet" while the thread held them. The stored sort key is still what
+    // orders the list; it is no longer what decides whether a preview exists.
     const previews = await this.db
-      .select({
+      .selectDistinctOn([schema.messages.conversationId], {
         conversationId: schema.messages.conversationId,
         body: schema.messages.body,
         senderSide: schema.messages.senderSide,
@@ -835,15 +860,8 @@ export class ChatService {
         createdAt: schema.messages.createdAt,
       })
       .from(schema.messages)
-      .innerJoin(
-        schema.conversations,
-        and(
-          eq(schema.messages.conversationId, schema.conversations.id),
-          eq(schema.messages.createdAt, schema.conversations.lastMessageAt),
-        ),
-      )
       .where(inArray(schema.messages.conversationId, ids))
-      .orderBy(desc(schema.messages.createdAt));
+      .orderBy(schema.messages.conversationId, desc(schema.messages.createdAt), desc(schema.messages.id));
     const preview = new Map<string, (typeof previews)[number]>();
     for (const row of previews) if (!preview.has(row.conversationId)) preview.set(row.conversationId, row);
 
