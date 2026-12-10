@@ -45,6 +45,18 @@ describe('password reset by email', () => {
     expect(mail.sent).toHaveLength(1);
   });
 
+  it('sends each account to the front door it can sign in at', async () => {
+    // An influencer's account lives in the mobile app. A brand user's lives in the portal. The host is
+    // chosen from the account, so the same route cannot send one of them to a page they cannot use.
+    await request(ctx.http()).post('/v1/auth/forgot-password').send({ email: 'influencer1@example.com' });
+    expect(mail.sent).toHaveLength(1);
+    expect(mail.sent[0]!.text).toContain('https://mobile.oktomart.com/reset-password?token=');
+
+    await request(ctx.http()).post('/v1/auth/forgot-password').send({ email: 'owner1@zmarketeer.com' });
+    expect(mail.sent).toHaveLength(2);
+    expect(mail.sent[1]!.text).toContain('https://app.oktomart.com/reset-password?token=');
+  });
+
   it('sets the password, spends the link, and ends the sessions that existed before it', async () => {
     await request(ctx.http()).post('/v1/auth/forgot-password').send({ email: 'owner1@zmarketeer.com' });
     const token = tokenFrom(mail.sent[0]!.text);
