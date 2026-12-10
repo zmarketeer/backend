@@ -257,6 +257,18 @@ export class AuthService {
   }
 
   /**
+   * The front door a reset link opens, chosen from the account rather than from the request. An
+   * influencer's account lives in the mobile app, so sending her to the brand portal handed her a page
+   * she cannot sign in on; a brand user gets the portal. The invitation mail already picks the mobile
+   * app for the same reason. A person who holds both roles is decided by the role on the account,
+   * which is the only one that can sign in anywhere.
+   */
+  private resetLinkBase(user: { role: string }): string {
+    const cfg = loadConfig();
+    return user.role === 'INFLUENCER' ? cfg.MOBILE_APP_URL : cfg.WEB_APP_URL;
+  }
+
+  /**
    * Sends a reset link to the account that owns the address, and answers the same way whether or not
    * one exists: a route that says "no such account" is a way to find out who is registered here.
    */
@@ -272,7 +284,7 @@ export class AuthService {
       tokenHash: sha256(raw),
       expiresAt: new Date(Date.now() + RESET_TTL_MS),
     });
-    const link = `${loadConfig().WEB_APP_URL}/reset-password?token=${raw}`;
+    const link = `${this.resetLinkBase(user)}/reset-password?token=${raw}`;
     await this.mail.send({
       to: user.email,
       subject: 'إعادة تعيين كلمة المرور',
