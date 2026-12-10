@@ -107,7 +107,15 @@ export class VerificationService {
     const [created] = await this.db
       .insert(schema.verificationRequests)
       .values({ influencerId: profile.id, note: note ?? null })
+      // The partial unique index `verification_requests_open_uq` allows one PENDING row per influencer.
+      // Two requests that pass the check above at the same moment both reach this insert, and the loser
+      // used to surface the raw 23505 as a 500. Doing nothing on conflict turns that into no row, which
+      // is the same answer the check gives: a request is already open.
+      .onConflictDoNothing()
       .returning();
+    if (!created) {
+      throw new ConflictException({ code: 'VERIFICATION_REQUEST_OPEN', message: 'A verification request is already open' });
+    }
     return { id: created.id, status: created.status, requestedAt: created.requestedAt };
   }
 
