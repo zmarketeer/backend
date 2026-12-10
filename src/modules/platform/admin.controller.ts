@@ -315,6 +315,18 @@ export class AdminController {
   }
 
   @ZodApi({
+    summary: 'The three counts the reports screen opens with: completed campaigns, invitations sent and accepted',
+    response: z.object({
+      completedCampaigns: z.number().int(),
+      invitations: z.object({ sent: z.number().int(), accepted: z.number().int() }),
+    }),
+  })
+  @Get('reports/summary')
+  reportsSummary() {
+    return this.admin.reportsSummary();
+  }
+
+  @ZodApi({
     summary: 'One page of platform staff, with the total',
     query: pageQuerySchema,
     response: z.object({

@@ -148,6 +148,34 @@ export class AdminService {
   }
 
   /**
+   * The three counts the reports screen opens with, computed where the data is rather than by filtering a
+   * list on the client, so the screen and the server cannot disagree about them.
+   *
+   * `accepted` counts invitations sitting at or past ACCEPTED in the progression: ACCEPTED, PRICED,
+   * VISIT_BOOKED, CHECKED_IN, CONTENT_SUBMITTED, PUBLISHED, COMPLETED. That is a reading of where the row
+   * is now, not a record of an event, and the two differ in one case worth naming: an invitation the brand
+   * accepted and then canceled keeps the single status CANCELED, so it counts as sent and not accepted. A
+   * real acceptance rate needs an accepted_at instant written when the status first moves; until that
+   * exists this number is the best the row can honestly say, and it is not a percentage on its own.
+   *
+   * `sent` is every invitation ever created, expired and declined included: they were sent and not
+   * accepted, which is exactly what a denominator is for.
+   */
+  async reportsSummary() {
+    const [row] = rows<{ completedCampaigns: number; sent: number; accepted: number }>(
+      await this.db.execute(sql`
+        select
+          (select count(*)::int from campaigns where status = 'COMPLETED') as "completedCampaigns",
+          (select count(*)::int from invitations) as sent,
+          (select count(*)::int from invitations where status in (
+            'ACCEPTED', 'PRICED', 'VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'PUBLISHED', 'COMPLETED'
+          )) as accepted
+      `),
+    );
+    return { completedCampaigns: row.completedCampaigns, invitations: { sent: row.sent, accepted: row.accepted } };
+  }
+
+  /**
    * Platform staff, one page.
    *
    * `lastSessionAt` is derived and its name says so: the platform has no last-seen column, so this is
