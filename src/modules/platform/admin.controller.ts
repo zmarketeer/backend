@@ -177,6 +177,9 @@ const adminCoverageRow = z.object({
 const adminInfluencerRow = z.object({
   id: z.string().uuid(),
   displayName: z.string(),
+  // The login account's state, null when the profile has no account at all. The console draws its
+  // suspend switch from this and cannot offer one on a null.
+  isActive: z.boolean().nullable(),
   countryCode: z.string().length(2),
   city: z.string().nullable(),
   // On the row for the review pane: the person's own words, how she describes herself, and the year
@@ -368,6 +371,35 @@ export class AdminController {
   @Get('campaigns/:id/settlements')
   settlements(@Param('id', ParseUUIDPipe) id: string) {
     return this.admin.settlements(id);
+  }
+
+  @ZodApi({
+    summary: "One campaign's invitations, with the moment each agreement was accepted",
+    response: z.object({
+      items: z.array(
+        z.object({
+          id: z.string().uuid(),
+          status: z.string(),
+          executionStatus: z.string(),
+          offerNet: z.number().int().nullable(),
+          // Null on every invitation completed before the column existed. The console says unknown.
+          acceptedAt: z.coerce.date().nullable(),
+          visitAt: z.coerce.date().nullable(),
+          checkedInAt: z.coerce.date().nullable(),
+          expiresAt: z.coerce.date().nullable(),
+          createdAt: z.coerce.date(),
+          influencerId: z.string().uuid(),
+          influencerName: z.string(),
+          branchName: z.string().nullable(),
+          coverageCount: z.number().int(),
+        }),
+      ),
+      total: z.number().int(),
+    }),
+  })
+  @Get('campaigns/:id/invitations')
+  campaignInvitations(@Param('id', ParseUUIDPipe) id: string) {
+    return this.admin.campaignInvitations(id);
   }
 
   @ZodApi({

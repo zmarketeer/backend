@@ -39,6 +39,9 @@ export const influencerPatchSchema = z
     isVisible: z.boolean().optional(),
     licenseStatus: z.enum(LICENSE_STATUSES).optional(),
     licenseNumber: z.string().max(64).nullable().optional(),
+    // The login account behind the profile. Kept on the profile's patch rather than on a second route
+    // because the console's row is the profile: one switch, one row, one truth in users.is_active.
+    isActive: z.boolean().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
 
@@ -637,6 +640,9 @@ export class AdminService {
           i.license_number as "licenseNumber", i.rate_per_campaign_net as "ratePerCampaignNet",
           i.rate_currency as "rateCurrency", i.is_visible as "isVisible", i.created_at as "createdAt",
           i.approval_status as "approvalStatus", i.reviewed_at as "reviewedAt", i.rejection_reason as "rejectionReason",
+          -- Null, not false, for a profile with no login account: there is no account state to report,
+          -- and a switch drawn as off would claim she is suspended when nobody can sign in at all.
+          u.is_active as "isActive",
           (select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = i.id) as followers,
           -- The tier is read from the verified channels only, the same numbers a brand's card shows, so
           -- the console and the card cannot call the same person two different things.
@@ -646,6 +652,7 @@ export class AdminService {
              from influencer_accounts a where a.influencer_id = i.id) as accounts,
           count(*) over () as "total"
         from influencers i
+        left join users u on u.id = i.user_id
         ${where}
         order by i.created_at desc, i.id
         limit ${pageSize} offset ${(page - 1) * pageSize}
@@ -727,6 +734,8 @@ export class AdminService {
           i.license_number as "licenseNumber", i.rate_per_campaign_net as "ratePerCampaignNet",
           i.rate_currency as "rateCurrency", i.is_visible as "isVisible", i.created_at as "createdAt",
           i.approval_status as "approvalStatus", i.reviewed_at as "reviewedAt", i.rejection_reason as "rejectionReason",
+          -- Null, not false, for a profile with no login account: there is no account state to report.
+          u.is_active as "isActive",
           (select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = i.id) as followers,
           -- The tier is read from the verified channels only, the same numbers a brand's card shows, so
           -- the console and the card cannot call the same person two different things.
@@ -735,6 +744,7 @@ export class AdminService {
           (select coalesce(json_agg(json_build_object('platform', a.platform, 'handle', a.handle, 'followers', a.followers)), '[]'::json)
              from influencer_accounts a where a.influencer_id = i.id) as accounts
         from influencers i
+        left join users u on u.id = i.user_id
         where i.id = ${id}::uuid
       `),
     );
@@ -753,7 +763,20 @@ export class AdminService {
     if (patch.isVisible !== undefined) sets.push(sql`is_visible = ${patch.isVisible}`);
     if (patch.licenseStatus !== undefined) sets.push(sql`license_status = ${patch.licenseStatus}::license_status`);
     if (patch.licenseNumber !== undefined) sets.push(sql`license_number = ${patch.licenseNumber}`);
-    if (sets.length === 0) throw new BadRequestException('Nothing to update');
+    if (sets.length === 0 && patch.isActive === undefined) throw new BadRequestException('Nothing to update');
+    // Suspending her is a change to the account that signs in, not to the profile row: the token guard
+    // already refuses a request from an inactive account, so the switch and the enforcement are one
+    // write. A profile with no account has nothing to switch, and says so rather than doing nothing.
+    let accountActive: boolean | undefined;
+    if (patch.isActive !== undefined) {
+      const [owner] = rows<{ userId: string | null }>(
+        await this.db.execute(sql`select user_id as "userId" from influencers where id = ${id}::uuid`),
+      );
+      if (!owner) throw new NotFoundException('Influencer not found');
+      if (!owner.userId) throw new BadRequestException('هذا الملف بلا حساب دخول، فلا حالة حساب لتغييرها');
+      await this.db.execute(sql`update users set is_active = ${patch.isActive}, updated_at = now() where id = ${owner.userId}::uuid`);
+      accountActive = patch.isActive;
+    }
     // What it was, before it is overwritten: the row is only a record if it says what changed.
     const before = rows<Record<string, unknown>>(
       await this.db.execute(sql`
@@ -762,14 +785,24 @@ export class AdminService {
         from influencers where id = ${id}::uuid
       `),
     )[0];
-    const updated = rows<Record<string, unknown>>(
-      await this.db.execute(sql`
-        update influencers set ${sql.join(sets, sql`, `)}, updated_at = now()
-        where id = ${id}::uuid
-        returning id, display_name as "displayName", is_verified as "isVerified", is_visible as "isVisible",
-          license_status as "licenseStatus", license_number as "licenseNumber", tier
-      `),
-    );
+    // A patch that only moves the account switch touches no column of this row, so the profile update
+    // is skipped rather than assembled empty: "set , updated_at" is not a statement.
+    const updated = sets.length === 0
+      ? rows<Record<string, unknown>>(
+          await this.db.execute(sql`
+            select id, display_name as "displayName", is_verified as "isVerified", is_visible as "isVisible",
+              license_status as "licenseStatus", license_number as "licenseNumber", tier
+            from influencers where id = ${id}::uuid
+          `),
+        )
+      : rows<Record<string, unknown>>(
+          await this.db.execute(sql`
+            update influencers set ${sql.join(sets, sql`, `)}, updated_at = now()
+            where id = ${id}::uuid
+            returning id, display_name as "displayName", is_verified as "isVerified", is_visible as "isVisible",
+              license_status as "licenseStatus", license_number as "licenseNumber", tier
+          `),
+        );
     if (updated.length === 0) throw new NotFoundException('Influencer not found');
     // Every field the console can change about a person is consequential - a badge, a tier, a licence,
     // whether brands can find her at all - so each change is written with what it moved from and to.
@@ -778,6 +811,8 @@ export class AdminService {
       actorUserId: actorUserId ?? null,
       actorKind: actorUserId ? 'USER' : 'SYSTEM',
       action: patch.isVisible !== undefined && patch.isVisible !== before?.isVisible ? (patch.isVisible ? 'INFLUENCER_SHOWN' : 'INFLUENCER_HIDDEN') : 'INFLUENCER_UPDATED',
+      // The account switch is not a column of the profile row, so it rides in the record's metadata
+      // rather than being silently absent from the journal.
       subjectKind: 'INFLUENCER',
       subjectId: id,
       from: before ?? null,
@@ -786,6 +821,7 @@ export class AdminService {
         isVisible: updated[0]?.isVisible,
         licenseStatus: updated[0]?.licenseStatus,
         licenseNumber: updated[0]?.licenseNumber,
+        ...(patch.isActive === undefined ? {} : { isActive: patch.isActive }),
       },
       metadata: { changed: Object.keys(patch) },
     });
@@ -794,7 +830,7 @@ export class AdminService {
     if (patch.licenseStatus !== undefined) {
       await this.notifications.emit(this.db, await influencerLicenceRows(this.db, id, patch.licenseStatus));
     }
-    return updated[0];
+    return { ...updated[0], ...(accountActive === undefined ? {} : { isActive: accountActive }) };
   }
 
   /**
@@ -921,6 +957,41 @@ export class AdminService {
       `),
     );
     return { ...withInstants(row as Record<string, unknown>, ['createdAt']), types, branches };
+  }
+
+  /**
+   * One campaign's invitations, with the moment each agreement happened.
+   *
+   * accepted_at is a record, not a calculation: it is written when the invitation is accepted and it is
+   * null on every invitation completed before the column existed, because a date worked out from
+   * updated_at would be a guess wearing the clothes of a fact. The console shows the null as "غير
+   * معروف" rather than inventing one.
+   */
+  async campaignInvitations(id: string) {
+    const [campaign] = rows<{ id: string }>(
+      await this.db.execute(sql`select id from campaigns where id = ${id}::uuid`),
+    );
+    if (!campaign) throw new NotFoundException('Campaign not found');
+    const items = rows<Record<string, unknown>>(
+      await this.db.execute(sql`
+        select i.id, i.status, i.execution_status as "executionStatus",
+          i.offer_net as "offerNet", i.accepted_at as "acceptedAt",
+          i.visit_at as "visitAt", i.checked_in_at as "checkedInAt", i.expires_at as "expiresAt",
+          i.created_at as "createdAt",
+          inf.id as "influencerId", inf.display_name as "influencerName",
+          br.name as "branchName",
+          (select count(*)::int from coverages cv where cv.invitation_id = i.id) as "coverageCount"
+        from invitations i
+        join influencers inf on inf.id = i.influencer_id
+        left join branches br on br.id = i.branch_id
+        where i.campaign_id = ${id}::uuid
+        order by i.created_at desc, i.id
+      `),
+    );
+    return {
+      items: items.map((row) => withInstants(row, ['acceptedAt', 'visitAt', 'checkedInAt', 'expiresAt', 'createdAt'])),
+      total: items.length,
+    };
   }
 
   /**
