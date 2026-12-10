@@ -51,7 +51,10 @@ describe('password reset by email', () => {
 
     const reset = await request(ctx.http()).post('/v1/auth/reset-password').send({ token, newPassword: 'new-password-1' });
     expect(reset.status).toBe(200);
-    expect(reset.body).toEqual({ status: 'done' });
+    // The reset now also hands back a session; the agreement here is the status and the pair, and the
+    // pair itself is pinned in its own case below.
+    expect(reset.body).toMatchObject({ status: 'done' });
+    expect(typeof reset.body.accessToken).toBe('string');
 
     // The new password works.
     const login = await request(ctx.http()).post('/v1/auth/login').send({ email: 'owner1@zmarketeer.com', password: 'new-password-1' });
@@ -149,6 +152,38 @@ describe('reset link check', () => {
   });
 });
 
+
+describe('the session a finished reset hands back', () => {
+  it('returns a working pair, and the refresh token rotates like any other', async () => {
+    // The screen's button says "save the password and sign in". Without a session it could only do
+    // half of that, so the reset has to hand back the pair a login would.
+    await request(ctx.http()).post('/v1/auth/forgot-password').send({ email: 'owner2@zmarketeer.com' });
+    const token = tokenFrom(mail.sent[0]!.text);
+
+    const reset = await request(ctx.http()).post('/v1/auth/reset-password').send({ token, newPassword: 'reset-password-1' });
+    expect(reset.status).toBe(200);
+    expect(reset.body.status).toBe('done');
+    expect(typeof reset.body.accessToken).toBe('string');
+    expect(typeof reset.body.refreshToken).toBe('string');
+    expect(reset.body.expiresIn).toBeGreaterThan(0);
+
+    // The access token is a real one: it opens a route that needs a session.
+    const me = await request(ctx.http()).get('/v1/auth/me').set({ Authorization: `Bearer ${reset.body.accessToken}` });
+    expect(me.status).toBe(200);
+
+    // The refresh token is an ordinary one, so rotation and revocation behave as they do after a login.
+    const rotated = await request(ctx.http()).post('/v1/auth/refresh').send({ refreshToken: reset.body.refreshToken });
+    expect(rotated.status).toBe(200);
+    expect(typeof rotated.body.refreshToken).toBe('string');
+    expect(rotated.body.refreshToken).not.toBe(reset.body.refreshToken);
+    const reused = await request(ctx.http()).post('/v1/auth/refresh').send({ refreshToken: reset.body.refreshToken });
+    expect(reused.status).toBe(401);
+
+    // The link stays single-use: the same token cannot mint a second session.
+    const again = await request(ctx.http()).post('/v1/auth/reset-password').send({ token, newPassword: 'reset-password-2' });
+    expect(again.status).toBe(400);
+  });
+});
 
 describe('what the relay said about a message', () => {
   // The proof "email actually sends" needs the relay's own line. A send that resolves true with

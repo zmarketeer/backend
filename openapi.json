@@ -6574,10 +6574,24 @@
           "status": {
             "type": "string",
             "const": "done"
+          },
+          "accessToken": {
+            "type": "string"
+          },
+          "refreshToken": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
-          "status"
+          "status",
+          "accessToken",
+          "refreshToken",
+          "expiresIn"
         ],
         "additionalProperties": false
       },

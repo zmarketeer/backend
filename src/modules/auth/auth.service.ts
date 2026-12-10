@@ -42,7 +42,17 @@ export const resetCheckSchema = z.object({ status: z.enum(['valid', 'expired', '
 
 
 export const resetAcceptedSchema = z.object({ status: z.literal('accepted') });
-export const resetDoneSchema = z.object({ status: z.literal('done') });
+/**
+ * A finished reset hands back a session. Someone who just proved control of the mailbox and chose a
+ * new password has earned one, and a screen whose button says "save the password and sign in" cannot
+ * do the second half without it. The refresh token is an ordinary one: same rotation, same revocation.
+ */
+export const resetDoneSchema = z.object({
+  status: z.literal('done'),
+  accessToken: z.string(),
+  refreshToken: z.string(),
+  expiresIn: z.number().int(),
+});
 
 /** How long a reset link lives. Short on purpose: it is a password, sitting in a mailbox. */
 const RESET_TTL_MS = 30 * 60 * 1000;
@@ -298,29 +308,43 @@ export class AuthService {
    */
   async resetPassword(token: string, newPassword: string) {
     const invalid = new BadRequestException('The reset link is invalid or has expired');
-    const [row] = await this.db
-      .select()
-      .from(schema.passwordResetTokens)
-      .where(eq(schema.passwordResetTokens.tokenHash, sha256(token)));
-    if (!row || row.usedAt || row.expiresAt.getTime() <= Date.now()) throw invalid;
-    const spent = await this.db
-      .update(schema.passwordResetTokens)
-      .set({ usedAt: new Date() })
-      .where(and(eq(schema.passwordResetTokens.id, row.id), isNull(schema.passwordResetTokens.usedAt)))
-      .returning({ id: schema.passwordResetTokens.id });
-    if (spent.length === 0) throw invalid;
-    await this.db
-      .update(schema.users)
-      .set({ passwordHash: await hashPassword(newPassword), updatedAt: new Date() })
-      .where(eq(schema.users.id, row.userId));
-    return { status: 'done' as const };
+    const passwordHash = await hashPassword(newPassword);
+    // One transaction: the link is spent, the password is written, and the session the screen needs is
+    // minted. The order inside it matters. The password write fires the trigger that revokes every
+    // refresh token of the account, so a pair minted before that write would be dead on arrival; it is
+    // minted after, which is also why signing out everywhere still works afterwards.
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(schema.passwordResetTokens)
+        .where(eq(schema.passwordResetTokens.tokenHash, sha256(token)));
+      if (!row || row.usedAt || row.expiresAt.getTime() <= Date.now()) throw invalid;
+      const spent = await tx
+        .update(schema.passwordResetTokens)
+        .set({ usedAt: new Date() })
+        .where(and(eq(schema.passwordResetTokens.id, row.id), isNull(schema.passwordResetTokens.usedAt)))
+        .returning({ id: schema.passwordResetTokens.id });
+      if (spent.length === 0) throw invalid;
+      const [user] = await tx
+        .update(schema.users)
+        .set({ passwordHash, updatedAt: new Date() })
+        .where(eq(schema.users.id, row.userId))
+        .returning({ id: schema.users.id, role: schema.users.role });
+      if (!user) throw invalid;
+      const pair = await this.issueTokens(user.id, user.role, tx);
+      return { status: 'done' as const, ...pair };
+    });
   }
 
-  /** Issues an access/refresh pair. Public so invite acceptance can sign the user in. */
-  async issueTokens(userId: string, role: string) {
+  /**
+   * Issues an access/refresh pair. Public so invite acceptance can sign the user in, and it takes the
+   * connection it should write through, so a caller inside a transaction mints the refresh token in
+   * that same transaction instead of on a second connection that cannot see it.
+   */
+  async issueTokens(userId: string, role: string, db: Db = this.db) {
     // The epoch the token is issued under travels inside it: the guard compares it with the row on
     // every request, which is what makes a password change end the tokens issued before it.
-    const [user] = await this.db
+    const [user] = await db
       .select({ sessionEpoch: schema.users.sessionEpoch })
       .from(schema.users)
       .where(eq(schema.users.id, userId));
@@ -329,7 +353,7 @@ export class AuthService {
       { expiresIn: this.cfg.JWT_ACCESS_TTL_SECONDS },
     );
     const refreshToken = randomToken();
-    await this.db.insert(schema.refreshTokens).values({
+    await db.insert(schema.refreshTokens).values({
       userId,
       tokenHash: sha256(refreshToken),
       expiresAt: new Date(Date.now() + this.cfg.JWT_REFRESH_TTL_SECONDS * 1000),
