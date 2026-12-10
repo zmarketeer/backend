@@ -424,7 +424,6 @@ export class InfluencersService {
         // The last reading the platform published. Averaging the daily readings would invent a figure
         // the platform never stated, so the latest one is used and stays null when there is none.
         avgViews: latest?.avgViews ?? null,
-        credibilityRating: account.credibilityScore,
         avatarUrl: account.avatarUrl,
         series: points.map((p) => ({ day: p.day, followers: p.followers })),
         // Growth across the window she is looking at. One reading is not a delta: it is null, not zero.

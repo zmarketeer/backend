@@ -354,7 +354,6 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
   const influencerValues = Array.from({ length: influencerCount }, () => {
     const country = rnd() < 0.62 ? 'EG' : 'SA';
     const city = pick(rnd, CITIES[country]);
-    const credibility = between(rnd, 42, 98);
     const categoryCount = between(rnd, 1, 3);
     const categories = [...new Set(Array.from({ length: categoryCount }, () => pick(rnd, CATEGORIES)))];
     const licenseRoll = rnd();
@@ -369,10 +368,8 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       categories,
       contentProfile: [...new Set(Array.from({ length: between(rnd, 1, 3) }, () => pick(rnd, CONTENT_PROFILES)))],
       isVerified: rnd() < 0.35,
-      // درجة المصداقية is retired, so the seed stops writing one. The tier still rolls here so demo
-      // data keeps its spread; the platform's own rule reads followers and engagement, and the seed
-      // has no follower counts until the accounts below are written.
-      tier: credibility >= 80 ? 'A' : credibility >= 60 ? 'B' : 'C',
+      // Neither the score nor the tier is seeded any more. The tier is derived at read time from the
+      // bands and the channel numbers, so a seeded letter would be a third writer on the same word.
       licenseStatus: (licenseRoll < 0.45 ? 'VERIFIED' : licenseRoll < 0.7 ? 'PENDING' : 'NONE') as 'VERIFIED' | 'PENDING' | 'NONE',
       ratePerCampaignNet: between(rnd, 3, 120) * 1000,
       rateCurrency: country === 'EG' ? 'EGP' : 'SAR',

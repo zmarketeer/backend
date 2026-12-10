@@ -255,7 +255,6 @@ const linkedAccountSchema = z.object({
   engagementRate: z.number().nullable(),
   avgViews: z.number().int().nullable(),
   /** The account's own rating. Null when it has never been scored, never the person's score copied down. */
-  credibilityRating: z.number().int().nullable(),
   avatarUrl: z.string().nullable(),
   /** Up to 15 daily readings, oldest first. */
   series: z.array(z.object({ day: z.string(), followers: z.number().int() })),
