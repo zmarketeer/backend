@@ -143,6 +143,32 @@ describe('platform admin console API', () => {
     expect(bad.status).toBe(400);
   });
 
+  it('narrows the branch list to one organization, and counts the set it pages', async () => {
+    const all = await request(ctx.http()).get('/v1/admin/branches?pageSize=100').set(admin());
+    const sample = all.body.items[0];
+    expect(sample).toBeTruthy();
+
+    // The organization the sample branch belongs to, read from the database rather than from the row.
+    const [brand] = await ctx.db
+      .select({ organizationId: schema.brands.organizationId })
+      .from(schema.brands)
+      .where(eq(schema.brands.name, sample.brandName));
+    const one = await request(ctx.http()).get(`/v1/admin/branches?pageSize=100&organizationId=${brand.organizationId}`).set(admin());
+    expect(one.status).toBe(200);
+    expect(one.body.items.length).toBeGreaterThan(0);
+    expect(one.body.items.every((item: any) => item.organizationName === sample.organizationName)).toBe(true);
+    // The count is that organization's branches, not the page's length.
+    expect(one.body.total).toBeGreaterThanOrEqual(one.body.items.length);
+
+    // An organization with no branches answers empty rather than with everything: the filter is applied.
+    const none = await request(ctx.http()).get(`/v1/admin/branches?organizationId=${randomUUID()}`).set(admin());
+    expect(none.body.total).toBe(0);
+    expect(none.body.items).toHaveLength(0);
+
+    const bad = await request(ctx.http()).get('/v1/admin/branches?organizationId=nope').set(admin());
+    expect(bad.status).toBe(400);
+  });
+
   it('pages the branch list without repeating a row', async () => {
     const all = await request(ctx.http()).get('/v1/admin/branches?pageSize=100').set(admin());
     const total = all.body.total;

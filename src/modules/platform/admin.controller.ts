@@ -219,6 +219,10 @@ const campaignQuery = pageQuerySchema.extend({ status: z.string().optional() });
 // organization rather than filtered in the browser after a page of everything.
 const brandQuery = pageQuerySchema.extend({ organizationId: z.string().uuid().optional() });
 
+// The same filter on branches: an organization's header states a branch count, and it can only do that
+// from a count over the whole set rather than from the rows that happened to fit one page.
+const branchQuery = pageQuerySchema.extend({ organizationId: z.string().uuid().optional() });
+
 const coverageQuery = pageQuerySchema.extend({ status: z.string().optional(), platform: z.string().optional() });
 
 const listQuery = pageQuerySchema.extend({
@@ -313,9 +317,9 @@ export class AdminController {
     return this.admin.brands(query);
   }
 
-  @ZodApi({ summary: 'One page of branches, with the total', query: pageQuerySchema, response: paged(branchRow) })
+  @ZodApi({ summary: 'One page of branches, with the total', query: branchQuery, response: paged(branchRow) })
   @Get('branches')
-  branches(@Query(new ZodPipe(pageQuerySchema)) query: z.infer<typeof pageQuerySchema>) {
+  branches(@Query(new ZodPipe(branchQuery)) query: z.infer<typeof branchQuery>) {
     return this.admin.branches(query);
   }
 

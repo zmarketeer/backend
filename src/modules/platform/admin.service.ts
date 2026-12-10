@@ -134,14 +134,24 @@ export class AdminService {
   }
 
   /** One page of branches, with the count the console shows. */
-  async branches(query: { page: number; pageSize: number }) {
-    const [{ total }] = rows<{ total: number }>(await this.db.execute(sql`select count(*)::int as total from branches`));
+  async branches(query: { page: number; pageSize: number; organizationId?: string }) {
+    // One condition in both statements, so the total counts the same set the page is cut from. Null is
+    // no filter, not "branches of no organization": every branch hangs off a brand that has one.
+    const org = query.organizationId ?? null;
+    const [{ total }] = rows<{ total: number }>(
+      await this.db.execute(sql`
+        select count(*)::int as total
+        from branches br join brands b on b.id = br.brand_id
+        where (${org}::uuid is null or b.organization_id = ${org}::uuid)
+      `),
+    );
     const items = rows(
       await this.db.execute(sql`
         select br.id, br.name, br.country_code as "countryCode", br.city, br.currency,
           br.is_default as "isDefault", br.is_active as "isActive",
           b.name as "brandName", o.name as "organizationName"
         from branches br join brands b on b.id = br.brand_id join organizations o on o.id = b.organization_id
+        where (${org}::uuid is null or b.organization_id = ${org}::uuid)
         -- A page boundary needs a stable order, and two branches of one brand can share a name.
         order by o.name, b.name, br.name, br.id
         limit ${query.pageSize} offset ${(query.page - 1) * query.pageSize}
