@@ -19,7 +19,7 @@ import {
 import { campaignStatusChangedRows, invitationAnsweredRows, priceApprovedRows, priceProposedRows } from '../notifications/emitters.js';
 import { ChatService } from '../chat/chat.service.js';
 import { SettlementsService } from './settlements.service.js';
-import { NotificationsService } from '../notifications/notifications.service.js';
+import { NotificationsService, type Executor } from '../notifications/notifications.service.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { MailService } from '../../mail/mail.service.js';
 import { loadConfig } from '../../config.js';
@@ -1179,10 +1179,21 @@ export class CampaignsService {
     const updated = await this.db.transaction(async (tx) => {
       const [row] = await tx
         .update(schema.invitations)
-        .set({ status: 'COMPLETED', priceApprovedAt: new Date(), updatedAt: new Date() })
+        .set({
+          status: 'COMPLETED',
+          priceApprovedAt: new Date(),
+          // coalesce, so a second write to the same agreement can never move the moment it was reached.
+          acceptedAt: sql`coalesce(${schema.invitations.acceptedAt}, now())`,
+          updatedAt: new Date(),
+        })
         .where(eq(schema.invitations.id, invitationId))
         .returning();
       if (row) await this.settlements.accrue(tx as never, invitationId);
+      // The thread is the third thing this moment creates, and it belongs in the same transaction as
+      // the agreement it belongs to: committed apart, a failure between them leaves an agreement whose
+      // two sides have nowhere to talk.
+      await this.openAgreementThread(tx, invitationId, actorUserId);
+      await this.notifications.emit(tx, await priceApprovedRows(tx, invitationId));
       return row;
     });
     // The brand agreeing to her number is the moment the figure becomes settled, so the row carries
@@ -1199,8 +1210,6 @@ export class CampaignsService {
       to: { status: updated.status, agreedNet: invitation.proposedNet, currency: campaign.currency },
       metadata: { campaignId, brandId: ctx.brandId, offerNet: invitation.offerNet },
     });
-    await this.notifications.emit(this.db, await priceApprovedRows(this.db, invitationId));
-    await this.openAgreementThread(invitationId, actorUserId);
     return updated;
   }
 
@@ -1223,7 +1232,11 @@ export class CampaignsService {
     const updated = await this.db.transaction(async (tx) => {
       const [row] = await tx
         .update(schema.invitations)
-        .set({ status: 'COMPLETED', updatedAt: new Date() })
+        .set({
+          status: 'COMPLETED',
+          acceptedAt: sql`coalesce(${schema.invitations.acceptedAt}, now())`,
+          updatedAt: new Date(),
+        })
         .where(
           and(
             eq(schema.invitations.id, invitationId),
@@ -1232,6 +1245,9 @@ export class CampaignsService {
         )
         .returning();
       if (row) await this.settlements.accrue(tx as never, invitationId);
+      // The agreement and the thread it opens are one event: the invitation is accepted and the pair
+      // has somewhere to talk, or neither happened.
+      if (row) await this.openAgreementThread(tx, invitationId, actorUserId);
       return row;
     });
     if (!updated) {
@@ -1245,7 +1261,6 @@ export class CampaignsService {
         campaignStatus: campaign?.status ?? null,
       });
     }
-    await this.openAgreementThread(invitationId, actorUserId);
     return updated;
   }
 
@@ -1261,18 +1276,21 @@ export class CampaignsService {
    * a second agreement between the same two people, or a retried request, finds the thread already
    * there instead of opening a second inbox.
    */
-  private async openAgreementThread(invitationId: string, createdByUserId: string | null) {
-    const [row] = await this.db
+  private async openAgreementThread(exec: Executor, invitationId: string, createdByUserId: string | null) {
+    const [row] = await exec
       .select({ brandId: schema.campaigns.brandId, influencerId: schema.invitations.influencerId })
       .from(schema.invitations)
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
       .where(eq(schema.invitations.id, invitationId));
     if (!row) return;
-    await this.chat.ensureBrandInfluencerThread({
-      brandId: row.brandId,
-      influencerId: row.influencerId,
-      createdByUserId,
-    });
+    await this.chat.ensureBrandInfluencerThread(
+      {
+        brandId: row.brandId,
+        influencerId: row.influencerId,
+        createdByUserId,
+      },
+      exec,
+    );
   }
 
   async setInvitationStatus(invitationId: string, to: 'ACCEPTED' | 'DECLINED' | 'CANCELED' | 'COMPLETED') {
@@ -1284,7 +1302,12 @@ export class CampaignsService {
     const cancelExecution = to === 'CANCELED' && OCCUPYING_EXECUTION.includes(invitation.executionStatus as never);
     const [updated] = await this.db
       .update(schema.invitations)
-      .set({ status: to, ...(cancelExecution ? { executionStatus: 'CANCELED' as const } : {}), updatedAt: new Date() })
+      .set({
+        status: to,
+        ...(to === 'COMPLETED' ? { acceptedAt: sql`coalesce(${schema.invitations.acceptedAt}, now())` } : {}),
+        ...(cancelExecution ? { executionStatus: 'CANCELED' as const } : {}),
+        updatedAt: new Date(),
+      })
       .where(eq(schema.invitations.id, invitationId))
       .returning();
     if (to === 'ACCEPTED' || to === 'DECLINED') {

@@ -749,10 +749,14 @@ export async function chatMessageRows(
       senderUserId: schema.messages.senderUserId,
       senderSide: schema.messages.senderSide,
       senderName: schema.messages.senderName,
+      visibility: schema.messages.visibility,
     })
     .from(schema.messages)
     .where(eq(schema.messages.id, messageId));
   if (!message) return [];
+  // An internal note is the platform writing to itself about a thread, so it has no audience to notify:
+  // the party who must not see it is exactly the audience this function would compute.
+  if (message.visibility !== 'PUBLIC') return [];
 
   const influencer = conversation.influencerId
     ? (

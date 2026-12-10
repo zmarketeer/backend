@@ -382,3 +382,112 @@ describe('the schema', () => {
     ).rejects.toThrow();
   });
 });
+
+/**
+ * The platform's own note about a thread. The dispute surface needs it: the platform moderates a
+ * brand-to-influencer thread and has to be able to write down what it decided about it, and neither
+ * side may learn that a note exists. So the tests read the same thread three ways, and the two party
+ * reads are the ones that matter.
+ */
+describe('an internal note', () => {
+  const noteBody = 'ملاحظة داخلية: التأجيل مقبول، لا تصعيد.';
+
+  const openThread = async () => {
+    const opened = await request(ctx.http())
+      .post(`/v1/brand/conversations/with/${influencerProfileId}`)
+      .set(asBrand(brandId))
+      .send({});
+    const threadId = opened.body.id as string;
+    await request(ctx.http())
+      .post(`/v1/brand/conversations/${threadId}/messages`)
+      .set(asBrand(brandId))
+      .send({ body: 'الموعد اتأجل لبكرة.' });
+    return threadId;
+  };
+
+  it('is read only by the console, and moves nothing either side can see', async () => {
+    const threadId = await openThread();
+    const hersBefore = (await request(ctx.http()).get('/v1/influencer/conversations').set(asInfluencer())).body.items.find(
+      (row: any) => row.id === threadId,
+    );
+    // The pair's thread is one thread for every test in this file, so what is asserted here is what
+    // the note changes, not an absolute count.
+    expect(hersBefore.unreadCount).toBeGreaterThan(0);
+    const brandPageBefore = await request(ctx.http()).get(`/v1/brand/conversations/${threadId}/messages`).set(asBrand(brandId));
+    const herPageBefore = await request(ctx.http()).get(`/v1/influencer/conversations/${threadId}/messages`).set(asInfluencer());
+
+    const note = await request(ctx.http())
+      .post(`/v1/admin/conversations/${threadId}/messages`)
+      .set(asAdmin())
+      .send({ body: noteBody, visibility: 'INTERNAL' });
+    expect(note.status).toBe(201);
+    expect(note.body.visibility).toBe('INTERNAL');
+
+    // Neither party reads it, in the thread itself.
+    for (const [door, headers, before] of [
+      ['brand', asBrand(brandId), brandPageBefore],
+      ['influencer', asInfluencer(), herPageBefore],
+    ] as const) {
+      const page = await request(ctx.http()).get(`/v1/${door}/conversations/${threadId}/messages`).set(headers as never);
+      expect(page.status).toBe(200);
+      expect(page.body.items.map((item: any) => item.body)).not.toContain(noteBody);
+      // The note added nothing to what they can read: the same messages, in the same number.
+      expect(page.body.items).toHaveLength(before.body.items.length);
+    }
+
+    // The console reads the thread with its own note in it, marked as such.
+    const admin = await request(ctx.http()).get(`/v1/admin/conversations/${threadId}/messages`).set(asAdmin());
+    expect(admin.body.items).toHaveLength(brandPageBefore.body.items.length + 1);
+    const newest = admin.body.items[admin.body.items.length - 1];
+    expect(newest.body).toBe(noteBody);
+    expect(newest.visibility).toBe('INTERNAL');
+
+    // And it moved nothing they can see: not the preview, not the unread badge, not the instant the
+    // list is ordered by.
+    const hersAfter = (await request(ctx.http()).get('/v1/influencer/conversations').set(asInfluencer())).body.items.find(
+      (row: any) => row.id === threadId,
+    );
+    expect(hersAfter.unreadCount).toBe(hersBefore.unreadCount);
+    expect(hersAfter.lastMessage.body).toBe(hersBefore.lastMessage.body);
+    expect(new Date(hersAfter.lastMessageAt).getTime()).toBe(new Date(hersBefore.lastMessageAt).getTime());
+
+    // Nothing was journaled for anyone about it.
+    const journal = await ctx.db.select().from(schema.notifications).where(eq(schema.notifications.subjectId, note.body.id));
+    expect(journal).toHaveLength(0);
+  });
+
+  it('is refused to a party, and cannot carry a reference', async () => {
+    const threadId = await openThread();
+
+    const byBrand = await request(ctx.http())
+      .post(`/v1/brand/conversations/${threadId}/messages`)
+      .set(asBrand(brandId))
+      .send({ body: 'ملاحظة', visibility: 'INTERNAL' });
+    expect(byBrand.status).toBe(403);
+
+    const byInfluencer = await request(ctx.http())
+      .post(`/v1/influencer/conversations/${threadId}/messages`)
+      .set(asInfluencer())
+      .send({ body: 'ملاحظة', visibility: 'INTERNAL' });
+    expect(byInfluencer.status).toBe(403);
+
+    // A thread's campaign is read off its newest message, so a note that carried a reference would
+    // change what both sides see the thread is about. The write path refuses it.
+    const [campaign] = await ctx.db
+      .select({ id: schema.campaigns.id })
+      .from(schema.campaigns)
+      .where(eq(schema.campaigns.brandId, brandId));
+    const withRef = await request(ctx.http())
+      .post(`/v1/admin/conversations/${threadId}/messages`)
+      .set(asAdmin())
+      .send({ body: noteBody, visibility: 'INTERNAL', ref: { kind: 'CAMPAIGN', id: campaign.id } });
+    expect(withRef.status).toBe(400);
+
+    // And the platform still cannot say anything public in this thread.
+    const publicOne = await request(ctx.http())
+      .post(`/v1/admin/conversations/${threadId}/messages`)
+      .set(asAdmin())
+      .send({ body: 'أنا هنا.' });
+    expect(publicOne.status).toBe(403);
+  });
+});

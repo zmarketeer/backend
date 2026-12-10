@@ -361,6 +361,11 @@ export const invitations = pgTable('invitations', {
   // When the brand approved the price. The approval is the event that completes a priced agreement,
   // so it is recorded as an instant rather than as a state that exists only inside one transaction.
   priceApprovedAt: timestamp('price_approved_at', { withTimezone: true }),
+  // When the two sides reached the agreement, whichever side completed it: the influencer accepting
+  // the offer or a counter-offer the brand then approved. An instant rather than a state, because the
+  // screens have to say when a thread opened its relationship and a state cannot answer that. Null on
+  // every row that reached COMPLETED before this column existed, which is the truth about them.
+  acceptedAt: timestamp('accepted_at', { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [uniqueIndex('invitations_campaign_influencer_uq').on(t.campaignId, t.influencerId), uniqueIndex('invitations_qr_uq').on(t.qrToken)]);

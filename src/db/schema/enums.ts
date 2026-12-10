@@ -89,6 +89,10 @@ export const brandMemberEventAction = pgEnum('brand_member_event_action', ['UPDA
 export const conversationKind = pgEnum('conversation_kind', ['ADMIN_INFLUENCER', 'ADMIN_BRAND', 'BRAND_INFLUENCER']);
 // Which side of a thread a person or a message is on. Stored on the message as it was written: a
 // person who later joins the brand must not rewrite who said what before they arrived.
+// Who may see a message. PUBLIC is what the two sides of a thread read. INTERNAL is the platform's own
+// note about a thread: written in the console, read only there, and never counted in a preview, an
+// unread badge or a notification, because a party must not even learn that one exists.
+export const messageVisibility = pgEnum('message_visibility', ['PUBLIC', 'INTERNAL']);
 export const conversationSide = pgEnum('conversation_side', ['PLATFORM', 'BRAND', 'INFLUENCER']);
 // What a message is about, when it is about something. No default: most messages are about nothing
 // but the conversation, and a reference invented to fill the column would be a claim.

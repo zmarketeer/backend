@@ -2,6 +2,7 @@ import request from 'supertest';
 import { eq } from 'drizzle-orm';
 import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
+import { ChatService } from '../src/modules/chat/chat.service.js';
 
 let ctx: TestCtx;
 let seed: Awaited<ReturnType<typeof seededContext>>;
@@ -1092,6 +1093,64 @@ describe('accepting an invitation into a campaign that is not running', () => {
     const refused = await request(ctx.http()).post(`/v1/influencer/invitations/${invitationId}/accept`).set(influencer());
     expect(refused.status).toBe(409);
     expect(refused.body.campaignStatus).toBe('CANCELED');
+  });
+
+  /**
+   * The screens have to say when the agreement happened, and a state cannot answer that: COMPLETED
+   * stays true for months. The instant is written in the same transaction as the agreement, once, and
+   * rows that completed before the column existed keep null rather than a guessed date.
+   */
+  it('records the instant the agreement was reached, and never moves it', async () => {
+    const { invitationId } = await setup('Accepted at');
+    const [before] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
+    expect(before.acceptedAt).toBeNull();
+
+    const accepted = await request(ctx.http()).post(`/v1/influencer/invitations/${invitationId}/accept`).set(influencer());
+    expect(accepted.status).toBe(201);
+    const [row] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
+    expect(row.acceptedAt).toBeInstanceOf(Date);
+    const instant = row.acceptedAt!.getTime();
+
+    // A second attempt is refused by the transition, and does not touch the recorded instant.
+    const twice = await request(ctx.http()).post(`/v1/influencer/invitations/${invitationId}/accept`).set(influencer());
+    expect(twice.status).toBe(409);
+    const [after] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
+    expect(after.acceptedAt!.getTime()).toBe(instant);
+  });
+
+  it('leaves an agreement from before the column with no instant at all', async () => {
+    const [old] = await ctx.db
+      .select({ id: schema.invitations.id })
+      .from(schema.invitations)
+      .where(eq(schema.invitations.status, 'COMPLETED'));
+    expect(old, 'the seed carries a completed invitation').toBeDefined();
+    const [row] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.id, old.id));
+    // Not backfilled: a date invented for a row nobody recorded is a guess dressed as a record.
+    expect(row.acceptedAt).toBeNull();
+  });
+
+  /**
+   * The agreement, the settlement it creates and the thread it opens are one event. Committed apart, a
+   * failure in the last of them leaves an accepted invitation whose pair has nowhere to talk, which is
+   * the exact thing the thread exists to prevent.
+   */
+  it('rolls the acceptance back when the thread cannot be opened', async () => {
+    const { invitationId } = await setup('Thread fails');
+    const chat = ctx.app.get(ChatService);
+    const spy = vi.spyOn(chat, 'ensureBrandInfluencerThread').mockRejectedValueOnce(new Error('the thread store is down'));
+    const refused = await request(ctx.http()).post(`/v1/influencer/invitations/${invitationId}/accept`).set(influencer());
+    expect(refused.status).toBe(500);
+    spy.mockRestore();
+
+    const [row] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
+    expect(row.status).toBe('PENDING');
+    expect(row.acceptedAt).toBeNull();
+    const settlements = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.invitationId, invitationId));
+    expect(settlements).toHaveLength(0);
+
+    // The same acceptance succeeds once the thread can be opened: the refusal left nothing behind.
+    const accepted = await request(ctx.http()).post(`/v1/influencer/invitations/${invitationId}/accept`).set(influencer());
+    expect(accepted.status).toBe(201);
   });
 });
 

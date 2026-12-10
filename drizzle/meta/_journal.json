@@ -302,6 +302,20 @@
       "when": 1797100000000,
       "tag": "0042_release_and_reversal",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797104000000,
+      "tag": "0043_message_visibility",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797108000000,
+      "tag": "0044_invitation_accepted_at",
+      "breakpoints": true
     }
   ]
 }

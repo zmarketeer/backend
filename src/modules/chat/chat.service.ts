@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { Role } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { chatMessageRows } from '../notifications/emitters.js';
-import { NotificationsService } from '../notifications/notifications.service.js';
+import { NotificationsService, type Executor } from '../notifications/notifications.service.js';
 import { CHAT_ALLOWED, CHAT_MAX_BYTES, StorageService, mimeFromName } from '../storage/storage.service.js';
 import { ChatRealtimeService, conversationChannel, userChannel } from './chat.realtime.js';
 
@@ -22,6 +22,14 @@ import { ChatRealtimeService, conversationChannel, userChannel } from './chat.re
 export const CONVERSATION_KINDS = ['ADMIN_INFLUENCER', 'ADMIN_BRAND', 'BRAND_INFLUENCER'] as const;
 export const CONVERSATION_SIDES = ['PLATFORM', 'BRAND', 'INFLUENCER'] as const;
 export const MESSAGE_REF_KINDS = ['CAMPAIGN', 'INVITATION', 'COVERAGE'] as const;
+/**
+ * Who may see a message. PUBLIC is what the two sides of a thread read. INTERNAL is the platform's own
+ * annotation about a thread: it is written in the console, read only there, and never reaches either
+ * party, their unread counts, their notifications or a thread's preview. The dispute surface is the
+ * reason it exists: the platform has to be able to write down what it decided about a thread it
+ * moderates without that note becoming a third voice the two sides have to interpret.
+ */
+export const MESSAGE_VISIBILITIES = ['PUBLIC', 'INTERNAL'] as const;
 
 /** A sentence, not a document. The same ceiling a coverage comment has, for the same reason. */
 export const MESSAGE_MAX_LENGTH = 2000;
@@ -48,6 +56,9 @@ export const sendMessageSchema = z.object({
   // What this message is about, when it is about something. Checked against the thread's subjects
   // before it is stored, so a message can never carry another brand's coverage into a conversation.
   ref: z.object({ kind: z.enum(MESSAGE_REF_KINDS), id: z.string().uuid() }).optional(),
+  // Absent means PUBLIC, which is what every surface sends today. INTERNAL is the platform's own note
+  // and is refused for every other caller, so a party cannot write one into its own thread.
+  visibility: z.enum(MESSAGE_VISIBILITIES).optional(),
 });
 
 export const messageQuerySchema = z.object({
@@ -82,6 +93,8 @@ export const messageSchema = z.object({
   senderSide: z.enum(CONVERSATION_SIDES),
   senderName: z.string(),
   body: z.string(),
+  /** PUBLIC for everything the two sides read, INTERNAL for a platform note only the console sees. */
+  visibility: z.enum(MESSAGE_VISIBILITIES),
   ref: z.object({ kind: z.enum(MESSAGE_REF_KINDS), id: z.string().uuid() }).nullable(),
   /**
    * The message's one attachment. The key is what the download door takes, so it travels with the
@@ -193,6 +206,7 @@ export interface ChatViewer {
 type ConversationRow = typeof schema.conversations.$inferSelect;
 type MessageRow = typeof schema.messages.$inferSelect;
 type Side = (typeof CONVERSATION_SIDES)[number];
+type Visibility = (typeof MESSAGE_VISIBILITIES)[number];
 
 @Injectable()
 export class ChatService {
@@ -289,6 +303,9 @@ export class ChatService {
       .where(
         and(
           eq(schema.messages.conversationId, conversationId),
+          // The one place the read path differs by role: a party never learns a note exists, and the
+          // console reads the thread with its own notes in it.
+          viewer.role === 'PLATFORM_ADMIN' ? undefined : eq(schema.messages.visibility, 'PUBLIC'),
           query.before ? lt(schema.messages.createdAt, query.before) : undefined,
         ),
       )
@@ -326,7 +343,15 @@ export class ChatService {
 
   async send(viewer: ChatViewer, conversationId: string, input: z.infer<typeof sendMessageSchema>) {
     const { conversation, side, name } = await this.loadFor(viewer, conversationId);
-    this.assertCanPost(side, conversation);
+    const visibility: Visibility = input.visibility ?? 'PUBLIC';
+    // An internal note is the platform talking to itself about a thread, so only the platform writes
+    // one. It also cannot carry a reference: a thread's campaign is read off its newest message, so a
+    // note with a ref would change what both parties see a thread is about.
+    if (visibility === 'INTERNAL') {
+      if (viewer.role !== 'PLATFORM_ADMIN') throw new ForbiddenException('Only the platform writes an internal note');
+      if (input.ref) throw new BadRequestException('An internal note cannot carry a reference');
+    }
+    this.assertCanPost(side, conversation, visibility);
     if (input.ref) await this.assertRefVisible(conversation, input.ref);
     if (!input.body && !input.attachment) throw new BadRequestException('A message needs words or an attachment');
     const attachment = input.attachment ? await this.storeAttachment(conversation, input.attachment) : null;
@@ -338,6 +363,7 @@ export class ChatService {
         senderUserId: viewer.userId,
         senderSide: side,
         senderName: name,
+        visibility,
         body: input.body,
         clientNonce: input.clientNonce ?? null,
         refKind: input.ref?.kind ?? null,
@@ -365,27 +391,33 @@ export class ChatService {
       return this.viewMessage(prior, viewer);
     }
 
-    await this.db
-      .update(schema.conversations)
-      .set({ lastMessageAt: inserted.createdAt, updatedAt: new Date() })
-      .where(eq(schema.conversations.id, conversationId));
+    // An internal note is not something either side said, so it moves nothing they can see: not the
+    // sort key their list is ordered by, not the preview, not an unread badge, not a notification,
+    // and not the socket they are subscribed to. One `if` here rather than a filter in each of those
+    // paths, because the five of them are one decision.
+    if (visibility === 'PUBLIC') {
+      await this.db
+        .update(schema.conversations)
+        .set({ lastMessageAt: inserted.createdAt, updatedAt: new Date() })
+        .where(eq(schema.conversations.id, conversationId));
 
-    // The journal rows are also the audience list: whoever is told about the message is exactly
-    // whoever may read it, so the socket notice and the notification cannot disagree about that.
-    const rows = await chatMessageRows(this.db, conversationId, inserted.id);
-    await this.notifications.emit(this.db, rows);
-    await Promise.all([
-      this.realtime.publish(conversationChannel(conversationId), {
-        type: 'message',
-        conversationId,
-        message: this.viewMessage(inserted, viewer),
-      }),
-      // A thread the other side has never opened has a channel they are not subscribed to, so the
-      // personal channel is what tells them it exists.
-      ...rows.map((row) =>
-        this.realtime.publish(userChannel(row.userId), { type: 'conversation', conversationId }),
-      ),
-    ]);
+      // The journal rows are also the audience list: whoever is told about the message is exactly
+      // whoever may read it, so the socket notice and the notification cannot disagree about that.
+      const rows = await chatMessageRows(this.db, conversationId, inserted.id);
+      await this.notifications.emit(this.db, rows);
+      await Promise.all([
+        this.realtime.publish(conversationChannel(conversationId), {
+          type: 'message',
+          conversationId,
+          message: this.viewMessage(inserted, viewer),
+        }),
+        // A thread the other side has never opened has a channel they are not subscribed to, so the
+        // personal channel is what tells them it exists.
+        ...rows.map((row) =>
+          this.realtime.publish(userChannel(row.userId), { type: 'conversation', conversationId }),
+        ),
+      ]);
+    }
 
     return this.viewMessage(inserted, viewer);
   }
@@ -501,17 +533,26 @@ export class ChatService {
    * Deliberately not guarded on the influencer being approved or visible: the invitation exists, so
    * the relationship does, and a thread the campaign side is owed must not depend on a badge.
    */
-  async ensureBrandInfluencerThread(input: {
-    brandId: string;
-    influencerId: string;
-    createdByUserId: string | null;
-  }): Promise<ConversationRow> {
-    return this.getOrCreate({
-      kind: 'BRAND_INFLUENCER',
-      influencerId: input.influencerId,
-      brandId: input.brandId,
-      createdByUserId: input.createdByUserId,
-    });
+  async ensureBrandInfluencerThread(
+    input: {
+      brandId: string;
+      influencerId: string;
+      createdByUserId: string | null;
+    },
+    // The agreement that opens the thread is written in the same transaction as the acceptance, so the
+    // caller passes the transaction in. A run that dies between the two would otherwise leave an
+    // agreement with no inbox.
+    exec: Executor = this.db,
+  ): Promise<ConversationRow> {
+    return this.getOrCreate(
+      {
+        kind: 'BRAND_INFLUENCER',
+        influencerId: input.influencerId,
+        brandId: input.brandId,
+        createdByUserId: input.createdByUserId,
+      },
+      exec,
+    );
   }
 
   async openBrandInfluencer(viewer: ChatViewer, influencerId: string) {
@@ -579,7 +620,11 @@ export class ChatService {
    * conversation, signed by neither party, and the brand and the influencer would both have to
    * decide whether it counted.
    */
-  private assertCanPost(side: Side, conversation: ConversationRow) {
+  private assertCanPost(side: Side, conversation: ConversationRow, visibility: Visibility = 'PUBLIC') {
+    // An internal note is not a message: neither side receives it, so writing one is not the platform
+    // joining a two-party conversation. It is the platform writing down what it decided about that
+    // conversation, which is exactly the thread the rule would otherwise keep it out of.
+    if (visibility === 'INTERNAL') return;
     if (side === 'PLATFORM' && conversation.kind === 'BRAND_INFLUENCER') {
       throw new ForbiddenException('The platform reads this thread and does not post in it');
     }
@@ -639,12 +684,15 @@ export class ChatService {
    * One thread per pair, created on first use. The unique indexes in the schema are what make that
    * true under two simultaneous first messages, so a lost race re-reads instead of failing.
    */
-  private async getOrCreate(input: {
-    kind: ConversationRow['kind'];
-    influencerId: string | null;
-    brandId: string | null;
-    createdByUserId: string | null;
-  }): Promise<ConversationRow> {
+  private async getOrCreate(
+    input: {
+      kind: ConversationRow['kind'];
+      influencerId: string | null;
+      brandId: string | null;
+      createdByUserId: string | null;
+    },
+    exec: Executor = this.db,
+  ): Promise<ConversationRow> {
     const match = and(
       eq(schema.conversations.kind, input.kind),
       input.influencerId
@@ -652,9 +700,9 @@ export class ChatService {
         : isNull(schema.conversations.influencerId),
       input.brandId ? eq(schema.conversations.brandId, input.brandId) : isNull(schema.conversations.brandId),
     );
-    const [existing] = await this.db.select().from(schema.conversations).where(match);
+    const [existing] = await exec.select().from(schema.conversations).where(match);
     if (existing) return existing;
-    const [created] = await this.db
+    const [created] = await exec
       .insert(schema.conversations)
       .values({
         kind: input.kind,
@@ -665,7 +713,7 @@ export class ChatService {
       .onConflictDoNothing()
       .returning();
     if (created) return created;
-    const [raced] = await this.db.select().from(schema.conversations).where(match);
+    const [raced] = await exec.select().from(schema.conversations).where(match);
     if (!raced) throw new BadRequestException('The conversation could not be opened');
     return raced;
   }
@@ -721,6 +769,7 @@ export class ChatService {
       left join ${schema.conversationReads} r
         on r.conversation_id = m.conversation_id and r.user_id = ${viewer.userId}
       where m.conversation_id = ${schema.conversations.id}
+        and m.visibility = 'PUBLIC'
         and m.created_at > coalesce(r.last_read_at, 'epoch'::timestamptz)
         and (m.sender_user_id is null or m.sender_user_id <> ${viewer.userId})
     )`;
@@ -751,7 +800,15 @@ export class ChatService {
     const refs = await this.db
       .select({ conversationId: schema.messages.conversationId, kind: schema.messages.refKind, id: schema.messages.refId })
       .from(schema.messages)
-      .where(and(inArray(schema.messages.conversationId, conversationIds), isNotNull(schema.messages.refKind)))
+      .where(
+        and(
+          inArray(schema.messages.conversationId, conversationIds),
+          isNotNull(schema.messages.refKind),
+          // The database refuses a note with a reference; this keeps the derivation honest even if a
+          // future migration relaxes that.
+          eq(schema.messages.visibility, 'PUBLIC'),
+        ),
+      )
       .orderBy(desc(schema.messages.createdAt), desc(schema.messages.id));
     const latest = new Map<string, { kind: string; id: string }>();
     for (const ref of refs) {
@@ -860,7 +917,9 @@ export class ChatService {
         createdAt: schema.messages.createdAt,
       })
       .from(schema.messages)
-      .where(inArray(schema.messages.conversationId, ids))
+      // A thread's preview is the newest message either side could read, so a note can never become
+      // what a brand or an influencer sees of their own thread.
+      .where(and(inArray(schema.messages.conversationId, ids), eq(schema.messages.visibility, 'PUBLIC')))
       .orderBy(schema.messages.conversationId, desc(schema.messages.createdAt), desc(schema.messages.id));
     const preview = new Map<string, (typeof previews)[number]>();
     for (const row of previews) if (!preview.has(row.conversationId)) preview.set(row.conversationId, row);
@@ -880,6 +939,9 @@ export class ChatService {
       .where(
         and(
           inArray(schema.messages.conversationId, ids),
+          // An unread badge counts what a person has not read, and a person never has an internal note
+          // to read.
+          eq(schema.messages.visibility, 'PUBLIC'),
           sql`${schema.messages.createdAt} > coalesce(${schema.conversationReads.lastReadAt}, 'epoch'::timestamptz)`,
           or(isNull(schema.messages.senderUserId), sql`${schema.messages.senderUserId} <> ${viewer.userId}`),
         ),
@@ -921,6 +983,7 @@ export class ChatService {
       senderSide: row.senderSide,
       senderName: row.senderName,
       body: row.body,
+      visibility: row.visibility,
       ref: row.refKind && row.refId ? { kind: row.refKind, id: row.refId } : null,
       attachment:
         row.attachmentKey && row.attachmentMime && row.attachmentName && row.attachmentBytes !== null

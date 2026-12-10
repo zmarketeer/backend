@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { check, index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { brands, influencers, users } from './core.js';
-import { conversationKind, conversationSide, messageRefKind } from './enums.js';
+import { conversationKind, conversationSide, messageRefKind, messageVisibility } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -61,6 +61,11 @@ export const messages = pgTable('messages', {
   senderUserId: uuid('sender_user_id').references(() => users.id, { onDelete: 'set null' }),
   senderSide: conversationSide('sender_side').notNull(),
   senderName: text('sender_name').notNull(),
+  // Absent means PUBLIC, which is every message the two sides of a thread can read. INTERNAL is the
+  // platform's note about a thread: the dispute surface needs it, and a note is not a message either
+  // party receives, so the read paths, the preview, the unread count and the notifications all have
+  // to agree to leave it out.
+  visibility: messageVisibility('visibility').notNull().default('PUBLIC'),
   body: text('body').notNull(),
   // The app retries a send it is not sure landed. The nonce makes the second attempt the same message
   // instead of a second one, which is the difference between a dropped reply and a duplicated sentence.
@@ -86,6 +91,13 @@ export const messages = pgTable('messages', {
   uniqueIndex('messages_client_nonce_uq')
     .on(t.conversationId, t.senderUserId, t.clientNonce)
     .where(sql`${t.clientNonce} IS NOT NULL`),
+  // A thread's campaign is derived from its newest message's reference, and both sides read that. An
+  // internal note that carried a ref would silently change what campaign a brand and an influencer see
+  // their own thread is about, so the database refuses the combination rather than trusting callers.
+  check(
+    'messages_internal_no_ref_ck',
+    sql`${t.visibility} = 'PUBLIC' OR (${t.refKind} IS NULL AND ${t.refId} IS NULL)`,
+  ),
   check(
     'messages_ref_ck',
     sql`(${t.refKind} IS NULL AND ${t.refId} IS NULL) OR (${t.refKind} IS NOT NULL AND ${t.refId} IS NOT NULL)`,
