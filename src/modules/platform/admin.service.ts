@@ -9,6 +9,7 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { recordAudit } from './audit.service.js';
 import { influencerApprovalRows, influencerLicenceRows } from '../notifications/emitters.js';
 import { SettingsService } from './settings.service.js';
+import { SettlementsService } from '../campaigns/settlements.service.js';
 import { tierForBands } from '../influencers/tier.js';
 
 /**
@@ -131,7 +132,15 @@ export class AdminService {
     // Settings imports this file's taxonomy constants, so the two modules point at each other. forwardRef
     // keeps that a wiring detail instead of a provider that resolves to undefined at boot.
     @Inject(forwardRef(() => SettingsService)) private readonly settings: SettingsService,
+    private readonly ledger: SettlementsService,
   ) {}
+
+  /** One campaign's settlement ledger for the platform view. A campaign that does not exist is a 404. */
+  async settlements(campaignId: string) {
+    const ledger = await this.ledger.forCampaign(campaignId);
+    if (!ledger) throw new NotFoundException('Campaign not found');
+    return ledger;
+  }
 
   async stats() {
     const [row] = rows<Record<string, number>>(

@@ -1,9 +1,10 @@
 import { and, eq } from 'drizzle-orm';
+import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { schema } from '../src/db/db.js';
 import { CampaignsService } from '../src/modules/campaigns/campaigns.service.js';
 import { SettlementsService, agreedAmount, isDelivered } from '../src/modules/campaigns/settlements.service.js';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 
 /**
  * The settlement ledger: a row for what an agreement is worth, payable only when the work happened.
@@ -114,5 +115,46 @@ describe('the payable gate', () => {
       .set({ status: 'PAID', paidAt: new Date() })
       .where(and(eq(schema.settlements.invitationId, inv.id)));
     expect(await settlements.void(ctx.db as never, inv.id, 'بعد الدفع'), 'a paid row is not voidable').toBeNull();
+  });
+});
+
+
+describe('the two reads', () => {
+  it("serves the brand its own campaign's rows and totals", async () => {
+    const inv = await invitation(4000);
+    await campaigns.acceptInvitation(inv.id);
+    const res = await request(ctx.http())
+      .get(`/v1/brand/campaigns/${campaignId}/settlements`)
+      .set(headers(seed.ownerToken, seed.brandId))
+      .expect(200);
+    const row = res.body.rows.find((r: any) => r.invitationId === inv.id);
+    expect(row).toMatchObject({ amount: 4000, currency: 'EGP', status: 'ACCRUED', basis: 'OFFER_ACCEPTED' });
+    expect(row.influencerName).toEqual(expect.any(String));
+    expect(res.body.totals.committed).toBe(res.body.rows.filter((r: any) => r.status !== 'VOID').reduce((t: number, r: any) => t + r.amount, 0));
+    expect(res.body.totals.remaining).toBe(res.body.budget - res.body.totals.committed);
+  });
+
+  it("answers 404 for another brand's campaign rather than its money", async () => {
+    await request(ctx.http())
+      .get(`/v1/brand/campaigns/${campaignId}/settlements`)
+      .set(headers(seed.glowOwnerToken, seed.mixedCurrencyBrandId))
+      .expect(404);
+  });
+
+  it('serves the platform the same ledger, and leaves a voided row out of what is committed', async () => {
+    const inv = await invitation(2500);
+    await campaigns.acceptInvitation(inv.id);
+    const before = await request(ctx.http())
+      .get(`/v1/admin/campaigns/${campaignId}/settlements`)
+      .set({ Authorization: `Bearer ${seed.adminToken}` })
+      .expect(200);
+    const committed = before.body.totals.committed;
+    await settlements.void(ctx.db as never, inv.id, 'لم يحضر المؤثر الزيارة');
+    const after = await request(ctx.http())
+      .get(`/v1/admin/campaigns/${campaignId}/settlements`)
+      .set({ Authorization: `Bearer ${seed.adminToken}` })
+      .expect(200);
+    expect(after.body.totals.committed).toBe(committed - 2500);
+    expect(after.body.rows.find((r: any) => r.invitationId === inv.id).status).toBe('VOID');
   });
 });

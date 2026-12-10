@@ -5,6 +5,7 @@ import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { AllowBranchStaff, BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
 import { CampaignsService, campaignSearchSchema, createCampaignSchema, inviteeSelectionSchema, inviteSchema, updateCampaignSchema } from './campaigns.service.js';
+import { settlementLedgerSchema } from './settlements.schema.js';
 import type { CampaignStatusValue } from './state.js';
 
 /** A window in days, refused outside the range the schemas document rather than silently clamped. */
@@ -128,6 +129,16 @@ export class CampaignsController {
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   detail(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     return this.campaigns.detail(req.brand, id);
+  }
+
+  @ZodApi({
+    summary: "One campaign's settlement ledger: the rows and the totals above them",
+    response: settlementLedgerSchema,
+  })
+  @Get(':id/settlements')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  settlements(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.campaigns.settlementsFor(req.brand, id);
   }
 
   @ZodApi({ summary: 'Update a campaign', body: updateCampaignSchema, response: campaignSchema })
