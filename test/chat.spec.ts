@@ -210,6 +210,53 @@ describe('a brand thread with an influencer', () => {
   });
 });
 
+describe('the brand thread with the platform', () => {
+  it('opens once from the brand side, and the platform answers in it', async () => {
+    // The path is 'with/platform', a literal, and it has to be matched before 'with/:influencerId':
+    // this assertion is what keeps the router from reading "platform" as an influencer id.
+    const opened = await request(ctx.http()).post('/v1/brand/conversations/with/platform').set(asBrand(brandId)).send({});
+    expect(opened.status).toBe(201);
+    expect(opened.body.kind).toBe('ADMIN_BRAND');
+    expect(opened.body.participants.brand.id).toBe(brandId);
+    expect(opened.body.participants.influencer).toBeNull();
+
+    // Pressing it again lands in the same thread, not a second inbox.
+    const again = await request(ctx.http()).post('/v1/brand/conversations/with/platform').set(asBrand(brandId)).send({});
+    expect(again.body.id).toBe(opened.body.id);
+
+    const sent = await request(ctx.http())
+      .post(`/v1/brand/conversations/${opened.body.id}/messages`)
+      .set(asBrand(brandId))
+      .send({ body: 'محتاجين نعدل ميزانية الحملة.' });
+    expect(sent.status).toBe(201);
+    expect(sent.body.senderSide).toBe('BRAND');
+
+    const platform = await request(ctx.http()).get('/v1/admin/conversations').set(asAdmin());
+    const row = platform.body.items.find((item: any) => item.id === opened.body.id);
+    expect(row).toBeTruthy();
+    expect(row.unreadCount).toBe(1);
+
+    const reply = await request(ctx.http())
+      .post(`/v1/admin/conversations/${opened.body.id}/messages`)
+      .set(asAdmin())
+      .send({ body: 'تحت أمرك، عدلت الميزانية.' });
+    expect(reply.status).toBe(201);
+
+    // One thread per brand: another brand opens its own, and cannot read this one.
+    const other = await request(ctx.http())
+      .post('/v1/brand/conversations/with/platform')
+      .set(asBrand(glowBrandId, glowOwnerToken))
+      .send({});
+    expect(other.status).toBe(201);
+    expect(other.body.id).not.toBe(opened.body.id);
+
+    const peek = await request(ctx.http())
+      .get(`/v1/brand/conversations/${opened.body.id}/messages`)
+      .set(asBrand(glowBrandId, glowOwnerToken));
+    expect(peek.status).toBe(404);
+  });
+});
+
 describe('what a message sets off', () => {
   it('writes one journal row for the other side, and none for the writer', async () => {
     const opened = await request(ctx.http()).post('/v1/influencer/conversations/support').set(asInfluencer()).send({});
