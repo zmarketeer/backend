@@ -51,7 +51,7 @@ describe('the organization sign-in switch', () => {
     // Signing in again is refused as a suspension, not as a bad password.
     const login = await request(ctx.http()).post('/v1/auth/login').send({ email: 'owner1@zmarketeer.com', password: process.env.SEED_DEMO_PASSWORD });
     expect(login.status).toBe(401);
-    expect(String(login.body.message)).toContain('suspended');
+    expect(String(login.body.message)).toContain('موقوف');
 
     // Nothing else moved: her brands and campaigns are where they were.
     const [brand] = await ctx.db.select().from(schema.brands).where(eq(schema.brands.id, seed.brandId));

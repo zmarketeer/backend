@@ -224,7 +224,7 @@ export class AuthService {
     if (!user || !user.isActive || !(await verifyPassword(password, user.passwordHash))) throw new UnauthorizedException('Invalid credentials');
     // An organization that is switched off takes its people with it. Said as its own refusal, because
     // "wrong password" for a correct password is a person retyping it forever.
-    if (await this.organizationSuspended(user.id)) throw new UnauthorizedException('Organization suspended');
+    if (await this.organizationSuspended(user.id)) throw new UnauthorizedException('حساب المنظمة موقوف. تواصل مع مسؤول المنصة.');
     return this.issueTokens(user.id, user.role);
   }
 
@@ -268,7 +268,7 @@ export class AuthService {
     await this.db.update(schema.refreshTokens).set({ revokedAt: new Date() }).where(eq(schema.refreshTokens.id, row.id));
     const [user] = await this.db.select().from(schema.users).where(eq(schema.users.id, row.userId));
     if (!user || !user.isActive) throw new UnauthorizedException('Invalid refresh token');
-    if (await this.organizationSuspended(user.id)) throw new UnauthorizedException('Organization suspended');
+    if (await this.organizationSuspended(user.id)) throw new UnauthorizedException('حساب المنظمة موقوف. تواصل مع مسؤول المنصة.');
     return this.issueTokens(user.id, user.role);
   }
 
