@@ -128,6 +128,10 @@ export class VerificationService {
         id: schema.verificationRequests.id,
         influencerId: schema.verificationRequests.influencerId,
         displayName: schema.influencers.displayName,
+        countryCode: schema.influencers.countryCode,
+        // The distinct platforms she has an account on, as a subquery so the queue stays one statement.
+        platforms: sql<string[]>`(select coalesce(array_agg(distinct a.platform::text), '{}')
+          from ${schema.influencerAccounts} a where a.influencer_id = ${schema.influencers.id})`,
         note: schema.verificationRequests.note,
         status: schema.verificationRequests.status,
         requestedAt: schema.verificationRequests.requestedAt,

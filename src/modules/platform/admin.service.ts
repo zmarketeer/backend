@@ -400,12 +400,19 @@ export class AdminService {
   }
 
   /** One page of brands, with the count the console shows. */
-  async brands(query: { page: number; pageSize: number; organizationId?: string }) {
+  async brands(query: { page: number; pageSize: number; organizationId?: string; industry?: string }) {
     // The filter is one condition in both statements, so the total is the count of the same set the
     // page is cut from. Null means no filter, not "brands with no organization": every brand has one.
     const org = query.organizationId ?? null;
+    // Exact match on the brand's own column, and the same condition in both statements, so the total is
+    // the count of the set the page is cut from. An unknown code matches nothing and the page is empty.
+    const industry = query.industry?.trim() ? query.industry.trim() : null;
     const [{ total }] = rows<{ total: number }>(
-      await this.db.execute(sql`select count(*)::int as total from brands b where (${org}::uuid is null or b.organization_id = ${org}::uuid)`),
+      await this.db.execute(sql`
+        select count(*)::int as total from brands b
+        where (${org}::uuid is null or b.organization_id = ${org}::uuid)
+          and (${industry}::text is null or b.industry = ${industry})
+      `),
     );
     const items = rows(
       await this.db.execute(sql`
@@ -415,12 +422,34 @@ export class AdminService {
           (select coalesce(json_agg(distinct br.currency), '[]'::json) from branches br where br.brand_id = b.id) as currencies
         from brands b join organizations o on o.id = b.organization_id
         where (${org}::uuid is null or b.organization_id = ${org}::uuid)
+          and (${industry}::text is null or b.industry = ${industry})
         -- A page boundary needs a stable order; two brands can share a created_at.
         order by b.created_at desc, b.id
         limit ${query.pageSize} offset ${(query.page - 1) * query.pageSize}
       `),
     );
     return { items, page: query.page, pageSize: query.pageSize, total };
+  }
+
+  /**
+   * One brand, for the header of its own page in the console. The list row already carries the counts
+   * and the currencies; the page needs the sector, the handle and the registration date as well, and a
+   * 404 for an id that is not there rather than an empty row a screen would draw as a brand.
+   */
+  async brand(id: string) {
+    const [row] = rows<Record<string, unknown>>(
+      await this.db.execute(sql`
+        select b.id, b.name, b.industry, b.social_handle as "socialHandle", b.created_at as "createdAt",
+          o.id as "organizationId", o.name as "organizationName",
+          (select count(*)::int from branches br where br.brand_id = b.id) as "branchCount",
+          (select count(*)::int from campaigns c where c.brand_id = b.id) as "campaignCount",
+          (select coalesce(json_agg(distinct br.currency), '[]'::json) from branches br where br.brand_id = b.id) as currencies
+        from brands b join organizations o on o.id = b.organization_id
+        where b.id = ${id}::uuid
+      `),
+    );
+    if (!row) throw new NotFoundException('Brand not found');
+    return withInstants(row, ['createdAt']);
   }
 
   /**
@@ -461,7 +490,7 @@ export class AdminService {
    */
   async branch(id: string) {
     const [row] = await this.db.execute(sql`
-      select br.id, br.name, br.country_code as "countryCode", br.city, br.address,
+      select br.id, br.name, br.country_code as "countryCode", br.city, br.address, br.phone,
         br.latitude, br.longitude, br.currency, br.is_default as "isDefault", br.is_active as "isActive",
         br.created_at as "createdAt", br.updated_at as "updatedAt",
         b.id as "brandId", b.name as "brandName", o.id as "organizationId", o.name as "organizationName"
@@ -529,7 +558,7 @@ export class AdminService {
     );
     const items = rows(
       await this.db.execute(sql`
-        select br.id, br.name, br.country_code as "countryCode", br.city, br.currency,
+        select br.id, br.name, br.country_code as "countryCode", br.city, br.phone, br.currency,
           br.is_default as "isDefault", br.is_active as "isActive",
           b.name as "brandName", o.name as "organizationName"
         from branches br join brands b on b.id = br.brand_id join organizations o on o.id = b.organization_id
@@ -542,7 +571,9 @@ export class AdminService {
     return { items, page: query.page, pageSize: query.pageSize, total };
   }
 
-  async influencers(query: { q?: string; licenseStatus?: string; isVerified?: string; approvalStatus?: string } & z.infer<typeof pageQuerySchema>) {
+  async influencers(
+    query: { q?: string; licenseStatus?: string; isVerified?: string; approvalStatus?: string; contentProfile?: string; platform?: string } & z.infer<typeof pageQuerySchema>,
+  ) {
     const { page, pageSize } = query;
     const q = query.q?.trim() ? `%${query.q.trim()}%` : null;
     const license = LICENSE_STATUSES.includes(query.licenseStatus as never) ? query.licenseStatus : null;
@@ -550,6 +581,12 @@ export class AdminService {
     // The approval filter takes its values from the column's own enum, so a mistyped value narrows
     // nothing rather than silently drawing every profile under a tab named for one state.
     const approval = APPROVAL_STATUSES.includes(query.approvalStatus as never) ? query.approvalStatus : null;
+    // Her content profile is a jsonb list of codes, so the filter asks whether the list contains this
+    // code rather than whether it equals a string. Passed as JSON because the column is jsonb.
+    const profile = query.contentProfile?.trim() ? JSON.stringify([query.contentProfile.trim()]) : null;
+    // A platform narrows to the people who have an account there; the account carries the platform, not
+    // the profile, so the condition is an EXISTS over the accounts she owns.
+    const platform = query.platform?.trim() ? query.platform.trim() : null;
 
     const result = rows<Record<string, unknown>>(
       await this.db.execute(sql`
@@ -573,6 +610,9 @@ export class AdminService {
           and (${license}::text is null or i.license_status = ${license}::license_status)
           and (${verified}::boolean is null or i.is_verified = ${verified})
           and (${approval}::text is null or i.approval_status = ${approval}::influencer_approval_status)
+          and (${profile}::jsonb is null or i.content_profile @> ${profile}::jsonb)
+          and (${platform}::platform_key is null or exists (
+            select 1 from influencer_accounts a where a.influencer_id = i.id and a.platform = ${platform}::platform_key))
         order by i.created_at desc, i.id
         limit ${pageSize} offset ${(page - 1) * pageSize}
       `),

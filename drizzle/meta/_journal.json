@@ -288,6 +288,13 @@
       "when": 1797080000000,
       "tag": "0040_campaign_payment_budget",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797089000000,
+      "tag": "0041_branch_phone",
+      "breakpoints": true
     }
   ]
 }

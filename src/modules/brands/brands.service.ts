@@ -65,6 +65,9 @@ export const createBranchSchema = z.object({
   countryCode: z.string().length(2),
   city: z.string().optional(),
   address: z.string().optional(),
+  // Free text rather than a number: a branch phone is written the way the country writes it, and the
+  // platform has no reason to rewrite a number a customer will dial.
+  phone: z.string().trim().max(40).nullable().optional(),
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),
 });
