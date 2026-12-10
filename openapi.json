@@ -16927,13 +16927,81 @@
               ],
               "additionalProperties": false
             }
+          },
+          "mine": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "overall": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "clarity": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "welcome": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "reviewSpeed": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "comment": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "showName": {
+                    "type": "boolean"
+                  },
+                  "createdAt": {},
+                  "updatedAt": {}
+                },
+                "required": [
+                  "id",
+                  "overall",
+                  "clarity",
+                  "welcome",
+                  "reviewSpeed",
+                  "tags",
+                  "comment",
+                  "showName",
+                  "createdAt",
+                  "updatedAt"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "canRate",
           "reason",
           "campaign",
-          "tags"
+          "tags",
+          "mine"
         ],
         "additionalProperties": false
       },
@@ -17046,7 +17114,8 @@
           "showName": {
             "type": "boolean"
           },
-          "createdAt": {}
+          "createdAt": {},
+          "updatedAt": {}
         },
         "required": [
           "id",
@@ -17057,7 +17126,8 @@
           "tags",
           "comment",
           "showName",
-          "createdAt"
+          "createdAt",
+          "updatedAt"
         ],
         "additionalProperties": false
       },

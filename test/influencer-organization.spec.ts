@@ -77,6 +77,23 @@ describe('the rating screen', () => {
     expect(res.body.reason).not.toMatch(/[A-Z]{3,}_/);
   });
 
+  it('carries her own rating, so the screen can show what it is about to correct', async () => {
+    await campaignStatus('COMPLETED');
+    // Nothing rated yet on a fresh campaign: null, not an empty object.
+    const before = await request(ctx.http()).get(`/v1/influencer/invitations/${invitationId}/org-rating`).set(auth());
+    expect(before.body.mine).toBeNull();
+
+    await request(ctx.http())
+      .post(`/v1/influencer/invitations/${invitationId}/org-rating`)
+      .set(auth())
+      .send({ overall: 5, clarity: 5, welcome: 4, reviewSpeed: 4, tags: ['CLEAR_BRIEF'], comment: 'بريف واضح', showName: true });
+
+    const after = await request(ctx.http()).get(`/v1/influencer/invitations/${invitationId}/org-rating`).set(auth());
+    expect(after.body.mine).toMatchObject({ overall: 5, clarity: 5, welcome: 4, reviewSpeed: 4, tags: ['CLEAR_BRIEF'], comment: 'بريف واضح', showName: true });
+    expect(after.body.mine.createdAt).toBeTruthy();
+    expect(after.body.mine.updatedAt).toBeTruthy();
+  });
+
   it('opens on a completed campaign and the server supplies the chips', async () => {
     await campaignStatus('COMPLETED');
     const res = await request(ctx.http()).get(`/v1/influencer/invitations/${invitationId}/org-rating`).set(auth());
