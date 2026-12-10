@@ -535,6 +535,10 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       name: 'إطلاق سيروم Glow Lab',
       brand: 'Glow Lab',
       status: 'ACTIVE',
+      // The one campaign the invitation walk sends to. An invitation expires no later than the campaign
+      // starts, so a campaign that began in the past refuses every invite; this one starts a few days
+      // after whenever the seed runs, relative to now and never a fixed date.
+      startsInDays: 3,
       budget: 150000,
       brief: 'إطلاق سيروم الإشراق: فيديو تجربة أسبوعين مع قبل وبعد، وذكر أن النتيجة تختلف من شخص لآخر.',
     },
@@ -618,7 +622,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
         // The city in the name always matches the branch, so the currency shown with it is right.
         name: `${plan.name} - ${branch.city ?? branch.countryCode}`,
         status: plan.status,
-        startsOn: isoDay(dayOffset(-20 + index)),
+        startsOn: isoDay(dayOffset('startsInDays' in plan ? plan.startsInDays : -20 + index)),
         // A campaign marked completed cannot still be running: a closed campaign with a future end
         // date is a state the product never produces.
         endsOn: isoDay(dayOffset(plan.status === 'COMPLETED' ? -2 : 10 + index)),
