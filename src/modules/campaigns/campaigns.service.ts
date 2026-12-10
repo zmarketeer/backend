@@ -335,6 +335,43 @@ export class CampaignsService {
     };
   }
 
+  /**
+   * Deletes a campaign that never left the brand's hands. A draft that was sent for approval and
+   * refused comes back here, and until now the only way out of an abandoned draft was to launch it,
+   * which is worse than leaving it. Anything that was ever approved, paid or launched keeps its
+   * record: invitations exist against it, money may have moved, and a delete would take that out from
+   * under a settlement. Those are closed with CANCELED or COMPLETED, never deleted.
+   */
+  async remove(ctx: BrandContext, id: string) {
+    const [campaign] = await this.db
+      .select({ id: schema.campaigns.id, status: schema.campaigns.status })
+      .from(schema.campaigns)
+      .where(and(eq(schema.campaigns.id, id), eq(schema.campaigns.brandId, ctx.brandId)));
+    if (!campaign) throw new NotFoundException('Campaign not found');
+    if (campaign.status !== 'DRAFT') {
+      throw new ConflictException({
+        code: 'CAMPAIGN_NOT_DELETABLE',
+        message: 'A campaign that has been sent for approval, paid or launched keeps its record; close it instead of deleting it',
+        status: campaign.status,
+      });
+    }
+    // Defensive, because the status is the real gate: a draft carrying a payment is a campaign money
+    // touched, and a delete would remove the only record of it.
+    const [payment] = await this.db
+      .select({ id: schema.campaignPayments.id })
+      .from(schema.campaignPayments)
+      .where(eq(schema.campaignPayments.campaignId, campaign.id))
+      .limit(1);
+    if (payment) {
+      throw new ConflictException({
+        code: 'CAMPAIGN_HAS_PAYMENT',
+        message: 'This campaign has a payment against it, so it cannot be deleted',
+      });
+    }
+    await this.db.delete(schema.campaigns).where(eq(schema.campaigns.id, campaign.id));
+    return { deleted: true };
+  }
+
   async update(ctx: BrandContext, id: string, patch: z.infer<typeof updateCampaignSchema>) {
     const [campaign] = await this.db
       .select()
