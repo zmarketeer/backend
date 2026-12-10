@@ -37,7 +37,7 @@ describe('an invitation on a campaign that never went live', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(headers(seed.ownerToken, seed.brandId))
-      .send({ name: 'Draft with an offer', startsOn: '2026-12-10', endsOn: '2026-12-31', budget: 50000, landingUrl: 'https://example.com/landing' });
+      .send({ name: 'Draft with an offer', startsOn: '2026-12-11', endsOn: '2026-12-31', budget: 50000, landingUrl: 'https://example.com/landing' });
     expect(created.status).toBe(201);
     expect(created.body.status).toBe('DRAFT');
 

@@ -534,3 +534,10 @@ Three backend deploys of the same application on the same runner, 2026-12-10, in
 | `29cc5b4` | migrate in each container's entrypoint | Coolify's record for deployment `2fjwi1cefy4gpq0mdd0gio8z`: `deploy_started_at` 05:20:13Z, `finished_at` 05:20:49Z, **36s**, and the run's own gate confirmed the container was replaced |
 
 End to end from the webhook, `29cc5b4` still took 84s, because Coolify spends the first ~48s queueing and pulling the image before it touches a container. That part is not the compose file's, and no entrypoint change can shorten it. What the change removed is the stretch where the old api was already gone and nothing was listening: that stretch used to be the length of the migration, and it is now the length of one container replacement.
+
+### Invitations end at the campaign start
+
+An invitation now expires at the earlier of its window (hours, 48 at most) and 00:00 on the campaign's
+`starts_on` in the branch's own zone, so from this deploy a brand cannot invite to a campaign whose start
+day has already begun: the API refuses it with `CAMPAIGN_ALREADY_STARTED`, and the portal says so on the
+invite panel instead of offering the form.
