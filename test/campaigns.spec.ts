@@ -176,6 +176,31 @@ describe('campaigns', () => {
     expect(refused.status).toBe(400);
   });
 
+  it('takes the default window from the platform setting', async () => {
+    // The console writes this key and the brand's panel leaves the number out, so the platform's number
+    // is the one that has to reach the invitation. Without the setting being read, this case sees the
+    // forty-eight hour constant instead of six hours.
+    const put = await request(ctx.http()).put('/v1/admin/settings/invitations').set(platform()).send({ defaultValidityHours: 6 });
+    expect(put.status).toBe(200);
+    try {
+      const active = await createCampaign({ name: 'Window from setting', startsOn: '2026-12-20' });
+      await activateAsPlatform(active.body.id);
+      const before = Date.now();
+      const sent = await request(ctx.http())
+        .post(`/v1/brand/campaigns/${active.body.id}/invitations`)
+        .set(brand())
+        .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0] });
+      expect(sent.status).toBe(201);
+      const expiresAt = new Date(sent.body.invitations[0].expiresAt).getTime();
+      expect(expiresAt - before).toBeGreaterThan(5 * 60 * 60 * 1000);
+      expect(expiresAt - before).toBeLessThanOrEqual(6 * 60 * 60 * 1000 + 60 * 1000);
+    } finally {
+      // The key is platform-wide, so it goes back to the shipped value in the same case: a suite that
+      // left it at six hours would quietly change what every later invitation means.
+      await request(ctx.http()).put('/v1/admin/settings/invitations').set(platform()).send({ defaultValidityHours: 48 });
+    }
+  });
+
   it('ends the window at the campaign start, and refuses a campaign that has already begun', async () => {
     const active = await createCampaign({ name: 'Window clamped' });
     await activateAsPlatform(active.body.id);
