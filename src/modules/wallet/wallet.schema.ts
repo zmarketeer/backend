@@ -1,0 +1,109 @@
+import { z } from 'zod';
+
+/**
+ * The wallet's shapes, in one place because two surfaces bind to them: the influencer's app asks for a
+ * withdrawal and reads her balance, and the console's queue answers it. The Arabic sentences are the
+ * ones the app shows, written here rather than rebuilt in a view, the same way every other refusal a
+ * person reads is written by the API that refuses.
+ */
+
+export const WITHDRAWAL_METHODS = ['BANK_TRANSFER', 'INSTAPAY', 'WALLET'] as const;
+export const WALLET_PROVIDERS = ['VODAFONE_CASH', 'ORANGE_CASH', 'WE_PAY', 'ETISALAT_CASH', 'BANK_WALLET'] as const;
+export const WITHDRAWAL_STATES = ['REQUESTED', 'APPROVED', 'REJECTED', 'FAILED'] as const;
+
+/**
+ * One currency's figures. A wallet is a set of currencies, never one total: a settlement is in the
+ * campaign's currency and nothing converts, so adding EGP to SAR would invent an exchange rate.
+ *
+ * - `available` is what she can ask for now: delivered work on campaigns the brand has paid for, minus
+ *   what open requests are holding.
+ * - `payable` is that same figure before the reservations, so the screen can show both halves.
+ * - `awaitingBrandPayment` is work that is done and owed, but the brand has not paid the platform for
+ *   that campaign yet. It is money the ledger owes and she cannot withdraw, so it is named rather than
+ *   folded into a number she would try to withdraw from.
+ * - `accrued` is an agreement whose work has not been recorded yet.
+ * - `paid` is what has been sent to her, all time.
+ */
+export const currencyWalletSchema = z.object({
+  currency: z.string().length(3),
+  available: z.number().int(),
+  payable: z.number().int(),
+  reserved: z.number().int(),
+  awaitingBrandPayment: z.number().int(),
+  accrued: z.number().int(),
+  paid: z.number().int(),
+  minimumWithdrawal: z.number().int(),
+});
+
+export type CurrencyWallet = z.infer<typeof currencyWalletSchema>;
+
+export const walletSchema = z.object({
+  currencies: z.array(currencyWalletSchema),
+  // The floor as the platform has set it, repeated at the top because the screen states it before she
+  // types, and an account with no balance yet still has a minimum to be told.
+  minimumWithdrawal: z.number().int(),
+});
+
+export const withdrawalSchema = z.object({
+  id: z.string().uuid(),
+  currency: z.string().length(3),
+  amount: z.number().int(),
+  method: z.enum(WITHDRAWAL_METHODS),
+  // Exactly one of these is filled, the one the method needs.
+  iban: z.string().nullable(),
+  instapayAddress: z.string().nullable(),
+  walletProvider: z.enum(WALLET_PROVIDERS).nullable(),
+  walletPhone: z.string().nullable(),
+  status: z.enum(WITHDRAWAL_STATES),
+  requestedAt: z.coerce.date(),
+  decidedAt: z.coerce.date().nullable(),
+  transferReference: z.string().nullable(),
+  decisionReason: z.string().nullable(),
+});
+
+/** A row in the console's queue: the request, and who is behind it. */
+export const adminWithdrawalSchema = withdrawalSchema.extend({
+  influencerId: z.string().uuid(),
+  influencerName: z.string(),
+  decidedByName: z.string().nullable(),
+});
+
+/**
+ * A withdrawal request. The amount is hers to type; the destination belongs to the method, so a
+ * request that carries two rails' fields is refused rather than silently half-used.
+ */
+export const requestWithdrawalSchema = z
+  .object({
+    amount: z.number().int().positive(),
+    currency: z.string().trim().length(3),
+    method: z.enum(WITHDRAWAL_METHODS),
+    iban: z.string().trim().min(1).max(34).optional(),
+    instapayAddress: z.string().trim().min(1).max(120).optional(),
+    walletProvider: z.enum(WALLET_PROVIDERS).optional(),
+    walletPhone: z.string().trim().min(1).max(20).optional(),
+  })
+  .superRefine((value, ctx) => {
+    const has = (key: 'iban' | 'instapayAddress' | 'walletProvider' | 'walletPhone') => value[key] !== undefined;
+    if (value.method === 'BANK_TRANSFER') {
+      if (!has('iban')) ctx.addIssue({ code: 'custom', path: ['iban'], message: 'اكتب رقم الآيبان اللي هنحوّل عليه' });
+      if (has('instapayAddress')) ctx.addIssue({ code: 'custom', path: ['instapayAddress'], message: 'عنوان إنستاباي مش للتحويل البنكي' });
+      if (has('walletProvider') || has('walletPhone')) ctx.addIssue({ code: 'custom', path: ['walletProvider'], message: 'المحفظة مش للتحويل البنكي' });
+    } else if (value.method === 'INSTAPAY') {
+      if (!has('instapayAddress')) ctx.addIssue({ code: 'custom', path: ['instapayAddress'], message: 'اكتب عنوان إنستاباي اللي هنحوّل عليه' });
+      if (has('iban')) ctx.addIssue({ code: 'custom', path: ['iban'], message: 'الآيبان للتحويل البنكي بس' });
+      if (has('walletProvider') || has('walletPhone')) ctx.addIssue({ code: 'custom', path: ['walletProvider'], message: 'المحفظة مش لإنستاباي' });
+    } else {
+      if (!has('walletProvider')) ctx.addIssue({ code: 'custom', path: ['walletProvider'], message: 'اختار المحفظة اللي هنحوّل عليها' });
+      if (!has('walletPhone')) ctx.addIssue({ code: 'custom', path: ['walletPhone'], message: 'اكتب رقم المحفظة' });
+      if (has('iban')) ctx.addIssue({ code: 'custom', path: ['iban'], message: 'الآيبان للتحويل البنكي بس' });
+      if (has('instapayAddress')) ctx.addIssue({ code: 'custom', path: ['instapayAddress'], message: 'عنوان إنستاباي مش للمحفظة' });
+    }
+  });
+
+/** Approving is the transfer's own reference: an approval with no reference is a payout nobody can trace. */
+export const approveWithdrawalSchema = z.object({ transferReference: z.string().trim().min(1).max(120) });
+
+/** Refusing, or a transfer that did not go through: the reason is required, because a person reads it. */
+export const rejectWithdrawalSchema = z.object({ reason: z.string().trim().min(1).max(500) });
+
+export const withdrawalQueueQuerySchema = z.object({ status: z.enum(WITHDRAWAL_STATES).optional() });

@@ -1,0 +1,46 @@
+import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { z } from 'zod';
+import { ZodApi } from '../../common/openapi.js';
+import { Roles, RolesGuard } from '../../common/roles.guard.js';
+import { ZodPipe } from '../../common/zod.js';
+import { requestWithdrawalSchema, walletSchema, withdrawalSchema } from './wallet.schema.js';
+import { WalletService } from './wallet.service.js';
+
+/**
+ * The influencer's own money. Two reads and one write, and the write is a request rather than a payout:
+ * the platform's people decide, and the transfer is theirs to make.
+ */
+@ApiTags('influencer')
+@ApiBearerAuth()
+@UseGuards(RolesGuard)
+@Roles('INFLUENCER')
+@Controller('v1/influencer/wallet')
+export class InfluencerWalletController {
+  constructor(private readonly wallet: WalletService) {}
+
+  @ZodApi({
+    summary: 'Her wallet: what she can withdraw now, what is accrued, what is held, and what was paid',
+    response: walletSchema,
+  })
+  @Get()
+  read(@Req() req: any) {
+    return this.wallet.read(req.user.id);
+  }
+
+  @ZodApi({ summary: 'Her withdrawal requests, newest first, every state', response: { schema: withdrawalSchema, isArray: true } })
+  @Get('withdrawals')
+  history(@Req() req: any) {
+    return this.wallet.history(req.user.id);
+  }
+
+  @ZodApi({
+    summary: 'Ask for a withdrawal: the amount is reserved while an admin decides, and nothing is sent automatically',
+    body: requestWithdrawalSchema,
+    response: withdrawalSchema,
+  })
+  @Post('withdrawals')
+  request(@Req() req: any, @Body(new ZodPipe(requestWithdrawalSchema)) body: z.infer<typeof requestWithdrawalSchema>) {
+    return this.wallet.request(req.user.id, body);
+  }
+}

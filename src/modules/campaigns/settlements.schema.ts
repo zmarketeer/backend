@@ -11,6 +11,9 @@ export const settlementRowSchema = z.object({
   influencerId: z.string().uuid(),
   influencerName: z.string(),
   amount: z.number().int(),
+  // How much of this row has been sent. Equal to `amount` on a PAID row; less on a row a withdrawal
+  // paid in part, which stays PAYABLE and owes the difference.
+  paidAmount: z.number().int(),
   currency: z.string(),
   basis: z.enum(['OFFER_ACCEPTED', 'COUNTER_APPROVED']),
   status: z.enum(['ACCRUED', 'PAYABLE', 'PAID', 'VOID', 'REVERSED']),

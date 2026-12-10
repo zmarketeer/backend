@@ -56,6 +56,10 @@ export const settingsSchemas = {
   // when the brand leaves the field out. A setting rather than a constant, so the window can move
   // without a deploy, and never above the ceiling the invitation rule enforces.
   invitations: z.object({ defaultValidityHours: z.number().int().min(1).max(48) }),
+  // The floor on a withdrawal request, in the platform's own unit, editable in the console so it can
+  // move without a deploy. One number rather than one per currency: the platform pays in the campaign's
+  // currency and has one policy, and a per-currency table would be a promise nobody asked for.
+  wallet: z.object({ minimumWithdrawal: z.number().int().min(0) }),
 } as const;
 
 export type SettingKey = keyof typeof settingsSchemas;
@@ -84,6 +88,9 @@ export const DEFAULT_SETTINGS = {
   // admin owns it from there; the bank fields start empty and must be filled before a brand can pay.
   billing: { feeRateBp: 1000, bank: { bankName: '', accountName: '', iban: '' } },
   invitations: { defaultValidityHours: 48 },
+  // The figure Ahmed suggested at 01:18 on 11 December, and the admin's to change: a withdrawal below
+  // it is refused by the API in a sentence that names the current number.
+  wallet: { minimumWithdrawal: 500 },
   followerBands: [
     { name: 'NANO', labelAr: 'نانو', minFollowers: 1000, maxFollowers: 10000, sortOrder: 0 },
     { name: 'MICRO', labelAr: 'مايكرو', minFollowers: 10000, maxFollowers: 100000, sortOrder: 1 },

@@ -115,7 +115,7 @@ describe('the payable gate', () => {
     expect(voided?.voidReason).toBe('لم يحضر المؤثر الزيارة');
     await ctx.db
       .update(schema.settlements)
-      .set({ status: 'PAID', paidAt: new Date() })
+      .set({ status: 'PAID', paidAt: new Date(), paidAmount: 2000 })
       .where(and(eq(schema.settlements.invitationId, inv.id)));
     expect(await settlements.void(ctx.db as never, inv.id, 'بعد الدفع'), 'a paid row is not voidable').toBeNull();
   });

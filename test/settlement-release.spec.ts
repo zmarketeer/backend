@@ -44,7 +44,8 @@ const settlement = async (campaignId: string, status: 'ACCRUED' | 'PAYABLE' | 'P
       basis: 'OFFER_ACCEPTED',
       status,
       ...(status !== 'ACCRUED' ? { payableAt: new Date() } : {}),
-      ...(status === 'PAID' ? { paidAt: new Date(), paidByUserId: adminUserId, paymentReference: 'R-1' } : {}),
+      // A PAID row records how much was paid, and the table refuses a PAID row that records nothing.
+      ...(status === 'PAID' ? { paidAt: new Date(), paidByUserId: adminUserId, paymentReference: 'R-1', paidAmount: amount } : {}),
     })
     .returning();
   return row;

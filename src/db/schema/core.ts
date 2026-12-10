@@ -3,7 +3,7 @@ import {
   boolean, check, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { auditActorKind, auditScope, brandMemberEventAction, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus } from './enums.js';
+import { auditActorKind, auditScope, brandMemberEventAction, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -453,6 +453,10 @@ export const settlements = pgTable('settlements', {
   brandId: uuid('brand_id').notNull().references(() => brands.id, { onDelete: 'cascade' }),
   currency: varchar('currency', { length: 3 }).notNull(),
   amount: integer('amount').notNull(),
+  // How much of this row has actually been sent. PAID means paid in full; a row paid in part stays
+  // PAYABLE and owes the remainder. The wallet can pay a sum that does not match a row, so a row has
+  // to be able to say what is left of it without a second balance existing anywhere.
+  paidAmount: integer('paid_amount').notNull().default(0),
   basis: settlementBasis('basis').notNull(),
   status: settlementStatus('status').notNull().default('ACCRUED'),
   agreedAt: timestamp('agreed_at', { withTimezone: true }).notNull().defaultNow(),
@@ -473,6 +477,32 @@ export const settlements = pgTable('settlements', {
   // each write a reversal and owe the person twice.
   uniqueIndex('settlements_reversal_uq').on(t.reversalOfId).where(sql`${t.reversalOfId} is not null and ${t.status} <> 'VOID'`),
 ]);
+
+// One request to send an influencer the money the ledger already owes her, and the admin's decision on
+// it. The row is the reservation: while it is REQUESTED its amount is held against her wallet, so the
+// same money cannot be requested twice. Nothing here pays out by itself: an admin makes the transfer
+// and approves with its reference, and that approval is what pays the settlement rows behind it.
+export const withdrawals = pgTable('withdrawals', {
+  id: id(),
+  influencerId: uuid('influencer_id').notNull().references(() => influencers.id, { onDelete: 'cascade' }),
+  currency: varchar('currency', { length: 3 }).notNull(),
+  amount: integer('amount').notNull(),
+  method: withdrawalMethod('method').notNull(),
+  // Exactly one rail's destination is filled, which the table's own check constraint enforces so no
+  // writer can leave a request that says BANK_TRANSFER and carries a wallet number.
+  iban: text('iban'),
+  instapayAddress: text('instapay_address'),
+  walletProvider: walletProvider('wallet_provider'),
+  walletPhone: text('wallet_phone'),
+  status: withdrawalStatus('status').notNull().default('REQUESTED'),
+  requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  decidedByUserId: uuid('decided_by_user_id').references(() => users.id),
+  transferReference: text('transfer_reference'),
+  decisionReason: text('decision_reason'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index('withdrawals_influencer_idx').on(t.influencerId), index('withdrawals_status_idx').on(t.status)]);
 
 // What goes back to the brand when its campaign closes: the budget that was never committed, plus the
 // fee that was charged on money that never settled. One row per campaign, written in the transaction
