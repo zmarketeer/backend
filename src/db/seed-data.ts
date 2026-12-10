@@ -120,6 +120,51 @@ const chunk = <T>(rows: T[], size = 400): T[][] => {
   return out;
 };
 
+/**
+ * The addresses this seed creates. Anything else in `users` was made by a person, not by this script.
+ */
+const SEED_EMAIL_DOMAINS = ['@zmarketeer.com', '@example.com'];
+
+/** The rows of a raw execute, whichever shape the driver hands back. */
+const rowsOf = <T>(result: unknown): T[] => (((result as { rows?: T[] }).rows ?? result) as T[]);
+
+/**
+ * Refuse to empty a database that is not obviously disposable.
+ *
+ * `resetAll` deletes every row in the tables below, including users, campaigns, invitations, branches
+ * and platform settings. On a seeded demo box that is the point; on production it takes real accounts,
+ * real campaigns and the platform's transfer account with it. The guard is here rather than in the
+ * caller because the next person to want demo data will not read this file first.
+ *
+ * Three signals, each one a fact a seed never produces: the environment saying it is production, a user
+ * with an address this seed does not create, and a configured bank account. `force` is the deliberate
+ * way past all three.
+ */
+async function assertDisposable(db: Db) {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'Refusing to seed: NODE_ENV is production. The seed deletes every row in the tables it knows about. Pass force to mean it.',
+    );
+  }
+  const foreign = rowsOf<{ email: string }>(
+    await db.execute(sql`select email from users where not (${sql.join(
+      SEED_EMAIL_DOMAINS.map((domain) => sql`email ilike ${'%' + domain}`),
+      sql` or `,
+    )}) limit 5`),
+  );
+  if (foreign.length > 0) {
+    throw new Error(
+      `Refusing to seed: ${foreign.length === 5 ? 'at least 5' : foreign.length} user account(s) were not created by this seed (for example ${foreign[0].email}). Pass force to mean it.`,
+    );
+  }
+  const [billing] = rowsOf<{ iban: string | null }>(
+    await db.execute(sql`select value->'bank'->>'iban' as iban from platform_settings where key = 'billing'`),
+  );
+  if (billing?.iban) {
+    throw new Error('Refusing to seed: the platform has a transfer account configured. Pass force to mean it.');
+  }
+}
+
 async function resetAll(db: Db) {
   for (const table of [
     schema.coverages,
@@ -154,6 +199,12 @@ export interface SeedOptions {
   reset?: boolean;
   influencerCount?: number;
   seed?: number;
+  /**
+   * Delete a database that does not look disposable. The seed empties every table it knows about, so
+   * running it against a live one is an outage with a demo at the end of it. Someone who means it says
+   * so with `--force`.
+   */
+  force?: boolean;
 }
 
 /**
@@ -182,7 +233,7 @@ function executionForLegacy(status: string): string {
 const OCCUPIED_EXECUTION = ['BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'CONTENT_APPROVED'];
 
 export async function seedDemo(db: Db, options: SeedOptions = {}) {
-  const { reset = true, influencerCount = 210, seed = 20261207 } = options;
+  const { reset = true, influencerCount = 210, seed = 20261207, force = false } = options;
   // Refuse before touching a row. The seed creates sign-in accounts, so without a password from the
   // environment it would have to invent one, and an invented one is a published one.
   const password = seedPassword();
@@ -191,7 +242,10 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       `${SEED_PASSWORD_ENV} is not set, or is shorter than 8 characters. The demo seed creates sign-in accounts, so it will not run without a password supplied by the environment. Nothing was written.`,
     );
   }
-  if (reset) await resetAll(db);
+  if (reset) {
+    if (!force) await assertDisposable(db);
+    await resetAll(db);
+  }
   const rnd = mulberry32(seed);
   const passwordHash = await hashPassword(password);
 
