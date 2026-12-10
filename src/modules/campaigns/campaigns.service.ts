@@ -308,6 +308,21 @@ export class CampaignsService {
     return { items, total: count, limit: input.pageSize, page: input.page };
   }
 
+  /**
+   * One campaign's settlement ledger, for the brand that owns it.
+   *
+   * The ownership check is the same shape every brand read uses: the campaign is reached through the
+   * caller's brand, so another brand's campaign answers 404 rather than its money.
+   */
+  async settlementsFor(ctx: BrandContext, campaignId: string) {
+    const [campaign] = await this.db
+      .select({ id: schema.campaigns.id })
+      .from(schema.campaigns)
+      .where(and(eq(schema.campaigns.id, campaignId), eq(schema.campaigns.brandId, ctx.brandId)));
+    if (!campaign) throw new NotFoundException('Campaign not found');
+    return this.settlements.forCampaign(campaignId);
+  }
+
   async detail(ctx: BrandContext, id: string) {
     const [campaign] = await this.db
       .select()

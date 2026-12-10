@@ -1,0 +1,38 @@
+import { z } from 'zod';
+
+/**
+ * What a campaign's settlement ledger answers, in one place because two routes serve it: the brand's own
+ * campaign and the platform's view of it. Amounts are in the campaign's own currency, and a campaign has
+ * exactly one, so nothing here is ever summed across currencies.
+ */
+export const settlementRowSchema = z.object({
+  id: z.string().uuid(),
+  invitationId: z.string().uuid(),
+  influencerId: z.string().uuid(),
+  influencerName: z.string(),
+  amount: z.number().int(),
+  currency: z.string(),
+  basis: z.enum(['OFFER_ACCEPTED', 'COUNTER_APPROVED']),
+  status: z.enum(['ACCRUED', 'PAYABLE', 'PAID', 'VOID', 'REVERSED']),
+  agreedAt: z.coerce.date(),
+  payableAt: z.coerce.date().nullable(),
+  paidAt: z.coerce.date().nullable(),
+  paymentReference: z.string().nullable(),
+  voidedAt: z.coerce.date().nullable(),
+  voidReason: z.string().nullable(),
+  reversalOfId: z.string().uuid().nullable(),
+});
+
+export const settlementLedgerSchema = z.object({
+  campaignId: z.string().uuid(),
+  currency: z.string(),
+  budget: z.number().int(),
+  totals: z.object({
+    committed: z.number().int(),
+    accrued: z.number().int(),
+    payable: z.number().int(),
+    paid: z.number().int(),
+    remaining: z.number().int(),
+  }),
+  rows: z.array(settlementRowSchema),
+});

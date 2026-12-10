@@ -24,6 +24,7 @@ import {
 import { SettingsService } from './settings.service.js';
 import { InfluencersService } from '../influencers/influencers.service.js';
 import { influencerDetailSchema } from '../influencers/influencers.controller.js';
+import { settlementLedgerSchema } from '../campaigns/settlements.schema.js';
 
 /**
  * The post's counters, as read off the post at the coverage's stored URL. Every figure is optional and
@@ -350,6 +351,15 @@ export class AdminController {
   @Get('campaigns/:id')
   campaign(@Param('id', ParseUUIDPipe) id: string) {
     return this.admin.campaign(id);
+  }
+
+  @ZodApi({
+    summary: "One campaign's settlement ledger: the rows and the totals above them",
+    response: settlementLedgerSchema,
+  })
+  @Get('campaigns/:id/settlements')
+  settlements(@Param('id', ParseUUIDPipe) id: string) {
+    return this.admin.settlements(id);
   }
 
   @ZodApi({
