@@ -139,6 +139,8 @@ const adminCampaignRow = z.object({
   organizationName: z.string(),
   invitationCount: z.number().int(),
   pendingCoverages: z.number().int(),
+  /** The reviewer's note when the campaign was sent back, null otherwise. */
+  decisionReason: z.string().nullable(),
 });
 
 const adminCoverageRow = z.object({

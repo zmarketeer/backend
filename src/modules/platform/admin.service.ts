@@ -360,6 +360,9 @@ export class AdminService {
     const items = rows(
       await this.db.execute(sql`
         select c.id, c.name, c.status, c.starts_on as "startsOn", c.ends_on as "endsOn", c.currency, c.budget,
+          -- Why it was sent back, so the admin who wrote the reason can read it back beside the row. A
+          -- decision only one side of the conversation can see is a decision nobody can stand behind.
+          c.decision_reason as "decisionReason",
           b.name as "brandName", o.name as "organizationName",
           (select count(*)::int from invitations i where i.campaign_id = c.id) as "invitationCount",
           (select count(*)::int from coverages cv join invitations i on i.id = cv.invitation_id where i.campaign_id = c.id and cv.status = 'PENDING') as "pendingCoverages"

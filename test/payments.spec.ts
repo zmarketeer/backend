@@ -341,3 +341,14 @@ describe('a rejection without a reason', () => {
     expect(row.decisionReason).toBeNull();
   });
 });
+
+describe('the admin campaign list', () => {
+  it('carries the reason a campaign was sent back, so the reviewer reads what they wrote', async () => {
+    const id = await awaitingPayment('Listed with a reason');
+    await request(ctx.http()).post(`/v1/admin/campaigns/${id}/reject`).set(admin()).send({ note: 'الفيديو المطلوب غير محدد' });
+    const list = await request(ctx.http()).get('/v1/admin/campaigns?page=1&pageSize=50').set(admin());
+    expect(list.status).toBe(200);
+    const row = (list.body.items as { id: string; decisionReason: string | null }[]).find((item) => item.id === id);
+    expect(row?.decisionReason).toBe('الفيديو المطلوب غير محدد');
+  });
+});
