@@ -35,6 +35,9 @@ import { ReportsController } from './modules/reports/reports.controller.js';
 import { ReportsService } from './modules/reports/reports.service.js';
 import { StorageController } from './modules/storage/storage.controller.js';
 import { StorageService } from './modules/storage/storage.service.js';
+import { AdminChatController, BrandChatController, InfluencerChatController, RealtimeController } from './modules/chat/chat.controller.js';
+import { ChatService } from './modules/chat/chat.service.js';
+import { ChatRealtimeService } from './modules/chat/chat.realtime.js';
 import { InviteAcceptController, TeamController } from './modules/team/team.controller.js';
 import { TeamService } from './modules/team/team.service.js';
 import { RolesGuard } from './common/roles.guard.js';
@@ -79,6 +82,10 @@ export class AppModule {
         InfluencerCoveragesController,
         ReportsController,
         StorageController,
+        AdminChatController,
+        BrandChatController,
+        InfluencerChatController,
+        RealtimeController,
       ],
       providers: [
         AuthService,
@@ -96,6 +103,10 @@ export class AppModule {
         DevicesService,
         ReportsService,
         StorageService,
+        // Chat: one model for the platform, the brands and the influencers, with the realtime half
+        // over the Centrifugo instance the deployment already runs.
+        ChatService,
+        ChatRealtimeService,
         MailService,
         // No SMTP host is a build without mail, not a crash: messages are captured instead of sent,
         // the same way push behaves without its key.

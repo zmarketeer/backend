@@ -66,3 +66,13 @@ export const devicePlatform = pgEnum('device_platform', ['IOS', 'ANDROID']);
 // What happened to one push, for one device. SKIPPED is a decision rather than a failure: iOS stays
 // off until the Firebase project has an APNs key, and a row that says why beats one that says FAILED.
 export const pushDeliveryStatus = pgEnum('push_delivery_status', ['SENT', 'FAILED', 'SKIPPED']);
+
+// Chat, one model for all three relationships: the kind names the pair of sides a thread joins, and
+// that is the whole permission rule. A fourth kind is a new pair, not a new table.
+export const conversationKind = pgEnum('conversation_kind', ['ADMIN_INFLUENCER', 'ADMIN_BRAND', 'BRAND_INFLUENCER']);
+// Which side of a thread a person or a message is on. Stored on the message as it was written: a
+// person who later joins the brand must not rewrite who said what before they arrived.
+export const conversationSide = pgEnum('conversation_side', ['PLATFORM', 'BRAND', 'INFLUENCER']);
+// What a message is about, when it is about something. No default: most messages are about nothing
+// but the conversation, and a reference invented to fill the column would be a claim.
+export const messageRefKind = pgEnum('message_ref_kind', ['CAMPAIGN', 'INVITATION', 'COVERAGE']);
