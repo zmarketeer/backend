@@ -64,6 +64,15 @@ describe('the clients export', () => {
     expect(body(file)).toContain(`"${TOKEN}, ""two"""`);
   });
 
+  it('names its columns in Arabic, the language the person opening it reads', async () => {
+    // A header row is read, not parsed: no app in this repo reads these names, and the console has no
+    // export button, so the words belong to the person opening the file in Excel.
+    const file = await request(ctx.http()).get('/v1/admin/organizations/export').set(admin()).expect(200);
+    expect(body(file).split('\r\n')[0]).toBe(
+      'المعرّف,اسم المؤسسة,القطاع,الدولة,المدينة,عدد العلامات,الفروع,أعضاء الفريق,تاريخ التسجيل',
+    );
+  });
+
   it('answers a filter that matches nothing with a header and no rows, not a 404', async () => {
     const empty = await request(ctx.http())
       .get('/v1/admin/organizations/export')

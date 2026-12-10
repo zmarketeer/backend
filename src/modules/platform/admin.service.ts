@@ -87,22 +87,28 @@ const rows = <T>(result: unknown): T[] => (((result as { rows?: T[] }).rows ?? r
  * so changing what a download contains is one edit rather than three that can disagree. The headers are
  * the field names until the design's header row arrives; the design owns the words, this owns the shape.
  */
+/**
+ * The header row a person reads, in the same Arabic the console uses for these columns, because the file
+ * is opened by an Arabic-speaking operator and a header is read, not parsed. Nothing in any of the four
+ * apps parses these names: the console has no export button, and the one test that pins the row compares
+ * it against this list rather than against a second copy of the words.
+ */
 export const ORGANIZATION_EXPORT_COLUMNS = [
-  { key: 'id', header: 'id' },
-  { key: 'name', header: 'name' },
+  { key: 'id', header: 'المعرّف' },
+  { key: 'name', header: 'اسم المؤسسة' },
   // An organization carries no sector of its own: the brand does. A client with brands in two sectors
   // gets both in the cell rather than one of them picked silently.
-  { key: 'sector', header: 'sector' },
+  { key: 'sector', header: 'القطاع' },
   // Country and city hang off branches for the same reason, so a client trading in two countries shows
   // both. These are the values a person typed, not a code translated for a screen.
-  { key: 'country', header: 'country' },
-  { key: 'city', header: 'city' },
-  { key: 'brandCount', header: 'brands' },
-  { key: 'branchCount', header: 'branches' },
+  { key: 'country', header: 'الدولة' },
+  { key: 'city', header: 'المدينة' },
+  { key: 'brandCount', header: 'عدد العلامات' },
+  { key: 'branchCount', header: 'الفروع' },
   // Everyone with access to the organization's brands, the owner included, each person once.
-  { key: 'teamCount', header: 'teamMembers' },
+  { key: 'teamCount', header: 'أعضاء الفريق' },
   // ISO 8601 in UTC, so a spreadsheet sorts it as a date instead of as text in the reader's locale.
-  { key: 'createdAt', header: 'createdAt' },
+  { key: 'createdAt', header: 'تاريخ التسجيل' },
 ] as const;
 
 /**
