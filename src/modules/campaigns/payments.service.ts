@@ -113,7 +113,10 @@ export class PaymentsService {
     if (rate === null) throw new BadRequestException('The payment amount is not configured yet');
     const billing = await this.settings.get('billing');
     if (!billing.bank.iban) throw new BadRequestException('The transfer account is not configured yet');
-    const amounts = computePayment(campaign.budget ?? 0, rate);
+    // The same value the arithmetic uses, stored with the row: the fee included is `amount - budget` by
+    // construction, so the release row never reconstructs it from the rate.
+    const budget = campaign.budget ?? 0;
+    const amounts = computePayment(budget, rate);
     if (amounts.totalDue === null) throw new BadRequestException('The payment amount is not configured yet');
 
     const payment = await this.db.transaction(async (tx) => {
@@ -128,6 +131,7 @@ export class PaymentsService {
         .values({
           campaignId,
           amount: amounts.totalDue as number,
+          budget,
           currency: campaign.currency,
           feeRateBp: rate,
           receiptKey: body.receiptKey,

@@ -36,3 +36,13 @@ export const settlementLedgerSchema = z.object({
   }),
   rows: z.array(settlementRowSchema),
 });
+
+/** Marking a row paid: the reference is the transfer's own, when there is one. */
+export const markSettlementPaidSchema = z.object({
+  paymentReference: z.string().trim().max(200).nullable().default(null),
+});
+
+/** Voiding a row: the reason is required, because a void with no reason cannot be explained later. */
+export const voidSettlementSchema = z.object({
+  reason: z.string().trim().min(1).max(500),
+});

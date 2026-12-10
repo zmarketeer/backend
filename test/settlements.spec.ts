@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { schema } from '../src/db/db.js';
 import { CampaignsService } from '../src/modules/campaigns/campaigns.service.js';
 import { SettlementsService, agreedAmount, isDelivered } from '../src/modules/campaigns/settlements.service.js';
+import { CoveragesService } from '../src/modules/coverages/coverages.service.js';
 import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 
 /**
@@ -18,6 +19,7 @@ let ctx: TestCtx;
 let seed: Awaited<ReturnType<typeof seededContext>>;
 let campaigns: CampaignsService;
 let settlements: SettlementsService;
+let coverages: CoveragesService;
 let campaignId: string;
 
 // One invitation per campaign and influencer, so each case clears the pair it is about rather than
@@ -40,6 +42,7 @@ beforeAll(async () => {
   seed = await seededContext(ctx, 6);
   campaigns = ctx.app.get(CampaignsService);
   settlements = ctx.app.get(SettlementsService);
+  coverages = ctx.app.get(CoveragesService);
   const [campaign] = await ctx.db
     .update(schema.campaigns)
     .set({ status: 'ACTIVE', budget: 1_000_000 })
@@ -156,5 +159,95 @@ describe('the two reads', () => {
       .expect(200);
     expect(after.body.totals.committed).toBe(committed - 2500);
     expect(after.body.rows.find((r: any) => r.invitationId === inv.id).status).toBe('VOID');
+  });
+});
+
+/**
+ * The money routes: one row, one payment, and a correction that is a new row rather than an edit.
+ *
+ * Every case drives the HTTP route an operator uses, because the guard is the route's job: a service
+ * method that refuses the wrong state proves nothing about what the console can actually do.
+ */
+describe('the money routes', () => {
+  const settle = async (offerNet: number, executionStatus: 'NOT_BOOKED' | 'CHECKED_IN' = 'NOT_BOOKED') => {
+    const inv = await invitation(offerNet, { executionStatus });
+    await campaigns.acceptInvitation(inv.id);
+    const [row] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.invitationId, inv.id));
+    return { inv, row };
+  };
+
+  it('pays a payable row once, and a second payment is a conflict', async () => {
+    const { row } = await settle(3000, 'CHECKED_IN');
+    expect(row.status).toBe('PAYABLE');
+    const paid = await request(ctx.http())
+      .post(`/v1/admin/settlements/${row.id}/mark-paid`)
+      .set({ Authorization: `Bearer ${seed.adminToken}` })
+      .send({ paymentReference: 'TRX-1' })
+      .expect(201);
+    expect(paid.body).toMatchObject({ status: 'PAID', paymentReference: 'TRX-1' });
+    expect(paid.body.paidAt).toEqual(expect.any(String));
+    await request(ctx.http())
+      .post(`/v1/admin/settlements/${row.id}/mark-paid`)
+      .set({ Authorization: `Bearer ${seed.adminToken}` })
+      .send({ paymentReference: 'TRX-2' })
+      .expect(409);
+  });
+
+  it('refuses to pay an accrued row: money that is not payable is not paid', async () => {
+    const { row } = await settle(3000, 'NOT_BOOKED');
+    expect(row.status).toBe('ACCRUED');
+    const refused = await request(ctx.http())
+      .post(`/v1/admin/settlements/${row.id}/mark-paid`)
+      .set({ Authorization: `Bearer ${seed.adminToken}` })
+      .send({ paymentReference: null })
+      .expect(409);
+    expect(refused.body.code).toBe('SETTLEMENT_NOT_PAYABLE');
+    const [after] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.id, row.id));
+    expect(after.status).toBe('ACCRUED');
+  });
+
+  it('voids a row with its reason, and refuses to void one that is already paid', async () => {
+    const { row } = await settle(2200, 'CHECKED_IN');
+    const voided = await request(ctx.http())
+      .post(`/v1/admin/settlements/${row.id}/void`)
+      .set({ Authorization: `Bearer ${seed.adminToken}` })
+      .send({ reason: 'الزيارة لم تحدث' })
+      .expect(201);
+    expect(voided.body).toMatchObject({ status: 'VOID', voidReason: 'الزيارة لم تحدث' });
+    expect(voided.body.voidedAt).toEqual(expect.any(String));
+
+    const { row: paidRow } = await settle(2600, 'CHECKED_IN');
+    await request(ctx.http())
+      .post(`/v1/admin/settlements/${paidRow.id}/mark-paid`)
+      .set({ Authorization: `Bearer ${seed.adminToken}` })
+      .send({ paymentReference: 'TRX-3' })
+      .expect(201);
+    const refused = await request(ctx.http())
+      .post(`/v1/admin/settlements/${paidRow.id}/void`)
+      .set({ Authorization: `Bearer ${seed.adminToken}` })
+      .send({ reason: 'خطأ' })
+      .expect(409);
+    expect(refused.body.code).toBe('SETTLEMENT_NOT_VOIDABLE');
+  });
+
+  it('releases the money when the last coverage is approved, in one transaction', async () => {
+    const inv = await invitation(4200, { executionStatus: 'CONTENT_SUBMITTED' });
+    await campaigns.acceptInvitation(inv.id);
+    const [accrued] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.invitationId, inv.id));
+    expect(accrued.status).toBe('ACCRUED');
+    const [coverage] = await ctx.db
+      .insert(schema.coverages)
+      .values({ invitationId: inv.id, platform: 'INSTAGRAM', format: 'POST', deliverableKey: 'POST', url: 'https://example.com/post/1' })
+      .returning();
+    const [reviewer] = await ctx.db
+      .select({ id: schema.users.id })
+      .from(schema.users)
+      .where(eq(schema.users.email, 'admin@zmarketeer.com'));
+    await coverages.reviewAsPlatform(coverage.id, { status: 'APPROVED' }, reviewer.id);
+    const [invitationAfter] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.id, inv.id));
+    const [settlementAfter] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.id, accrued.id));
+    expect(invitationAfter.executionStatus).toBe('CONTENT_APPROVED');
+    expect(settlementAfter.status).toBe('PAYABLE');
+    expect(settlementAfter.payableAt).toBeInstanceOf(Date);
   });
 });
