@@ -324,8 +324,9 @@ export class InfluencerInvitationsController {
     const me = await this.influencers.requireByUserId(req.user.id);
     const owned = await this.owned(me.id, id);
     // The campaign carries the offer, so accepting it settles the price and completes the agreement.
-    // A counter-offer is a separate move that goes to PRICED and waits for the brand.
-    return this.campaigns.setInvitationStatus(owned.id, 'COMPLETED');
+    // A counter-offer is a separate move that goes to PRICED and waits for the brand. A campaign that
+    // is not running refuses the acceptance with 409: she must not agree to a visit nobody will pay for.
+    return this.campaigns.acceptInvitation(owned.id);
   }
 
   @ZodApi({

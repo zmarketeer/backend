@@ -927,3 +927,53 @@ describe('the queue a draft carries', () => {
     expect(rows).toHaveLength(0);
   });
 });
+
+describe('accepting an invitation into a campaign that is not running', () => {
+  // The agreement axis never looked at the campaign's state, so an invitation sitting on a paused
+  // campaign could be accepted: she agreed to a visit the brand had stopped paying for.
+  const setup = async (name: string) => {
+    const created = await createCampaign({ name });
+    const id = created.body.id as string;
+    await activateAsPlatform(id);
+    const invited = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0] });
+    expect(invited.status).toBe(201);
+    return { campaignId: id, invitationId: invited.body.invitations[0].id as string };
+  };
+
+  it('refuses with 409 and names the campaign state, and the invitation stays pending', async () => {
+    const { campaignId, invitationId } = await setup('Paused before accept');
+    const paused = await request(ctx.http()).post(`/v1/brand/campaigns/${campaignId}/status`).set(brand()).send({ status: 'PAUSED' });
+    expect(paused.body.status).toBe('PAUSED');
+
+    const refused = await request(ctx.http()).post(`/v1/influencer/invitations/${invitationId}/accept`).set(influencer());
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('CAMPAIGN_NOT_ACTIVE');
+    expect(refused.body.campaignStatus).toBe('PAUSED');
+    // The message is the code the screen maps, and it is not the credentials sentence.
+    expect(String(refused.body.message)).toContain('not active');
+
+    const [row] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
+    expect(row.status).toBe('PENDING');
+
+    // The same invitation is acceptable once the campaign runs again: the refusal is the campaign's
+    // state, not a dead invitation.
+    const resumed = await request(ctx.http()).post(`/v1/brand/campaigns/${campaignId}/status`).set(brand()).send({ status: 'ACTIVE' });
+    expect(resumed.body.status).toBe('ACTIVE');
+    const accepted = await request(ctx.http()).post(`/v1/influencer/invitations/${invitationId}/accept`).set(influencer());
+    expect(accepted.status).toBe(201);
+    expect(accepted.body.status).toBe('COMPLETED');
+  });
+
+  it('refuses a canceled campaign the same way', async () => {
+    const { campaignId, invitationId } = await setup('Canceled before accept');
+    const canceled = await request(ctx.http()).post(`/v1/brand/campaigns/${campaignId}/status`).set(brand()).send({ status: 'CANCELED' });
+    expect(canceled.body.status).toBe('CANCELED');
+
+    const refused = await request(ctx.http()).post(`/v1/influencer/invitations/${invitationId}/accept`).set(influencer());
+    expect(refused.status).toBe(409);
+    expect(refused.body.campaignStatus).toBe('CANCELED');
+  });
+});
