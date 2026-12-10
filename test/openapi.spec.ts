@@ -154,6 +154,9 @@ describe('openapi document', () => {
       // The download takes the same three filters and neither of the list's paging fields: the file is
       // every matching row, so a page parameter is not a thing it could honour.
       'get /v1/admin/organizations/export': ['q', 'countryCode', 'industry'],
+      // The staff list is paged and nothing else: the platform has one staff role, so there is no role
+      // filter to describe until there is a second one.
+      'get /v1/admin/staff': ['page', 'pageSize'],
       'get /v1/admin/brands': ['page', 'pageSize', 'organizationId'],
       'get /v1/admin/branches': ['page', 'pageSize', 'organizationId'],
       'get /v1/admin/campaigns': ['page', 'pageSize', 'status'],
