@@ -406,7 +406,7 @@ export class AdminService {
     const org = query.organizationId ?? null;
     // Exact match on the brand's own column, and the same condition in both statements, so the total is
     // the count of the set the page is cut from. An unknown code matches nothing and the page is empty.
-    const industry = query.industry?.trim() ? query.industry.trim() : null;
+    const industry = query.industry ?? null;
     const [{ total }] = rows<{ total: number }>(
       await this.db.execute(sql`
         select count(*)::int as total from brands b
@@ -583,10 +583,18 @@ export class AdminService {
     const approval = APPROVAL_STATUSES.includes(query.approvalStatus as never) ? query.approvalStatus : null;
     // Her content profile is a jsonb list of codes, so the filter asks whether the list contains this
     // code rather than whether it equals a string. Passed as JSON because the column is jsonb.
-    const profile = query.contentProfile?.trim() ? JSON.stringify([query.contentProfile.trim()]) : null;
+    const profile = query.contentProfile === undefined ? null : JSON.stringify([query.contentProfile]);
     // A platform narrows to the people who have an account there; the account carries the platform, not
     // the profile, so the condition is an EXISTS over the accounts she owns.
-    const platform = query.platform?.trim() ? query.platform.trim() : null;
+    const platform = query.platform ?? null;
+
+    const where = sql`where (${q}::text is null or i.display_name ilike ${q})
+          and (${license}::text is null or i.license_status = ${license}::license_status)
+          and (${verified}::boolean is null or i.is_verified = ${verified})
+          and (${approval}::text is null or i.approval_status = ${approval}::influencer_approval_status)
+          and (${profile}::jsonb is null or i.content_profile @> ${profile}::jsonb)
+          and (${platform}::text is null or exists (
+            select 1 from influencer_accounts a where a.influencer_id = i.id and a.platform::text = ${platform}::text))`;
 
     const result = rows<Record<string, unknown>>(
       await this.db.execute(sql`
@@ -606,18 +614,18 @@ export class AdminService {
              from influencer_accounts a where a.influencer_id = i.id) as accounts,
           count(*) over () as "total"
         from influencers i
-        where (${q}::text is null or i.display_name ilike ${q})
-          and (${license}::text is null or i.license_status = ${license}::license_status)
-          and (${verified}::boolean is null or i.is_verified = ${verified})
-          and (${approval}::text is null or i.approval_status = ${approval}::influencer_approval_status)
-          and (${profile}::jsonb is null or i.content_profile @> ${profile}::jsonb)
-          and (${platform}::platform_key is null or exists (
-            select 1 from influencer_accounts a where a.influencer_id = i.id and a.platform = ${platform}::platform_key))
+        ${where}
         order by i.created_at desc, i.id
         limit ${pageSize} offset ${(page - 1) * pageSize}
       `),
     );
-    const total = Number(result[0]?.total ?? 0);
+    // A window count comes back with the rows. If the offset skipped all rows, count the same filter
+    // separately instead of telling the console its matching profiles disappeared.
+    const total = result.length || page === 1
+      ? Number(result[0]?.total ?? 0)
+      : rows<{ total: number }>(await this.db.execute(sql`
+          select count(*)::int as total from influencers i ${where}
+        `))[0].total;
     // The tier is a function of the bands and the numbers on the row, not the column an operator used
     // to type into: the console shows the same الفئة a brand sees on the card.
     const bands = await this.settings.get('tiers');

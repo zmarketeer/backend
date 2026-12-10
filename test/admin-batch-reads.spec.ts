@@ -112,6 +112,13 @@ describe('the influencer filters', () => {
     expect(none.body.total).toBe(0);
   });
 
+  it('returns an empty page and zero total for an unknown platform code', async () => {
+    const res = await request(ctx.http()).get('/v1/admin/influencers?platform=NO_SUCH_PLATFORM').set(admin());
+    expect(res.status).toBe(200);
+    expect(res.body.items).toEqual([]);
+    expect(res.body.total).toBe(0);
+  });
+
   it('narrows by platform to the people who have an account there', async () => {
     const [account] = await ctx.db
       .insert(schema.influencerAccounts)
@@ -124,6 +131,10 @@ describe('the influencer filters', () => {
     const ids = filtered.body.items.map((i: { id: string }) => i.id);
     expect(ids).toContain(account.influencerId);
     expect(filtered.body.total).toBe(ids.length);
+    const beyond = await request(ctx.http()).get('/v1/admin/influencers?page=999&pageSize=100&platform=TIKTOK').set(admin());
+    expect(beyond.status).toBe(200);
+    expect(beyond.body.items).toEqual([]);
+    expect(beyond.body.total).toBe(ids.length);
     // One profile with no TikTok account, made so on purpose: a filter that ignored the value would
     // return her too, and this would fail.
     const stranger = (all.body.items as { id: string }[]).find((i) => i.id !== account.influencerId);
