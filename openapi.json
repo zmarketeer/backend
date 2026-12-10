@@ -15928,8 +15928,9 @@
           "gender": {
             "type": "string",
             "enum": [
+              "FEMALE",
               "MALE",
-              "FEMALE"
+              "OTHER"
             ]
           },
           "birthYear": {

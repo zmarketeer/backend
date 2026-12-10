@@ -6,6 +6,7 @@ import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
 import { PLATFORMS, filterCatalog } from './filters.js';
+import { GENDERS } from '../platform/settings-shapes.js';
 import { InfluencersService, searchSchema } from './influencers.service.js';
 
 const ratingSchema = z.object({
@@ -204,13 +205,15 @@ function parseWindow(raw?: string): number {
   return days;
 }
 
-const profilePatch = z.object({
+/** Her own profile edits. `gender` derives from the taxonomy the platform already owns, so a person
+ * who is OTHER can save the value the taxonomy gave her instead of a hand-written pair refusing it. */
+export const profilePatch = z.object({
   displayName: z.string().min(1).optional(),
   city: z.string().optional(),
   bio: z.string().max(2000).optional(),
   categories: z.array(z.string().min(1)).max(10).optional(),
   contentProfile: z.array(z.string().min(1)).max(10).optional(),
-  gender: z.enum(['MALE', 'FEMALE']).optional(),
+  gender: z.enum(GENDERS).optional(),
   birthYear: z.number().int().min(1940).max(2010).optional(),
   isVisible: z.boolean().optional(),
 });
