@@ -14400,6 +14400,14 @@
                     }
                   ]
                 },
+                "priceApprovedAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "proposedAt": {
                   "anyOf": [
                     {},
@@ -14460,6 +14468,7 @@
                 "expiresAt",
                 "couponCode",
                 "proposedNet",
+                "priceApprovedAt",
                 "proposedAt",
                 "createdAt",
                 "updatedAt",
@@ -15017,6 +15026,14 @@
               }
             ]
           },
+          "priceApprovedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
           "proposedAt": {
             "anyOf": [
               {},
@@ -15043,6 +15060,7 @@
           "expiresAt",
           "couponCode",
           "proposedNet",
+          "priceApprovedAt",
           "proposedAt",
           "createdAt",
           "updatedAt"
@@ -15332,6 +15350,14 @@
                     }
                   ]
                 },
+                "priceApprovedAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "proposedAt": {
                   "anyOf": [
                     {},
@@ -15358,6 +15384,7 @@
                 "expiresAt",
                 "couponCode",
                 "proposedNet",
+                "priceApprovedAt",
                 "proposedAt",
                 "createdAt",
                 "updatedAt"
@@ -16507,6 +16534,14 @@
               }
             ]
           },
+          "priceApprovedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
           "proposedAt": {
             "anyOf": [
               {},
@@ -16533,6 +16568,7 @@
           "expiresAt",
           "couponCode",
           "proposedNet",
+          "priceApprovedAt",
           "proposedAt",
           "createdAt",
           "updatedAt"
