@@ -112,7 +112,7 @@ export class AdminCampaignReviewController {
   @ZodApi({
     summary: 'Accept a submitted campaign into awaiting payment',
     body: z.object({ note: z.string().max(1000).optional() }),
-    response: z.object({ id: z.string().uuid(), status: z.string(), reviewedBy: z.string().uuid() }),
+    response: z.object({ id: z.string().uuid(), status: z.string(), reviewedBy: z.string().uuid(), decisionReason: z.string().nullable() }),
   })
   @Post(':id/approve')
   approve(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
@@ -122,11 +122,15 @@ export class AdminCampaignReviewController {
   @ZodApi({
     summary: 'Send a submitted campaign back to draft',
     body: z.object({ note: z.string().max(1000).optional() }),
-    response: z.object({ id: z.string().uuid(), status: z.string(), reviewedBy: z.string().uuid() }),
+    response: z.object({ id: z.string().uuid(), status: z.string(), reviewedBy: z.string().uuid(), decisionReason: z.string().nullable() }),
   })
   @Post(':id/reject')
-  reject(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
-    return this.payments.reviewSubmission(id, req.user.id, 'REJECTED');
+  reject(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(z.object({ note: z.string().max(1000).optional() }))) body: { note?: string },
+  ) {
+    return this.payments.reviewSubmission(id, req.user.id, 'REJECTED', body.note ?? null);
   }
 }
 

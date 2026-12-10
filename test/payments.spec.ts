@@ -289,3 +289,43 @@ describe('reviewing a receipt', () => {
     expect(res.status).toBe(403);
   });
 });
+
+describe('deciding a submitted campaign', () => {
+  it('keeps the reason a rejection gave, and shows it to the brand', async () => {
+    const id = await awaitingPayment('Rejected with a reason');
+    const rejected = await request(ctx.http())
+      .post(`/v1/admin/campaigns/${id}/reject`)
+      .set(admin())
+      .send({ note: 'الوصف لا يذكر المنتج المطلوب' });
+    expect(rejected.status).toBe(201);
+    expect(rejected.body.status).toBe('DRAFT');
+
+    const [row] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, id));
+    expect(row.decisionReason).toBe('الوصف لا يذكر المنتج المطلوب');
+
+    // The brand reads the same sentence on its own campaign, not only the platform in the database.
+    const detail = await request(ctx.http()).get(`/v1/brand/campaigns/${id}`).set(brand());
+    expect(detail.status).toBe(200);
+    expect(detail.body.decisionReason).toBe('الوصف لا يذكر المنتج المطلوب');
+
+    // And the platform keeps its own record of having said it.
+    const [audit] = await ctx.db
+      .select()
+      .from(schema.auditEvents)
+      .where(eq(schema.auditEvents.subjectId, id));
+    expect(audit.action).toBe('CAMPAIGN_REJECTED');
+    expect((audit.metadata as { note?: string }).note).toBe('الوصف لا يذكر المنتج المطلوب');
+  });
+
+  it('clears an old reason when the campaign is later approved', async () => {
+    const id = await awaitingPayment('Rejected then approved');
+    await request(ctx.http()).post(`/v1/admin/campaigns/${id}/reject`).set(admin()).send({ note: 'الميزانية غير واضحة' });
+    await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'AWAITING_APPROVAL' });
+    const approved = await request(ctx.http()).post(`/v1/admin/campaigns/${id}/approve`).set(admin()).send({});
+    expect(approved.status).toBe(201);
+    expect(approved.body.status).toBe('AWAITING_PAYMENT');
+
+    const [row] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, id));
+    expect(row.decisionReason).toBeNull();
+  });
+});
