@@ -4116,6 +4116,8 @@
               "type": "string",
               "enum": [
                 "DRAFT",
+                "AWAITING_APPROVAL",
+                "AWAITING_PAYMENT",
                 "ACTIVE",
                 "PAUSED",
                 "COMPLETED",
@@ -4235,6 +4237,7 @@
               "enum": [
                 "DRAFT",
                 "AWAITING_APPROVAL",
+                "AWAITING_PAYMENT",
                 "ACTIVE",
                 "PAUSED",
                 "COMPLETED",
@@ -15925,8 +15928,9 @@
           "gender": {
             "type": "string",
             "enum": [
+              "FEMALE",
               "MALE",
-              "FEMALE"
+              "OTHER"
             ]
           },
           "birthYear": {
@@ -16745,6 +16749,8 @@
             "type": "string",
             "enum": [
               "DRAFT",
+              "AWAITING_APPROVAL",
+              "AWAITING_PAYMENT",
               "ACTIVE",
               "PAUSED",
               "COMPLETED",
@@ -16875,6 +16881,7 @@
             "enum": [
               "DRAFT",
               "AWAITING_APPROVAL",
+              "AWAITING_PAYMENT",
               "ACTIVE",
               "PAUSED",
               "COMPLETED",
