@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -97,10 +97,20 @@ export const DEFAULT_SETTINGS = {
   ],
 } as const;
 
+/** A stored setting the schema no longer accepts, named so a screen can say which card is stale. */
+export type UnreadableSetting = { key: SettingKey; message: string };
+
 @Injectable()
 export class SettingsService {
+  private readonly logger = new Logger(SettingsService.name);
+
   constructor(@Inject(DB) private readonly db: Db) {}
 
+  /**
+   * One key, strictly. A stored value that does not parse throws here on purpose: the callers that ask
+   * for a single key by name are pricing or gating on it (the commission rate, the bank account), and a
+   * silent default would be a number the platform invented. `all()` is where the screen is served.
+   */
   async get<K extends SettingKey>(key: K): Promise<z.infer<(typeof settingsSchemas)[K]>> {
     const [row] = await this.db.select().from(schema.platformSettings).where(eq(schema.platformSettings.key, key));
     const schemaFor = settingsSchemas[key];
@@ -108,10 +118,35 @@ export class SettingsService {
     return schemaFor.parse(row.value) as z.infer<(typeof settingsSchemas)[K]>;
   }
 
-  async all() {
+  /**
+   * Every key, degrading one at a time.
+   *
+   * This used to reject the whole response when any single row failed its schema, which is how a stored
+   * `defaultSort` of `CREDIBILITY`, left behind by an enum change, took the entire settings screen down:
+   * six cards lost to one word in one key. Now a key that does not parse is named in `unreadable`, the
+   * schema default stands in for it so the rest of the screen still renders, and the stored value is
+   * logged so the key can be fixed instead of hunted.
+   */
+  async all(): Promise<Record<SettingKey, unknown> & { unreadable: UnreadableSetting[] }> {
     const keys = Object.keys(settingsSchemas) as SettingKey[];
-    const entries = await Promise.all(keys.map(async (k) => [k, await this.get(k)] as const));
-    return Object.fromEntries(entries);
+    const unreadable: UnreadableSetting[] = [];
+    const entries = await Promise.all(
+      keys.map(async (k) => {
+        const [row] = await this.db.select().from(schema.platformSettings).where(eq(schema.platformSettings.key, k));
+        const stored: unknown = row ? row.value : DEFAULT_SETTINGS[k];
+        const schemaFor = settingsSchemas[k];
+        const parsed = schemaFor.safeParse(stored);
+        if (parsed.success) return [k, parsed.data] as const;
+        const issue = parsed.error.issues[0];
+        const where = issue && issue.path.length > 0 ? issue.path.join('.') : 'value';
+        unreadable.push({ key: k, message: issue ? `${where}: ${issue.message}` : 'the stored value did not parse' });
+        this.logger.warn(
+          `setting "${k}" is unreadable, its default is being served: ${issue?.message ?? 'unknown'} - stored value ${JSON.stringify(stored)}`,
+        );
+        return [k, schemaFor.parse(DEFAULT_SETTINGS[k])] as const;
+      }),
+    );
+    return { ...(Object.fromEntries(entries) as Record<SettingKey, unknown>), unreadable };
   }
 
   async set(key: string, value: unknown) {

@@ -116,7 +116,11 @@ describe('openapi document', () => {
     const op = operations(doc).find((o) => o.key === 'get /v1/admin/settings')!.op;
     const schema = successSchema(op);
     const resolved = schema?.$ref ? doc.components.schemas[schema.$ref.split('/').pop()!] : schema;
-    expect(Object.keys(resolved?.properties ?? {}).sort()).toEqual(Object.keys(settingsSchemas).sort());
+    const documented = Object.keys(resolved?.properties ?? {}).sort();
+    // `unreadable` is the envelope field that names a key the schema no longer accepts; every other
+    // property is a setting. A property that is neither is an undocumented field on the response.
+    expect(documented.filter((name) => name !== 'unreadable')).toEqual(Object.keys(settingsSchemas).sort());
+    expect(documented, 'the response names the keys it could not read').toContain('unreadable');
   });
 
   it('declares every path parameter the route carries', () => {

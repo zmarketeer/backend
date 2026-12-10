@@ -216,6 +216,9 @@ const countryRow = z.object({
 // returns has to be named here. Follower bands and industries were both missing: the service served
 // them, the console's contract did not admit they existed, and nothing could be built against them.
 const settingsSchema = z.object({
+  // A key whose stored value no longer parses is named here, so the console can say which card is
+  // stale instead of losing the screen. Its schema default is served in the key's own field.
+  unreadable: z.array(z.object({ key: z.string(), message: z.string() })).optional(),
   matrix: z.unknown(),
   taxonomies: z.unknown(),
   tiers: z.unknown(),
