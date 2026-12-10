@@ -59,10 +59,11 @@ describe('platform admin', () => {
   });
 
   it('saves valid tiers', async () => {
+    // A band is followers and engagement now: the credibility floor went with the score it measured.
     const tiers = [
-      { name: 'A', minCredibilityScore: 85, minFollowers: 200000, minEngagementRate: 3.5 },
-      { name: 'B', minCredibilityScore: 65, minFollowers: 50000, minEngagementRate: 2 },
-      { name: 'C', minCredibilityScore: 0, minFollowers: 0, minEngagementRate: 0 },
+      { name: 'A', minFollowers: 200000, minEngagementRate: 3.5 },
+      { name: 'B', minFollowers: 50000, minEngagementRate: 2 },
+      { name: 'C', minFollowers: 0, minEngagementRate: 0 },
     ];
     const res = await request(ctx.http()).put('/v1/admin/settings/tiers').set(admin()).send(tiers);
     expect(res.status).toBe(200);

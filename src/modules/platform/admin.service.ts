@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, type Db } from '../../db/db.js';
@@ -9,6 +9,8 @@ import { campaignStatus, coverageStatus } from '../../db/schema/enums.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { recordAudit } from './audit.service.js';
 import { influencerApprovalRows, influencerLicenceRows } from '../notifications/emitters.js';
+import { SettingsService } from './settings.service.js';
+import { tierForBands } from '../influencers/tier.js';
 
 /**
  * How discovery can be ordered, in one place because two schemas and one service have to agree.
@@ -45,7 +47,6 @@ export const influencerPatchSchema = z
     isVisible: z.boolean().optional(),
     licenseStatus: z.enum(LICENSE_STATUSES).optional(),
     licenseNumber: z.string().max(64).nullable().optional(),
-    tier: z.string().max(8).nullable().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
 
@@ -130,6 +131,9 @@ export class AdminService {
     @Inject(DB) private readonly db: Db,
     private readonly coverageReview: CoveragesService,
     private readonly notifications: NotificationsService,
+    // Settings imports this file's taxonomy constants, so the two modules point at each other. forwardRef
+    // keeps that a wiring detail instead of a provider that resolves to undefined at boot.
+    @Inject(forwardRef(() => SettingsService)) private readonly settings: SettingsService,
   ) {}
 
   async stats() {
@@ -404,6 +408,10 @@ export class AdminService {
           i.rate_currency as "rateCurrency", i.is_visible as "isVisible", i.created_at as "createdAt",
           i.approval_status as "approvalStatus", i.reviewed_at as "reviewedAt", i.rejection_reason as "rejectionReason",
           (select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = i.id) as followers,
+          -- The tier is read from the verified channels only, the same numbers a brand's card shows, so
+          -- the console and the card cannot call the same person two different things.
+          (select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = i.id and a.status = 'VERIFIED') as "tierFollowers",
+          (select max(a.engagement_rate) from influencer_accounts a where a.influencer_id = i.id and a.status = 'VERIFIED') as "engagementRate",
           (select coalesce(json_agg(json_build_object('platform', a.platform, 'handle', a.handle, 'followers', a.followers)), '[]'::json)
              from influencer_accounts a where a.influencer_id = i.id) as accounts,
           count(*) over () as "total"
@@ -417,8 +425,16 @@ export class AdminService {
       `),
     );
     const total = Number(result[0]?.total ?? 0);
+    // The tier is a function of the bands and the numbers on the row, not the column an operator used
+    // to type into: the console shows the same الفئة a brand sees on the card.
+    const bands = await this.settings.get('tiers');
     return {
-      items: result.map(({ total: _t, ...rest }) => withInstants(rest, ['createdAt', 'reviewedAt'])),
+      items: result.map(({ total: _t, ...rest }) =>
+        withInstants({ ...rest, tier: tierForBands(bands, { followers: rest.tierFollowers as number, engagementRate: rest.engagementRate as number | null }) }, [
+          'createdAt',
+          'reviewedAt',
+        ]),
+      ),
       total,
       page,
       pageSize,
@@ -479,6 +495,10 @@ export class AdminService {
           i.rate_currency as "rateCurrency", i.is_visible as "isVisible", i.created_at as "createdAt",
           i.approval_status as "approvalStatus", i.reviewed_at as "reviewedAt", i.rejection_reason as "rejectionReason",
           (select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = i.id) as followers,
+          -- The tier is read from the verified channels only, the same numbers a brand's card shows, so
+          -- the console and the card cannot call the same person two different things.
+          (select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = i.id and a.status = 'VERIFIED') as "tierFollowers",
+          (select max(a.engagement_rate) from influencer_accounts a where a.influencer_id = i.id and a.status = 'VERIFIED') as "engagementRate",
           (select coalesce(json_agg(json_build_object('platform', a.platform, 'handle', a.handle, 'followers', a.followers)), '[]'::json)
              from influencer_accounts a where a.influencer_id = i.id) as accounts
         from influencers i
@@ -486,7 +506,12 @@ export class AdminService {
       `),
     );
     if (result.length === 0) throw new NotFoundException('Influencer not found');
-    return withInstants(result[0] as Record<string, unknown>, ['createdAt', 'reviewedAt']);
+    const bands = await this.settings.get('tiers');
+    const row = result[0] as Record<string, unknown>;
+    return withInstants(
+      { ...row, tier: tierForBands(bands, { followers: row.tierFollowers as number, engagementRate: row.engagementRate as number | null }) },
+      ['createdAt', 'reviewedAt'],
+    );
   }
 
   async updateInfluencer(id: string, patch: z.infer<typeof influencerPatchSchema>, actorUserId?: string) {
@@ -495,7 +520,6 @@ export class AdminService {
     if (patch.isVisible !== undefined) sets.push(sql`is_visible = ${patch.isVisible}`);
     if (patch.licenseStatus !== undefined) sets.push(sql`license_status = ${patch.licenseStatus}::license_status`);
     if (patch.licenseNumber !== undefined) sets.push(sql`license_number = ${patch.licenseNumber}`);
-    if (patch.tier !== undefined) sets.push(sql`tier = ${patch.tier}`);
     if (sets.length === 0) throw new BadRequestException('Nothing to update');
     // What it was, before it is overwritten: the row is only a record if it says what changed.
     const before = rows<Record<string, unknown>>(
@@ -529,7 +553,6 @@ export class AdminService {
         isVisible: updated[0]?.isVisible,
         licenseStatus: updated[0]?.licenseStatus,
         licenseNumber: updated[0]?.licenseNumber,
-        tier: updated[0]?.tier,
       },
       metadata: { changed: Object.keys(patch) },
     });

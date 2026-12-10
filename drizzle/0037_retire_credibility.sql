@@ -6,6 +6,10 @@
 -- followers and engagement, and nothing else.
 UPDATE "influencers" SET "credibility_score" = NULL WHERE "credibility_score" IS NOT NULL;
 --> statement-breakpoint
+-- The stored tier goes the same way. الفئة is now derived from the bands at read time, so a hand-set
+-- label beside it would be a second way to set the same word, and the two could disagree.
+UPDATE "influencers" SET "tier" = NULL WHERE "tier" IS NOT NULL;
+--> statement-breakpoint
 UPDATE "platform_settings"
 SET "value" = (
   SELECT jsonb_agg(

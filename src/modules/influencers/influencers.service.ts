@@ -6,6 +6,7 @@ import { DB, schema, type Db } from '../../db/db.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { DISCOVERY_SORTS } from '../platform/admin.service.js';
 import { compileFilter, filterNodeSchema, PLATFORMS } from './filters.js';
+import { tierForBands } from './tier.js';
 import { linearForecast } from './forecast.js';
 
 export const searchSchema = z.object({
@@ -220,7 +221,11 @@ export class InfluencersService {
         .offset((input.page - 1) * input.pageSize),
       this.db.select({ count: sql<number>`count(*)::int` }).from(schema.influencers).where(where),
     ]);
-    return { items: rows, total: count, page: input.page, pageSize: input.pageSize };
+    // The tier is computed here, not read from the row: the bands are the rule, and the stored column
+    // is a leftover an operator used to type into.
+    const bands = await this.settings.get('tiers');
+    const items = rows.map((row) => ({ ...row, tier: tierForBands(bands, { followers: row.followers, engagementRate: row.engagementRate }) }));
+    return { items, total: count, page: input.page, pageSize: input.pageSize };
   }
 
   /**
@@ -334,8 +339,14 @@ export class InfluencersService {
       );
 
     const largest = accounts.length ? Math.max(...accounts.map((a) => a.followers)) : null;
+    // The same rule the card uses, from the same numbers, so a profile and its card cannot disagree.
+    const engagementRate = accounts.length
+      ? Math.max(...accounts.map((a) => a.engagementRate ?? 0))
+      : null;
+    const bands = await this.settings.get('tiers');
     return {
       ...influencer,
+      tier: tierForBands(bands, { followers: largest, engagementRate }),
       avatarUrl: resolveAvatar(accounts),
       accounts,
       charts,
