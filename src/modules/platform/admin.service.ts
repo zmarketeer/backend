@@ -1,7 +1,7 @@
 import { BadRequestException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { sql } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { DB, type Db } from '../../db/db.js';
+import { DB, schema, type Db } from '../../db/db.js';
 import { isoInstant, withInstants } from '../../common/instant.js';
 import { CoveragesService } from '../coverages/coverages.service.js';
 import { campaignStatus, coverageStatus } from '../../db/schema/enums.js';
@@ -351,6 +351,69 @@ export class AdminService {
       branchCount: org.branchCount,
       campaignCount: org.campaignCount,
     };
+  }
+
+  /**
+   * One branch, with the fields the list row does not carry.
+   *
+   * The row the console lists is a name and a city, which is not a screen. Address and coordinates are
+   * already in the table, so a branch screen gets them without a schema change; there is no phone
+   * column, and inventing one here would be a migration nobody asked for.
+   */
+  async branch(id: string) {
+    const [row] = await this.db.execute(sql`
+      select br.id, br.name, br.country_code as "countryCode", br.city, br.address,
+        br.latitude, br.longitude, br.currency, br.is_default as "isDefault", br.is_active as "isActive",
+        br.created_at as "createdAt", br.updated_at as "updatedAt",
+        b.id as "brandId", b.name as "brandName", o.id as "organizationId", o.name as "organizationName"
+      from branches br
+      join brands b on b.id = br.brand_id
+      join organizations o on o.id = b.organization_id
+      where br.id = ${id}::uuid
+    `).then((r) => rows<Record<string, unknown>>(r));
+    if (!row) throw new NotFoundException('Branch not found');
+    return withInstants(row, ['createdAt', 'updatedAt']);
+  }
+
+  /** The two schedules a branch keeps: its opening hours and its bookable visit windows. */
+  async branchWorkingHours(id: string) {
+    await this.assertBranch(id);
+    const hours = await this.db
+      .select({
+        id: schema.branchWorkingHours.id,
+        branchId: schema.branchWorkingHours.branchId,
+        kind: schema.branchWorkingHours.kind,
+        dayOfWeek: schema.branchWorkingHours.dayOfWeek,
+        isClosed: schema.branchWorkingHours.isClosed,
+        opensAt: schema.branchWorkingHours.opensAt,
+        closesAt: schema.branchWorkingHours.closesAt,
+      })
+      .from(schema.branchWorkingHours)
+      .where(eq(schema.branchWorkingHours.branchId, id))
+      .orderBy(asc(schema.branchWorkingHours.kind), asc(schema.branchWorkingHours.dayOfWeek));
+    return hours;
+  }
+
+  async branchVisitWindows(id: string) {
+    await this.assertBranch(id);
+    return this.db
+      .select({
+        id: schema.visitWindows.id,
+        branchId: schema.visitWindows.branchId,
+        dayOfWeek: schema.visitWindows.dayOfWeek,
+        startsAt: schema.visitWindows.startsAt,
+        endsAt: schema.visitWindows.endsAt,
+        maxVisitors: schema.visitWindows.maxVisitors,
+      })
+      .from(schema.visitWindows)
+      .where(eq(schema.visitWindows.branchId, id))
+      .orderBy(asc(schema.visitWindows.dayOfWeek), asc(schema.visitWindows.startsAt));
+  }
+
+  /** A branch that does not exist is a 404 on every read that hangs off it, not an empty list. */
+  private async assertBranch(id: string) {
+    const [row] = await this.db.select({ id: schema.branches.id }).from(schema.branches).where(eq(schema.branches.id, id));
+    if (!row) throw new NotFoundException('Branch not found');
   }
 
   /** One page of branches, with the count the console shows. */

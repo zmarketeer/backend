@@ -463,6 +463,71 @@ export class AdminController {
     return this.admin.branches(query);
   }
 
+  @ZodApi({
+    summary: 'One branch, with the address and coordinates the list row does not carry',
+    response: z.object({
+      id: z.string().uuid(),
+      name: z.string(),
+      countryCode: z.string(),
+      city: z.string().nullable(),
+      address: z.string().nullable(),
+      latitude: z.number().nullable(),
+      longitude: z.number().nullable(),
+      currency: z.string(),
+      isDefault: z.boolean(),
+      isActive: z.boolean(),
+      createdAt: z.coerce.date(),
+      updatedAt: z.coerce.date(),
+      brandId: z.string().uuid(),
+      brandName: z.string(),
+      organizationId: z.string().uuid(),
+      organizationName: z.string(),
+    }),
+  })
+  @Get('branches/:id')
+  branch(@Param('id', ParseUUIDPipe) id: string) {
+    return this.admin.branch(id);
+  }
+
+  @ZodApi({
+    summary: 'The opening and visit hours of a branch, as the brand-scope read returns them',
+    response: {
+      schema: z.object({
+        id: z.string().uuid(),
+        branchId: z.string().uuid(),
+        kind: z.string(),
+        dayOfWeek: z.number().int(),
+        isClosed: z.boolean(),
+        opensAt: z.string().nullable(),
+        closesAt: z.string().nullable(),
+      }),
+      isArray: true,
+    },
+  })
+  @Get('branches/:id/working-hours')
+  branchWorkingHours(@Param('id', ParseUUIDPipe) id: string) {
+    return this.admin.branchWorkingHours(id);
+  }
+
+  @ZodApi({
+    summary: 'The bookable visit windows of a branch, as the brand-scope read returns them',
+    response: {
+      schema: z.object({
+        id: z.string().uuid(),
+        branchId: z.string().uuid(),
+        dayOfWeek: z.number().int(),
+        startsAt: z.string(),
+        endsAt: z.string(),
+        maxVisitors: z.number().int(),
+      }),
+      isArray: true,
+    },
+  })
+  @Get('branches/:id/visit-windows')
+  branchVisitWindows(@Param('id', ParseUUIDPipe) id: string) {
+    return this.admin.branchVisitWindows(id);
+  }
+
   @ZodApi({ summary: 'Influencer directory, paged and filterable', query: listQuery, response: paged(adminInfluencerRow) })
   @Get('influencers')
   influencers(@Query(new ZodPipe(listQuery)) query: z.infer<typeof listQuery>) {
