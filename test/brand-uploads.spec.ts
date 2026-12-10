@@ -33,7 +33,6 @@ let ctx: TestCtx;
 let ownerToken: string;
 let influencerToken: string;
 let brandId: string;
-let glowBrandId: string;
 
 const asBrand = (token = ownerToken, brand = brandId) => ({ Authorization: `Bearer ${token}`, 'X-Brand-Id': brand });
 const PNG = Buffer.from(
@@ -51,7 +50,6 @@ beforeAll(async () => {
   ownerToken = s.ownerToken;
   influencerToken = s.influencerToken;
   brandId = s.brandId;
-  glowBrandId = s.mixedCurrencyBrandId;
 }, 60000);
 
 afterAll(async () => {
