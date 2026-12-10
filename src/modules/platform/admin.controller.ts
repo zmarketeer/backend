@@ -15,6 +15,7 @@ import {
   influencerPatchSchema,
   influencerRejectSchema,
   matrixSchema,
+  organizationQuerySchema,
   pageQuerySchema,
   taxonomySchema,
 } from './admin.service.js';
@@ -297,7 +298,7 @@ export class AdminController {
 
   @ZodApi({
     summary: 'One page of organizations, with their brand and branch counts and the total',
-    query: pageQuerySchema,
+    query: organizationQuerySchema,
     response: z.object({
       items: z.array(organizationRow),
       page: z.number().int(),
@@ -306,7 +307,7 @@ export class AdminController {
     }),
   })
   @Get('organizations')
-  organizations(@Query(new ZodPipe(pageQuerySchema)) query: z.infer<typeof pageQuerySchema>) {
+  organizations(@Query(new ZodPipe(organizationQuerySchema)) query: z.infer<typeof organizationQuerySchema>) {
     return this.admin.organizations(query);
   }
 
@@ -514,6 +515,17 @@ export class AdminController {
   @Put('settings/:key')
   set(@Param('key') key: string, @Body() body: unknown) {
     return this.settings.set(key, body);
+  }
+
+  @ZodApi({
+    summary: 'The industry vocabulary the organization filter offers, code and Arabic label',
+    response: { schema: z.object({ code: z.string(), labelAr: z.string() }), isArray: true },
+  })
+  @Get('industries')
+  industries() {
+    // The same setting the brand portal's sector dropdown reads, so the console's filter cannot drift
+    // from the values brands actually store, and no Arabic label is typed into a component.
+    return this.settings.get('industries');
   }
 
   @ZodApi({ summary: 'Every country with its campaign toggle', response: { schema: countryRow, isArray: true } })
