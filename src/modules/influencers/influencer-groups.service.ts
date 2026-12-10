@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, NotFoundExc
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, schema, type Db } from '../../db/db.js';
+import { recordAudit } from '../platform/audit.service.js';
 
 // A group name is what a brand types and what it will see in a list, so it is trimmed and capped
 // rather than stored as sent: the uniqueness key is the trimmed, lowercased name, so two groups that
@@ -164,6 +165,10 @@ export class InfluencerGroupsService {
         .values([...new Set(input.influencerIds)].map((influencerId) => ({ groupId: group.id, influencerId })))
         .onConflictDoNothing();
     }
+    await this.record(brandId, userId, 'GROUP_CREATED', group.id, null, {
+      name: group.name,
+      memberIds: [...new Set(input.influencerIds ?? [])],
+    });
     const page = await this.members(group.id, 1, 100);
     return { id: group.id, name: group.name, memberCount: page.total, updatedAt: group.updatedAt, ...page };
   }
@@ -183,6 +188,7 @@ export class InfluencerGroupsService {
       .set({ name: name.trim(), nameKey: key, updatedAt: new Date() })
       .where(eq(schema.influencerGroups.id, group.id))
       .returning();
+    await this.record(brandId, null, 'GROUP_RENAMED', group.id, { name: group.name }, { name: updated.name });
     return { id: updated.id, name: updated.name, memberCount: await this.memberCount(updated.id), updatedAt: updated.updatedAt };
   }
 
@@ -196,6 +202,9 @@ export class InfluencerGroupsService {
       .onConflictDoNothing()
       .returning({ id: schema.influencerGroupMembers.id });
     await this.db.update(schema.influencerGroups).set({ updatedAt: new Date() }).where(eq(schema.influencerGroups.id, group.id));
+    if (inserted.length) {
+      await this.record(brandId, null, 'GROUP_MEMBERS_ADDED', group.id, null, { influencerIds: wanted, added: inserted.length });
+    }
     return { added: inserted.length, alreadyIn: wanted.length - inserted.length };
   }
 
@@ -206,14 +215,39 @@ export class InfluencerGroupsService {
       .where(and(eq(schema.influencerGroupMembers.groupId, group.id), inArray(schema.influencerGroupMembers.influencerId, influencerIds)))
       .returning({ id: schema.influencerGroupMembers.id });
     await this.db.update(schema.influencerGroups).set({ updatedAt: new Date() }).where(eq(schema.influencerGroups.id, group.id));
+    if (removed.length) {
+      await this.record(brandId, null, 'GROUP_MEMBERS_REMOVED', group.id, { influencerIds }, null);
+    }
     return { removed: removed.length };
   }
 
   /** A group is a list, not a record of what happened: deleting it touches nothing already sent from it. */
   async remove(brandId: string, id: string) {
     const group = await this.owned(brandId, id);
+    const members = await this.members(group.id, 1, 100);
     await this.db.delete(schema.influencerGroups).where(eq(schema.influencerGroups.id, group.id));
+    // The group is gone, so the row is the only place its name and its size survive.
+    await this.record(brandId, null, 'GROUP_DELETED', group.id, { name: group.name, memberCount: members.total }, null);
     return { deleted: true };
+  }
+
+  /** Group changes are a brand's own bookkeeping, written under its organization so it can read them. */
+  private async record(brandId: string, actorUserId: string | null, action: string, groupId: string, from: unknown, to: unknown) {
+    const [brand] = await this.db
+      .select({ organizationId: schema.brands.organizationId })
+      .from(schema.brands)
+      .where(eq(schema.brands.id, brandId));
+    await recordAudit(this.db, {
+      scope: 'BRAND',
+      organizationId: brand?.organizationId ?? null,
+      actorUserId,
+      action,
+      subjectKind: 'INFLUENCER_GROUP',
+      subjectId: groupId,
+      from,
+      to,
+      metadata: { brandId },
+    });
   }
 
   private async members(groupId: string, page: number, pageSize: number) {

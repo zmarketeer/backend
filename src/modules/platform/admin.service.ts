@@ -6,6 +6,7 @@ import { categoryCodes, contentProfileCodes } from '../../common/taxonomy.js';
 import { CoveragesService } from '../coverages/coverages.service.js';
 import { campaignStatus, coverageStatus } from '../../db/schema/enums.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { recordAudit } from './audit.service.js';
 import { influencerApprovalRows, influencerLicenceRows } from '../notifications/emitters.js';
 
 export const PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
@@ -311,7 +312,7 @@ export class AdminService {
     return result[0];
   }
 
-  async updateInfluencer(id: string, patch: z.infer<typeof influencerPatchSchema>) {
+  async updateInfluencer(id: string, patch: z.infer<typeof influencerPatchSchema>, actorUserId?: string) {
     const sets = [];
     if (patch.isVerified !== undefined) sets.push(sql`is_verified = ${patch.isVerified}`);
     if (patch.isVisible !== undefined) sets.push(sql`is_visible = ${patch.isVisible}`);
@@ -320,7 +321,15 @@ export class AdminService {
     if (patch.tier !== undefined) sets.push(sql`tier = ${patch.tier}`);
     if (patch.credibilityScore !== undefined) sets.push(sql`credibility_score = ${patch.credibilityScore}`);
     if (sets.length === 0) throw new BadRequestException('Nothing to update');
-    const updated = rows(
+    // What it was, before it is overwritten: the row is only a record if it says what changed.
+    const before = rows<Record<string, unknown>>(
+      await this.db.execute(sql`
+        select is_verified as "isVerified", is_visible as "isVisible", license_status as "licenseStatus",
+          license_number as "licenseNumber", tier, credibility_score as "credibilityScore"
+        from influencers where id = ${id}::uuid
+      `),
+    )[0];
+    const updated = rows<Record<string, unknown>>(
       await this.db.execute(sql`
         update influencers set ${sql.join(sets, sql`, `)}, updated_at = now()
         where id = ${id}::uuid
@@ -329,6 +338,26 @@ export class AdminService {
       `),
     );
     if (updated.length === 0) throw new NotFoundException('Influencer not found');
+    // Every field the console can change about a person is consequential - a badge, a tier, a licence,
+    // whether brands can find her at all - so each change is written with what it moved from and to.
+    await recordAudit(this.db, {
+      scope: 'PLATFORM',
+      actorUserId: actorUserId ?? null,
+      actorKind: actorUserId ? 'USER' : 'SYSTEM',
+      action: patch.isVisible !== undefined && patch.isVisible !== before?.isVisible ? (patch.isVisible ? 'INFLUENCER_SHOWN' : 'INFLUENCER_HIDDEN') : 'INFLUENCER_UPDATED',
+      subjectKind: 'INFLUENCER',
+      subjectId: id,
+      from: before ?? null,
+      to: {
+        isVerified: updated[0]?.isVerified,
+        isVisible: updated[0]?.isVisible,
+        licenseStatus: updated[0]?.licenseStatus,
+        licenseNumber: updated[0]?.licenseNumber,
+        tier: updated[0]?.tier,
+        credibilityScore: updated[0]?.credibilityScore,
+      },
+      metadata: { changed: Object.keys(patch) },
+    });
     // A licence change is the platform's own act, so it reaches the influencer's bell and the
     // platform's journal under التوثيق والتراخيص. Best effort: see NotificationsService.emit.
     if (patch.licenseStatus !== undefined) {
@@ -343,16 +372,19 @@ export class AdminService {
    * press. Approving an already approved profile writes the same state again rather than failing,
    * because a double click on a slow page must not be an error.
    */
-  async approveInfluencer(id: string) {
-    return this.decideInfluencer(id, 'APPROVED', null);
+  async approveInfluencer(id: string, actorUserId?: string) {
+    return this.decideInfluencer(id, 'APPROVED', null, actorUserId);
   }
 
   /** Refuse a profile, with the reason she is shown in the app. */
-  async rejectInfluencer(id: string, input: { reason?: string }) {
-    return this.decideInfluencer(id, 'REJECTED', input.reason?.trim() || null);
+  async rejectInfluencer(id: string, input: { reason?: string }, actorUserId?: string) {
+    return this.decideInfluencer(id, 'REJECTED', input.reason?.trim() || null, actorUserId);
   }
 
-  private async decideInfluencer(id: string, status: 'APPROVED' | 'REJECTED', reason: string | null) {
+  private async decideInfluencer(id: string, status: 'APPROVED' | 'REJECTED', reason: string | null, actorUserId?: string) {
+    const before = rows<Record<string, unknown>>(
+      await this.db.execute(sql`select approval_status as "approvalStatus", rejection_reason as "rejectionReason" from influencers where id = ${id}::uuid`),
+    )[0];
     const updated = rows(
       await this.db.execute(sql`
         update influencers
@@ -367,6 +399,18 @@ export class AdminService {
       `),
     );
     if (updated.length === 0) throw new NotFoundException('Influencer not found');
+    // Approval and rejection are the console's most consequential buttons: a refusal keeps her out of
+    // discovery and an approval lets her in. The row says who decided, and from what to what.
+    await recordAudit(this.db, {
+      scope: 'PLATFORM',
+      actorUserId,
+      action: status === 'APPROVED' ? 'INFLUENCER_APPROVED' : 'INFLUENCER_REJECTED',
+      subjectKind: 'INFLUENCER',
+      subjectId: id,
+      from: before ?? null,
+      to: { approvalStatus: status, rejectionReason: reason },
+      metadata: {},
+    });
     // Written where the decision committed, best effort: a profile the platform approved must not fail
     // because its notification did. See NotificationsService.emit.
     await this.notifications.emit(this.db, await influencerApprovalRows(this.db, id, status, reason));

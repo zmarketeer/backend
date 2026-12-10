@@ -9,6 +9,7 @@ import { StorageService } from '../storage/storage.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { paymentReviewedRows, paymentSubmittedRows } from '../notifications/emitters.js';
 import { assertCampaignTransition, type CampaignStatusValue } from './state.js';
+import { recordAudit } from '../platform/audit.service.js';
 
 /** How many transfers the queue draws at once. The total is counted separately and is not capped. */
 export const QUEUE_LIMIT = 200;
@@ -138,6 +139,24 @@ export class PaymentsService {
         .update(schema.campaigns)
         .set({ status: 'AWAITING_PAYMENT', updatedAt: new Date() })
         .where(eq(schema.campaigns.id, campaignId));
+      // The brand's own act, so it is written under the brand's organization and readable by it: the
+      // money path starts here, and "who said they had paid, when, and for how much" is the first
+      // question anyone asks about it.
+      const [organization] = await tx
+        .select({ organizationId: schema.brands.organizationId })
+        .from(schema.brands)
+        .where(eq(schema.brands.id, brand.brandId));
+      await recordAudit(tx as unknown as Db, {
+        scope: 'BRAND',
+        organizationId: organization?.organizationId ?? null,
+        actorUserId: userId,
+        action: 'PAYMENT_RECEIPT_SUBMITTED',
+        subjectKind: 'CAMPAIGN_PAYMENT',
+        subjectId: payment.id,
+        from: { campaignStatus: campaign.status },
+        to: { campaignStatus: 'AWAITING_PAYMENT', paymentStatus: payment.status },
+        metadata: { campaignId, amount: payment.amount, currency: payment.currency, reference: payment.reference },
+      });
       return payment;
     });
     // Written after the money is recorded, best effort: see NotificationsService.emit.
@@ -170,13 +189,14 @@ export class PaymentsService {
         .returning();
       // The audit row is the platform's record of having said it, in the same transaction as the
       // decision, so a note cannot exist without the decision that carried it.
-      await tx.insert(schema.auditEvents).values({
+      await recordAudit(tx as unknown as Db, {
         scope: 'PLATFORM',
-        actorKind: 'USER',
         actorUserId: adminUserId,
         action: decision === 'APPROVED' ? 'CAMPAIGN_APPROVED' : 'CAMPAIGN_REJECTED',
         subjectKind: 'CAMPAIGN',
         subjectId: campaignId,
+        from: { status: campaign.status },
+        to: { status: next },
         metadata: { brandId: campaign.brandId, note: decision === 'REJECTED' ? (note ?? null) : null },
       });
       return { id: updated.id, status: updated.status, reviewedBy: adminUserId, decisionReason: updated.decisionReason };
@@ -311,6 +331,18 @@ export class PaymentsService {
         .where(eq(schema.campaignPayments.id, paymentId))
         .returning();
       await tx.update(schema.campaigns).set({ status: next, updatedAt: new Date() }).where(eq(schema.campaigns.id, payment.campaignId));
+      // Money decided: the row says who decided it, what the campaign moved to as a result, and how
+      // much it was for.
+      await recordAudit(tx as unknown as Db, {
+        scope: 'PLATFORM',
+        actorUserId: adminUserId,
+        action: decision === 'APPROVED' ? 'PAYMENT_APPROVED' : 'PAYMENT_REJECTED',
+        subjectKind: 'CAMPAIGN_PAYMENT',
+        subjectId: paymentId,
+        from: { paymentStatus: payment.status, campaignStatus: campaign.status },
+        to: { paymentStatus: decision, campaignStatus: next },
+        metadata: { campaignId: payment.campaignId, amount: payment.amount, currency: payment.currency, note: note ?? null },
+      });
       // Approval is the path that makes a paid campaign live, so it is also where the wizard's queued
       // selection becomes real invitations: the two happen in one transaction or neither happens.
       // Going live derives visit windows for any branch that has none, and refuses when a branch

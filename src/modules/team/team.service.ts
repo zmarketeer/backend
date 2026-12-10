@@ -6,6 +6,7 @@ import { randomToken, sha256 } from '../../common/crypto.js';
 import { hashPassword } from '../../common/password.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { AuthService } from '../auth/auth.service.js';
+import { recordAudit } from '../platform/audit.service.js';
 
 export const inviteSchema = z.object({
   email: z.string().email(),
@@ -51,6 +52,21 @@ export class TeamService {
     @Inject(DB) private readonly db: Db,
     private readonly auth: AuthService,
   ) {}
+
+  /**
+   * The organization a brand's rows are written under: the audience that may read them back.
+   *
+   * It takes the handle it must read through, because a caller inside a transaction has to pass `tx`.
+   * Reading through the pool from inside an open transaction waits for the connection the transaction
+   * already holds, which on a single-connection driver is a deadlock rather than a slow query.
+   */
+  private async organizationOf(db: Db, brandId: string): Promise<string | null> {
+    const [brand] = await db
+      .select({ organizationId: schema.brands.organizationId })
+      .from(schema.brands)
+      .where(eq(schema.brands.id, brandId));
+    return brand?.organizationId ?? null;
+  }
 
   async invite(ctx: BrandContext, input: z.infer<typeof inviteSchema>) {
     if (input.role === 'BRANCH_STAFF' && input.branchIds.length === 0) {
@@ -108,6 +124,18 @@ export class TeamService {
         expiresAt: new Date(Date.now() + INVITE_TTL_DAYS * 86_400_000),
       })
       .returning();
+    // Membership starts here: who was invited, by whom, to which role and which branches.
+    await recordAudit(this.db, {
+      scope: 'BRAND',
+      organizationId: await this.organizationOf(this.db, ctx.brandId),
+      actorUserId: null,
+      actorKind: 'SYSTEM',
+      action: 'MEMBER_INVITED',
+      subjectKind: 'BRAND_MEMBER_INVITE',
+      subjectId: invite.id,
+      to: { email: invite.email, role: invite.role, branchIds: input.branchIds },
+      metadata: { brandId: ctx.brandId },
+    });
     return { id: invite.id, email: invite.email, role: invite.role, expiresAt: invite.expiresAt, token };
   }
 
@@ -346,6 +374,17 @@ export class TeamService {
       }
       await tx.update(schema.teamInvites).set({ acceptedAt: new Date() }).where(eq(schema.teamInvites.id, invite.id));
       await tx.insert(schema.inviteAcceptances).values({ inviteId: invite.id, userId: id! }).onConflictDoNothing();
+      await recordAudit(tx as never, {
+        scope: 'BRAND',
+        organizationId: await this.organizationOf(tx as never, invite.brandId),
+        actorUserId: id!,
+        action: 'MEMBER_JOINED',
+        subjectKind: 'BRAND_MEMBER',
+        subjectId: member.id,
+        from: null,
+        to: { role: invite.role, branchIds },
+        metadata: { brandId: invite.brandId, inviteId: invite.id },
+      });
       return id!;
     });
 
@@ -396,16 +435,17 @@ export class TeamService {
       if (input.branchIds.length) {
         await tx.insert(schema.brandMemberBranches).values(input.branchIds.map((branchId) => ({ memberId, branchId })));
       }
-      await tx.insert(schema.brandMemberEvents).values({
-        brandId: ctx.brandId,
-        memberId,
-        targetUserId: target.userId,
+      // The audit trail is the record of a membership change now, not a second table beside it.
+      await recordAudit(tx as never, {
+        scope: 'BRAND',
+        organizationId: await this.organizationOf(tx as never, ctx.brandId),
         actorUserId,
-        action: 'UPDATED',
-        fromRole: target.role,
-        toRole: input.role,
-        fromBranchIds: before.map((b) => b.branchId),
-        toBranchIds: input.branchIds,
+        action: 'MEMBER_ROLE_CHANGED',
+        subjectKind: 'BRAND_MEMBER',
+        subjectId: memberId,
+        from: { role: target.role, branchIds: before.map((b) => b.branchId) },
+        to: { role: input.role, branchIds: input.branchIds },
+        metadata: { brandId: ctx.brandId, targetUserId: target.userId },
       });
       return { memberId, role: input.role, branchIds: input.branchIds };
     });
@@ -436,16 +476,16 @@ export class TeamService {
         .from(schema.brandMemberBranches)
         .where(eq(schema.brandMemberBranches.memberId, memberId));
       await tx.delete(schema.brandMembers).where(eq(schema.brandMembers.id, memberId));
-      await tx.insert(schema.brandMemberEvents).values({
-        brandId: ctx.brandId,
-        memberId,
-        targetUserId: target.userId,
+      await recordAudit(tx as never, {
+        scope: 'BRAND',
+        organizationId: await this.organizationOf(tx as never, ctx.brandId),
         actorUserId,
-        action: 'REMOVED',
-        fromRole: target.role,
-        toRole: null,
-        fromBranchIds: before.map((b) => b.branchId),
-        toBranchIds: [],
+        action: 'MEMBER_REMOVED',
+        subjectKind: 'BRAND_MEMBER',
+        subjectId: memberId,
+        from: { role: target.role, branchIds: before.map((b) => b.branchId) },
+        to: null,
+        metadata: { brandId: ctx.brandId, targetUserId: target.userId },
       });
       return { memberId, removed: true };
     });

@@ -1,6 +1,7 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { recordAudit } from '../platform/audit.service.js';
 import { DB, schema, type Db } from '../../db/db.js';
 
 /**
@@ -191,13 +192,14 @@ export class VerificationService {
       }
 
       // The audit row is the record of the decision, written in the same transaction as the decision.
-      await tx.insert(schema.auditEvents).values({
+      await recordAudit(tx as unknown as Db, {
         scope: 'PLATFORM',
-        actorKind: 'USER',
         actorUserId: adminUserId,
         action: decision === 'APPROVED' ? 'VERIFICATION_APPROVED' : 'VERIFICATION_REJECTED',
         subjectKind: 'VERIFICATION_REQUEST',
         subjectId: request.id,
+        from: { status: request.status },
+        to: { status: decision },
         metadata: { influencerId: request.influencerId, reason: decision === 'REJECTED' ? (reason ?? null) : null },
       });
 

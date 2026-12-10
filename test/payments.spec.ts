@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { computePayment } from '../src/modules/campaigns/payments.service.js';
@@ -309,10 +309,12 @@ describe('deciding a submitted campaign', () => {
     expect(detail.body.decisionReason).toBe('الوصف لا يذكر المنتج المطلوب');
 
     // And the platform keeps its own record of having said it.
+    // A campaign writes a create row and a decision row, and both can land in the same millisecond, so
+    // the read names the decision rather than trusting an order between them.
     const [audit] = await ctx.db
       .select()
       .from(schema.auditEvents)
-      .where(eq(schema.auditEvents.subjectId, id));
+      .where(and(eq(schema.auditEvents.subjectId, id), eq(schema.auditEvents.action, 'CAMPAIGN_REJECTED')));
     expect(audit.action).toBe('CAMPAIGN_REJECTED');
     expect((audit.metadata as { note?: string }).note).toBe('الوصف لا يذكر المنتج المطلوب');
   });

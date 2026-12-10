@@ -22,6 +22,7 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { SettingsService } from '../platform/settings.service.js';
 import { MailService } from '../../mail/mail.service.js';
 import { loadConfig } from '../../config.js';
+import { recordAudit } from '../platform/audit.service.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -199,6 +200,15 @@ export class CampaignsService {
     return { currency: currencies[0], branchIds: selected.map((b) => b.id) };
   }
 
+  /** The organization a brand's rows are written under, so the brand can read them back. */
+  private async organizationOf(brandId: string): Promise<string | null> {
+    const [brand] = await this.db
+      .select({ organizationId: schema.brands.organizationId })
+      .from(schema.brands)
+      .where(eq(schema.brands.id, brandId));
+    return brand?.organizationId ?? null;
+  }
+
   async create(ctx: BrandContext, input: z.infer<typeof createCampaignSchema>) {
     const { currency, branchIds } = await this.resolveCurrency(ctx, input.branchIds);
     // A caller that names no payment model still has to mean something: a budget means the campaign pays
@@ -206,7 +216,7 @@ export class CampaignsService {
     // backfilled to CAMPAIGN_TOTAL for the same reason.
     const paymentModel =
       input.paymentModel === undefined ? (input.budget === undefined ? null : 'CAMPAIGN_TOTAL') : input.paymentModel;
-    return this.db.transaction(async (tx) => {
+    const created = await this.db.transaction(async (tx) => {
       const [campaign] = await tx
         .insert(schema.campaigns)
         .values({
@@ -232,6 +242,19 @@ export class CampaignsService {
       }
       return { ...campaign, branchIds, types: input.types, gift: input.gift ?? null };
     });
+    await recordAudit(this.db, {
+      scope: 'BRAND',
+      organizationId: await this.organizationOf(ctx.brandId),
+      actorUserId: null,
+      actorKind: 'SYSTEM',
+      action: 'CAMPAIGN_CREATED',
+      subjectKind: 'CAMPAIGN',
+      subjectId: created.id,
+      from: null,
+      to: { name: created.name, status: created.status, budget: created.budget, currency: created.currency },
+      metadata: { brandId: ctx.brandId },
+    });
+    return created;
   }
 
   /**
@@ -357,6 +380,10 @@ export class CampaignsService {
         status: campaign.status,
       });
     }
+    const deleted = await this.db
+      .select({ name: schema.campaigns.name, budget: schema.campaigns.budget, currency: schema.campaigns.currency })
+      .from(schema.campaigns)
+      .where(eq(schema.campaigns.id, id));
     // Defensive, because the status is the real gate: a draft carrying a payment is a campaign money
     // touched, and a delete would remove the only record of it.
     const [payment] = await this.db
@@ -371,6 +398,20 @@ export class CampaignsService {
       });
     }
     await this.db.delete(schema.campaigns).where(eq(schema.campaigns.id, campaign.id));
+    // The row is all that survives a delete, so it carries what was deleted rather than only that
+    // something was.
+    await recordAudit(this.db, {
+      scope: 'BRAND',
+      organizationId: await this.organizationOf(ctx.brandId),
+      actorUserId: null,
+      actorKind: 'SYSTEM',
+      action: 'CAMPAIGN_DELETED',
+      subjectKind: 'CAMPAIGN',
+      subjectId: campaign.id,
+      from: { name: deleted[0]?.name, budget: deleted[0]?.budget, currency: deleted[0]?.currency, status: campaign.status },
+      to: null,
+      metadata: { brandId: ctx.brandId },
+    });
     return { deleted: true };
   }
 
@@ -414,6 +455,18 @@ export class CampaignsService {
       .set({ status: to, updatedAt: new Date() })
       .where(eq(schema.campaigns.id, id))
       .returning();
+    await recordAudit(this.db, {
+      scope: 'BRAND',
+      organizationId: await this.organizationOf(ctx.brandId),
+      actorUserId: null,
+      actorKind: 'SYSTEM',
+      action: 'CAMPAIGN_STATUS_CHANGED',
+      subjectKind: 'CAMPAIGN',
+      subjectId: id,
+      from: { status: campaign.status },
+      to: { status: to },
+      metadata: { brandId: ctx.brandId },
+    });
     return updated;
   }
 
@@ -476,6 +529,17 @@ export class CampaignsService {
         .where(eq(schema.campaigns.id, id))
         .returning();
       const released = to === 'ACTIVE' ? await releaseQueuedInvitees(tx as unknown as Db, id) : null;
+      await recordAudit(tx as unknown as Db, {
+        scope: 'PLATFORM',
+        actorUserId: null,
+        actorKind: 'SYSTEM',
+        action: 'CAMPAIGN_STATUS_CHANGED',
+        subjectKind: 'CAMPAIGN',
+        subjectId: id,
+        from: { status: campaign.status },
+        to: { status: to },
+        metadata: { brandId: campaign.brandId, by: 'PLATFORM' },
+      });
       return { updated: row, derivedVisitWindows: released?.derivedVisitWindows ?? [] };
     });
     await this.notifications.emit(this.db, await campaignStatusChangedRows(this.db, id, to));
@@ -1031,6 +1095,20 @@ export class CampaignsService {
       .set({ status: 'COMPLETED', priceApprovedAt: new Date(), updatedAt: new Date() })
       .where(eq(schema.invitations.id, invitationId))
       .returning();
+    // The brand agreeing to her number is the moment the figure becomes settled, so the row carries
+    // both numbers rather than only the state.
+    await recordAudit(this.db, {
+      scope: 'BRAND',
+      organizationId: await this.organizationOf(ctx.brandId),
+      actorUserId: null,
+      actorKind: 'SYSTEM',
+      action: 'INVITATION_PRICE_APPROVED',
+      subjectKind: 'INVITATION',
+      subjectId: invitationId,
+      from: { status: invitation.status, proposedNet: invitation.proposedNet },
+      to: { status: updated.status, agreedNet: invitation.proposedNet, currency: campaign.currency },
+      metadata: { campaignId, brandId: ctx.brandId, offerNet: invitation.offerNet },
+    });
     await this.notifications.emit(this.db, await priceApprovedRows(this.db, invitationId));
     await this.openAgreementThread(invitationId, actorUserId);
     return updated;

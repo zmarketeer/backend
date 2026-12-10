@@ -631,12 +631,21 @@ export const auditEvents = pgTable('audit_events', {
   subjectId: uuid('subject_id').notNull(),
   /** Written for the audience the scope names; a brand row never carries a platform note. */
   metadata: jsonb('metadata').notNull().default(sql`'{}'::jsonb`),
+  /**
+   * What the subject looked like before and after, as columns rather than as keys every writer invents
+   * in metadata. "Who changed this, when, and from what to what" is the question this table exists to
+   * answer, and the last half of it has to be the same shape whichever action wrote the row.
+   */
+  fromValue: jsonb('from_value'),
+  toValue: jsonb('to_value'),
   createdAt: createdAt(),
 }, (t) => [
   check('audit_events_brand_has_org', sql`${t.scope} <> 'BRAND' or ${t.organizationId} is not null`),
   check('audit_events_actor_is_whole', sql`(${t.actorKind} = 'USER' and ${t.actorUserId} is not null) or (${t.actorKind} = 'SYSTEM' and ${t.actorUserId} is null)`),
   index('audit_events_org_idx').on(t.organizationId, t.createdAt),
   index('audit_events_created_idx').on(t.createdAt),
+  /** "What happened to this thing", which is what a detail screen asks: one indexed read. */
+  index('audit_events_subject_idx').on(t.subjectKind, t.subjectId, t.createdAt),
 ]);
 
 /**
