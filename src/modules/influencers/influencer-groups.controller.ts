@@ -1,0 +1,96 @@
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
+import { z } from 'zod';
+import { ZodApi } from '../../common/openapi.js';
+import { ZodPipe } from '../../common/zod.js';
+import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
+import {
+  InfluencerGroupsService,
+  createGroupSchema,
+  groupDetailSchema,
+  groupMembersSchema,
+  groupSummarySchema,
+  pageQuerySchema,
+  renameGroupSchema,
+} from './influencer-groups.service.js';
+
+@ApiTags('brand')
+@ApiBearerAuth()
+@ApiHeader({ name: 'X-Brand-Id', required: true })
+@UseGuards(BrandWorkspaceGuard)
+@Controller('v1/brand/influencer-groups')
+export class BrandInfluencerGroupsController {
+  constructor(private readonly groups: InfluencerGroupsService) {}
+
+  @ZodApi({
+    summary: 'The groups this brand has saved, newest first',
+    query: pageQuerySchema,
+    response: z.object({
+      groups: z.array(groupSummarySchema),
+      total: z.number().int(),
+      page: z.number().int(),
+      pageSize: z.number().int(),
+    }),
+  })
+  @Get()
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  list(@Req() req: any, @Query(new ZodPipe(pageQuerySchema)) query: { page: number; pageSize: number }) {
+    return this.groups.list(req.brand.brandId, query.page, query.pageSize);
+  }
+
+  @ZodApi({ summary: 'Save a group, optionally with its first members', body: createGroupSchema, response: groupDetailSchema })
+  @Post()
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  create(@Req() req: any, @Body(new ZodPipe(createGroupSchema)) body: { name: string; influencerIds?: string[] }) {
+    return this.groups.create(req.brand.brandId, req.user?.id ?? null, body);
+  }
+
+  @ZodApi({ summary: 'One group and its members', query: pageQuerySchema, response: groupDetailSchema })
+  @Get(':id')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  detail(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query(new ZodPipe(pageQuerySchema)) query: { page: number; pageSize: number },
+  ) {
+    return this.groups.detail(req.brand.brandId, id, query.page, query.pageSize);
+  }
+
+  @ZodApi({ summary: 'Rename a group', body: renameGroupSchema, response: groupSummarySchema })
+  @Patch(':id')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  rename(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(renameGroupSchema)) body: { name: string }) {
+    return this.groups.rename(req.brand.brandId, id, body.name);
+  }
+
+  @HttpCode(200)
+  @ZodApi({
+    summary: 'Add members to a group',
+    body: groupMembersSchema,
+    response: z.object({ added: z.number().int(), alreadyIn: z.number().int() }),
+  })
+  @Post(':id/members')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  addMembers(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(groupMembersSchema)) body: { influencerIds: string[] }) {
+    return this.groups.addMembers(req.brand.brandId, id, body.influencerIds);
+  }
+
+  @HttpCode(200)
+  @ZodApi({
+    summary: 'Take members out of a group',
+    body: groupMembersSchema,
+    response: z.object({ removed: z.number().int() }),
+  })
+  @Post(':id/members/remove')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  removeMembers(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(groupMembersSchema)) body: { influencerIds: string[] }) {
+    return this.groups.removeMembers(req.brand.brandId, id, body.influencerIds);
+  }
+
+  @ZodApi({ summary: 'Delete a group. Invitations already sent from it are untouched.', response: z.object({ deleted: z.boolean() }) })
+  @Delete(':id')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  remove(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.groups.remove(req.brand.brandId, id);
+  }
+}
