@@ -3,7 +3,6 @@ import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, type Db } from '../../db/db.js';
 import { isoInstant, withInstants } from '../../common/instant.js';
-import { categoryCodes, contentProfileCodes } from '../../common/taxonomy.js';
 import { CoveragesService } from '../coverages/coverages.service.js';
 import { campaignStatus, coverageStatus } from '../../db/schema/enums.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -21,16 +20,7 @@ import { tierForBands } from '../influencers/tier.js';
 // The taxonomy, the sort list and the two schemas live in `settings-shapes.ts`, which imports nothing
 // from this file: settings needs them, and settings importing admin here would close a cycle that
 // resolves to an undefined provider at boot. Re-exported so existing importers keep working.
-import {
-  CATEGORIES,
-  CONTENT_PROFILES,
-  DISCOVERY_SORTS,
-  GENDERS,
-  LICENSE_STATUSES,
-  PLATFORMS,
-  matrixSchema,
-  taxonomySchema,
-} from './settings-shapes.js';
+import { LICENSE_STATUSES, PLATFORMS } from './settings-shapes.js';
 export {
   CATEGORIES,
   CONTENT_PROFILES,
