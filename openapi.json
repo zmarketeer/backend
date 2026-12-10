@@ -9795,6 +9795,7 @@
           "features": {},
           "discovery": {},
           "billing": {},
+          "invitations": {},
           "followerBands": {},
           "industries": {}
         },
@@ -9805,6 +9806,7 @@
           "features",
           "discovery",
           "billing",
+          "invitations",
           "followerBands",
           "industries"
         ],
@@ -9826,6 +9828,7 @@
           "features": {},
           "discovery": {},
           "billing": {},
+          "invitations": {},
           "followerBands": {},
           "industries": {}
         },
@@ -9836,6 +9839,7 @@
           "features",
           "discovery",
           "billing",
+          "invitations",
           "followerBands",
           "industries"
         ],
@@ -15306,15 +15310,13 @@
             "maximum": 9007199254740991
           },
           "expiresInHours": {
-            "default": 48,
             "type": "integer",
             "minimum": 1,
             "maximum": 48
           }
         },
         "required": [
-          "influencerIds",
-          "expiresInHours"
+          "influencerIds"
         ],
         "additionalProperties": false
       },

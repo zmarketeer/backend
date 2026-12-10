@@ -18,6 +18,7 @@ import {
 } from './state.js';
 import { campaignStatusChangedRows, invitationAnsweredRows, priceApprovedRows, priceProposedRows } from '../notifications/emitters.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { SettingsService } from '../platform/settings.service.js';
 import { MailService } from '../../mail/mail.service.js';
 import { loadConfig } from '../../config.js';
 
@@ -143,7 +144,9 @@ export const inviteSchema = z.object({
   offerNet: z.number().int().min(0).optional(),
   // Hours, not days, and never more than 48 of them: an invitation is a short window, and a window a
   // brand can stretch to two months is one an influencer can accept into a campaign that already began.
-  expiresInHours: z.number().int().min(1).max(48).default(48),
+  // Left out, the window is whatever the platform setting says it is, so the console's number is the
+  // one that reaches the invitation instead of a second default living here.
+  expiresInHours: z.number().int().min(1).max(48).optional(),
 });
 
 const day = () => new Date().toISOString().slice(0, 10);
@@ -155,6 +158,7 @@ export class CampaignsService {
     private readonly countries: CountriesService,
     private readonly notifications: NotificationsService,
     private readonly mail: MailService,
+    private readonly settings: SettingsService,
   ) {}
 
   /**
@@ -651,7 +655,8 @@ export class CampaignsService {
     // moment the campaign starts, because an influencer accepting a campaign that has already begun is
     // the thing this rule exists to stop. Both bounds are real, so the earlier one wins.
     const now = new Date();
-    const windowEnd = new Date(now.getTime() + input.expiresInHours * 60 * 60 * 1000);
+    const validityHours = input.expiresInHours ?? (await this.settings.get('invitations')).defaultValidityHours;
+    const windowEnd = new Date(now.getTime() + validityHours * 60 * 60 * 1000);
     const campaignStart = campaign.startsOn ? startOfDayOn(invitationBranch?.countryCode, campaign.startsOn) : null;
     const expiresAt = campaignStart && campaignStart < windowEnd ? campaignStart : windowEnd;
     // A campaign that has already started has no invitation to give: refusing here says why, where

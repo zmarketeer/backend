@@ -48,6 +48,11 @@ export const settingsSchemas = {
     feeRateBp: z.number().int().min(0).max(10_000).nullable(),
     bank: z.object({ bankName: z.string(), accountName: z.string(), iban: z.string() }),
   }),
+  // How long a brand's invitation stays valid by default, in hours. The brand may shorten it per
+  // invitation down to an hour; this is the number the panel starts at, and the one an invitation gets
+  // when the brand leaves the field out. A setting rather than a constant, so the window can move
+  // without a deploy, and never above the ceiling the invitation rule enforces.
+  invitations: z.object({ defaultValidityHours: z.number().int().min(1).max(48) }),
 } as const;
 
 export type SettingKey = keyof typeof settingsSchemas;
@@ -75,6 +80,7 @@ export const DEFAULT_SETTINGS = {
   // Ten percent, the rate the reference shows, so a drawer has a working value out of the box. The
   // admin owns it from there; the bank fields start empty and must be filled before a brand can pay.
   billing: { feeRateBp: 1000, bank: { bankName: '', accountName: '', iban: '' } },
+  invitations: { defaultValidityHours: 48 },
   followerBands: [
     { name: 'NANO', labelAr: 'نانو', minFollowers: 1000, maxFollowers: 10000, sortOrder: 0 },
     { name: 'MICRO', labelAr: 'مايكرو', minFollowers: 10000, maxFollowers: 100000, sortOrder: 1 },
