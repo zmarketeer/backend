@@ -127,6 +127,15 @@ export class BrandChatController {
     return this.chat.list(viewerOf(req), query);
   }
 
+  // Declared before `with/:influencerId`, because a literal path segment has to be matched before the
+  // one that takes a uuid: otherwise "platform" is read as an id and answers 400.
+  @ZodApi({ summary: 'This brand’s thread with the platform, opened if it does not exist', response: conversationPageSchema.shape.items.element })
+  @Post('with/platform')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  support(@Req() req: any) {
+    return this.chat.openBrandSupport(viewerOf(req));
+  }
+
   @ZodApi({ summary: 'This brand’s thread with one influencer, opened if it does not exist', response: conversationPageSchema.shape.items.element })
   @Post('with/:influencerId')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')

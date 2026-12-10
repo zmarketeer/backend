@@ -438,6 +438,27 @@ export class ChatService {
     return (await this.decorate(viewer, [this.rowOf(conversation, me, null)]))[0];
   }
 
+  /**
+   * The brand's thread with the platform, opened the first time either side needs it. The mirror of
+   * an influencer's support thread: the side that needs the platform should not have to wait for the
+   * platform to notice it first.
+   */
+  async openBrandSupport(viewer: ChatViewer) {
+    if (!viewer.brandId) throw new ForbiddenException('A brand context is required');
+    const [brand] = await this.db
+      .select({ id: schema.brands.id, name: schema.brands.name })
+      .from(schema.brands)
+      .where(eq(schema.brands.id, viewer.brandId));
+    if (!brand) throw new NotFoundException('No such brand');
+    const conversation = await this.getOrCreate({
+      kind: 'ADMIN_BRAND',
+      influencerId: null,
+      brandId: viewer.brandId,
+      createdByUserId: viewer.userId,
+    });
+    return (await this.decorate(viewer, [this.rowOf(conversation, null, brand)]))[0];
+  }
+
   async openAdminInfluencer(viewer: ChatViewer, influencerId: string) {
     const [influencer] = await this.db
       .select({ id: schema.influencers.id, name: schema.influencers.displayName })

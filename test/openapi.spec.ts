@@ -25,6 +25,7 @@ const BODYLESS_POSTS = new Set([
   'post /v1/admin/conversations/with/influencer/{influencerId}',
   'post /v1/admin/conversations/with/brand/{brandId}',
   'post /v1/admin/conversations/{id}/read',
+  'post /v1/brand/conversations/with/platform',
   'post /v1/brand/conversations/with/{influencerId}',
   'post /v1/brand/conversations/{id}/read',
   'post /v1/influencer/conversations/support',
