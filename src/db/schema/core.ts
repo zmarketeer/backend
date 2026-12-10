@@ -240,6 +240,10 @@ export const campaigns = pgTable('campaigns', {
   brandId: uuid('brand_id').notNull().references(() => brands.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   status: campaignStatus('status').notNull().default('DRAFT'),
+  // Why the platform sent this campaign back, in the reviewer's own words. Null until a rejection
+  // carries a note, and cleared when a later approval replaces the decision, so the brand never reads
+  // a stale reason beside a campaign that has moved on.
+  decisionReason: text('decision_reason'),
   startsOn: date('starts_on'),
   endsOn: date('ends_on'),
   // Budget is stored in the currency of the campaign's branches; a campaign targets one currency.

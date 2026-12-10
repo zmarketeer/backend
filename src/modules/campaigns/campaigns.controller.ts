@@ -25,6 +25,8 @@ const campaignSchema = z.object({
   budget: z.number(),
   currency: z.string().length(3),
   status: z.string(),
+  /** Why the platform sent it back, when it did: the reviewer's note, null once approved. */
+  decisionReason: z.string().nullable(),
   startsOn: z.string(),
   endsOn: z.string(),
   landingUrl: z.string().nullable(),

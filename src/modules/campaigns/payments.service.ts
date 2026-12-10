@@ -149,18 +149,37 @@ export class PaymentsService {
    * The step between a brand finishing its brief and it being billed: an admin accepts the campaign
    * into awaiting payment, or sends it back to draft. Nothing charges a brand before this runs.
    */
-  async reviewSubmission(campaignId: string, adminUserId: string, decision: 'APPROVED' | 'REJECTED') {
+  async reviewSubmission(
+    campaignId: string,
+    adminUserId: string,
+    decision: 'APPROVED' | 'REJECTED',
+    note?: string | null,
+  ) {
     return this.db.transaction(async (tx) => {
       const [campaign] = await tx.select().from(schema.campaigns).where(eq(schema.campaigns.id, campaignId));
       if (!campaign) throw new NotFoundException('Campaign not found');
       const next: CampaignStatusValue = decision === 'APPROVED' ? 'AWAITING_PAYMENT' : 'DRAFT';
       assertCampaignTransition(campaign.status as CampaignStatusValue, next);
+      // The note the reviewer typed is the brand's only account of why its campaign came back, so it
+      // is written with the decision rather than accepted and dropped. An approval clears whatever a
+      // previous rejection said: the campaign has moved on and a stale reason beside it would lie.
       const [updated] = await tx
         .update(schema.campaigns)
-        .set({ status: next, updatedAt: new Date() })
+        .set({ status: next, decisionReason: decision === 'REJECTED' ? (note ?? null) : null, updatedAt: new Date() })
         .where(eq(schema.campaigns.id, campaignId))
         .returning();
-      return { id: updated.id, status: updated.status, reviewedBy: adminUserId };
+      // The audit row is the platform's record of having said it, in the same transaction as the
+      // decision, so a note cannot exist without the decision that carried it.
+      await tx.insert(schema.auditEvents).values({
+        scope: 'PLATFORM',
+        actorKind: 'USER',
+        actorUserId: adminUserId,
+        action: decision === 'APPROVED' ? 'CAMPAIGN_APPROVED' : 'CAMPAIGN_REJECTED',
+        subjectKind: 'CAMPAIGN',
+        subjectId: campaignId,
+        metadata: { brandId: campaign.brandId, note: decision === 'REJECTED' ? (note ?? null) : null },
+      });
+      return { id: updated.id, status: updated.status, reviewedBy: adminUserId, decisionReason: updated.decisionReason };
     });
   }
 
