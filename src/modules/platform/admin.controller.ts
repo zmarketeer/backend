@@ -210,6 +210,10 @@ const settingsSchema = z.object({
 
 const campaignQuery = pageQuerySchema.extend({ status: z.string().optional() });
 
+// The organization pane lists the brands that belong to it, so the brand page has to be askable by
+// organization rather than filtered in the browser after a page of everything.
+const brandQuery = pageQuerySchema.extend({ organizationId: z.string().uuid().optional() });
+
 const coverageQuery = pageQuerySchema.extend({ status: z.string().optional(), platform: z.string().optional() });
 
 const listQuery = pageQuerySchema.extend({
@@ -296,11 +300,11 @@ export class AdminController {
 
   @ZodApi({
     summary: 'One page of brands, with the total',
-    query: pageQuerySchema,
+    query: brandQuery,
     response: z.object({ items: z.array(brandRow), page: z.number().int(), pageSize: z.number().int(), total: z.number().int() }),
   })
   @Get('brands')
-  brands(@Query(new ZodPipe(pageQuerySchema)) query: z.infer<typeof pageQuerySchema>) {
+  brands(@Query(new ZodPipe(brandQuery)) query: z.infer<typeof brandQuery>) {
     return this.admin.brands(query);
   }
 

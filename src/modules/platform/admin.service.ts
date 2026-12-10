@@ -110,8 +110,13 @@ export class AdminService {
   }
 
   /** One page of brands, with the count the console shows. */
-  async brands(query: { page: number; pageSize: number }) {
-    const [{ total }] = rows<{ total: number }>(await this.db.execute(sql`select count(*)::int as total from brands`));
+  async brands(query: { page: number; pageSize: number; organizationId?: string }) {
+    // The filter is one condition in both statements, so the total is the count of the same set the
+    // page is cut from. Null means no filter, not "brands with no organization": every brand has one.
+    const org = query.organizationId ?? null;
+    const [{ total }] = rows<{ total: number }>(
+      await this.db.execute(sql`select count(*)::int as total from brands b where (${org}::uuid is null or b.organization_id = ${org}::uuid)`),
+    );
     const items = rows(
       await this.db.execute(sql`
         select b.id, b.name, b.industry, o.name as "organizationName", o.id as "organizationId",
@@ -119,6 +124,7 @@ export class AdminService {
           (select count(*)::int from campaigns c where c.brand_id = b.id) as "campaignCount",
           (select coalesce(json_agg(distinct br.currency), '[]'::json) from branches br where br.brand_id = b.id) as currencies
         from brands b join organizations o on o.id = b.organization_id
+        where (${org}::uuid is null or b.organization_id = ${org}::uuid)
         -- A page boundary needs a stable order; two brands can share a created_at.
         order by b.created_at desc, b.id
         limit ${query.pageSize} offset ${(query.page - 1) * query.pageSize}
