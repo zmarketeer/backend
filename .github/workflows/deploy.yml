@@ -6,10 +6,26 @@ on:
     tags: ['v*.*.*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      verify_expected_digest_selftest:
+        description: 'Self-test only. Set a deliberately wrong digest to prove the deploy check can fail; leave empty for a real run.'
+        required: false
+        default: ''
+      verify_no_deploy_selftest:
+        description: 'Self-test only. Set to "yes" to withhold the deploy webhook, so the container cannot change and the container check must fail. Leave empty for a real run.'
+        required: false
+        default: ''
 
 concurrency:
+  # A push to main must never cancel an earlier push to main. On 2026-12-10 two merges landed six
+  # seconds apart (#176 e0f79e4 and #177 f759e5d) and this cancelled both of their push runs, so
+  # nothing deployed: the container kept serving the previous build and every run involved was green.
+  # Serialising instead of racing means the later merge waits for the running deploy and then deploys
+  # on top of it. GitHub keeps one pending run per group, so a third merge replaces the pending one
+  # rather than queueing behind it - the newest commit is always the one that ends up deployed.
+  # Pull request runs still cancel: a superseded PR check is noise, and a PR never deploys.
   group: deploy-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -43,6 +59,8 @@ jobs:
     name: Build multi-arch image
     needs: quality
     runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - name: Refuse a non-ubuntu runner on a public repository
         # A public repository plus a self-hosted runner lets any fork pull request run code on the host that
@@ -72,7 +90,9 @@ jobs:
             type=sha,format=short,prefix=sha-
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-      - uses: docker/build-push-action@v6
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v6
         with:
           context: .
           platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
@@ -85,7 +105,9 @@ jobs:
   coolify:
     name: Trigger Coolify deployment
     needs: image
-    if: github.event_name != 'pull_request'
+    # A manual dispatch is a real deploy trigger, so it stays on main: a dispatch on a branch must not
+    # replace the production container with that branch's image. Tag pushes still deploy.
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
     runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
     steps:
       - name: Refuse a non-ubuntu runner on a public repository
@@ -97,30 +119,128 @@ jobs:
         run: |
           echo "::error::This repository is public and the resolved runner is '${{ vars.RUNS_ON || 'ubuntu-latest' }}', which is not an ubuntu- runner. Set RUNS_ON to ubuntu-latest, or make the repository private again."
           exit 1
-      - name: Call Coolify webhook
+      - name: Trigger the deploy and keep its deployment id
+        id: deploy
+        # Withheld only by the self-test: without the webhook the container cannot change, so the
+        # container check below has to fail. A green run in that mode would mean the check proves nothing.
+        if: ${{ (inputs.verify_no_deploy_selftest || '') == '' }}
         env:
           COOLIFY_WEBHOOK_URL: ${{ vars.COOLIFY_WEBHOOK_URL }}
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
-        if: env.COOLIFY_WEBHOOK_URL != ''
         run: |
-          curl -fsS -X POST "$COOLIFY_WEBHOOK_URL" \
-            -H "Authorization: Bearer $COOLIFY_TOKEN" \
-            -H "Content-Type: application/json"
-      - name: Fail when this app's webhook is not configured
-        env:
-          COOLIFY_WEBHOOK_URL: ${{ vars.COOLIFY_WEBHOOK_URL }}
-        if: env.COOLIFY_WEBHOOK_URL == ''
-        run: |
+          set -euo pipefail
           # A deploy that cannot happen is a failed run, not a quiet one. Naming this app and the exact
           # variable means a repo with three of four configured cannot pass on a neighbour's secret.
-          echo "::error::backend: vars.COOLIFY_WEBHOOK_URL is not set for this repository, so this merge cannot deploy. Set it to the Coolify deploy webhook for the backend application."
-          exit 1
-      - name: Fail when the webhook is not a deploy webhook
-        env:
-          COOLIFY_WEBHOOK_URL: ${{ vars.COOLIFY_WEBHOOK_URL }}
-        if: env.COOLIFY_WEBHOOK_URL != ''
-        run: |
+          if [ -z "${COOLIFY_WEBHOOK_URL:-}" ]; then
+            echo "::error::backend: vars.COOLIFY_WEBHOOK_URL is not set for this repository, so this merge cannot deploy. Set it to the Coolify deploy webhook for the backend application."
+            exit 1
+          fi
           case "$COOLIFY_WEBHOOK_URL" in
             *"/api/v1/deploy?uuid="*) echo "Coolify deploy webhook for backend is configured." ;;
             *) echo "::error::backend: vars.COOLIFY_WEBHOOK_URL does not look like a Coolify deploy webhook (expected /api/v1/deploy?uuid=...)."; exit 1 ;;
           esac
+          response=$(curl -fsS -X POST "$COOLIFY_WEBHOOK_URL" \
+            -H "Authorization: Bearer ${COOLIFY_TOKEN:-}" \
+            -H "Content-Type: application/json") \
+            || { echo "::error::backend: the Coolify deploy webhook refused this run, so nothing was queued."; exit 1; }
+          echo "$response"
+          # The uuid Coolify answers with is the only handle on this run's deployment: the deployments
+          # list endpoint returns nothing for a finished deploy, so it has to be read back by uuid.
+          uuid=$(printf '%s' "$response" | jq -r '(.deployments[0].deployment_uuid // .deployment_uuid // empty)' 2>/dev/null || true)
+          echo "deployment_uuid=${uuid}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the deploy runs the image this commit built
+        # The app pulls the tag `latest`, so there is no per-commit tag to read back: whatever the
+        # registry's `latest` points at is the image a fresh deploy runs. This step polls the registry
+        # until `latest` resolves to the digest this run pushed, and fails loudly on timeout. It only
+        # reads; it never changes a Coolify setting.
+        if: github.event_name != 'pull_request' && vars.COOLIFY_WEBHOOK_URL != ''
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUILT_DIGEST: ${{ needs.image.outputs.digest }}
+          SELF_TEST_DIGEST: ${{ inputs.verify_expected_digest_selftest }}
+        run: |
+          set -euo pipefail
+          image="${GITHUB_REPOSITORY,,}"
+          expected="${SELF_TEST_DIGEST:-${BUILT_DIGEST:-}}"
+          if [ -z "$expected" ]; then
+            echo "::error::This run produced no image digest, so the deploy cannot be verified."
+            exit 1
+          fi
+          if [ -n "${SELF_TEST_DIGEST:-}" ]; then
+            echo "SELF TEST: verifying against $expected instead of the digest this run built ($BUILT_DIGEST)."
+          fi
+          echo "Expecting ghcr.io/${image}:latest to resolve to $expected"
+          live=""
+          for attempt in $(seq 1 40); do
+            token=$(curl -fsS -u "${GITHUB_ACTOR}:${GITHUB_TOKEN}" \
+              "https://ghcr.io/token?service=ghcr.io&scope=repository:${image}:pull" | jq -r '.token // empty')
+            live=$(curl -fsSI -H "Authorization: Bearer ${token}" \
+              -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json' \
+              "https://ghcr.io/v2/${image}/manifests/latest" | tr -d '\r' \
+              | awk 'tolower($1) == "docker-content-digest:" {print $2}')
+            if [ "$live" = "$expected" ]; then
+              echo "Verified: ghcr.io/${image}:latest is ${live}, the image this commit built."
+              exit 0
+            fi
+            echo "Attempt ${attempt}/40: latest is '${live:-unknown}', waiting for $expected"
+            sleep 15
+          done
+          echo "::error::After 10 minutes ghcr.io/${image}:latest is '${live:-unknown}' but this commit built ${BUILT_DIGEST:-nothing}, so the deploy is not running this build."
+          exit 1
+
+      - name: Verify Coolify actually redeployed the container
+        # The registry gate above proves the image exists. It does not prove a container is running it,
+        # and a run that goes green while the container still serves the previous build is worse than a
+        # failed one: everything looks fine and people review the wrong thing. On 2026-12-10 two merges
+        # six seconds apart had both their push runs cancelled by this workflow's concurrency rule, so
+        # nothing deployed and nothing was red. This step follows the deployment this run triggered
+        # until Coolify reports it finished, so the job turns green only once the container has been
+        # replaced. Read-only throughout.
+        if: github.event_name != 'pull_request' && vars.COOLIFY_WEBHOOK_URL != ''
+        env:
+          COOLIFY_WEBHOOK_URL: ${{ vars.COOLIFY_WEBHOOK_URL }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+          DEPLOYMENT_UUID: ${{ steps.deploy.outputs.deployment_uuid }}
+          SELF_TEST: ${{ inputs.verify_no_deploy_selftest }}
+        run: |
+          set -euo pipefail
+          api=$(printf '%s' "$COOLIFY_WEBHOOK_URL" | sed -n 's#^\(https://[^/]*\)/.*#\1#p')
+          if [ -z "$api" ]; then
+            echo "::error::Cannot read the Coolify host out of vars.COOLIFY_WEBHOOK_URL, so the deploy cannot be verified."
+            exit 1
+          fi
+          uuid="${DEPLOYMENT_UUID:-}"
+          if [ -z "$uuid" ]; then
+            echo "::error::Coolify recorded no deployment for this run, so the container was not replaced and this build is not live."
+            exit 1
+          fi
+          echo "Following ${api}/api/v1/deployments/${uuid}"
+          status=""
+          for attempt in $(seq 1 40); do
+            code=$(curl -s -o /tmp/deployment.json -w '%{http_code}' \
+              -H "Authorization: Bearer ${COOLIFY_TOKEN:-}" \
+              "${api}/api/v1/deployments/${uuid}") || code=000
+            if [ "$code" = "401" ] || [ "$code" = "403" ]; then
+              echo "::error::Coolify refused the deployment read (HTTP ${code}), so this run cannot verify that the container changed. secrets.COOLIFY_TOKEN needs read access to deployments."
+              exit 1
+            fi
+            status="unknown"
+            if [ "$code" = "200" ]; then
+              status=$(jq -r '.status // "unknown"' /tmp/deployment.json)
+            elif [ "$code" = "404" ]; then
+              status="not found yet"
+            fi
+            case "$status" in
+              finished)
+                echo "Verified: Coolify finished deployment ${uuid}, so the container is running this build."
+                exit 0 ;;
+              failed|cancelled)
+                echo "::error::Coolify deployment ${uuid} is '${status}', so the container was not replaced and this build is not live."
+                exit 1 ;;
+            esac
+            echo "Attempt ${attempt}/40: deployment ${uuid} is '${status}'"
+            sleep 15
+          done
+          echo "::error::After 10 minutes Coolify still reports deployment ${uuid} as '${status}', so the container has not been replaced and this build is not live."
+          exit 1
