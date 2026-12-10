@@ -16,7 +16,9 @@ import { createTestApp, seededContext, type TestCtx } from './helpers.js';
 let ctx: TestCtx;
 
 const AGREED = ['ACCEPTED', 'COMPLETED', 'VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'PUBLISHED'] as const;
-const backfill = () => ctx.db.execute(sql.raw(readFileSync(new URL('../drizzle/0034_brand_influencer_threads.sql', import.meta.url), 'utf8')));
+const run = (file: string) => ctx.db.execute(sql.raw(readFileSync(new URL(`../drizzle/${file}`, import.meta.url), 'utf8')));
+const backfill = () => run('0034_brand_influencer_threads.sql');
+const dateFromInvitation = () => run('0035_brand_thread_dates.sql');
 
 const agreedPairs = () =>
   ctx.db
@@ -83,5 +85,40 @@ describe('the threads agreements already earned', () => {
     // Running it again changes nothing: the unique pair is what makes it safe to re-run.
     await backfill();
     expect(await threads()).toHaveLength(pairs.length);
+
+    // The backfill stamps every row with the migration's clock, which would draw a wall of empty
+    // threads above conversations people actually had. Dating them from the invitation that started
+    // the relationship puts them where the relationship began.
+    const stamped = await threads();
+    expect(stamped.every((row) => Date.now() - row.createdAt.getTime() < 60 * 60 * 1000)).toBe(true);
+    await dateFromInvitation();
+    const dated = await threads();
+    for (const row of dated) {
+      const first = await ctx.db
+        .select({ at: sql<string>`min(${schema.invitations.createdAt})` })
+        .from(schema.invitations)
+        .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+        .where(
+          and(
+            eq(schema.campaigns.brandId, row.brandId!),
+            eq(schema.invitations.influencerId, row.influencerId!),
+            inArray(schema.invitations.status, [...AGREED]),
+          ),
+        );
+      expect(row.createdAt.getTime()).toBe(new Date(first[0].at).getTime());
+    }
+
+    // A thread that has since had a real message keeps its place, and a second run moves nothing:
+    // that is the guard, not a timestamp comparison that drifts.
+    const [spoken] = dated;
+    await ctx.db
+      .update(schema.conversations)
+      .set({ lastMessageAt: new Date() })
+      .where(eq(schema.conversations.id, spoken.id));
+    const before = await threads();
+    await dateFromInvitation();
+    const after = await threads();
+    expect(after.map((row) => row.createdAt.getTime())).toEqual(before.map((row) => row.createdAt.getTime()));
+    expect(after.find((row) => row.id === spoken.id)!.createdAt.getTime()).toBe(spoken.createdAt.getTime());
   }, 60000);
 });
