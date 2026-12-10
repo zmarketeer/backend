@@ -203,8 +203,11 @@ export class AuthService {
           displayName: input.fullName,
           countryCode: country,
           city: input.city,
+          // Pending is what keeps her out of discovery: the advertiser-facing queries already require
+          // APPROVED. Hiding her here as well made approval unable to publish her without also
+          // undoing an operator's مخفي من الاكتشاف, so visibility starts at its default and stays a
+          // human's decision from there.
           approvalStatus: 'PENDING',
-          isVisible: false,
         })
         .returning({ id: schema.influencers.id, approvalStatus: schema.influencers.approvalStatus });
       return { user, profile };

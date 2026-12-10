@@ -306,9 +306,10 @@ export class AdminService {
   }
 
   /**
-   * Approve a self-signed-up profile. Approval is what puts her in front of advertisers, so it also
-   * lifts the hidden flag the signup set; approving an already approved profile writes the same
-   * state again rather than failing, because a double click on a slow page must not be an error.
+   * Approve a self-signed-up profile. Approval decides approval and nothing else: the hidden flag is
+   * the console's own control, and an approval that lifted it undid a person's decision on the next
+   * press. Approving an already approved profile writes the same state again rather than failing,
+   * because a double click on a slow page must not be an error.
    */
   async approveInfluencer(id: string) {
     return this.decideInfluencer(id, 'APPROVED', null);
@@ -326,7 +327,6 @@ export class AdminService {
         set approval_status = ${status}::influencer_approval_status,
             reviewed_at = now(),
             rejection_reason = ${reason},
-            is_visible = ${status === 'APPROVED'},
             updated_at = now()
         where id = ${id}::uuid
         returning id, display_name as "displayName", country_code as "countryCode", city,
