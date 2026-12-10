@@ -148,6 +148,33 @@ export class AdminService {
   }
 
   /**
+   * Platform staff, one page.
+   *
+   * `lastSessionAt` is derived and its name says so: the platform has no last-seen column, so this is
+   * the newest refresh token the person was issued. A session that has since expired or been revoked
+   * still counts as a sign-in, and nothing here claims anyone is online now. It is null for someone who
+   * has never signed in, which is a different fact from a date and is not filled in with one.
+   */
+  async staff(query: { page: number; pageSize: number }) {
+    const [{ total }] = rows<{ total: number }>(
+      await this.db.execute(sql`select count(*)::int as total from users where role = 'PLATFORM_ADMIN'`),
+    );
+    const items = rows(
+      await this.db.execute(sql`
+        select u.id, u.full_name as "fullName", u.email, u.role, u.is_active as "isActive",
+          u.created_at as "createdAt",
+          (select max(rt.created_at) from refresh_tokens rt where rt.user_id = u.id) as "lastSessionAt"
+        from users u
+        where u.role = 'PLATFORM_ADMIN'
+        -- The founding account first, then by id so a page boundary is stable.
+        order by u.created_at asc, u.id
+        limit ${query.pageSize} offset ${(query.page - 1) * query.pageSize}
+      `),
+    );
+    return { items, page: query.page, pageSize: query.pageSize, total };
+  }
+
+  /**
    * The one `where` both the page and the download use, so a filtered export is the same set the list
    * showed and not a differently-filtered one.
    *

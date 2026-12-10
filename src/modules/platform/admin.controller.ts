@@ -315,6 +315,34 @@ export class AdminController {
   }
 
   @ZodApi({
+    summary: 'One page of platform staff, with the total',
+    query: pageQuerySchema,
+    response: z.object({
+      items: z.array(
+        z.object({
+          id: z.string().uuid(),
+          fullName: z.string(),
+          email: z.string(),
+          // The platform has one staff role; the field is here so a screen can render the word rather
+          // than assume it, and so a second role would not need a new shape.
+          role: z.string(),
+          isActive: z.boolean(),
+          createdAt: z.coerce.date(),
+          // Derived from the newest refresh token issued to this person, not a recorded last-seen fact.
+          lastSessionAt: z.coerce.date().nullable(),
+        }),
+      ),
+      page: z.number().int(),
+      pageSize: z.number().int(),
+      total: z.number().int(),
+    }),
+  })
+  @Get('staff')
+  staff(@Query(new ZodPipe(pageQuerySchema)) query: z.infer<typeof pageQuerySchema>) {
+    return this.admin.staff(query);
+  }
+
+  @ZodApi({
     summary: 'One page of organizations, with their brand and branch counts and the total',
     query: organizationQuerySchema,
     response: z.object({
