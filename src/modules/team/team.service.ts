@@ -53,9 +53,15 @@ export class TeamService {
     private readonly auth: AuthService,
   ) {}
 
-  /** The organization a brand's rows are written under: the audience that may read them back. */
-  private async organizationOf(brandId: string): Promise<string | null> {
-    const [brand] = await this.db
+  /**
+   * The organization a brand's rows are written under: the audience that may read them back.
+   *
+   * It takes the handle it must read through, because a caller inside a transaction has to pass `tx`.
+   * Reading through the pool from inside an open transaction waits for the connection the transaction
+   * already holds, which on a single-connection driver is a deadlock rather than a slow query.
+   */
+  private async organizationOf(db: Db, brandId: string): Promise<string | null> {
+    const [brand] = await db
       .select({ organizationId: schema.brands.organizationId })
       .from(schema.brands)
       .where(eq(schema.brands.id, brandId));
@@ -121,7 +127,7 @@ export class TeamService {
     // Membership starts here: who was invited, by whom, to which role and which branches.
     await recordAudit(this.db, {
       scope: 'BRAND',
-      organizationId: await this.organizationOf(ctx.brandId),
+      organizationId: await this.organizationOf(this.db, ctx.brandId),
       actorUserId: null,
       actorKind: 'SYSTEM',
       action: 'MEMBER_INVITED',
@@ -370,7 +376,7 @@ export class TeamService {
       await tx.insert(schema.inviteAcceptances).values({ inviteId: invite.id, userId: id! }).onConflictDoNothing();
       await recordAudit(tx as never, {
         scope: 'BRAND',
-        organizationId: await this.organizationOf(invite.brandId),
+        organizationId: await this.organizationOf(tx as never, invite.brandId),
         actorUserId: id!,
         action: 'MEMBER_JOINED',
         subjectKind: 'BRAND_MEMBER',
@@ -432,7 +438,7 @@ export class TeamService {
       // The audit trail is the record of a membership change now, not a second table beside it.
       await recordAudit(tx as never, {
         scope: 'BRAND',
-        organizationId: await this.organizationOf(ctx.brandId),
+        organizationId: await this.organizationOf(tx as never, ctx.brandId),
         actorUserId,
         action: 'MEMBER_ROLE_CHANGED',
         subjectKind: 'BRAND_MEMBER',
@@ -472,7 +478,7 @@ export class TeamService {
       await tx.delete(schema.brandMembers).where(eq(schema.brandMembers.id, memberId));
       await recordAudit(tx as never, {
         scope: 'BRAND',
-        organizationId: await this.organizationOf(ctx.brandId),
+        organizationId: await this.organizationOf(tx as never, ctx.brandId),
         actorUserId,
         action: 'MEMBER_REMOVED',
         subjectKind: 'BRAND_MEMBER',

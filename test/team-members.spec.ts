@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 
@@ -20,11 +20,23 @@ async function addMember(email: string, role: string, branchIds: string[] = []) 
   return { member: row, token: accepted.body.accessToken as string };
 }
 
-async function eventsFor(memberId: string) {
+/**
+ * A membership change is read from the audit trail, which is the one table that records it: the team
+ * screen and the console read the same rows, so the change is not written into a second table beside it.
+ * `subjectId` is the membership the change is about.
+ */
+async function eventsFor(memberId: string, action?: string) {
   return ctx.db
     .select()
-    .from(schema.brandMemberEvents)
-    .where(and(eq(schema.brandMemberEvents.memberId, memberId), eq(schema.brandMemberEvents.brandId, seed.brandId)));
+    .from(schema.auditEvents)
+    .where(
+      and(
+        eq(schema.auditEvents.subjectId, memberId),
+        eq(schema.auditEvents.subjectKind, 'BRAND_MEMBER'),
+        // A join and a later change are both rows about this membership; a test about one names it.
+        action ? eq(schema.auditEvents.action, action) : sql`true`,
+      ),
+    );
 }
 
 beforeAll(async () => {
@@ -49,14 +61,12 @@ describe('team member update and removal', () => {
     const row = roster.body.items.find((m: any) => m.memberId === member.memberId);
     expect(row.role).toBe('BRANCH_STAFF');
 
-    const events = await eventsFor(member.memberId);
+    const events = await eventsFor(member.memberId, 'MEMBER_ROLE_CHANGED');
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
-      action: 'UPDATED',
-      fromRole: 'BRAND_MANAGER',
-      toRole: 'BRANCH_STAFF',
-      fromBranchIds: [],
-      toBranchIds: [seed.branchIds[0]],
+      action: 'MEMBER_ROLE_CHANGED',
+      fromValue: { role: 'BRAND_MANAGER', branchIds: [] },
+      toValue: { role: 'BRANCH_STAFF', branchIds: [seed.branchIds[0]] },
     });
     expect(events[0].actorUserId).toBeTruthy();
   });
@@ -188,10 +198,11 @@ describe('team member update and removal', () => {
     const gone = await ctx.db.select().from(schema.brandMembers).where(eq(schema.brandMembers.id, member.memberId));
     expect(gone).toHaveLength(0);
 
-    const events = await eventsFor(member.memberId);
+    const events = await eventsFor(member.memberId, 'MEMBER_REMOVED');
     expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ action: 'REMOVED', fromRole: 'BRANCH_STAFF', toRole: null, toBranchIds: [] });
-    expect(events[0].fromBranchIds).toEqual([seed.branchIds[0]]);
+    // A removal has no state after it: `to` is null and that is the meaning, not a missing value.
+    expect(events[0]).toMatchObject({ action: 'MEMBER_REMOVED', toValue: null });
+    expect(events[0].fromValue).toEqual({ role: 'BRANCH_STAFF', branchIds: [seed.branchIds[0]] });
     expect(events[0].actorUserId).toBeTruthy();
 
     const again = await request(ctx.http()).delete(`/v1/brand/team/members/${member.memberId}`).set(h());
