@@ -3,7 +3,7 @@ import {
   boolean, check, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { auditActorKind, auditScope, brandMemberEventAction, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus } from './enums.js';
+import { auditActorKind, auditScope, brandMemberEventAction, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -423,6 +423,38 @@ export const campaignPayments = pgTable('campaign_payments', {
   reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
   reviewNote: text('review_note'),
 }, (t) => [index('campaign_payments_campaign_idx').on(t.campaignId), index('campaign_payments_status_idx').on(t.status)]);
+
+// What the platform owes one influencer for one campaign, written when the agreement completes.
+//
+// The amount is snapshotted at accrual and the currency copied from the campaign: a later edit to the
+// campaign must not rewrite what a person was promised, and a settlement never converts. One live row per
+// invitation (a partial unique index), because an invitation that completes twice is a bug, and a
+// correction is another row pointing at this one rather than an edit.
+export const settlements = pgTable('settlements', {
+  id: id(),
+  campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
+  invitationId: uuid('invitation_id').notNull().references(() => invitations.id, { onDelete: 'cascade' }),
+  influencerId: uuid('influencer_id').notNull().references(() => influencers.id, { onDelete: 'cascade' }),
+  brandId: uuid('brand_id').notNull().references(() => brands.id, { onDelete: 'cascade' }),
+  currency: varchar('currency', { length: 3 }).notNull(),
+  amount: integer('amount').notNull(),
+  basis: settlementBasis('basis').notNull(),
+  status: settlementStatus('status').notNull().default('ACCRUED'),
+  agreedAt: timestamp('agreed_at', { withTimezone: true }).notNull().defaultNow(),
+  payableAt: timestamp('payable_at', { withTimezone: true }),
+  paidAt: timestamp('paid_at', { withTimezone: true }),
+  paidByUserId: uuid('paid_by_user_id').references(() => users.id),
+  paymentReference: text('payment_reference'),
+  voidedAt: timestamp('voided_at', { withTimezone: true }),
+  voidReason: text('void_reason'),
+  reversalOfId: uuid('reversal_of_id'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index('settlements_campaign_idx').on(t.campaignId),
+  index('settlements_influencer_idx').on(t.influencerId),
+  index('settlements_status_idx').on(t.status),
+]);
 
 export const coverages = pgTable('coverages', {
   id: id(),

@@ -18,6 +18,7 @@ import {
 } from './state.js';
 import { campaignStatusChangedRows, invitationAnsweredRows, priceApprovedRows, priceProposedRows } from '../notifications/emitters.js';
 import { ChatService } from '../chat/chat.service.js';
+import { SettlementsService } from './settlements.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { MailService } from '../../mail/mail.service.js';
@@ -167,6 +168,7 @@ export class CampaignsService {
     private readonly mail: MailService,
     private readonly settings: SettingsService,
     private readonly chat: ChatService,
+    private readonly settlements: SettlementsService,
   ) {}
 
   /**
@@ -966,11 +968,17 @@ export class CampaignsService {
     if (!invitation.visitAt || invitation.visitAt.toISOString().slice(0, 10) !== day()) {
       throw new ConflictException('The visit is not booked for today');
     }
-    const [updated] = await this.db
-      .update(schema.invitations)
-      .set({ executionStatus: 'CHECKED_IN', checkedInAt: new Date(), updatedAt: new Date() })
-      .where(eq(schema.invitations.id, invitation.id))
-      .returning();
+    const updated = await this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(schema.invitations)
+        .set({ executionStatus: 'CHECKED_IN', checkedInAt: new Date(), updatedAt: new Date() })
+        .where(eq(schema.invitations.id, invitation.id))
+        .returning();
+      // The visit happened, so what the agreement promised becomes payable in the same statement that
+      // records it. A visit is the delivery evidence for a visit campaign.
+      if (row) await this.settlements.markPayable(tx as never, invitation.id);
+      return row;
+    });
     await this.bumpMetric(invitation.campaignId, { visits: 1 });
     return updated;
   }
@@ -1090,11 +1098,15 @@ export class CampaignsService {
     // Approving is only meaningful against a number someone proposed. PENDING can reach COMPLETED by
     // the influencer accepting the offer, but a brand cannot complete an agreement by itself.
     if (invitation.status !== 'PRICED') throw new ConflictException('This invitation carries no proposed price to approve');
-    const [updated] = await this.db
-      .update(schema.invitations)
-      .set({ status: 'COMPLETED', priceApprovedAt: new Date(), updatedAt: new Date() })
-      .where(eq(schema.invitations.id, invitationId))
-      .returning();
+    const updated = await this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(schema.invitations)
+        .set({ status: 'COMPLETED', priceApprovedAt: new Date(), updatedAt: new Date() })
+        .where(eq(schema.invitations.id, invitationId))
+        .returning();
+      if (row) await this.settlements.accrue(tx as never, invitationId);
+      return row;
+    });
     // The brand agreeing to her number is the moment the figure becomes settled, so the row carries
     // both numbers rather than only the state.
     await recordAudit(this.db, {
@@ -1127,16 +1139,23 @@ export class CampaignsService {
     const [invitation] = await this.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
     if (!invitation) throw new NotFoundException('Invitation not found');
     assertAgreementTransition(invitation.status as never, 'COMPLETED');
-    const [updated] = await this.db
-      .update(schema.invitations)
-      .set({ status: 'COMPLETED', updatedAt: new Date() })
-      .where(
-        and(
-          eq(schema.invitations.id, invitationId),
-          sql`exists (select 1 from ${schema.campaigns} c where c.id = ${schema.invitations.campaignId} and c.status = 'ACTIVE')`,
-        ),
-      )
-      .returning();
+    // The agreement and the money it creates land together: a completed agreement with no settlement row
+    // would be a promise the platform cannot pay, and a settlement with no completed agreement a debt
+    // nobody agreed to.
+    const updated = await this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(schema.invitations)
+        .set({ status: 'COMPLETED', updatedAt: new Date() })
+        .where(
+          and(
+            eq(schema.invitations.id, invitationId),
+            sql`exists (select 1 from ${schema.campaigns} c where c.id = ${schema.invitations.campaignId} and c.status = 'ACTIVE')`,
+          ),
+        )
+        .returning();
+      if (row) await this.settlements.accrue(tx as never, invitationId);
+      return row;
+    });
     if (!updated) {
       const [campaign] = await this.db
         .select({ status: schema.campaigns.status })

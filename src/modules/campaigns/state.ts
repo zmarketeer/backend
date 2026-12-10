@@ -36,30 +36,9 @@ export const CAMPAIGN_TRANSITIONS: Record<CampaignStatusValue, CampaignStatusVal
   CANCELED: [],
 };
 
-export const INVITATION_TRANSITIONS: Record<InvitationStatusValue, InvitationStatusValue[]> = {
-  PENDING: ['ACCEPTED', 'DECLINED', 'EXPIRED', 'CANCELED'],
-  ACCEPTED: ['PRICED', 'VISIT_BOOKED', 'CANCELED'],
-  PRICED: ['VISIT_BOOKED', 'CANCELED'],
-  VISIT_BOOKED: ['CHECKED_IN', 'CANCELED'],
-  CHECKED_IN: ['CONTENT_SUBMITTED'],
-  // Content review is a real step: the brand approves what was submitted, then it is published.
-  CONTENT_SUBMITTED: ['PUBLISHED'],
-  PUBLISHED: ['COMPLETED'],
-  COMPLETED: [],
-  DECLINED: [],
-  EXPIRED: [],
-  CANCELED: [],
-};
-
 export function assertCampaignTransition(from: CampaignStatusValue, to: CampaignStatusValue) {
   if (!CAMPAIGN_TRANSITIONS[from]?.includes(to)) {
     throw new ConflictException(`Campaign cannot move from ${from} to ${to}`);
-  }
-}
-
-export function assertInvitationTransition(from: InvitationStatusValue, to: InvitationStatusValue) {
-  if (!INVITATION_TRANSITIONS[from]?.includes(to)) {
-    throw new ConflictException(`Invitation cannot move from ${from} to ${to}`);
   }
 }
 
@@ -125,3 +104,8 @@ export function assertExecutionTransition(from: ExecutionStatusValue, to: Execut
     throw new ConflictException(`Invitation execution cannot move from ${from} to ${to}`);
   }
 }
+
+// `INVITATION_TRANSITIONS` used to live here: a ladder from PENDING through CHECKED_IN and PUBLISHED to
+// COMPLETED that read like the fulfilment path. Nothing called it. The invitation's status is the
+// AGREEMENT axis (above), and delivery is the execution axis, so the ladder was a second, unwired truth
+// about one column. It is gone rather than left for the next reader to mistake for a rule.
