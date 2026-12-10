@@ -8,7 +8,9 @@ import { seedDemo } from './seed-data.js';
 async function main() {
   const cfg = loadDatabaseConfig();
   const pool = new Pool({ connectionString: cfg.DATABASE_URL, max: cfg.DATABASE_POOL_MAX });
-  const result = await seedDemo(drizzle(pool, { schema }) as never);
+  // `--force` is the deliberate way past the disposable-database guard: the seed deletes every row in
+  // the tables it knows about, so meaning it has to be said out loud.
+  const result = await seedDemo(drizzle(pool, { schema }) as never, { force: process.argv.includes('--force') });
   await pool.end();
   console.log('seed complete', JSON.stringify(result));
 }
