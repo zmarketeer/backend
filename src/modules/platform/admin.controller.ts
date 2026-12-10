@@ -199,6 +199,9 @@ const countryRow = z.object({
   campaignsEnabled: z.boolean(),
 });
 
+// The document is the list of settings the console can draw a screen for, so every key the service
+// returns has to be named here. Follower bands and industries were both missing: the service served
+// them, the console's contract did not admit they existed, and nothing could be built against them.
 const settingsSchema = z.object({
   matrix: z.unknown(),
   taxonomies: z.unknown(),
@@ -206,6 +209,8 @@ const settingsSchema = z.object({
   features: z.unknown(),
   discovery: z.unknown(),
   billing: z.unknown(),
+  followerBands: z.unknown(),
+  industries: z.unknown(),
 });
 
 const campaignQuery = pageQuerySchema.extend({ status: z.string().optional() });
