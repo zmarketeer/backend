@@ -126,6 +126,8 @@ describe('openapi document', () => {
       'get /v1/admin/branches': ['page', 'pageSize'],
       'get /v1/admin/campaigns': ['page', 'pageSize', 'status'],
       'get /v1/admin/coverages': ['page', 'pageSize', 'status', 'platform'],
+      // The delivery read is paged and can be narrowed to the status the operator is chasing.
+      'get /v1/admin/push-deliveries': ['page', 'pageSize', 'status'],
       'get /v1/admin/payments': ['status'],
       // The discovery rail refills its city select when the country changes.
       'get /v1/brand/influencers/cities': ['country'],
