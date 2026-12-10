@@ -53,6 +53,30 @@ describe('campaigns', () => {
     expect(res.status).toBe(400);
   });
 
+  it('deletes a draft, and refuses to delete anything that was approved, paid or launched', async () => {
+    const draft = await createCampaign({ name: 'Abandoned draft' });
+    expect(draft.status).toBe(201);
+    const removed = await request(ctx.http()).delete(`/v1/brand/campaigns/${draft.body.id}`).set(brand());
+    expect(removed.status).toBe(200);
+    expect(removed.body.deleted).toBe(true);
+    const gone = await request(ctx.http()).get(`/v1/brand/campaigns/${draft.body.id}`).set(brand());
+    expect(gone.status).toBe(404);
+
+    // A campaign that was launched keeps its record: invitations exist against it and a delete would
+    // take that out from under whoever holds them.
+    const live = await createCampaign({ name: 'Live campaign' });
+    await activateAsPlatform(live.body.id);
+    const refused = await request(ctx.http()).delete(`/v1/brand/campaigns/${live.body.id}`).set(brand());
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('CAMPAIGN_NOT_DELETABLE');
+    expect(refused.body.status).toBe('ACTIVE');
+
+    // Another brand's draft is not found, so the id cannot be confirmed either way.
+    const foreign = await createCampaign({ name: 'Not yours' });
+    const peek = await request(ctx.http()).delete(`/v1/brand/campaigns/${foreign.body.id}`).set(headers(seed.glowOwnerToken, seed.mixedCurrencyBrandId));
+    expect(peek.status).toBe(404);
+  });
+
   it('enforces the campaign state machine', async () => {
     const created = await createCampaign({ name: 'State machine' });
     const id = created.body.id;

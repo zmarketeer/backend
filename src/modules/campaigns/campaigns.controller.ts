@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
@@ -135,6 +135,16 @@ export class CampaignsController {
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   update(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(updateCampaignSchema)) body: any) {
     return this.campaigns.update(req.brand, id, body);
+  }
+
+  @ZodApi({
+    summary: 'Delete a draft campaign. Anything approved, paid or launched keeps its record.',
+    response: z.object({ deleted: z.boolean() }),
+  })
+  @Delete(':id')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  remove(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.campaigns.remove(req.brand, id);
   }
 
   @ZodApi({ summary: 'Move a campaign through its state machine', body: transitionSchema, response: campaignSchema })
