@@ -55,6 +55,11 @@ describe('password reset by email', () => {
     await request(ctx.http()).post('/v1/auth/forgot-password').send({ email: 'owner1@zmarketeer.com' });
     expect(mail.sent).toHaveLength(2);
     expect(mail.sent[1]!.text).toContain('https://app.oktomart.com/reset-password?token=');
+
+    // The platform's own account signs in at the console, and it used to be mailed the portal's link.
+    await request(ctx.http()).post('/v1/auth/forgot-password').send({ email: 'admin@zmarketeer.com' });
+    expect(mail.sent).toHaveLength(3);
+    expect(mail.sent[2]!.text).toContain('https://admin.oktomart.com/reset-password?token=');
   });
 
   it('sets the password, spends the link, and ends the sessions that existed before it', async () => {
