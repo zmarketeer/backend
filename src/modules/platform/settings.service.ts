@@ -5,7 +5,9 @@ import { DB, schema, type Db } from '../../db/db.js';
 import { CATEGORIES, CONTENT_PROFILES, GENDERS, PLATFORMS, matrixSchema, taxonomySchema } from './admin.service.js';
 
 export const tierSchema = z.object({
-  name: z.string().min(1),
+  // Eight characters, the same ceiling the admin patch enforces on an influencer's tier. Two limits for
+  // one field meant the console's form was the only thing refusing a name the settings endpoint took.
+  name: z.string().min(1).max(8),
   minCredibilityScore: z.number().int().min(0).max(100),
   minFollowers: z.number().int().min(0),
   minEngagementRate: z.number().min(0).max(100),

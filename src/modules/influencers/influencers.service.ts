@@ -257,11 +257,16 @@ export class InfluencersService {
   }
 
   /** Full profile: accounts, 15-day snapshots, 7-day forecast and lookalikes. */
-  async detail(ctx: BrandContext, id: string) {
+  /**
+   * The full profile a detail screen renders. `ctx` is the brand asking, or null for the platform's own
+   * console: a brand sees only the discoverable profiles and counts the campaigns it ran with her, and
+   * the platform sees every profile and counts every brand. One computation, two scopes.
+   */
+  async detail(ctx: BrandContext | null, id: string) {
     const [influencer] = await this.db
       .select()
       .from(schema.influencers)
-      .where(and(eq(schema.influencers.id, id), discoverable));
+      .where(ctx ? and(eq(schema.influencers.id, id), discoverable) : eq(schema.influencers.id, id));
     if (!influencer) throw new NotFoundException('Influencer not found');
 
     const accounts = await this.db
@@ -307,7 +312,11 @@ export class InfluencersService {
       .select({ count: sql<number>`count(*)::int` })
       .from(schema.invitations)
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
-      .where(and(eq(schema.invitations.influencerId, id), eq(schema.campaigns.brandId, ctx.brandId)));
+      .where(
+        ctx
+          ? and(eq(schema.invitations.influencerId, id), eq(schema.campaigns.brandId, ctx.brandId))
+          : eq(schema.invitations.influencerId, id),
+      );
 
     const largest = accounts.length ? Math.max(...accounts.map((a) => a.followers)) : null;
     return {

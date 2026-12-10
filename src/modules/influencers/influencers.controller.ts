@@ -80,7 +80,7 @@ const chartSchema = z.object({
   forecast: z.array(z.object({ day: z.string(), followers: z.number().int() })),
 });
 
-const influencerDetailSchema = influencerCardSchema.extend({
+export const influencerDetailSchema = influencerCardSchema.extend({
   userId: z.string().uuid().nullable(),
   bio: z.string().nullable(),
   birthYear: z.number().int().nullable(),

@@ -151,7 +151,9 @@ describe('openapi document', () => {
       'get /v1/admin/brands': ['page', 'pageSize', 'organizationId'],
       'get /v1/admin/branches': ['page', 'pageSize', 'organizationId'],
       'get /v1/admin/campaigns': ['page', 'pageSize', 'status'],
-      'get /v1/admin/coverages': ['page', 'pageSize', 'status', 'platform'],
+      // The coverage queue takes an influencer filter: coverages carry both the campaign and the person,
+      // so a person's own rows are read from here rather than through a campaign filter invented for it.
+      'get /v1/admin/coverages': ['page', 'pageSize', 'status', 'platform', 'influencerId'],
       // The delivery read is paged and can be narrowed to the status the operator is chasing.
       'get /v1/admin/push-deliveries': ['page', 'pageSize', 'status'],
       'get /v1/admin/payments': ['status'],
