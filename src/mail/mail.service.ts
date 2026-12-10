@@ -8,9 +8,16 @@ export const MAIL_TRANSPORT = 'MAIL_TRANSPORT';
 /** One plain-text message. Templates live where the message is composed, not here. */
 export type MailMessage = { to: string; subject: string; text: string };
 
+/**
+ * What the relay said about one message. `response` is its own acceptance line ("250 2.0.0 Ok:
+ * queued as ..."), kept because a send that resolves with nothing recorded is indistinguishable
+ * from a send that never left: "no failure was logged" is not evidence that a person got the mail.
+ */
+export type MailReceipt = { response: string; accepted: string[]; rejected: string[] };
+
 export interface MailTransport {
-  /** Resolves when the message was handed over. Throws only when the handover failed. */
-  send(message: MailMessage, from: string): Promise<void>;
+  /** Resolves with the relay's receipt when the message was handed over. Throws only when it was not. */
+  send(message: MailMessage, from: string): Promise<MailReceipt>;
 }
 
 /**
@@ -19,8 +26,9 @@ export interface MailTransport {
  */
 export class CapturingTransport implements MailTransport {
   readonly sent: Array<MailMessage & { from: string }> = [];
-  async send(message: MailMessage, from: string): Promise<void> {
+  async send(message: MailMessage, from: string): Promise<MailReceipt> {
     this.sent.push({ ...message, from });
+    return { response: 'captured: no SMTP host configured, nothing left the process', accepted: [message.to], rejected: [] };
   }
 }
 
@@ -39,8 +47,15 @@ export class SmtpTransport implements MailTransport {
     });
   }
 
-  async send(message: MailMessage, from: string): Promise<void> {
-    await this.transport.sendMail({ from, to: message.to, subject: message.subject, text: message.text });
+  async send(message: MailMessage, from: string): Promise<MailReceipt> {
+    const info = await this.transport.sendMail({ from, to: message.to, subject: message.subject, text: message.text });
+    // `response` is the server's own line for this transaction; the message id is the fallback for a
+    // transport that answered without one.
+    return {
+      response: info.response?.trim() || info.messageId || 'accepted with no response line',
+      accepted: (info.accepted ?? []).map(String),
+      rejected: (info.rejected ?? []).map(String),
+    };
   }
 }
 
@@ -54,14 +69,22 @@ export class MailService {
   }
 
   /**
-   * Sends, and swallows a failure after logging it. A brand inviting an influencer must not lose the
-   * invitation because the mail server was down: the row exists, the app shows it, and the log says
-   * the email did not go.
+   * Sends, records what the relay said, and swallows a failure after logging it. A brand inviting an
+   * influencer must not lose the invitation because the mail server was down: the row exists, the app
+   * shows it, and the log says the email did not go.
+   *
+   * The acceptance line is logged for every send, not only the failures. A relay that answers 250 for
+   * one recipient and refuses another is the case a boolean hides, so a refusal comes back as false.
    */
   async send(message: MailMessage): Promise<boolean> {
     const from = loadConfig().SMTP_FROM;
     try {
-      await this.transport.send(message, from);
+      const receipt = await this.transport.send(message, from);
+      if (receipt.rejected.length > 0) {
+        this.log.error(`mail to ${message.to} refused by the relay for ${receipt.rejected.join(', ')}: ${receipt.response}`);
+        return false;
+      }
+      this.log.log(`mail to ${message.to} accepted: ${receipt.response}`);
       return true;
     } catch (err) {
       this.log.error(`mail to ${message.to} failed: ${(err as Error).message}`);
