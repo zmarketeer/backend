@@ -139,7 +139,10 @@ export const inviteeSelectionSchema = z.object({
 });
 
 export const inviteSchema = z.object({
-  influencerIds: z.array(z.string().uuid()).min(1).max(100),
+  influencerIds: z.array(z.string().uuid()).min(1).max(100).optional(),
+  // A saved group. Its members are resolved on the server: availability is a write-time fact, and the
+  // branch, window and start-day rules would otherwise have to be rebuilt in every client.
+  groupId: z.string().uuid().optional(),
   branchId: z.string().uuid().optional(),
   offerNet: z.number().int().min(0).optional(),
   // Hours, not days, and never more than 48 of them: an invitation is a short window, and a window a
@@ -147,6 +150,8 @@ export const inviteSchema = z.object({
   // Left out, the window is whatever the platform setting says it is, so the console's number is the
   // one that reaches the invitation instead of a second default living here.
   expiresInHours: z.number().int().min(1).max(48).optional(),
+}).refine((value) => Boolean(value.influencerIds) !== Boolean(value.groupId), {
+  message: 'Send either influencerIds or groupId, not both',
 });
 
 const day = () => new Date().toISOString().slice(0, 10);
@@ -614,12 +619,59 @@ export class CampaignsService {
     if (!campaign) throw new NotFoundException('Campaign not found');
     if (campaign.status !== 'ACTIVE') throw new ConflictException('Campaign must be active to invite influencers');
 
-    const eligible = await this.db
-      .select({ id: schema.influencers.id })
-      .from(schema.influencers)
-      .where(and(inArray(schema.influencers.id, input.influencerIds), eq(schema.influencers.approvalStatus, 'APPROVED'), eq(schema.influencers.isVisible, true)));
-    if (eligible.length !== input.influencerIds.length) {
-      throw new BadRequestException('Some influencers are unknown or hidden');
+    // Who this call invites. An explicit list is taken as sent; a group is resolved here, and a member
+    // the brand could no longer invite is reported rather than silently dropped, so the screen can say
+    // what happened without re-deriving it.
+    let targets = input.influencerIds ?? [];
+    let fromGroup: { id: string; name: string; resolved: number; invited: number; skipped: number } | null = null;
+    const skippedMembers: Array<{ influencerId: string; reason: 'ALREADY_INVITED' | 'NOT_AVAILABLE' }> = [];
+    if (input.groupId) {
+      const [group] = await this.db
+        .select({ id: schema.influencerGroups.id, name: schema.influencerGroups.name })
+        .from(schema.influencerGroups)
+        .where(and(eq(schema.influencerGroups.id, input.groupId), eq(schema.influencerGroups.brandId, ctx.brandId)));
+      // Another brand's group is not found, not forbidden: a 403 would confirm the id exists.
+      if (!group) throw new NotFoundException({ code: 'GROUP_NOT_FOUND', message: 'No such group' });
+      const members = await this.db
+        .select({ influencerId: schema.influencerGroupMembers.influencerId })
+        .from(schema.influencerGroupMembers)
+        .where(eq(schema.influencerGroupMembers.groupId, group.id));
+      const resolved = members.map((member) => member.influencerId).filter((id): id is string => Boolean(id));
+      const available = resolved.length
+        ? await this.db
+            .select({ id: schema.influencers.id })
+            .from(schema.influencers)
+            .where(
+              and(
+                inArray(schema.influencers.id, resolved),
+                eq(schema.influencers.approvalStatus, 'APPROVED'),
+                eq(schema.influencers.isVisible, true),
+              ),
+            )
+        : [];
+      const usable = new Set(available.map((row) => row.id));
+      for (const id of resolved) {
+        if (!usable.has(id)) skippedMembers.push({ influencerId: id, reason: 'NOT_AVAILABLE' });
+      }
+      targets = resolved.filter((id) => usable.has(id));
+      fromGroup = { id: group.id, name: group.name, resolved: resolved.length, invited: 0, skipped: 0 };
+      // Nothing to invite is its own answer: writing nothing and reporting zeros would look like a
+      // group that quietly did nothing.
+      if (targets.length === 0) {
+        throw new BadRequestException({
+          code: 'GROUP_HAS_NO_AVAILABLE_MEMBERS',
+          message: 'None of this group\'s members can be invited to a campaign right now',
+          skippedMembers,
+        });
+      }
+    } else {
+      const eligible = await this.db
+        .select({ id: schema.influencers.id })
+        .from(schema.influencers)
+        .where(and(inArray(schema.influencers.id, targets), eq(schema.influencers.approvalStatus, 'APPROVED'), eq(schema.influencers.isVisible, true)));
+      if (eligible.length !== targets.length) {
+        throw new BadRequestException('Some influencers are unknown or hidden');
+      }
     }
 
     // The invitation's branch comes from the campaign's own branches. Taking the brand's first
@@ -707,7 +759,7 @@ export class CampaignsService {
     const inserted = await this.db
       .insert(schema.invitations)
       .values(
-        input.influencerIds.map((influencerId) => ({
+        targets.map((influencerId) => ({
           campaignId,
           influencerId,
           branchId: invitationBranchId,
@@ -720,7 +772,23 @@ export class CampaignsService {
     if (inserted.length > 0) await this.mailInvitations(campaign.name, inserted);
     // The windows the branch was missing come back with the batch, so the brand sees the capacity it
     // now has rather than meeting it later as a booking limit.
-    return { created: inserted.length, skipped: input.influencerIds.length - inserted.length, invitations: inserted, derivedVisitWindows };
+    if (fromGroup) {
+      const written = new Set(inserted.map((invitation) => invitation.influencerId));
+      // A member already invited to this campaign is skipped, never duplicated: the group is a
+      // shortcut, and pressing it twice must not send the same invitation twice.
+      for (const influencerId of targets) {
+        if (!written.has(influencerId)) skippedMembers.push({ influencerId, reason: 'ALREADY_INVITED' });
+      }
+      fromGroup.invited = inserted.length;
+      fromGroup.skipped = skippedMembers.length;
+    }
+    return {
+      created: inserted.length,
+      skipped: targets.length - inserted.length,
+      invitations: inserted,
+      derivedVisitWindows,
+      ...(fromGroup ? { fromGroup, skippedMembers } : {}),
+    };
   }
 
   /** Public tracking redirect: counts the click for the campaign and forwards to the landing page. */

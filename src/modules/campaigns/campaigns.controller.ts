@@ -217,6 +217,20 @@ export class CampaignsController {
           maxVisitors: z.number().int(),
         }),
       ),
+      // Present only when the call named a group: what the group held, what went out, and why anything
+      // did not, so the screen can report it without re-deriving the answer.
+      fromGroup: z
+        .object({
+          id: z.string().uuid(),
+          name: z.string(),
+          resolved: z.number().int(),
+          invited: z.number().int(),
+          skipped: z.number().int(),
+        })
+        .optional(),
+      skippedMembers: z
+        .array(z.object({ influencerId: z.string().uuid(), reason: z.enum(['ALREADY_INVITED', 'NOT_AVAILABLE']) }))
+        .optional(),
     }),
   })
   @Post(':id/invitations')
