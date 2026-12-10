@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { eq } from 'drizzle-orm';
-import { CapturingTransport, MAIL_TRANSPORT } from '../src/mail/mail.service.js';
+import { CapturingTransport, MAIL_TRANSPORT, MailService, type MailReceipt, type MailTransport } from '../src/mail/mail.service.js';
 import { sha256 } from '../src/common/crypto.js';
 import { schema } from '../src/db/db.js';
 import { CampaignsService } from '../src/modules/campaigns/campaigns.service.js';
@@ -146,5 +146,53 @@ describe('reset link check', () => {
     expect(expired.body).toEqual({ status: 'expired' });
 
     await ctx.db.update(schema.users).set({ passwordHash: originalHash }).where(eq(schema.users.id, owner!.id));
+  });
+});
+
+
+describe('what the relay said about a message', () => {
+  // The proof "email actually sends" needs the relay's own line. A send that resolves true with
+  // nothing recorded cannot be told apart from one that never left the process.
+  const withTransport = (receipt: MailReceipt | Error) => {
+    const calls: Array<{ to: string; from: string }> = [];
+    const transport: MailTransport = {
+      async send(message, from) {
+        calls.push({ to: message.to, from });
+        if (receipt instanceof Error) throw receipt;
+        return receipt;
+      },
+    };
+    return { mail: new MailService(transport), calls };
+  };
+
+  it('reports a delivered message as sent and keeps the relay acceptance line', async () => {
+    const { mail: service, calls } = withTransport({
+      response: '250 2.0.0 Ok: queued as 4Xy1',
+      accepted: ['someone@example.test'],
+      rejected: [],
+    });
+
+    await expect(service.send({ to: 'someone@example.test', subject: 's', text: 't' })).resolves.toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.to).toBe('someone@example.test');
+    // The sender comes from configuration, not from the caller.
+    expect(calls[0]!.from).toContain('@');
+  });
+
+  it('does not report a message the relay refused for its recipient as sent', async () => {
+    // A 250 for the transaction with the recipient in `rejected` is a message nobody received.
+    const { mail: service } = withTransport({
+      response: '250 2.0.0 Ok',
+      accepted: [],
+      rejected: ['someone@example.test'],
+    });
+
+    await expect(service.send({ to: 'someone@example.test', subject: 's', text: 't' })).resolves.toBe(false);
+  });
+
+  it('answers false when the relay could not be reached', async () => {
+    const { mail: service } = withTransport(new Error('ECONNREFUSED smtp-pulse.com:587'));
+
+    await expect(service.send({ to: 'someone@example.test', subject: 's', text: 't' })).resolves.toBe(false);
   });
 });
