@@ -120,4 +120,50 @@ describe('saved influencer groups', () => {
       .where(and(eq(schema.invitations.campaignId, campaign.body.id), eq(schema.invitations.influencerId, seed.influencerProfileId)));
     expect(invitations).toHaveLength(1);
   });
+
+  it('turns a group into invitations on the server, skipping what it cannot send', async () => {
+    const campaign = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(brand())
+      .send({ name: 'Group invite', startsOn: '2026-12-20', endsOn: '2026-12-31', budget: 50000, landingUrl: 'https://example.com/landing' });
+    await request(ctx.http()).post(`/v1/admin/campaigns/${campaign.body.id}/status`).set(platform()).send({ status: 'ACTIVE' });
+    const group = await createGroup({ name: 'One press', influencerIds: [seed.influencerProfileId] });
+
+    const first = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${campaign.body.id}/invitations`)
+      .set(brand())
+      .send({ groupId: group.body.id, branchId: seed.branchIds[0] });
+    expect(first.status).toBe(201);
+    expect(first.body.created).toBe(1);
+    expect(first.body.fromGroup).toMatchObject({ id: group.body.id, resolved: 1, invited: 1, skipped: 0 });
+    expect(first.body.skippedMembers).toEqual([]);
+
+    // Pressing the same group again sends nothing new and says why, rather than duplicating the invite.
+    const again = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${campaign.body.id}/invitations`)
+      .set(brand())
+      .send({ groupId: group.body.id, branchId: seed.branchIds[0] });
+    expect(again.status).toBe(201);
+    expect(again.body.created).toBe(0);
+    expect(again.body.skipped).toBe(1);
+    expect(again.body.skippedMembers).toEqual([{ influencerId: seed.influencerProfileId, reason: 'ALREADY_INVITED' }]);
+  });
+
+  it('refuses a group that holds nobody it can invite, and names who it skipped', async () => {
+    const campaign = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(brand())
+      .send({ name: 'Group nobody', startsOn: '2026-12-20', endsOn: '2026-12-31', budget: 50000, landingUrl: 'https://example.com/landing' });
+    await request(ctx.http()).post(`/v1/admin/campaigns/${campaign.body.id}/status`).set(platform()).send({ status: 'ACTIVE' });
+    const group = await createGroup({ name: 'Nobody available', influencerIds: [seed.influencerProfileId] });
+    await ctx.db.update(schema.influencers).set({ approvalStatus: 'PENDING' }).where(eq(schema.influencers.id, seed.influencerProfileId));
+    const refused = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${campaign.body.id}/invitations`)
+      .set(brand())
+      .send({ groupId: group.body.id, branchId: seed.branchIds[0] });
+    expect(refused.status).toBe(400);
+    expect(refused.body.code).toBe('GROUP_HAS_NO_AVAILABLE_MEMBERS');
+    expect(refused.body.skippedMembers).toEqual([{ influencerId: seed.influencerProfileId, reason: 'NOT_AVAILABLE' }]);
+    await ctx.db.update(schema.influencers).set({ approvalStatus: 'APPROVED' }).where(eq(schema.influencers.id, seed.influencerProfileId));
+  });
 });
