@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { SettingsService } from '../platform/settings.service.js';
-import { DISCOVERY_SORTS } from '../platform/admin.service.js';
+import { DISCOVERY_SORTS } from '../platform/settings-shapes.js';
 import { compileFilter, filterNodeSchema, PLATFORMS } from './filters.js';
 import { tierForBands } from './tier.js';
 import { linearForecast } from './forecast.js';

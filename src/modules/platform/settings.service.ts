@@ -2,7 +2,7 @@ import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, schema, type Db } from '../../db/db.js';
-import { CATEGORIES, CONTENT_PROFILES, DISCOVERY_SORTS, GENDERS, PLATFORMS, matrixSchema, taxonomySchema } from './admin.service.js';
+import { CATEGORIES, CONTENT_PROFILES, DISCOVERY_SORTS, GENDERS, PLATFORMS, matrixSchema, taxonomySchema } from './settings-shapes.js';
 
 export const tierSchema = z.object({
   // Eight characters, the same ceiling the admin patch enforces on an influencer's tier. Two limits for

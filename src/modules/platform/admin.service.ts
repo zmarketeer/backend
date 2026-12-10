@@ -18,28 +18,29 @@ import { tierForBands } from '../influencers/tier.js';
  * `RECOMMENDED` is the default order and not a score: verified people first, then licensed, then reach.
  * The other four are what a brand asks for by name.
  */
-export const DISCOVERY_SORTS = ['RECOMMENDED', 'FOLLOWERS', 'ENGAGEMENT', 'COMPLETED_CAMPAIGNS', 'NEWEST'] as const;
-
-export const PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
-/** Codes come from the one taxonomy module, so a code cannot exist without an Arabic label. */
-export const CATEGORIES = categoryCodes as unknown as readonly [string, ...string[]];
-export const CONTENT_PROFILES = contentProfileCodes as unknown as readonly [string, ...string[]];
-export const GENDERS = ['FEMALE', 'MALE', 'OTHER'] as const;
-export const LICENSE_STATUSES = ['NONE', 'PENDING', 'VERIFIED', 'REJECTED', 'EXPIRED'] as const;
-
-export const matrixSchema = z.object({
-  countries: z
-    .array(z.object({ code: z.string().length(2), platforms: z.array(z.enum(PLATFORMS)) }))
-    .min(1)
-    .refine((rows) => new Set(rows.map((r) => r.code.toUpperCase())).size === rows.length, 'Duplicate country'),
-});
-
-export const taxonomySchema = z.object({
-  categories: z.array(z.string().min(1)).min(1),
-  contentProfiles: z.array(z.string().min(1)).min(1),
-  platforms: z.array(z.enum(PLATFORMS)).min(1),
-  genders: z.array(z.enum(GENDERS)).min(1),
-});
+// The taxonomy, the sort list and the two schemas live in `settings-shapes.ts`, which imports nothing
+// from this file: settings needs them, and settings importing admin here would close a cycle that
+// resolves to an undefined provider at boot. Re-exported so existing importers keep working.
+import {
+  CATEGORIES,
+  CONTENT_PROFILES,
+  DISCOVERY_SORTS,
+  GENDERS,
+  LICENSE_STATUSES,
+  PLATFORMS,
+  matrixSchema,
+  taxonomySchema,
+} from './settings-shapes.js';
+export {
+  CATEGORIES,
+  CONTENT_PROFILES,
+  DISCOVERY_SORTS,
+  GENDERS,
+  LICENSE_STATUSES,
+  PLATFORMS,
+  matrixSchema,
+  taxonomySchema,
+} from './settings-shapes.js';
 
 export const influencerPatchSchema = z
   .object({

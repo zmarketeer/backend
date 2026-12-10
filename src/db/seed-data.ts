@@ -354,6 +354,10 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
   const influencerValues = Array.from({ length: influencerCount }, () => {
     const country = rnd() < 0.62 ? 'EG' : 'SA';
     const city = pick(rnd, CITIES[country]);
+    // The retired score's draw stays, discarded, because this generator is a single stream: removing a
+    // draw reshuffles every profile, campaign and invitation after it, and a seed whose output moves is
+    // a seed nobody can compare against.
+    void between(rnd, 42, 98);
     const categoryCount = between(rnd, 1, 3);
     const categories = [...new Set(Array.from({ length: categoryCount }, () => pick(rnd, CATEGORIES)))];
     const licenseRoll = rnd();
