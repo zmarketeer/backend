@@ -499,3 +499,26 @@ What is worth doing, in order:
    does not apply to a compose resource.
 3. If the window has to disappear, the options are a maintenance page at the edge, or a second api container
    behind the router with a drain step. Both are changes to the compose stack and the proxy, not settings.
+
+## Migrations
+
+Every container migrates before it serves. `docker-compose.prod.yml` gives both `api` and `worker` the command
+`node dist/db/migrate.js && exec node dist/main.<role>.js`, and `src/db/migrate.ts` takes a Postgres advisory
+lock (`MIGRATION_LOCK_KEY`) before it applies anything. Whichever container starts first applies the schema; the
+other waits for the lock and then finds nothing to do. There is no separate `migrate` service and no `depends_on`
+between the containers, so nothing has to be ordered by hand.
+
+A migration that fails exits non-zero, the container restarts, and the deploy is red. It never serves against a
+schema it does not match.
+
+### A migration must only add
+
+Write migrations that only add: new tables, new nullable columns, new indexes, new enum values. Do not drop or
+rename a column, narrow a type, or add a `NOT NULL` without a default in the same change that starts writing it.
+
+The reason is not that old code runs against the new schema. Under the arrangement above the container that
+migrates is the container that serves, so old code is already gone. The reason is that the database is shared and
+longer-lived than any image: a rollback is a redeploy of a previous image, and that image's code has to still work
+against a schema a newer deploy already changed. A destructive migration makes the rollback path impossible exactly
+when it is needed most. Destructive changes go in two deploys: one that stops reading the column, and a later one
+that drops it once no image in use refers to it.
