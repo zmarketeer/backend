@@ -57,6 +57,21 @@ export const pageQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
 });
 
+/**
+ * The organization list's three filters. Each one is a condition on the same two statements (the count
+ * and the page) so the total is always the count of the set the page was cut from.
+ *
+ * `q` is a search box, so an empty value means "no filter" rather than a 400: a cleared input still
+ * sends the parameter. `countryCode` and `industry` come from dropdowns whose values are real
+ * (`/v1/admin/countries` and `/v1/admin/industries`), so an unknown value is an empty list, not an error.
+ * There is no status filter because an organization has no status: no column, no suspension concept.
+ */
+export const organizationQuerySchema = pageQuerySchema.extend({
+  q: z.string().trim().max(120).optional(),
+  countryCode: z.string().trim().length(2).optional(),
+  industry: z.string().trim().max(64).optional(),
+});
+
 const rows = <T>(result: unknown): T[] => (((result as { rows?: T[] }).rows ?? result) as T[]);
 
 @Injectable()
@@ -91,9 +106,25 @@ export class AdminService {
   }
 
   /** One page of organizations, with the count the console shows. */
-  async organizations(query: { page: number; pageSize: number }) {
+  async organizations(query: { page: number; pageSize: number; q?: string; countryCode?: string; industry?: string }) {
+    // A cleared search box and an unset dropdown are the same thing: no condition. Null is what the
+    // statements below test for, so `''` has to become null here rather than a pattern that matches all.
+    const search = query.q?.trim() ? `%${query.q.trim()}%` : null;
+    const country = query.countryCode?.trim().toUpperCase() || null;
+    const industry = query.industry?.trim() || null;
+    // Country lives on a branch and industry on a brand, never on the organization, so both filters are
+    // an EXISTS over the rows that hang off it. An organization with three branches in Egypt matches
+    // once, not three times, which a join would not promise.
+    const where = sql`where (${search}::text is null
+        or o.name ilike ${search}::text
+        or exists (select 1 from brands sb where sb.organization_id = o.id and sb.name ilike ${search}::text))
+      and (${country}::text is null
+        or exists (select 1 from branches fbr join brands fb on fb.id = fbr.brand_id
+          where fb.organization_id = o.id and fbr.country_code = ${country}::text))
+      and (${industry}::text is null
+        or exists (select 1 from brands ib where ib.organization_id = o.id and ib.industry = ${industry}::text))`;
     const [{ total }] = rows<{ total: number }>(
-      await this.db.execute(sql`select count(*)::int as total from organizations`),
+      await this.db.execute(sql`select count(*)::int as total from organizations o ${where}`),
     );
     const items = rows(
       await this.db.execute(sql`
@@ -101,6 +132,7 @@ export class AdminService {
           (select count(*)::int from brands b where b.organization_id = o.id) as "brandCount",
           (select count(*)::int from branches br join brands b on b.id = br.brand_id where b.organization_id = o.id) as "branchCount"
         from organizations o
+        ${where}
         -- A page boundary needs a stable order, and two organizations can share a created_at.
         order by o.created_at desc, o.id
         limit ${query.pageSize} offset ${(query.page - 1) * query.pageSize}

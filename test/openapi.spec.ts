@@ -145,7 +145,9 @@ describe('openapi document', () => {
       // The campaign list is filtered by what the campaign asks for, so the chip row can send it.
       'get /v1/brand/campaigns/search': ['page', 'pageSize', 'q', 'status', 'type'],
       'get /v1/brand/coverages/search': ['status', 'campaignId', 'platform', 'page', 'pageSize'],
-      'get /v1/admin/organizations': ['page', 'pageSize'],
+      // The clients list narrows by search, country and industry. There is no status filter because an
+      // organization has no status, so the document must not describe one.
+      'get /v1/admin/organizations': ['page', 'pageSize', 'q', 'countryCode', 'industry'],
       'get /v1/admin/brands': ['page', 'pageSize', 'organizationId'],
       'get /v1/admin/branches': ['page', 'pageSize', 'organizationId'],
       'get /v1/admin/campaigns': ['page', 'pageSize', 'status'],
