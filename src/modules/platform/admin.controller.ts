@@ -20,6 +20,8 @@ import {
   taxonomySchema,
 } from './admin.service.js';
 import { SettingsService } from './settings.service.js';
+import { InfluencersService } from '../influencers/influencers.service.js';
+import { influencerDetailSchema } from '../influencers/influencers.controller.js';
 
 /**
  * The post's counters, as read off the post at the coverage's stored URL. Every figure is optional and
@@ -173,6 +175,11 @@ const adminInfluencerRow = z.object({
   displayName: z.string(),
   countryCode: z.string().length(2),
   city: z.string().nullable(),
+  // On the row for the review pane: the person's own words, how she describes herself, and the year
+  // she was born. All three are columns and all three are served; the document was the thing omitting them.
+  bio: z.string().nullable(),
+  gender: z.string().nullable(),
+  birthYear: z.number().int().nullable(),
   categories: z.array(z.string()),
   contentProfile: z.array(z.string()),
   credibilityScore: z.number().int(),
@@ -188,7 +195,9 @@ const adminInfluencerRow = z.object({
   rateCurrency: z.string().length(3),
   followers: z.number().int(),
   createdAt: z.coerce.date(),
-  accounts: z.array(z.object({ platform: z.string(), handle: z.string() })),
+  // Followers is per account and the console reads it, so the document says so rather than
+  // describing a pair and letting the screen discover a third field.
+  accounts: z.array(z.object({ platform: z.string(), handle: z.string(), followers: z.number().int() })),
 });
 
 const paged = (item: z.ZodType) =>
@@ -227,7 +236,13 @@ const brandQuery = pageQuerySchema.extend({ organizationId: z.string().uuid().op
 // from a count over the whole set rather than from the rows that happened to fit one page.
 const branchQuery = pageQuerySchema.extend({ organizationId: z.string().uuid().optional() });
 
-const coverageQuery = pageQuerySchema.extend({ status: z.string().optional(), platform: z.string().optional() });
+// Coverages carry both the campaign and the person, so they are the honest source for a person's
+// "latest campaigns and coverages" rather than a per-influencer campaign filter invented for a heading.
+const coverageQuery = pageQuerySchema.extend({
+  status: z.string().optional(),
+  platform: z.string().optional(),
+  influencerId: z.string().uuid().optional(),
+});
 
 const listQuery = pageQuerySchema.extend({
   q: z.string().max(120).optional(),
@@ -271,6 +286,7 @@ export class AdminController {
     private readonly settings: SettingsService,
     private readonly countries: CountriesService,
     private readonly admin: AdminService,
+    private readonly profiles: InfluencersService,
     private readonly notifications: NotificationsService,
     @Inject(DB) private readonly db: Db,
   ) {}
@@ -349,6 +365,18 @@ export class AdminController {
   @Get('influencers')
   influencers(@Query(new ZodPipe(listQuery)) query: z.infer<typeof listQuery>) {
     return this.admin.influencers(query);
+  }
+
+  @ZodApi({
+    summary: 'One influencer in the brand profile shape: accounts, 15-day series, forecast and lookalikes',
+    response: influencerDetailSchema,
+  })
+  @Get('influencers/:id/detail')
+  influencerDetail(@Param('id', ParseUUIDPipe) id: string) {
+    // The console reads the same computation the brand portal does, scoped to nobody: an admin is not
+    // a brand, so the profile is not filtered to the discoverable ones and the worked-with count is
+    // across every brand. Writing a second implementation would let the two screens drift.
+    return this.profiles.detail(null, id);
   }
 
   @ZodApi({ summary: 'One influencer, for the verification review pane', response: adminInfluencerRow })

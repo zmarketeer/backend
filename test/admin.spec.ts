@@ -47,6 +47,15 @@ describe('platform admin', () => {
     expect(duplicate.status).toBe(400);
     const unknown = await request(ctx.http()).put('/v1/admin/settings/nope').set(admin()).send({});
     expect(unknown.status).toBe(400);
+
+    // A tier name is capped at eight characters wherever it is written: the same ceiling the admin
+    // patch puts on an influencer's tier. Two limits for one field left the console's form as the only
+    // thing refusing a name this endpoint accepted.
+    const tooLong = await request(ctx.http())
+      .put('/v1/admin/settings/tiers')
+      .set(admin())
+      .send([{ name: 'EXCELLENT_PLUS', minCredibilityScore: 90, minFollowers: 1000, minEngagementRate: 1 }]);
+    expect(tooLong.status).toBe(400);
   });
 
   it('saves valid tiers', async () => {

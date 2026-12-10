@@ -234,6 +234,7 @@ export class AdminService {
     const result = rows<Record<string, unknown>>(
       await this.db.execute(sql`
         select i.id, i.display_name as "displayName", i.country_code as "countryCode", i.city,
+          i.bio, i.gender, i.birth_year as "birthYear",
           i.categories, i.content_profile as "contentProfile", i.is_verified as "isVerified",
           i.credibility_score as "credibilityScore", i.tier, i.license_status as "licenseStatus",
           i.license_number as "licenseNumber", i.rate_per_campaign_net as "ratePerCampaignNet",
@@ -296,6 +297,9 @@ export class AdminService {
     const result = rows<Record<string, unknown>>(
       await this.db.execute(sql`
         select i.id, i.display_name as "displayName", i.country_code as "countryCode", i.city,
+          -- The three columns the review pane reads: her own words, how she describes herself, and the
+          -- year she was born. Served by the same select as everything else about her.
+          i.bio, i.gender, i.birth_year as "birthYear",
           i.categories, i.content_profile as "contentProfile", i.is_verified as "isVerified",
           i.credibility_score as "credibilityScore", i.tier, i.license_status as "licenseStatus",
           i.license_number as "licenseNumber", i.rate_per_campaign_net as "ratePerCampaignNet",
@@ -458,14 +462,19 @@ export class AdminService {
    * An unknown or absent status falls back to PENDING, which is what the queue is for; the values
    * themselves come from the column's own enum so a status cannot be added and missed here.
    */
-  async coverages(query: { status?: string; platform?: string } & z.infer<typeof pageQuerySchema>) {
+  async coverages(query: { status?: string; platform?: string; influencerId?: string } & z.infer<typeof pageQuerySchema>) {
     const { page, pageSize } = query;
     const filter = coverageStatus.enumValues.includes(query.status as never) ? query.status : 'PENDING';
     const platformFilter = PLATFORMS.includes(query.platform as never) ? query.platform : null;
+    // A person's own coverages, whatever their status: the detail screen asks "what has she sent us",
+    // which is not the moderation queue's question and must not be answered by its default.
+    const influencer = query.influencerId ?? null;
     const [{ total }] = rows<{ total: number }>(
       await this.db.execute(sql`
         select count(*)::int as total from coverages cv
-        where cv.status = ${filter}::coverage_status
+        join invitations ci on ci.id = cv.invitation_id
+        where (${influencer}::uuid is null or ci.influencer_id = ${influencer}::uuid)
+          and (${influencer}::uuid is not null or cv.status = ${filter}::coverage_status)
           and (${platformFilter}::text is null or cv.platform = ${platformFilter}::platform_key)
       `),
     );
@@ -486,7 +495,10 @@ export class AdminService {
         join campaigns c on c.id = i.campaign_id
         join brands b on b.id = c.brand_id
         left join branches br on br.id = i.branch_id
-        where cv.status = ${filter}::coverage_status
+        where (${influencer}::uuid is null or i.influencer_id = ${influencer}::uuid)
+          -- The moderation default applies to the queue. Asked for one person, the answer is every row
+          -- she has, whatever state it is in, because the screen is telling her story and not triaging.
+          and (${influencer}::uuid is not null or cv.status = ${filter}::coverage_status)
           and (${platformFilter}::text is null or cv.platform = ${platformFilter}::platform_key)
         -- A moderation queue reads oldest first, and a page boundary needs a stable order.
         order by cv.created_at asc, cv.id
