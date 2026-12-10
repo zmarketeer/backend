@@ -260,15 +260,18 @@ export class AuthService {
   }
 
   /**
-   * The front door a reset link opens, chosen from the account rather than from the request. An
-   * influencer's account lives in the mobile app, so sending her to the brand portal handed her a page
-   * she cannot sign in on; a brand user gets the portal. The invitation mail already picks the mobile
-   * app for the same reason. A person who holds both roles is decided by the role on the account,
-   * which is the only one that can sign in anywhere.
+   * The front door a reset link opens, chosen from the app the account signs in to rather than from
+   * the request. There are three of them and each account belongs to exactly one: an influencer's
+   * account lives in the mobile app, a brand's in the portal, the platform's in the console. Sending a
+   * console account to the portal handed it a page it cannot sign in on, and the person reading that
+   * mail is by definition locked out already, so the link is the only way back in. The role is read
+   * only to tell the three apart; it is not a guess about where someone works.
    */
   private resetLinkBase(user: { role: string }): string {
     const cfg = loadConfig();
-    return user.role === 'INFLUENCER' ? cfg.MOBILE_APP_URL : cfg.WEB_APP_URL;
+    if (user.role === 'INFLUENCER') return cfg.MOBILE_APP_URL;
+    if (user.role === 'PLATFORM_ADMIN') return cfg.ADMIN_APP_URL;
+    return cfg.WEB_APP_URL;
   }
 
   /**

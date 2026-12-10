@@ -64,6 +64,7 @@ const schema = z.object({
   // Where the two apps live, so a link in an email points at the surface the reader can actually use.
   WEB_APP_URL: z.string().default('https://app.oktomart.com'),
   MOBILE_APP_URL: z.string().default('https://mobile.oktomart.com'),
+  ADMIN_APP_URL: z.string().default('https://admin.oktomart.com'),
   PUSH_IOS_ENABLED: z
     .string()
     .default('false')
