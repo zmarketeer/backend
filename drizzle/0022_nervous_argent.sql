@@ -1,0 +1,1 @@
+ALTER TABLE "influencer_accounts" ADD COLUMN "avatar_url" text;

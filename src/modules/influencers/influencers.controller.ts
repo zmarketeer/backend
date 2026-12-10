@@ -47,6 +47,8 @@ const influencerCardSchema = z.object({
   // The largest average views across the profile's channels over the last 30 days, or null when no
   // channel has ever been read.
   views: z.number().int().nullable(),
+  // The first linked account's avatar in the product's platform order, or null when none has one.
+  avatarUrl: z.string().nullable(),
 });
 
 const accountSchema = z.object({
@@ -56,6 +58,7 @@ const accountSchema = z.object({
   handle: z.string(),
   followers: z.number().int(),
   engagementRate: z.number(),
+  avatarUrl: z.string().nullable(),
   createdAt: z.coerce.date(),
 });
 

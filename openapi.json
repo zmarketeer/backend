@@ -9850,6 +9850,12 @@
                       "type": "null"
                     }
                   ]
+                },
+                "avatarUrl": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -9868,7 +9874,8 @@
                 "rateCurrency",
                 "followers",
                 "engagementRate",
-                "views"
+                "views",
+                "avatarUrl"
               ],
               "additionalProperties": false
             }
@@ -10161,6 +10168,12 @@
               }
             ]
           },
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "userId": {
             "anyOf": [
               {
@@ -10229,6 +10242,12 @@
                 "engagementRate": {
                   "type": "number"
                 },
+                "avatarUrl": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "createdAt": {}
               },
               "required": [
@@ -10238,6 +10257,7 @@
                 "handle",
                 "followers",
                 "engagementRate",
+                "avatarUrl",
                 "createdAt"
               ],
               "additionalProperties": false
@@ -10471,6 +10491,7 @@
           "followers",
           "engagementRate",
           "views",
+          "avatarUrl",
           "userId",
           "bio",
           "birthYear",
@@ -10651,6 +10672,12 @@
                 "engagementRate": {
                   "type": "number"
                 },
+                "avatarUrl": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "createdAt": {}
               },
               "required": [
@@ -10660,6 +10687,7 @@
                 "handle",
                 "followers",
                 "engagementRate",
+                "avatarUrl",
                 "createdAt"
               ],
               "additionalProperties": false
@@ -10908,6 +10936,12 @@
                 "engagementRate": {
                   "type": "number"
                 },
+                "avatarUrl": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "createdAt": {}
               },
               "required": [
@@ -10917,6 +10951,7 @@
                 "handle",
                 "followers",
                 "engagementRate",
+                "avatarUrl",
                 "createdAt"
               ],
               "additionalProperties": false

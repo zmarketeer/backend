@@ -72,7 +72,7 @@ class StubAdapter implements PlatformAdapter {
   async fetchAccountMetrics(): Promise<PullResult<{ reading: AccountReading }>> {
     this.calls.push('account');
     if (this.failure) return { ok: false, ...this.failure, retryable: true };
-    return { ok: true, reading: { followers: 1200, avgViews: 300, avgLikes: 40, avgComments: 5 } };
+    return { ok: true, reading: { followers: 1200, avatarUrl: null, avgViews: 300, avgLikes: 40, avgComments: 5 } };
   }
 
   async fetchPostMetrics(_grant: AccountGrant, post: PostRef): Promise<PullResult<{ reading: PostReading }>> {

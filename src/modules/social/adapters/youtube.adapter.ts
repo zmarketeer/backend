@@ -22,6 +22,20 @@ type FailureCode =
   | 'RATE_LIMITED'
   | 'PLATFORM_ERROR';
 
+/**
+ * YouTube publishes a channel avatar at five sizes, and the ones it does not have are simply absent
+ * from the map rather than null, so the highest present wins and a channel with none is null. The
+ * order is YouTube's own size ladder, largest first.
+ */
+export function bestThumbnail(thumbnails: Record<string, { url?: string }> | undefined): string | null {
+  if (!thumbnails) return null;
+  for (const size of ['maxres', 'standard', 'high', 'medium', 'default']) {
+    const url = thumbnails[size]?.url;
+    if (url) return url;
+  }
+  return null;
+}
+
 /** The failure half of PullResult, named here so the private helpers can return it. */
 type Failure = { ok: false; code: FailureCode; detail: string; retryable: boolean };
 
@@ -121,15 +135,20 @@ export class YouTubeAdapter implements PlatformAdapter {
   async fetchAccountMetrics(grant: AccountGrant): Promise<PullResult<{ reading: AccountReading }>> {
     const notConfigured = this.requireConfig();
     if (notConfigured) return notConfigured;
-    const res = await this.getJson(`${API}/channels?part=statistics&mine=true`, grant.accessToken);
+    const res = await this.getJson(`${API}/channels?part=statistics,snippet&mine=true`, grant.accessToken);
     if (!res.ok) return res;
-    const item = (res.body as { items?: { statistics?: { subscriberCount?: string } }[] }).items?.[0];
+    const item = (
+      res.body as {
+        items?: { statistics?: { subscriberCount?: string }; snippet?: { thumbnails?: Record<string, { url?: string }> } }[];
+      }
+    ).items?.[0];
     if (!item) return { ok: false, code: 'NOT_AUTHORIZED', detail: 'The grant has no channel behind it', retryable: false };
     const subscribers = item.statistics?.subscriberCount;
     return {
       ok: true,
       reading: {
         followers: subscribers === undefined ? null : Number(subscribers),
+        avatarUrl: bestThumbnail(item.snippet?.thumbnails),
         // The public read publishes no per-video average; the analytics API does, and is the next
         // step rather than a number invented here.
         avgViews: null,
