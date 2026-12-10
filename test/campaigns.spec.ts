@@ -1030,3 +1030,30 @@ describe('accepting an invitation into a campaign that is not running', () => {
     expect(refused.body.campaignStatus).toBe('CANCELED');
   });
 });
+
+describe('launching a campaign whose start day has already begun', () => {
+  it('refuses to go live, because no invitation to it could be sent', async () => {
+    const campaign = await createCampaign({ name: 'Past start launch' });
+    // A start of yesterday: the day has begun, so an invitation would expire on arrival.
+    await ctx.db.update(schema.campaigns).set({ startsOn: '2026-12-09' }).where(eq(schema.campaigns.id, campaign.body.id));
+    const refused = await request(ctx.http())
+      .post(`/v1/admin/campaigns/${campaign.body.id}/status`)
+      .set(platform())
+      .send({ status: 'ACTIVE' });
+    expect(refused.status).toBe(400);
+    expect(refused.body.code).toBe('CAMPAIGN_START_HAS_PASSED');
+
+    const [row] = await ctx.db.select({ status: schema.campaigns.status }).from(schema.campaigns).where(eq(schema.campaigns.id, campaign.body.id));
+    expect(row.status).toBe('DRAFT');
+  });
+
+  it('still launches a campaign whose start day is ahead', async () => {
+    const campaign = await createCampaign({ name: 'Future start launch', startsOn: '2026-12-20' });
+    const launched = await request(ctx.http())
+      .post(`/v1/admin/campaigns/${campaign.body.id}/status`)
+      .set(platform())
+      .send({ status: 'ACTIVE' });
+    expect(launched.status).toBe(201);
+    expect(launched.body.status).toBe('ACTIVE');
+  });
+});
