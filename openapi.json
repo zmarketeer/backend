@@ -2832,6 +2832,68 @@
         }
       }
     },
+    "/v1/influencer/me/accounts": {
+      "get": {
+        "operationId": "InfluencerMeController_accounts",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerMeController_accounts_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "influencer"
+        ],
+        "summary": "The signed-in influencer linked accounts"
+      },
+      "post": {
+        "operationId": "InfluencerMeController_linkAccount",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerMeController_linkAccount_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "influencer"
+        ],
+        "summary": "Link an account by platform and handle",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InfluencerMeController_linkAccount_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/brand/campaigns": {
       "get": {
         "operationId": "CampaignsController_list",
@@ -12137,6 +12199,267 @@
           "createdAt",
           "updatedAt",
           "accounts"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerMeController_accounts_Response": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "platform": {
+              "type": "string"
+            },
+            "handle": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "VERIFIED"
+              ]
+            },
+            "formats": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "followers": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "engagementRate": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "avgViews": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "credibilityRating": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "avatarUrl": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "series": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "day": {
+                    "type": "string"
+                  },
+                  "followers": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "day",
+                  "followers"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "delta": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "platform",
+            "handle",
+            "status",
+            "formats",
+            "followers",
+            "engagementRate",
+            "avgViews",
+            "credibilityRating",
+            "avatarUrl",
+            "series",
+            "delta"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "InfluencerMeController_linkAccount_Body": {
+        "type": "object",
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": [
+              "INSTAGRAM",
+              "TIKTOK",
+              "SNAPCHAT",
+              "YOUTUBE",
+              "X",
+              "FACEBOOK"
+            ]
+          },
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "platform",
+          "handle"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerMeController_linkAccount_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "handle": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "VERIFIED"
+            ]
+          },
+          "formats": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "followers": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "engagementRate": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "avgViews": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "credibilityRating": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "day": {
+                  "type": "string"
+                },
+                "followers": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "day",
+                "followers"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "delta": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "platform",
+          "handle",
+          "status",
+          "formats",
+          "followers",
+          "engagementRate",
+          "avgViews",
+          "credibilityRating",
+          "avatarUrl",
+          "series",
+          "delta"
         ],
         "additionalProperties": false
       },

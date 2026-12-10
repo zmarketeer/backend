@@ -3,7 +3,7 @@ import {
   boolean, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, devicePlatform, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole } from './enums.js';
+import { campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -192,6 +192,16 @@ export const influencerAccounts = pgTable('influencer_accounts', {
    * portal falls back to initials, and a placeholder URL here would be a picture of nobody.
    */
   avatarUrl: text('avatar_url'),
+  // PENDING until the platform has proven the handle is hers; no advertiser-facing read sees a
+  // PENDING row, so a typed handle cannot change what a brand sees before anyone checked it.
+  status: influencerAccountStatus('status').notNull().default('VERIFIED'),
+  // The shapes this account publishes, in her own words: the linked-accounts screen shows them per
+  // account rather than as one list for the person, because a TikTok account and a YouTube channel
+  // rarely make the same things.
+  formats: jsonb('formats').$type<string[]>().notNull().default([]),
+  // The account's own credibility rating, as the platform scored that account. Null when it has never
+  // been scored: the person's score is a different fact and is not copied down here.
+  credibilityScore: integer('credibility_score'),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('influencer_accounts_uq').on(t.platform, t.handle)]);
 
