@@ -35,6 +35,21 @@ export const settlementLedgerSchema = z.object({
     remaining: z.number().int(),
   }),
   rows: z.array(settlementRowSchema),
+  // What went back to the brand when the campaign closed. Null until it closes, and for a campaign that
+  // never paid in: a missing release is not a release of zero.
+  release: z
+    .object({
+      released: z.number().int(),
+      unusedBudget: z.number().int(),
+      feeDifference: z.number().int(),
+      settled: z.number().int(),
+      feePaid: z.number().int(),
+      feeOnSettled: z.number().int(),
+      accruedAtClose: z.number().int(),
+      closedPath: z.string(),
+      createdAt: z.coerce.date(),
+    })
+    .nullable(),
 });
 
 /** Marking a row paid: the reference is the transfer's own, when there is one. */
@@ -43,6 +58,11 @@ export const markSettlementPaidSchema = z.object({
 });
 
 /** Voiding a row: the reason is required, because a void with no reason cannot be explained later. */
+/** Reversing a paid row: the reason is required and lives on the audit row, so it cannot be edited away. */
+export const reverseSettlementSchema = z.object({
+  reason: z.string().trim().min(1).max(500),
+});
+
 export const voidSettlementSchema = z.object({
   reason: z.string().trim().min(1).max(500),
 });

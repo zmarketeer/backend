@@ -1,5 +1,5 @@
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
 
 /** A database handle, so every write here can join the transaction that moved the agreement. */
@@ -86,7 +86,9 @@ export class SettlementsService {
     const [live] = await tx
       .select({ total: sql<number>`coalesce(sum(${schema.settlements.amount}), 0)::int` })
       .from(schema.settlements)
-      .where(and(eq(schema.settlements.campaignId, campaign.id), inArray(schema.settlements.status, ['ACCRUED', 'PAYABLE', 'PAID'])));
+      // A reversal row is money owed again for an agreement already counted, not a new agreement, so it
+      // is not part of what the budget has committed.
+      .where(and(eq(schema.settlements.campaignId, campaign.id), isNull(schema.settlements.reversalOfId), inArray(schema.settlements.status, ['ACCRUED', 'PAYABLE', 'PAID'])));
     const committed = live?.total ?? 0;
     const budget = campaign.budget ?? 0;
     const remaining = budget - committed;
@@ -166,23 +168,131 @@ export class SettlementsService {
       .innerJoin(schema.influencers, eq(schema.influencers.id, schema.settlements.influencerId))
       .where(eq(schema.settlements.campaignId, campaignId))
       .orderBy(asc(schema.settlements.agreedAt));
-    const live = rows.filter((row) => row.status !== 'VOID' && row.reversalOfId === null);
+    // An agreement is one original row. A reversal is another row pointing at a paid original, so it is
+    // owed again without being a second agreement: it counts toward payable and never toward committed.
+    const originals = rows.filter((row) => row.status !== 'VOID' && row.reversalOfId === null);
+    const reversed = new Set(rows.filter((row) => row.status !== 'VOID' && row.reversalOfId !== null).map((row) => row.reversalOfId as string));
     const sum = (list: typeof rows) => list.reduce((total, row) => total + row.amount, 0);
     const budget = campaign.budget ?? 0;
-    const committed = sum(live);
+    const committed = sum(originals);
+    const [release] = await this.db
+      .select()
+      .from(schema.campaignReleases)
+      .where(eq(schema.campaignReleases.campaignId, campaignId));
     return {
       campaignId,
       currency: campaign.currency,
       budget,
       totals: {
         committed,
-        accrued: sum(live.filter((row) => row.status === 'ACCRUED')),
-        payable: sum(live.filter((row) => row.status === 'PAYABLE')),
-        paid: sum(live.filter((row) => row.status === 'PAID')),
+        accrued: sum(originals.filter((row) => row.status === 'ACCRUED')),
+        payable: sum(rows.filter((row) => row.status === 'PAYABLE')),
+        // A paid row that has been reversed no longer counts as paid: the money is owed again, and the
+        // row that owes it is the reversal. The original stays on the record unedited.
+        paid: sum(rows.filter((row) => row.status === 'PAID' && !reversed.has(row.id))),
         remaining: budget - committed,
       },
       rows,
+      release: release
+        ? {
+            released: release.released,
+            unusedBudget: release.unusedBudget,
+            feeDifference: release.feeDifference,
+            settled: release.settled,
+            feePaid: release.feePaid,
+            feeOnSettled: release.feeOnSettled,
+            // The agreed work that was still ACCRUED at close: outside `settled`, held back from the
+            // unused budget, and stated here so the arithmetic on the page reconciles.
+            accruedAtClose: release.accruedAtClose,
+            closedPath: release.closedPath,
+            createdAt: release.createdAt,
+          }
+        : null,
     };
+  }
+
+  /**
+   * Reverses a payment: the original stays exactly as it was, and a new row owes the same amount again.
+   * Committed does not move; paid falls by the amount; the fee is not refunded here, it follows what
+   * settles at close. A row is reversed once (the unique index), and only a PAID row can be.
+   */
+  async reverse(tx: Handle, settlementId: string) {
+    const [original] = await tx.select().from(schema.settlements).where(eq(schema.settlements.id, settlementId));
+    if (!original) return { kind: 'NOT_FOUND' as const };
+    if (original.status !== 'PAID') return { kind: 'NOT_PAID' as const, status: original.status };
+    const [existing] = await tx
+      .select({ id: schema.settlements.id })
+      .from(schema.settlements)
+      .where(and(eq(schema.settlements.reversalOfId, settlementId), inArray(schema.settlements.status, ['ACCRUED', 'PAYABLE', 'PAID'])));
+    if (existing) return { kind: 'ALREADY_REVERSED' as const, id: existing.id };
+    const [row] = await tx
+      .insert(schema.settlements)
+      .values({
+        campaignId: original.campaignId,
+        invitationId: original.invitationId,
+        influencerId: original.influencerId,
+        brandId: original.brandId,
+        currency: original.currency,
+        amount: original.amount,
+        basis: original.basis,
+        status: 'PAYABLE',
+        agreedAt: original.agreedAt,
+        payableAt: new Date(),
+        reversalOfId: original.id,
+      })
+      .returning();
+    return { kind: 'REVERSED' as const, row, original };
+  }
+
+  /**
+   * What goes back to the brand when its campaign closes, written in the closing transaction.
+   *
+   * The fee follows what settled: the rate stored on the payment is applied to the paid-in-or-payable
+   * total, and the difference from the fee that was charged comes back with the budget that was never
+   * committed. Every number is read from the payment row, so editing the campaign's budget afterwards
+   * moves nothing. A campaign with no approved payment has nothing to release and writes nothing.
+   */
+  async release(tx: Handle, campaignId: string, closedPath: 'BRAND_COMPLETED' | 'ADMIN_COMPLETED' | 'BRAND_CANCELED' | 'ADMIN_CANCELED') {
+    const [payment] = await tx
+      .select()
+      .from(schema.campaignPayments)
+      .where(and(eq(schema.campaignPayments.campaignId, campaignId), eq(schema.campaignPayments.status, 'APPROVED')))
+      .orderBy(desc(schema.campaignPayments.submittedAt))
+      .limit(1);
+    if (!payment) return { kind: 'NO_PAYMENT' as const };
+    // A payment from before the budget was stored cannot be netted without guessing it.
+    if (payment.budget === null) return { kind: 'NO_BUDGET' as const, paymentId: payment.id };
+    const rows = await tx
+      .select({ amount: schema.settlements.amount, status: schema.settlements.status })
+      .from(schema.settlements)
+      .where(and(eq(schema.settlements.campaignId, campaignId), isNull(schema.settlements.reversalOfId), inArray(schema.settlements.status, ['ACCRUED', 'PAYABLE', 'PAID'])));
+    const sum = (status: string[]) => rows.filter((row) => status.includes(row.status)).reduce((total, row) => total + row.amount, 0);
+    const settled = sum(['PAYABLE', 'PAID']);
+    const accruedAtClose = sum(['ACCRUED']);
+    const feePaid = payment.amount - payment.budget;
+    const feeOnSettled = Math.round((settled * payment.feeRateBp) / 10_000);
+    const unusedBudget = Math.max(0, payment.budget - settled - accruedAtClose);
+    const feeDifference = Math.max(0, feePaid - feeOnSettled);
+    const [row] = await tx
+      .insert(schema.campaignReleases)
+      .values({
+        campaignId,
+        paymentId: payment.id,
+        currency: payment.currency,
+        budget: payment.budget,
+        feeRateBp: payment.feeRateBp,
+        feePaid,
+        settled,
+        feeOnSettled,
+        unusedBudget,
+        feeDifference,
+        released: unusedBudget + feeDifference,
+        accruedAtClose,
+        closedPath,
+      })
+      .onConflictDoNothing()
+      .returning();
+    return row ? { kind: 'RELEASED' as const, row } : { kind: 'ALREADY_RELEASED' as const };
   }
 
   /**
@@ -210,7 +320,9 @@ export class SettlementsService {
     const [row] = await tx
       .update(schema.settlements)
       .set({ status: 'VOID', voidedAt: new Date(), voidReason: reason, updatedAt: new Date() })
-      .where(and(eq(schema.settlements.id, settlementId), inArray(schema.settlements.status, ['ACCRUED', 'PAYABLE'])))
+      // A reversal row is the record of a reversal, so it is paid or left, never voided: voiding it would
+      // quietly undo the reversal and make the original read as paid again.
+      .where(and(eq(schema.settlements.id, settlementId), isNull(schema.settlements.reversalOfId), inArray(schema.settlements.status, ['ACCRUED', 'PAYABLE'])))
       .returning();
     return row ?? null;
   }

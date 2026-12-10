@@ -223,6 +223,38 @@ export class AdminService {
     });
   }
 
+  /**
+   * Reverses a payment. The paid row is never edited; a new PAYABLE row owes the same amount again, and
+   * the reason is on the audit row written in the same transaction.
+   */
+  async reverseSettlement(settlementId: string, adminUserId: string, input: { reason: string }) {
+    return this.db.transaction(async (tx) => {
+      const result = await this.ledger.reverse(tx as unknown as Db, settlementId);
+      if (result.kind === 'NOT_FOUND') throw new NotFoundException('Settlement not found');
+      if (result.kind === 'NOT_PAID') {
+        throw new ConflictException({
+          code: 'SETTLEMENT_NOT_PAID',
+          message: `This settlement is ${result.status}; only a PAID row can be reversed`,
+          status: result.status,
+        });
+      }
+      if (result.kind === 'ALREADY_REVERSED') {
+        throw new ConflictException({ code: 'SETTLEMENT_ALREADY_REVERSED', message: 'This payment was already reversed', reversalId: result.id });
+      }
+      await recordAudit(tx as unknown as Db, {
+        scope: 'PLATFORM',
+        actorUserId: adminUserId,
+        action: 'SETTLEMENT_REVERSED',
+        subjectKind: 'SETTLEMENT',
+        subjectId: result.row.id,
+        from: { status: 'PAID', settlementId: result.original.id },
+        to: { status: 'PAYABLE', amount: result.row.amount, currency: result.row.currency },
+        metadata: { reason: input.reason, reversalOfId: result.original.id, invitationId: result.original.invitationId },
+      });
+      return result.row;
+    });
+  }
+
   async stats() {
     const [row] = rows<Record<string, number>>(
       await this.db.execute(sql`

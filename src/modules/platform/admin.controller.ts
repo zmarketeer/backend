@@ -24,7 +24,7 @@ import {
 import { SettingsService } from './settings.service.js';
 import { InfluencersService } from '../influencers/influencers.service.js';
 import { influencerDetailSchema } from '../influencers/influencers.controller.js';
-import { markSettlementPaidSchema, settlementLedgerSchema, settlementRowSchema, voidSettlementSchema } from '../campaigns/settlements.schema.js';
+import { markSettlementPaidSchema, reverseSettlementSchema, settlementLedgerSchema, settlementRowSchema, voidSettlementSchema } from '../campaigns/settlements.schema.js';
 
 /**
  * The post's counters, as read off the post at the coverage's stored URL. Every figure is optional and
@@ -382,6 +382,20 @@ export class AdminController {
     @Req() req: any,
   ) {
     return this.admin.markSettlementPaid(id, req.user.id, body);
+  }
+
+  @ZodApi({
+    summary: 'Reverse a payment: the paid row stays as it was and a new payable row owes the amount again',
+    body: reverseSettlementSchema,
+    response: settlementRowSchema,
+  })
+  @Post('settlements/:id/reverse')
+  reverseSettlement(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(reverseSettlementSchema)) body: z.infer<typeof reverseSettlementSchema>,
+    @Req() req: any,
+  ) {
+    return this.admin.reverseSettlement(id, req.user.id, body);
   }
 
   @ZodApi({
