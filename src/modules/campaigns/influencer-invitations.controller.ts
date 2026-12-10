@@ -103,6 +103,19 @@ const organizationProfileSchema = z.object({
   reviews: z.object({ count: z.number().int(), items: z.array(orgReviewSchema) }),
 });
 
+const storedOrgRatingSchema = z.object({
+  id: z.string().uuid(),
+  overall: z.number().int(),
+  clarity: z.number().int(),
+  welcome: z.number().int(),
+  reviewSpeed: z.number().int(),
+  tags: z.array(z.string()),
+  comment: z.string().nullable(),
+  showName: z.boolean(),
+  createdAt: z.coerce.date(),
+  updatedAt: z.coerce.date(),
+});
+
 const orgRatingTagSchema = z.object({ code: z.string(), label: z.string() });
 
 /** GET /v1/influencer/invitations/:id/org-rating */
@@ -113,6 +126,9 @@ const orgRatingContextSchema = z.object({
     .object({ organizationName: z.string().nullable(), title: z.string().nullable(), completedOn: z.string().nullable() })
     .nullable(),
   tags: z.array(orgRatingTagSchema),
+  // Her own rating, or null when she has not rated. The POST corrects the row it finds, so without this
+  // the screen would silently overwrite a rating it never showed her.
+  mine: storedOrgRatingSchema.nullable(),
 });
 
 /** What the rating screen sends. A tag outside the server's list is refused, not stored. */
@@ -126,17 +142,6 @@ const orgRatingBodySchema = z.object({
   showName: z.boolean().default(true),
 });
 
-const storedOrgRatingSchema = z.object({
-  id: z.string().uuid(),
-  overall: z.number().int(),
-  clarity: z.number().int(),
-  welcome: z.number().int(),
-  reviewSpeed: z.number().int(),
-  tags: z.array(z.string()),
-  comment: z.string().nullable(),
-  showName: z.boolean(),
-  createdAt: z.coerce.date(),
-});
 
 const workingHourSchema = z.object({
   kind: z.string(),
@@ -592,6 +597,28 @@ export class InfluencerInvitationsController {
     const me = await this.influencers.requireByUserId(req.user.id);
     const owned = await this.ownedOrganization(me.id, id);
     const completed = owned.campaignStatus === 'COMPLETED';
+    const [mine] = await this.db
+      .select({
+        id: schema.organizationRatings.id,
+        overall: schema.organizationRatings.overall,
+        clarity: schema.organizationRatings.clarity,
+        welcome: schema.organizationRatings.welcome,
+        reviewSpeed: schema.organizationRatings.reviewSpeed,
+        tags: schema.organizationRatings.tags,
+        comment: schema.organizationRatings.comment,
+        showName: schema.organizationRatings.showName,
+        createdAt: schema.organizationRatings.createdAt,
+        updatedAt: schema.organizationRatings.updatedAt,
+      })
+      .from(schema.organizationRatings)
+      .where(
+        and(
+          eq(schema.organizationRatings.organizationId, owned.organizationId),
+          eq(schema.organizationRatings.campaignId, owned.campaignId),
+          eq(schema.organizationRatings.influencerId, me.id),
+        ),
+      )
+      .limit(1);
     return {
       canRate: completed,
       reason: completed ? null : 'التقييم متاح بعد إكمال الحملة',
@@ -601,6 +628,7 @@ export class InfluencerInvitationsController {
         completedOn: completed ? owned.campaignEndsOn : null,
       },
       tags: ORG_RATING_TAGS.map((tag) => ({ code: tag.code, label: tag.label })),
+      mine: mine ?? null,
     };
   }
 
