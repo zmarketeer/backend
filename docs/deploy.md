@@ -522,3 +522,15 @@ longer-lived than any image: a rollback is a redeploy of a previous image, and t
 against a schema a newer deploy already changed. A destructive migration makes the rollback path impossible exactly
 when it is needed most. Destructive changes go in two deploys: one that stops reading the column, and a later one
 that drops it once no image in use refers to it.
+
+### The deploy window, measured
+
+Three backend deploys of the same application on the same runner, 2026-12-10, in the order they happened:
+
+| commit | what the compose file said | window |
+| --- | --- | --- |
+| `a4d5660` | `migrate` service, `api` waits on it | the proxy had no backend from 04:45:46Z until the new api came online at 04:48:14Z: **2m28s** |
+| `c8cb7a1` | same, still the old compose | about **86s** from the webhook to the api answering again, with the image already cached |
+| `29cc5b4` | migrate in each container's entrypoint | Coolify's record for deployment `2fjwi1cefy4gpq0mdd0gio8z`: `deploy_started_at` 05:20:13Z, `finished_at` 05:20:49Z, **36s**, and the run's own gate confirmed the container was replaced |
+
+End to end from the webhook, `29cc5b4` still took 84s, because Coolify spends the first ~48s queueing and pulling the image before it touches a container. That part is not the compose file's, and no entrypoint change can shorten it. What the change removed is the stretch where the old api was already gone and nothing was listening: that stretch used to be the length of the migration, and it is now the length of one container replacement.
