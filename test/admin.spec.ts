@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
 import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
@@ -117,6 +118,29 @@ describe('platform admin console API', () => {
     expect(branches.status).toBe(200);
     expect(branches.body.total).toBeGreaterThanOrEqual(branches.body.items.length);
     expect(branches.body.items[0]).toMatchObject({ brandName: expect.any(String), countryCode: expect.any(String) });
+  });
+
+  it('narrows the brand list to one organization, and counts the set it pages', async () => {
+    const all = await request(ctx.http()).get('/v1/admin/brands?pageSize=100').set(admin());
+    const sample = all.body.items[0];
+    expect(sample).toBeTruthy();
+
+    const one = await request(ctx.http()).get(`/v1/admin/brands?organizationId=${sample.organizationId}`).set(admin());
+    expect(one.status).toBe(200);
+    expect(one.body.items.length).toBeGreaterThan(0);
+    // Every row belongs to the organization that was asked for, and the total counts that same set.
+    expect(one.body.items.every((item: any) => item.organizationId === sample.organizationId)).toBe(true);
+    expect(one.body.total).toBe(all.body.items.filter((item: any) => item.organizationId === sample.organizationId).length);
+
+    // An organization with no brands answers with an empty page rather than with everything, which is
+    // what proves the filter is applied and not quietly dropped.
+    const none = await request(ctx.http()).get(`/v1/admin/brands?organizationId=${randomUUID()}`).set(admin());
+    expect(none.body.total).toBe(0);
+    expect(none.body.items).toHaveLength(0);
+
+    // A value that is not an organization id is refused, not ignored.
+    const bad = await request(ctx.http()).get('/v1/admin/brands?organizationId=nope').set(admin());
+    expect(bad.status).toBe(400);
   });
 
   it('pages the branch list without repeating a row', async () => {
