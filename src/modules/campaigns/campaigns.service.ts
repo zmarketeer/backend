@@ -3,7 +3,7 @@ import { and, asc, desc, eq, getTableColumns, gte, ilike, inArray, sql } from 'd
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { randomToken, readableCode } from '../../common/crypto.js';
-import { endOfDayInZone, endOfDayOn, startOfDayOn, zonedVisitSlot, asHHMM } from '../../common/local-day.js';
+import { endOfDayOn, startOfDayOn, zonedVisitSlot, asHHMM } from '../../common/local-day.js';
 import { closedVisitDayNames, deriveVisitWindows, hasOpenVisitHours } from '../brands/visit-windows.js';
 import { withLate } from './lateness.js';
 import { DB, schema, type Db } from '../../db/db.js';
