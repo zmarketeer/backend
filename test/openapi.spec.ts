@@ -146,7 +146,7 @@ describe('openapi document', () => {
       'get /v1/notifications': ['category', 'from', 'to', 'search', 'unread', 'page', 'pageSize'],
       // The console's notification centre: the same journal, paged, with the period the screen offers.
       'get /v1/admin/notifications': ['page', 'pageSize', 'from', 'to', 'search', 'unread', 'category', 'categories'],
-      'get /v1/admin/influencers': ['page', 'pageSize', 'q', 'licenseStatus', 'isVerified', 'approvalStatus'],
+      'get /v1/admin/influencers': ['page', 'pageSize', 'q', 'licenseStatus', 'isVerified', 'approvalStatus', 'contentProfile', 'platform'],
       'get /v1/brand/campaigns': ['status'],
       'get /v1/brand/branches/search': ['page', 'pageSize', 'q'],
       'get /v1/brand/team/roster': ['page', 'pageSize', 'status'],
@@ -164,7 +164,7 @@ describe('openapi document', () => {
       // The staff list is paged and nothing else: the platform has one staff role, so there is no role
       // filter to describe until there is a second one.
       'get /v1/admin/staff': ['page', 'pageSize'],
-      'get /v1/admin/brands': ['page', 'pageSize', 'organizationId'],
+      'get /v1/admin/brands': ['page', 'pageSize', 'organizationId', 'industry'],
       'get /v1/admin/branches': ['page', 'pageSize', 'organizationId'],
       'get /v1/admin/campaigns': ['page', 'pageSize', 'status'],
       // The coverage queue takes an influencer filter: coverages carry both the campaign and the person,

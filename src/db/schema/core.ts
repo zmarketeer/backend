@@ -83,6 +83,9 @@ export const branches = pgTable('branches', {
   countryCode: varchar('country_code', { length: 2 }).notNull().references(() => countries.code),
   city: text('city'),
   address: text('address'),
+  // How to reach this branch. Nullable because the column arrives after the rows: a branch with no
+  // phone says so instead of carrying a placeholder number that nobody answers.
+  phone: text('phone'),
   latitude: doublePrecision('latitude'),
   longitude: doublePrecision('longitude'),
   currency: varchar('currency', { length: 3 }).notNull(),

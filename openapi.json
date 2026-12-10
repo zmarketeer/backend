@@ -996,6 +996,14 @@
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             }
+          },
+          {
+            "name": "industry",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1019,6 +1027,43 @@
           "admin"
         ],
         "summary": "One page of brands, with the total"
+      }
+    },
+    "/v1/admin/brands/{id}": {
+      "get": {
+        "operationId": "AdminController_brand",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminController_brand_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "One brand, with the fields its list row leaves to the page"
       }
     },
     "/v1/admin/branches": {
@@ -1264,6 +1309,22 @@
                 "APPROVED",
                 "REJECTED"
               ]
+            }
+          },
+          {
+            "name": "contentProfile",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -9789,6 +9850,9 @@
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "industry": {
+            "type": "string"
           }
         },
         "required": [
@@ -9880,6 +9944,71 @@
         ],
         "additionalProperties": false
       },
+      "AdminController_brand_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "industry": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "socialHandle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {},
+          "organizationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "organizationName": {
+            "type": "string"
+          },
+          "branchCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "campaignCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "currencies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 3
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "industry",
+          "socialHandle",
+          "createdAt",
+          "organizationId",
+          "organizationName",
+          "branchCount",
+          "campaignCount",
+          "currencies"
+        ],
+        "additionalProperties": false
+      },
       "AdminController_branches_Query": {
         "type": "object",
         "properties": {
@@ -9926,6 +10055,12 @@
                 "city": {
                   "type": "string"
                 },
+                "phone": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "countryCode": {
                   "type": "string",
                   "minLength": 2,
@@ -9953,6 +10088,7 @@
                 "id",
                 "name",
                 "city",
+                "phone",
                 "countryCode",
                 "currency",
                 "isDefault",
@@ -10013,6 +10149,12 @@
               "null"
             ]
           },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "latitude": {
             "type": [
               "number",
@@ -10059,6 +10201,7 @@
           "countryCode",
           "city",
           "address",
+          "phone",
           "latitude",
           "longitude",
           "currency",
@@ -10197,6 +10340,12 @@
               "APPROVED",
               "REJECTED"
             ]
+          },
+          "contentProfile": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
           }
         },
         "required": [
@@ -13105,6 +13254,12 @@
             "minLength": 2,
             "maxLength": 2
           },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "city": {
             "type": "string"
           },
@@ -13159,6 +13314,7 @@
           "brandId",
           "name",
           "countryCode",
+          "phone",
           "city",
           "address",
           "latitude",
@@ -13228,6 +13384,12 @@
                   "minLength": 2,
                   "maxLength": 2
                 },
+                "phone": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "city": {
                   "type": "string"
                 },
@@ -13282,6 +13444,7 @@
                 "brandId",
                 "name",
                 "countryCode",
+                "phone",
                 "city",
                 "address",
                 "latitude",
@@ -13340,6 +13503,17 @@
           "address": {
             "type": "string"
           },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "latitude": {
             "type": "number",
             "minimum": -90,
@@ -13378,6 +13552,12 @@
             "minLength": 2,
             "maxLength": 2
           },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "city": {
             "type": "string"
           },
@@ -13417,6 +13597,7 @@
           "brandId",
           "name",
           "countryCode",
+          "phone",
           "city",
           "address",
           "latitude",
@@ -13446,6 +13627,17 @@
           },
           "address": {
             "type": "string"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "latitude": {
             "type": "number",
@@ -13484,6 +13676,12 @@
             "minLength": 2,
             "maxLength": 2
           },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "city": {
             "type": "string"
           },
@@ -13523,6 +13721,7 @@
           "brandId",
           "name",
           "countryCode",
+          "phone",
           "city",
           "address",
           "latitude",
@@ -16923,6 +17122,18 @@
                 "displayName": {
                   "type": "string"
                 },
+                "countryCode": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "platforms": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "note": {
                   "type": [
                     "string",
@@ -16966,6 +17177,8 @@
                 "id",
                 "influencerId",
                 "displayName",
+                "countryCode",
+                "platforms",
                 "note",
                 "status",
                 "requestedAt",

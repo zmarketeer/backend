@@ -18,6 +18,10 @@ const queueRowSchema = z.object({
   id: z.string().uuid(),
   influencerId: z.string().uuid(),
   displayName: z.string(),
+  // The two chips the queue draws without opening her profile: where she is, and where she publishes.
+  // They travel on the row because a queue of twenty rows would otherwise be twenty profile reads.
+  countryCode: z.string().nullable(),
+  platforms: z.array(z.string()),
   note: z.string().nullable(),
   status: z.enum(['PENDING', 'APPROVED', 'REJECTED']),
   requestedAt: z.coerce.date(),

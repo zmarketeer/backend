@@ -125,6 +125,7 @@ const branchRow = z.object({
   id: z.string().uuid(),
   name: z.string(),
   city: z.string(),
+  phone: z.string().nullable(),
   countryCode: z.string().length(2),
   currency: z.string().length(3),
   isDefault: z.boolean(),
@@ -235,7 +236,10 @@ const campaignQuery = pageQuerySchema.extend({ status: z.string().optional() });
 
 // The organization pane lists the brands that belong to it, so the brand page has to be askable by
 // organization rather than filtered in the browser after a page of everything.
-const brandQuery = pageQuerySchema.extend({ organizationId: z.string().uuid().optional() });
+// The industry filter is the brand's own column, matched exactly: the console offers the vocabulary it
+// already reads from /v1/admin/industries, so a value outside it narrows to nothing rather than
+// guessing at a near match.
+const brandQuery = pageQuerySchema.extend({ organizationId: z.string().uuid().optional(), industry: z.string().optional() });
 
 // The same filter on branches: an organization's header states a branch count, and it can only do that
 // from a count over the whole set rather than from the rows that happened to fit one page.
@@ -254,6 +258,10 @@ const listQuery = pageQuerySchema.extend({
   licenseStatus: z.string().optional(),
   isVerified: z.enum(['true', 'false']).optional(),
   approvalStatus: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional(),
+  // Two codes the console's influencer filters send: the content profile she was classified under, and
+  // the platform she has an account on. Both match exactly, and an unknown code narrows to nothing.
+  contentProfile: z.string().optional(),
+  platform: z.string().optional(),
 });
 
 /**
@@ -498,6 +506,26 @@ export class AdminController {
     return this.admin.brands(query);
   }
 
+  @ZodApi({
+    summary: 'One brand, with the fields its list row leaves to the page',
+    response: z.object({
+      id: z.string().uuid(),
+      name: z.string(),
+      industry: z.string().nullable(),
+      socialHandle: z.string().nullable(),
+      createdAt: z.coerce.date(),
+      organizationId: z.string().uuid(),
+      organizationName: z.string(),
+      branchCount: z.number().int(),
+      campaignCount: z.number().int(),
+      currencies: z.array(z.string().length(3)),
+    }),
+  })
+  @Get('brands/:id')
+  brand(@Param('id', ParseUUIDPipe) id: string) {
+    return this.admin.brand(id);
+  }
+
   @ZodApi({ summary: 'One page of branches, with the total', query: branchQuery, response: paged(branchRow) })
   @Get('branches')
   branches(@Query(new ZodPipe(branchQuery)) query: z.infer<typeof branchQuery>) {
@@ -512,6 +540,7 @@ export class AdminController {
       countryCode: z.string(),
       city: z.string().nullable(),
       address: z.string().nullable(),
+      phone: z.string().nullable(),
       latitude: z.number().nullable(),
       longitude: z.number().nullable(),
       currency: z.string(),

@@ -11,6 +11,7 @@ const branchSchema = z.object({
   brandId: z.string().uuid(),
   name: z.string(),
   countryCode: z.string().length(2),
+  phone: z.string().nullable(),
   city: z.string(),
   address: z.string(),
   latitude: z.union([z.string(), z.number()]).nullable(),
