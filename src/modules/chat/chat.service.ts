@@ -1,10 +1,11 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Role } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { chatMessageRows } from '../notifications/emitters.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { CHAT_ALLOWED, CHAT_MAX_BYTES, StorageService, mimeFromName } from '../storage/storage.service.js';
 import { ChatRealtimeService, conversationChannel, userChannel } from './chat.realtime.js';
 
 /**
@@ -25,8 +26,22 @@ export const MESSAGE_REF_KINDS = ['CAMPAIGN', 'INVITATION', 'COVERAGE'] as const
 /** A sentence, not a document. The same ceiling a coverage comment has, for the same reason. */
 export const MESSAGE_MAX_LENGTH = 2000;
 
+/**
+ * One attachment, named by the key the upload door minted. The name and the duration are the
+ * sender's to state; the size and the type are read from the store when the message is sent, so a
+ * client cannot describe a file as something it is not.
+ */
+export const attachmentClaimSchema = z.object({
+  key: z.string().trim().min(1).max(512),
+  name: z.string().trim().min(1).max(200),
+  /** Seconds, for a video. Absent for a still, a document, and for anything the sender did not measure. */
+  durationSeconds: z.number().int().min(0).max(6 * 60 * 60).optional(),
+});
+
 export const sendMessageSchema = z.object({
-  body: z.string().trim().min(1).max(MESSAGE_MAX_LENGTH),
+  // Words are optional when there is an attachment, because a photo is a whole message on its own.
+  body: z.string().trim().max(MESSAGE_MAX_LENGTH),
+  attachment: attachmentClaimSchema.optional(),
   // The app's retry token. Optional: a caller that sends once needs no identity for the send, and a
   // nonce is only there so a retried request lands as the same message rather than a second one.
   clientNonce: z.string().trim().min(1).max(64).optional(),
@@ -44,6 +59,12 @@ export const messageQuerySchema = z.object({
 export const conversationQuerySchema = z.object({
   kind: z.enum(CONVERSATION_KINDS).optional(),
   q: z.string().trim().max(120).optional(),
+  /**
+   * The campaign strip's filter: threads whose latest word on a campaign resolves to this one. An
+   * invitation and a coverage resolve to their campaign, so a brand filtering by campaign finds the
+   * thread it discussed the invitation in without having to know what was last said there.
+   */
+  campaignId: z.string().uuid().optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
@@ -55,6 +76,19 @@ export const messageSchema = z.object({
   senderName: z.string(),
   body: z.string(),
   ref: z.object({ kind: z.enum(MESSAGE_REF_KINDS), id: z.string().uuid() }).nullable(),
+  /**
+   * The message's one attachment. The key is what the download door takes, so it travels with the
+   * message; the bytes and the type are the store's answer, not the sender's claim.
+   */
+  attachment: z
+    .object({
+      key: z.string(),
+      name: z.string(),
+      mime: z.string(),
+      bytes: z.number().int(),
+      durationSeconds: z.number().int().nullable(),
+    })
+    .nullable(),
   /** Whether the caller wrote it. Every surface draws the two sides differently, so the answer travels. */
   mine: z.boolean(),
   createdAt: z.coerce.date(),
@@ -77,8 +111,21 @@ export const conversationRowSchema = z.object({
     brand: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
   }),
   lastMessage: z
-    .object({ body: z.string(), senderSide: z.enum(CONVERSATION_SIDES), senderName: z.string(), createdAt: z.coerce.date() })
+    .object({
+      body: z.string(),
+      senderSide: z.enum(CONVERSATION_SIDES),
+      senderName: z.string(),
+      /** So a row can draw a paperclip instead of an empty line when the last message was a file. */
+      hasAttachment: z.boolean(),
+      createdAt: z.coerce.date(),
+    })
     .nullable(),
+  /**
+   * The campaign strip: the campaign this thread is currently about, taken from the most recent
+   * message that named one. Derived on every read and stored nowhere, because a thread is a
+   * relationship and its subject changes as the two sides talk.
+   */
+  campaign: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
   lastMessageAt: z.coerce.date().nullable(),
   unreadCount: z.number().int(),
   createdAt: z.coerce.date(),
@@ -99,6 +146,36 @@ export const realtimeTokenSchema = z.object({
   enabled: z.boolean(),
 });
 
+/** What a sender asks to upload: a name, a type from the allowlist, and the size it claims. */
+export const presignAttachmentSchema = z.object({
+  fileName: z.string().trim().min(1).max(200),
+  contentType: z.enum([...CHAT_ALLOWED] as [string, ...string[]]),
+  /** Checked here so the caller learns the limit before uploading, and again when the message is sent. */
+  byteSize: z.coerce.number().int().min(1).max(CHAT_MAX_BYTES),
+});
+
+/** Where to put one message's attachment, and the limits it will be held to when it is sent. */
+export const attachmentTicketSchema = z.object({
+  url: z.string(),
+  key: z.string(),
+  method: z.literal('PUT'),
+  expiresAt: z.coerce.date(),
+  maxBytes: z.number().int(),
+  allowedTypes: z.array(z.string()),
+});
+
+export const attachmentKeyQuerySchema = z.object({
+  /** The key from the message's attachment. A key outside this conversation resolves to nothing. */
+  key: z.string().trim().min(1).max(512),
+});
+
+/** A short-lived link. Never a permanent one, even where the deployment has a public object host. */
+export const attachmentUrlSchema = z.object({
+  url: z.string(),
+  key: z.string(),
+  expiresAt: z.coerce.date(),
+});
+
 /** Who is asking, and in which brand context. `brandId` is resolved by BrandWorkspaceGuard. */
 export interface ChatViewer {
   userId: string;
@@ -116,6 +193,7 @@ export class ChatService {
     @Inject(DB) private readonly db: Db,
     private readonly notifications: NotificationsService,
     private readonly realtime: ChatRealtimeService,
+    private readonly storage: StorageService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------
@@ -153,6 +231,10 @@ export class ChatService {
       query.q
         ? or(ilike(schema.influencers.displayName, `%${query.q}%`), ilike(schema.brands.name, `%${query.q}%`))
         : undefined,
+      // The same resolution the strip uses, in one statement: a thread matches the campaign its
+      // latest referenced message names, whether that message named the campaign, an invitation of
+      // it, or a coverage of one of its invitations.
+      query.campaignId ? this.campaignFilter(query.campaignId) : undefined,
     );
 
     const [{ total }] = await this.db
@@ -239,6 +321,8 @@ export class ChatService {
     const { conversation, side, name } = await this.loadFor(viewer, conversationId);
     this.assertCanPost(side, conversation);
     if (input.ref) await this.assertRefVisible(conversation, input.ref);
+    if (!input.body && !input.attachment) throw new BadRequestException('A message needs words or an attachment');
+    const attachment = input.attachment ? await this.storeAttachment(conversation, input.attachment) : null;
 
     const [inserted] = await this.db
       .insert(schema.messages)
@@ -251,6 +335,7 @@ export class ChatService {
         clientNonce: input.clientNonce ?? null,
         refKind: input.ref?.kind ?? null,
         refId: input.ref?.id ?? null,
+        ...attachment,
       })
       // The nonce is unique per (conversation, sender). A retried send conflicts here and falls
       // through to the row the first attempt wrote, so the second request answers the same message
@@ -311,6 +396,26 @@ export class ChatService {
         set: { lastReadAt: sql`greatest(${schema.conversationReads.lastReadAt}, ${now})` },
       });
     return { conversationId, lastReadAt: now };
+  }
+
+  /**
+   * A place to upload one message's attachment. The thread decides the key's prefix, so an upload
+   * minted here can only ever be attached to a message in this thread.
+   */
+  async presignAttachment(viewer: ChatViewer, conversationId: string, input: { fileName: string; contentType: string; byteSize: number }) {
+    await this.loadFor(viewer, conversationId);
+    return this.storage.uploadForConversation(conversationId, input);
+  }
+
+  /**
+   * A short-lived link to one attachment of a thread the caller is a side of. The membership check
+   * comes first: an attachment is as private as the conversation it was sent in, and the key alone
+   * is not a permission.
+   */
+  async attachmentUrl(viewer: ChatViewer, conversationId: string, key: string) {
+    const { conversation } = await this.loadFor(viewer, conversationId);
+    const object = this.storage.downloadForConversation(conversation.id, key);
+    return { url: object.url, key: object.key, expiresAt: object.expiresAt };
   }
 
   /** The influencer's thread with the platform, opened the first time either side needs it. */
@@ -516,6 +621,121 @@ export class ChatService {
     return raced;
   }
 
+  /**
+   * The attachment a sender names, checked against the store rather than trusted.
+   *
+   * A presigned PUT cannot stop a client from sending more bytes or another type than it asked for,
+   * so the object itself is read back: it must sit under this conversation's prefix, it must exist,
+   * it must be within the ceiling, and its type must be one the allowlist names. What gets stored is
+   * what the object is, never what the sender said it was.
+   */
+  private async storeAttachment(
+    conversation: ConversationRow,
+    claimed: { key: string; name: string; durationSeconds?: number },
+  ) {
+    const prefix = `conversations/${conversation.id.toLowerCase()}/`;
+    if (!claimed.key.toLowerCase().startsWith(prefix)) {
+      throw new BadRequestException('That attachment belongs to another conversation');
+    }
+    const stored = await this.storage.statObject(claimed.key);
+    if (!stored || stored.bytes <= 0) throw new BadRequestException('That attachment was not uploaded');
+    if (stored.bytes > CHAT_MAX_BYTES) {
+      throw new BadRequestException(`Attachments are limited to ${Math.round(CHAT_MAX_BYTES / (1024 * 1024))} MB`);
+    }
+    const mime = stored.contentType ?? mimeFromName(claimed.name);
+    if (!mime || !CHAT_ALLOWED.includes(mime)) throw new BadRequestException('That file type is not allowed');
+    return {
+      attachmentKey: claimed.key,
+      attachmentMime: mime,
+      attachmentName: claimed.name,
+      attachmentBytes: stored.bytes,
+      attachmentDurationSeconds: claimed.durationSeconds ?? null,
+    };
+  }
+
+  /**
+   * Threads whose latest referenced message resolves to this campaign. Written as one exists() so it
+   * filters in the database, where the list is paged, and so it cannot drift from the strip.
+   */
+  private campaignFilter(campaignId: string) {
+    return sql`exists (
+      select 1 from ${schema.messages} m
+      left join ${schema.invitations} i on i.id = m.ref_id and m.ref_kind = 'INVITATION'
+      left join ${schema.coverages} cv on cv.id = m.ref_id and m.ref_kind = 'COVERAGE'
+      left join ${schema.invitations} ci on ci.id = cv.invitation_id
+      where m.conversation_id = ${schema.conversations.id}
+        and (
+          (m.ref_kind = 'CAMPAIGN' and m.ref_id = ${campaignId})
+          or i.campaign_id = ${campaignId}
+          or ci.campaign_id = ${campaignId}
+        )
+    )`;
+  }
+
+  /**
+   * The campaign each of these threads is currently about: the most recent message that referenced
+   * anything, resolved to a campaign. A campaign names itself; an invitation and a coverage name the
+   * campaign they hang off.
+   */
+  private async campaignsOf(conversationIds: string[]) {
+    const refs = await this.db
+      .select({ conversationId: schema.messages.conversationId, kind: schema.messages.refKind, id: schema.messages.refId })
+      .from(schema.messages)
+      .where(and(inArray(schema.messages.conversationId, conversationIds), isNotNull(schema.messages.refKind)))
+      .orderBy(desc(schema.messages.createdAt), desc(schema.messages.id));
+    const latest = new Map<string, { kind: string; id: string }>();
+    for (const ref of refs) {
+      if (ref.kind && ref.id && !latest.has(ref.conversationId)) latest.set(ref.conversationId, { kind: ref.kind, id: ref.id });
+    }
+    const out = new Map<string, { id: string; name: string }>();
+    if (latest.size === 0) return out;
+
+    const campaignOf = new Map<string, string>();
+    const invitationIds: string[] = [];
+    const coverageIds: string[] = [];
+    for (const [conversationId, ref] of latest) {
+      if (ref.kind === 'CAMPAIGN') campaignOf.set(conversationId, ref.id);
+      else if (ref.kind === 'INVITATION') invitationIds.push(ref.id);
+      else coverageIds.push(ref.id);
+    }
+    if (invitationIds.length) {
+      const rows = await this.db
+        .select({ id: schema.invitations.id, campaignId: schema.invitations.campaignId })
+        .from(schema.invitations)
+        .where(inArray(schema.invitations.id, invitationIds));
+      const byId = new Map(rows.map((row) => [row.id, row.campaignId]));
+      for (const [conversationId, ref] of latest) {
+        const campaignId = byId.get(ref.id);
+        if (ref.kind === 'INVITATION' && campaignId) campaignOf.set(conversationId, campaignId);
+      }
+    }
+    if (coverageIds.length) {
+      const rows = await this.db
+        .select({ id: schema.coverages.id, campaignId: schema.invitations.campaignId })
+        .from(schema.coverages)
+        .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
+        .where(inArray(schema.coverages.id, coverageIds));
+      const byId = new Map(rows.map((row) => [row.id, row.campaignId]));
+      for (const [conversationId, ref] of latest) {
+        const campaignId = byId.get(ref.id);
+        if (ref.kind === 'COVERAGE' && campaignId) campaignOf.set(conversationId, campaignId);
+      }
+    }
+
+    const ids = [...new Set(campaignOf.values())];
+    if (ids.length === 0) return out;
+    const campaigns = await this.db
+      .select({ id: schema.campaigns.id, name: schema.campaigns.name })
+      .from(schema.campaigns)
+      .where(inArray(schema.campaigns.id, ids));
+    const named = new Map(campaigns.map((campaign) => [campaign.id, campaign]));
+    for (const [conversationId, campaignId] of campaignOf) {
+      const campaign = named.get(campaignId);
+      if (campaign) out.set(conversationId, { id: campaign.id, name: campaign.name });
+    }
+    return out;
+  }
+
   private async influencerFor(userId: string): Promise<{ id: string; name: string }> {
     const [row] = await this.db
       .select({ id: schema.influencers.id, name: schema.influencers.displayName })
@@ -562,6 +782,7 @@ export class ChatService {
         body: schema.messages.body,
         senderSide: schema.messages.senderSide,
         senderName: schema.messages.senderName,
+        attachmentKey: schema.messages.attachmentKey,
         createdAt: schema.messages.createdAt,
       })
       .from(schema.messages)
@@ -598,6 +819,7 @@ export class ChatService {
       )
       .groupBy(schema.messages.conversationId);
     const unreadBy = new Map(unread.map((row) => [row.conversationId, row.count]));
+    const campaigns = await this.campaignsOf(ids);
 
     return rows.map((row) => {
       const last = preview.get(row.id);
@@ -609,8 +831,15 @@ export class ChatService {
           brand: row.brandId && row.brandName ? { id: row.brandId, name: row.brandName } : null,
         },
         lastMessage: last
-          ? { body: last.body, senderSide: last.senderSide, senderName: last.senderName, createdAt: last.createdAt }
+          ? {
+              body: last.body,
+              senderSide: last.senderSide,
+              senderName: last.senderName,
+              hasAttachment: Boolean(last.attachmentKey),
+              createdAt: last.createdAt,
+            }
           : null,
+        campaign: campaigns.get(row.id) ?? null,
         lastMessageAt: row.lastMessageAt,
         unreadCount: unreadBy.get(row.id) ?? 0,
         createdAt: row.createdAt,
@@ -626,6 +855,16 @@ export class ChatService {
       senderName: row.senderName,
       body: row.body,
       ref: row.refKind && row.refId ? { kind: row.refKind, id: row.refId } : null,
+      attachment:
+        row.attachmentKey && row.attachmentMime && row.attachmentName && row.attachmentBytes !== null
+          ? {
+              key: row.attachmentKey,
+              name: row.attachmentName,
+              mime: row.attachmentMime,
+              bytes: row.attachmentBytes,
+              durationSeconds: row.attachmentDurationSeconds ?? null,
+            }
+          : null,
       mine: row.senderUserId === viewer.userId,
       createdAt: row.createdAt,
     };

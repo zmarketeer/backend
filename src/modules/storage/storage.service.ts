@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { stat } from 'node:fs/promises';
 import { loadConfig } from '../../config.js';
-import { localDir, localDownloadUrl, localUploadUrl } from './local-storage.js';
+import { localDir, localDownloadUrl, localPath, localUploadUrl } from './local-storage.js';
 import { objectUrl, presignUrl, type PresignConfig } from './presign.js';
 
 // A transfer receipt is usually a PDF, so the upload path has to take one.
@@ -14,6 +15,40 @@ const KEY_BRAND = /^brands\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 
 export function brandOfKey(key: string): string | null {
   return KEY_BRAND.exec(key)?.[1]?.toLowerCase() ?? null;
+}
+
+/**
+ * What a chat message may carry. Wider than a coverage receipt is not the point: these are the types
+ * a phone produces and a screen can draw a card for.
+ */
+export const CHAT_ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'video/mp4', 'video/quicktime'];
+
+/** The ceiling on one message's attachment. Enforced when the URL is minted and again when it is sent. */
+export const CHAT_MAX_BYTES = 50 * 1024 * 1024;
+
+/** The conversation a key belongs to: every chat key is `conversations/<conversationId>/<object>`. */
+const KEY_CONVERSATION = /^conversations\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\//i;
+
+export function conversationOfKey(key: string): string | null {
+  return KEY_CONVERSATION.exec(key)?.[1]?.toLowerCase() ?? null;
+}
+
+/**
+ * The type a file name implies, for a store that cannot tell us what it holds. Only types on the
+ * chat allowlist ever come back, so this can narrow a file to a type but never smuggle a new one in.
+ */
+export function mimeFromName(name: string): string | null {
+  const ext = name.toLowerCase().split('.').pop() ?? '';
+  const byExt: Record<string, string> = {
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    png: 'image/png',
+    webp: 'image/webp',
+    pdf: 'application/pdf',
+    mp4: 'video/mp4',
+    mov: 'video/quicktime',
+  };
+  return byExt[ext] ?? null;
 }
 
 @Injectable()
@@ -77,6 +112,80 @@ export class StorageService {
     }
     const publicUrl = objectUrl(cfg, key);
     if (publicUrl) return { url: publicUrl, key, method: 'GET' as const, expiresAt: null, public: true };
+    return { ...presignUrl(cfg, 'GET', key, 300), public: false };
+  }
+
+  /**
+   * A presigned upload for one message attachment, under the conversation's own prefix.
+   *
+   * The prefix is the whole authorization on the way back in: the sender cannot name a key outside
+   * the conversation they are writing in, so a message can never point at another thread's object.
+   * The size and the type are checked here so a caller learns the limit before it uploads, and both
+   * are checked again when the message is sent, because a presigned PUT cannot stop a client from
+   * sending more bytes or another type than it asked for.
+   */
+  uploadForConversation(conversationId: string, input: { fileName: string; contentType: string; byteSize: number }) {
+    if (!CHAT_ALLOWED.includes(input.contentType)) throw new BadRequestException(`Unsupported content type: ${input.contentType}`);
+    if (!Number.isFinite(input.byteSize) || input.byteSize <= 0) throw new BadRequestException('byteSize must be a positive number');
+    if (input.byteSize > CHAT_MAX_BYTES) {
+      throw new BadRequestException(`Attachments are limited to ${Math.round(CHAT_MAX_BYTES / (1024 * 1024))} MB`);
+    }
+    const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
+    const key = `conversations/${conversationId.toLowerCase()}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}-${safeName}`;
+    const cfg = this.cfg();
+    if (!cfg) {
+      if (!localDir()) throw new BadRequestException('Object storage is not configured');
+      const expiresAt = Date.now() + 900_000;
+      return { url: localUploadUrl(key, expiresAt), key, method: 'PUT' as const, expiresAt: new Date(expiresAt).toISOString(), maxBytes: CHAT_MAX_BYTES, allowedTypes: CHAT_ALLOWED };
+    }
+    return { ...presignUrl(cfg, 'PUT', key, 900), maxBytes: CHAT_MAX_BYTES, allowedTypes: CHAT_ALLOWED };
+  }
+
+  /**
+   * What is actually stored at a key: the size the object has and the type the store reports, never
+   * what a client said about either. Null when the object is not there, or when this deployment
+   * cannot read its own store, which a sender must not be able to paper over.
+   */
+  async statObject(key: string): Promise<{ bytes: number; contentType: string | null } | null> {
+    const cfg = this.cfg();
+    if (!cfg) {
+      if (!localDir()) return null;
+      try {
+        const info = await stat(localPath(key));
+        // The filesystem driver keeps no content type; the caller falls back to the file name.
+        return { bytes: info.size, contentType: null };
+      } catch {
+        return null;
+      }
+    }
+    try {
+      const { url } = presignUrl(cfg, 'HEAD', key, 60);
+      const res = await fetch(url, { method: 'HEAD' });
+      if (!res.ok) return null;
+      const length = Number(res.headers.get('content-length') ?? '');
+      if (!Number.isFinite(length)) return null;
+      return { bytes: length, contentType: res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? null };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * A URL for one conversation's own object, and always a signed one.
+   *
+   * A public object host is the wrong answer here even when one is configured: these objects belong
+   * to a private thread, and a public URL would outlive the conversation, the membership and the
+   * message. So this door signs, every time, and never asks objectUrl for anything.
+   */
+  downloadForConversation(conversationId: string, key: string) {
+    const owner = conversationOfKey(key);
+    if (!owner || owner !== conversationId.toLowerCase()) throw new NotFoundException('No such object');
+    const cfg = this.cfg();
+    if (!cfg) {
+      if (!localDir()) throw new BadRequestException('Object storage is not configured');
+      const expiresAt = Date.now() + 300_000;
+      return { url: localDownloadUrl(key, expiresAt), key, method: 'GET' as const, expiresAt: new Date(expiresAt).toISOString(), public: false };
+    }
     return { ...presignUrl(cfg, 'GET', key, 300), public: false };
   }
 }

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { check, index, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { check, index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { brands, influencers, users } from './core.js';
 import { conversationKind, conversationSide, messageRefKind } from './enums.js';
 
@@ -70,6 +70,15 @@ export const messages = pgTable('messages', {
   // one thing said inside it.
   refKind: messageRefKind('ref_kind'),
   refId: uuid('ref_id'),
+  // One attachment per message, because the surfaces draw one card at a time and a model with room
+  // for four would be a promise nothing keeps. The size and the type stored here are the ones the
+  // object has, read from the store when the message was sent, never the ones the client claimed.
+  attachmentKey: text('attachment_key'),
+  attachmentMime: text('attachment_mime'),
+  attachmentName: text('attachment_name'),
+  attachmentBytes: integer('attachment_bytes'),
+  // Null even when there is an attachment: a PDF has no duration, and a zero would read as one.
+  attachmentDurationSeconds: integer('attachment_duration_seconds'),
   createdAt: createdAt(),
 }, (t) => [
   // Reading a thread is always "the last page of this conversation", so the index is that shape.
@@ -80,6 +89,17 @@ export const messages = pgTable('messages', {
   check(
     'messages_ref_ck',
     sql`(${t.refKind} IS NULL AND ${t.refId} IS NULL) OR (${t.refKind} IS NOT NULL AND ${t.refId} IS NOT NULL)`,
+  ),
+  // An attachment is a set of facts about one object, so half of it cannot exist: a key with no size
+  // is an object nobody can render, and a size with no key is a number about nothing.
+  check(
+    'messages_attachment_ck',
+    sql`(${t.attachmentKey} IS NULL AND ${t.attachmentMime} IS NULL AND ${t.attachmentName} IS NULL AND ${t.attachmentBytes} IS NULL)
+     OR (${t.attachmentKey} IS NOT NULL AND ${t.attachmentMime} IS NOT NULL AND ${t.attachmentName} IS NOT NULL AND ${t.attachmentBytes} IS NOT NULL)`,
+  ),
+  check(
+    'messages_attachment_duration_ck',
+    sql`${t.attachmentDurationSeconds} IS NULL OR ${t.attachmentKey} IS NOT NULL`,
   ),
 ]);
 

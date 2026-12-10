@@ -147,12 +147,17 @@ describe('openapi document', () => {
       'get /v1/auth/reset-password/check': ['token'],
       // Chat: every inbox is paged and searchable by the counterpart's name, and a thread is read a
       // page at a time backwards from the newest message.
-      'get /v1/admin/conversations': ['kind', 'q', 'page', 'pageSize'],
-      'get /v1/brand/conversations': ['kind', 'q', 'page', 'pageSize'],
-      'get /v1/influencer/conversations': ['kind', 'q', 'page', 'pageSize'],
+      // The campaign select at the top of the thread list filters on the campaign the thread is about.
+      'get /v1/admin/conversations': ['kind', 'q', 'page', 'pageSize', 'campaignId'],
+      'get /v1/brand/conversations': ['kind', 'q', 'page', 'pageSize', 'campaignId'],
+      'get /v1/influencer/conversations': ['kind', 'q', 'page', 'pageSize', 'campaignId'],
       'get /v1/admin/conversations/{id}/messages': ['before', 'limit'],
       'get /v1/brand/conversations/{id}/messages': ['before', 'limit'],
       'get /v1/influencer/conversations/{id}/messages': ['before', 'limit'],
+      // An attachment is read through the thread's own door, which names the object in the query.
+      'get /v1/admin/conversations/{id}/attachments': ['key'],
+      'get /v1/brand/conversations/{id}/attachments': ['key'],
+      'get /v1/influencer/conversations/{id}/attachments': ['key'],
     };
     const found: Record<string, string[]> = {};
     for (const { key, op } of operations(doc)) {
