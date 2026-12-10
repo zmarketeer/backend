@@ -12,14 +12,12 @@ import { AdminService } from '../src/modules/platform/admin.service.js';
 let ctx: TestCtx;
 let seed: Awaited<ReturnType<typeof seededContext>>;
 let orgId: string;
-let ownerUserId: string;
 const admin = () => ({ Authorization: `Bearer ${seed.adminToken}` });
 
 beforeAll(async () => {
   ctx = await createTestApp();
   seed = await seededContext(ctx, 3);
   const [owner] = await ctx.db.select().from(schema.users).where(eq(schema.users.email, 'owner1@zmarketeer.com'));
-  ownerUserId = owner.id;
   const [org] = await ctx.db.select().from(schema.organizations).where(eq(schema.organizations.ownerUserId, owner.id));
   orgId = org.id;
 }, 120000);
