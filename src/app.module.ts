@@ -34,6 +34,7 @@ import { AdminAuditController, BrandAuditController } from './modules/platform/a
 import { AuditService } from './modules/platform/audit.service.js';
 import { AdminController } from './modules/platform/admin.controller.js';
 import { AdminService } from './modules/platform/admin.service.js';
+import { BuildIdentityMiddleware } from './common/build.middleware.js';
 import { SettingsService } from './modules/platform/settings.service.js';
 import { InfluencerGroupsService } from './modules/influencers/influencer-groups.service.js';
 import { TaxonomyController } from './modules/platform/taxonomy.controller.js';
@@ -59,6 +60,12 @@ export class DbModule {
 
 @Module({})
 export class AppModule {
+  // Every response says which code is answering, including the ones a screen reads to decide whether
+  // the fix it was promised is actually deployed.
+  configure(consumer: { apply: (...middleware: any[]) => { forRoutes: (path: string) => void } }) {
+    consumer.apply(BuildIdentityMiddleware).forRoutes('*');
+  }
+
   static forRoot(db: Db): DynamicModule {
     return {
       module: AppModule,
@@ -102,6 +109,7 @@ export class AppModule {
         AuthService,
         BrandsService,
         CountriesService,
+        BuildIdentityMiddleware,
         SettingsService,
         AdminService,
         AuditService,
