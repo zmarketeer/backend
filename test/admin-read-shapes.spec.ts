@@ -44,6 +44,31 @@ describe('the admin influencer reads', () => {
     }
   });
 
+  it('shows a pair from both sides, so a person named by a pair is not left with an empty section', async () => {
+    // A pair row names two people and does not say which of them it was written for. This profile is the
+    // named side of a row it owns no row for: reading only the forward column leaves her section empty
+    // even though a pair already points at her.
+    const pairs = await ctx.db.select().from(schema.influencerLookalikes);
+    const owners = new Set(pairs.map((pair) => pair.influencerId));
+    const all = await ctx.db.select({ id: schema.influencers.id }).from(schema.influencers);
+    const named = all.find((row) => !owners.has(row.id));
+    const owner = all.find((row) => row.id !== named?.id);
+    expect(named).toBeDefined();
+    expect(owner).toBeDefined();
+    await ctx.db
+      .insert(schema.influencerLookalikes)
+      .values({ influencerId: owner!.id, lookalikeInfluencerId: named!.id })
+      .onConflictDoNothing();
+
+    const detail = await request(ctx.http()).get(`/v1/admin/influencers/${named!.id}/detail`).set(admin());
+    expect(detail.status).toBe(200);
+    expect(detail.body.lookalikes.map((person: { id: string }) => person.id)).toContain(owner!.id);
+
+    // And the side that owns the row still sees it.
+    const forward = await request(ctx.http()).get(`/v1/admin/influencers/${owner!.id}/detail`).set(admin());
+    expect(forward.body.lookalikes.map((person: { id: string }) => person.id)).toContain(named!.id);
+  });
+
   it('answers the full profile in the brand shape, and does not hide a person from the platform', async () => {
     // Hidden and unapproved on purpose: a brand must not see her, and the console must, which is the
     // difference between the two scopes of the same computation.

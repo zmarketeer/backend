@@ -1,5 +1,6 @@
-import { BadRequestException, Body, Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
@@ -15,6 +16,7 @@ import {
   influencerPatchSchema,
   influencerRejectSchema,
   matrixSchema,
+  organizationExportQuerySchema,
   organizationQuerySchema,
   pageQuerySchema,
   taxonomySchema,
@@ -325,6 +327,31 @@ export class AdminController {
   @Get('organizations')
   organizations(@Query(new ZodPipe(organizationQuerySchema)) query: z.infer<typeof organizationQuerySchema>) {
     return this.admin.organizations(query);
+  }
+
+  /**
+   * The clients list as a file. Declared before `organizations/:id`, because a path segment is matched in
+   * the order the routes are declared and `export` would otherwise be read as an organization id.
+   *
+   * It answers text/csv, not JSON, and the document says so: `produces` is what keeps the published
+   * schema honest about the bytes a caller actually gets back.
+   */
+  @ZodApi({
+    summary: 'Every organization matching the list filters, as a CSV file',
+    query: organizationExportQuerySchema,
+    response: z.string(),
+    produces: 'text/csv',
+  })
+  @Get('organizations/export')
+  async organizationsExport(
+    @Query(new ZodPipe(organizationExportQuerySchema)) query: z.infer<typeof organizationExportQuerySchema>,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { csv } = await this.admin.organizationsCsv(query);
+    const stamp = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="organizations-${stamp}.csv"`);
+    return csv;
   }
 
   @ZodApi({

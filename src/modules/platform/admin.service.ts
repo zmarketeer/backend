@@ -73,7 +73,48 @@ export const organizationQuerySchema = pageQuerySchema.extend({
   industry: z.string().trim().max(64).optional(),
 });
 
+/**
+ * The download takes the same three filters as the list and neither of its paging fields: the file is
+ * every matching row, so a `page` in the query string is not a thing it could honour. Derived from the
+ * list's schema so a filter added to one cannot go missing from the other.
+ */
+export const organizationExportQuerySchema = organizationQuerySchema.omit({ page: true, pageSize: true });
+
 const rows = <T>(result: unknown): T[] => (((result as { rows?: T[] }).rows ?? result) as T[]);
+
+/**
+ * The columns of the clients export, in one place: the route, the file and the test all read this list,
+ * so changing what a download contains is one edit rather than three that can disagree. The headers are
+ * the field names until the design's header row arrives; the design owns the words, this owns the shape.
+ */
+export const ORGANIZATION_EXPORT_COLUMNS = [
+  { key: 'id', header: 'id' },
+  { key: 'name', header: 'name' },
+  // An organization carries no sector of its own: the brand does. A client with brands in two sectors
+  // gets both in the cell rather than one of them picked silently.
+  { key: 'sector', header: 'sector' },
+  // Country and city hang off branches for the same reason, so a client trading in two countries shows
+  // both. These are the values a person typed, not a code translated for a screen.
+  { key: 'country', header: 'country' },
+  { key: 'city', header: 'city' },
+  { key: 'brandCount', header: 'brands' },
+  { key: 'branchCount', header: 'branches' },
+  // Everyone with access to the organization's brands, the owner included, each person once.
+  { key: 'teamCount', header: 'teamMembers' },
+  // ISO 8601 in UTC, so a spreadsheet sorts it as a date instead of as text in the reader's locale.
+  { key: 'createdAt', header: 'createdAt' },
+] as const;
+
+/**
+ * One CSV cell. A comma, a quote or a newline inside a value is what turns a file into two columns or
+ * two rows, so a value carrying any of them is quoted and its own quotes doubled. A date is written as
+ * an ISO instant; anything else that is not a string or number is left empty rather than guessed at.
+ */
+function csvCell(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  const text = value instanceof Date ? value.toISOString() : typeof value === 'object' ? '' : String(value);
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
 
 @Injectable()
 export class AdminService {
@@ -106,17 +147,21 @@ export class AdminService {
     return row;
   }
 
-  /** One page of organizations, with the count the console shows. */
-  async organizations(query: { page: number; pageSize: number; q?: string; countryCode?: string; industry?: string }) {
-    // A cleared search box and an unset dropdown are the same thing: no condition. Null is what the
-    // statements below test for, so `''` has to become null here rather than a pattern that matches all.
+  /**
+   * The one `where` both the page and the download use, so a filtered export is the same set the list
+   * showed and not a differently-filtered one.
+   *
+   * A cleared search box and an unset dropdown are the same thing: no condition. Null is what the
+   * statements test for, so `''` has to become null here rather than a pattern that matches everything.
+   * Country lives on a branch and industry on a brand, never on the organization, so both filters are an
+   * EXISTS over the rows that hang off it. An organization with three branches in Egypt matches once,
+   * not three times, which a join would not promise.
+   */
+  private organizationWhere(query: { q?: string; countryCode?: string; industry?: string }) {
     const search = query.q?.trim() ? `%${query.q.trim()}%` : null;
     const country = query.countryCode?.trim().toUpperCase() || null;
     const industry = query.industry?.trim() || null;
-    // Country lives on a branch and industry on a brand, never on the organization, so both filters are
-    // an EXISTS over the rows that hang off it. An organization with three branches in Egypt matches
-    // once, not three times, which a join would not promise.
-    const where = sql`where (${search}::text is null
+    return sql`where (${search}::text is null
         or o.name ilike ${search}::text
         or exists (select 1 from brands sb where sb.organization_id = o.id and sb.name ilike ${search}::text))
       and (${country}::text is null
@@ -124,6 +169,10 @@ export class AdminService {
           where fb.organization_id = o.id and fbr.country_code = ${country}::text))
       and (${industry}::text is null
         or exists (select 1 from brands ib where ib.organization_id = o.id and ib.industry = ${industry}::text))`;
+  }
+
+  async organizations(query: { page: number; pageSize: number; q?: string; countryCode?: string; industry?: string }) {
+    const where = this.organizationWhere(query);
     const [{ total }] = rows<{ total: number }>(
       await this.db.execute(sql`select count(*)::int as total from organizations o ${where}`),
     );
@@ -140,6 +189,47 @@ export class AdminService {
       `),
     );
     return { items, page: query.page, pageSize: query.pageSize, total };
+  }
+
+  /**
+   * Every organization matching the same filters, as CSV. No page and no offset: a download that pages
+   * through the list client-side would take the page size as its row count, which is how a file quietly
+   * ends up with 25 rows out of 215.
+   *
+   * The columns are named in one place, ORGANIZATION_EXPORT_COLUMNS, and the design's list is the thing
+   * that decides them; this row shape is what the list already carries so nothing here is invented.
+   */
+  async organizationsCsv(query: { q?: string; countryCode?: string; industry?: string }) {
+    const where = this.organizationWhere(query);
+    const list = rows<Record<string, unknown>>(
+      await this.db.execute(sql`
+        select o.id, o.name,
+          coalesce((select string_agg(distinct b.industry, ' · ') from brands b
+            where b.organization_id = o.id and b.industry is not null), '') as sector,
+          coalesce((select string_agg(distinct br.country_code, ' · ') from branches br join brands b on b.id = br.brand_id
+            where b.organization_id = o.id), '') as country,
+          coalesce((select string_agg(distinct br.city, ' · ') from branches br join brands b on b.id = br.brand_id
+            where b.organization_id = o.id and br.city is not null), '') as city,
+          (select count(*)::int from brands b where b.organization_id = o.id) as "brandCount",
+          (select count(*)::int from branches br join brands b on b.id = br.brand_id where b.organization_id = o.id) as "branchCount",
+          -- Everyone with access, each person once: the members of the organization's brands other than
+          -- the owner, plus the owner. A person on two of the brands is one member, which is why this
+          -- counts rows of membership filtered by user rather than rows of membership.
+          ((select count(*)::int from brand_members m join brands b on b.id = m.brand_id
+            where b.organization_id = o.id and m.user_id <> o.owner_user_id) + 1) as "teamCount",
+          to_char(o.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "createdAt"
+        from organizations o
+        ${where}
+        order by o.created_at desc, o.id
+      `),
+    );
+    const header = ORGANIZATION_EXPORT_COLUMNS.map((column) => csvCell(column.header)).join(',');
+    const lines = list.map((row) =>
+      ORGANIZATION_EXPORT_COLUMNS.map((column) => csvCell(row[column.key])).join(','),
+    );
+    // A BOM, because the file is opened in Excel by an Arabic-speaking person and without it the first
+    // column's Arabic reads as mojibake. The line ending is CRLF for the same reader.
+    return { csv: '\uFEFF' + [header, ...lines].join('\r\n') + '\r\n', count: list.length };
   }
 
   /** One page of brands, with the count the console shows. */

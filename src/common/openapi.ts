@@ -24,6 +24,12 @@ export type ZodApiMeta = {
   query?: z.ZodType;
   /** The 2xx body. An array response is `{ schema, isArray: true }`. */
   response?: z.ZodType | { schema: z.ZodType; isArray: true };
+  /**
+   * What the 2xx body is sent as. JSON unless a route answers something else, which so far means the
+   * one download that streams text/csv: a document that calls that JSON is describing a different
+   * response from the one a caller gets.
+   */
+  produces?: string;
   /** Overrides the status derived from the HTTP method. */
   status?: number;
 };
@@ -178,7 +184,7 @@ export function applyZodApi(app: INestApplication, doc: OpenAPIObject): OpenAPIO
             ...operation.responses,
             [status]: {
               description: 'Success',
-              content: { 'application/json': { schema: isArray ? { type: 'array', items: ref } : ref } },
+              content: { [meta.produces ?? 'application/json']: { schema: isArray ? { type: 'array', items: ref } : ref } },
             },
           };
         }

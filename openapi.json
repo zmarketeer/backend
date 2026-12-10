@@ -623,6 +623,62 @@
         "summary": "One page of organizations, with their brand and branch counts and the total"
       }
     },
+    "/v1/admin/organizations/export": {
+      "get": {
+        "operationId": "AdminController_organizationsExport",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "countryCode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 2
+            }
+          },
+          {
+            "name": "industry",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminController_organizationsExport_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every organization matching the list filters, as a CSV file"
+      }
+    },
     "/v1/admin/organizations/{id}": {
       "get": {
         "operationId": "AdminController_organization",
@@ -8438,6 +8494,28 @@
           "total"
         ],
         "additionalProperties": false
+      },
+      "AdminController_organizationsExport_Query": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "countryCode": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2
+          },
+          "industry": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "additionalProperties": false
+      },
+      "AdminController_organizationsExport_Response": {
+        "type": "string"
       },
       "AdminController_organization_Response": {
         "type": "object",
