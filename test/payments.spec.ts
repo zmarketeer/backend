@@ -191,6 +191,36 @@ describe('reviewing a receipt', () => {
     expect(empty.body.total).toBe(0);
   });
 
+  it('answers one transfer with the campaign it pays for, in the answer itself', async () => {
+    const { campaignId, paymentId } = await submitted('Detail');
+    const res = await request(ctx.http()).get(`/v1/admin/payments/${paymentId}`).set(admin());
+    expect(res.status).toBe(200);
+    // The four facts an admin decides on travel with the row: amount, currency, status and campaign.
+    expect(res.body).toMatchObject({
+      id: paymentId,
+      campaignId,
+      status: 'SUBMITTED',
+      campaignStatus: 'AWAITING_PAYMENT',
+      currency: expect.stringMatching(/^[A-Z]{3}$/),
+      campaignCurrency: expect.stringMatching(/^[A-Z]{3}$/),
+      amount: expect.any(Number),
+      budget: expect.any(Number),
+      organizationId: expect.any(String),
+      organizationName: expect.any(String),
+      brandName: expect.any(String),
+    });
+    // The fee is the difference the row stores, not a recomputation from today's rate.
+    expect(res.body.feeAmount).toBe(res.body.amount - res.body.budget);
+    expect(res.body.submittedBy).toMatchObject({ id: expect.any(String) });
+    expect(res.body.reviewedBy).toBeNull();
+
+    // Nothing is invented for a payment that does not exist.
+    const missing = await request(ctx.http()).get('/v1/admin/payments/00000000-0000-4000-8000-000000000000').set(admin());
+    expect(missing.status).toBe(404);
+    const notAnId = await request(ctx.http()).get('/v1/admin/payments/nope').set(admin());
+    expect(notAnId.status).toBe(400);
+  });
+
   it('activates the campaign on approval, in the same write', async () => {
     const { campaignId, paymentId } = await submitted('Approved');
     const res = await request(ctx.http()).post(`/v1/admin/payments/${paymentId}/approve`).set(admin()).send({ note: 'وصل التحويل' });

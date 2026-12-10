@@ -150,6 +150,24 @@ export class AdminPaymentsController {
   }
 
   @ZodApi({
+    summary: 'One transfer, with the campaign it pays for and who submitted and reviewed it',
+    response: paymentRowSchema.extend({
+      // The payment's own currency, next to the campaign's: the fee was charged on the budget, and the
+      // amount is what was actually transferred. Both travel, neither is converted, and neither is summed.
+      campaignCurrency: z.string().length(3),
+      organizationId: z.string().uuid(),
+      organizationName: z.string(),
+      brandId: z.string().uuid(),
+      submittedBy: z.object({ id: z.string().uuid(), name: z.string().nullable() }),
+      reviewedBy: z.object({ id: z.string().uuid(), name: z.string().nullable() }).nullable(),
+    }),
+  })
+  @Get(':id')
+  detail(@Param('id', ParseUUIDPipe) id: string) {
+    return this.payments.detail(id);
+  }
+
+  @ZodApi({
     summary: 'A short-lived link to the receipt behind a submitted payment',
     response: z.object({ url: z.string(), expiresAt: z.number().int().nullable() }),
   })
