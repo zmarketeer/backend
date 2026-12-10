@@ -151,7 +151,7 @@ describe('the release row at close', () => {
     await campaigns.adminTransition(campaign.id, 'COMPLETED');
 
     const [release] = await ctx.db.select().from(schema.campaignReleases).where(eq(schema.campaignReleases.campaignId, campaign.id));
-    expect(release).toMatchObject({ ...expected, paymentId: payment.id, budget: 100_000, feeRateBp: 1000, currency: 'EGP' });
+    expect(release).toMatchObject({ ...expected, paymentId: payment.id, budget: 100_000, feeRateBp: 1000, currency: 'EGP', closedPath: 'ADMIN_COMPLETED' });
     const read = await ledger(campaign.id);
     expect(read.release).toMatchObject(expected);
     const [audit] = await ctx.db.select().from(schema.auditEvents).where(and(eq(schema.auditEvents.action, 'CAMPAIGN_RELEASE_RECORDED'), eq(schema.auditEvents.subjectId, campaign.id)));
@@ -170,9 +170,43 @@ describe('the release row at close', () => {
     await campaigns.transition({ brandId: seed.brandId, role: 'ORG_OWNER', branchIds: [] } as never, campaign.id, 'COMPLETED');
 
     const [release] = await ctx.db.select().from(schema.campaignReleases).where(eq(schema.campaignReleases.campaignId, campaign.id));
-    expect(release).toMatchObject(expected);
+    expect(release).toMatchObject({ ...expected, closedPath: 'BRAND_COMPLETED' });
     const [payment] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.campaignId, campaign.id));
     expect(payment).toMatchObject({ amount: 110_000, budget: 100_000 });
+  });
+
+  it('releases on cancellation too, and says which door closed the campaign', async () => {
+    const campaign = await newCampaign(100_000);
+    await approvedPayment(campaign.id, 100_000);
+    await settlement(campaign.id, 'PAYABLE', 20_000);
+    await campaigns.adminTransition(campaign.id, 'CANCELED');
+    const [release] = await ctx.db.select().from(schema.campaignReleases).where(eq(schema.campaignReleases.campaignId, campaign.id));
+    // Money that was paid in and never committed is visible on the cancellation, not only on a clean close.
+    expect(release).toMatchObject({ settled: 20_000, feePaid: 10_000, feeOnSettled: 2_000, unusedBudget: 80_000, feeDifference: 8_000, released: 88_000, closedPath: 'ADMIN_CANCELED' });
+  });
+
+  it('closes once: a closed campaign cannot be reopened, so a release row is never edited in place', async () => {
+    const campaign = await newCampaign(100_000);
+    await approvedPayment(campaign.id, 100_000);
+    await settlement(campaign.id, 'PAYABLE', 20_000);
+    await campaigns.adminTransition(campaign.id, 'COMPLETED');
+    const before = await ctx.db.select().from(schema.campaignReleases).where(eq(schema.campaignReleases.campaignId, campaign.id));
+    await expect(campaigns.adminTransition(campaign.id, 'ACTIVE')).rejects.toThrow();
+    await expect(campaigns.adminTransition(campaign.id, 'CANCELED')).rejects.toThrow();
+    const after = await ctx.db.select().from(schema.campaignReleases).where(eq(schema.campaignReleases.campaignId, campaign.id));
+    expect(after).toEqual(before);
+  });
+
+  it('says in words why a payment with no stored budget has no release row', async () => {
+    const campaign = await newCampaign(100_000);
+    await ctx.db.insert(schema.campaignPayments).values({
+      campaignId: campaign.id, amount: 110_000, budget: null, currency: 'EGP', feeRateBp: 1000, receiptKey: 'k2', submittedByUserId: adminUserId, status: 'APPROVED',
+    });
+    await settlement(campaign.id, 'PAYABLE', 20_000);
+    await campaigns.adminTransition(campaign.id, 'COMPLETED');
+    expect(await ctx.db.select().from(schema.campaignReleases).where(eq(schema.campaignReleases.campaignId, campaign.id))).toHaveLength(0);
+    const [audit] = await ctx.db.select().from(schema.auditEvents).where(and(eq(schema.auditEvents.action, 'CAMPAIGN_RELEASE_SKIPPED'), eq(schema.auditEvents.subjectId, campaign.id)));
+    expect((audit.toValue as { message: string }).message).toContain('cannot be split into budget and fee');
   });
 
   it('writes nothing for a campaign that never paid in, and says so rather than releasing zero', async () => {

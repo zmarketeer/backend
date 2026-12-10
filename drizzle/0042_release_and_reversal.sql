@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS "campaign_releases" (
   "fee_difference" integer NOT NULL,
   "released" integer NOT NULL,
   "accrued_at_close" integer NOT NULL DEFAULT 0,
+  "closed_path" text NOT NULL,
   "created_at" timestamp with time zone NOT NULL DEFAULT now()
 );
 --> statement-breakpoint

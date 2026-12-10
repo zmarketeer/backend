@@ -487,6 +487,9 @@ export const campaignReleases = pgTable('campaign_releases', {
   // Agreed work that never became payable. Not part of `settled`, and left as it was: recorded so the
   // difference between "closed with work owed" and "closed clean" is readable later.
   accruedAtClose: integer('accrued_at_close').notNull().default(0),
+  // Which close wrote it: a brand or the platform, closing as completed or canceling. Cancellation
+  // releases too, and the row says which door it came through.
+  closedPath: text('closed_path').notNull(),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('campaign_releases_campaign_uq').on(t.campaignId)]);
 

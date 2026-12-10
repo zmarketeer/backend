@@ -201,7 +201,10 @@ export class SettlementsService {
             settled: release.settled,
             feePaid: release.feePaid,
             feeOnSettled: release.feeOnSettled,
+            // The agreed work that was still ACCRUED at close: outside `settled`, held back from the
+            // unused budget, and stated here so the arithmetic on the page reconciles.
             accruedAtClose: release.accruedAtClose,
+            closedPath: release.closedPath,
             createdAt: release.createdAt,
           }
         : null,
@@ -249,7 +252,7 @@ export class SettlementsService {
    * committed. Every number is read from the payment row, so editing the campaign's budget afterwards
    * moves nothing. A campaign with no approved payment has nothing to release and writes nothing.
    */
-  async release(tx: Handle, campaignId: string) {
+  async release(tx: Handle, campaignId: string, closedPath: 'BRAND_COMPLETED' | 'ADMIN_COMPLETED' | 'BRAND_CANCELED' | 'ADMIN_CANCELED') {
     const [payment] = await tx
       .select()
       .from(schema.campaignPayments)
@@ -285,6 +288,7 @@ export class SettlementsService {
         feeDifference,
         released: unusedBudget + feeDifference,
         accruedAtClose,
+        closedPath,
       })
       .onConflictDoNothing()
       .returning();

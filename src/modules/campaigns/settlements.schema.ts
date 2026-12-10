@@ -46,6 +46,7 @@ export const settlementLedgerSchema = z.object({
       feePaid: z.number().int(),
       feeOnSettled: z.number().int(),
       accruedAtClose: z.number().int(),
+      closedPath: z.string(),
       createdAt: z.coerce.date(),
     })
     .nullable(),

@@ -9335,6 +9335,9 @@
                     "minimum": -9007199254740991,
                     "maximum": 9007199254740991
                   },
+                  "closedPath": {
+                    "type": "string"
+                  },
                   "createdAt": {}
                 },
                 "required": [
@@ -9345,6 +9348,7 @@
                   "feePaid",
                   "feeOnSettled",
                   "accruedAtClose",
+                  "closedPath",
                   "createdAt"
                 ],
                 "additionalProperties": false
@@ -18561,6 +18565,9 @@
                     "minimum": -9007199254740991,
                     "maximum": 9007199254740991
                   },
+                  "closedPath": {
+                    "type": "string"
+                  },
                   "createdAt": {}
                 },
                 "required": [
@@ -18571,6 +18578,7 @@
                   "feePaid",
                   "feeOnSettled",
                   "accruedAtClose",
+                  "closedPath",
                   "createdAt"
                 ],
                 "additionalProperties": false

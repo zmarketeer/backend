@@ -498,7 +498,9 @@ export class CampaignsService {
         to: { status: to },
         metadata: { brandId: ctx.brandId },
       });
-      if (to === 'COMPLETED') await this.recordRelease(tx as unknown as Db, id);
+      if (to === 'COMPLETED' || to === 'CANCELED') {
+        await this.recordRelease(tx as unknown as Db, id, to === 'COMPLETED' ? 'BRAND_COMPLETED' : 'BRAND_CANCELED');
+      }
       return updated;
     });
   }
@@ -545,8 +547,8 @@ export class CampaignsService {
    * closes goes through here, and the answer is always written down: a release, or the reason there is
    * none (nothing was ever paid in, or the payment predates the stored budget).
    */
-  private async recordRelease(tx: Db, campaignId: string) {
-    const result = await this.settlements.release(tx, campaignId);
+  private async recordRelease(tx: Db, campaignId: string, closedPath: 'BRAND_COMPLETED' | 'ADMIN_COMPLETED' | 'BRAND_CANCELED' | 'ADMIN_CANCELED') {
+    const result = await this.settlements.release(tx, campaignId, closedPath);
     if (result.kind === 'ALREADY_RELEASED') return;
     if (result.kind === 'RELEASED') {
       const { row } = result;
@@ -559,7 +561,7 @@ export class CampaignsService {
         subjectId: campaignId,
         from: { budget: row.budget, feePaid: row.feePaid },
         to: { released: row.released, unusedBudget: row.unusedBudget, feeDifference: row.feeDifference, currency: row.currency },
-        metadata: { settled: row.settled, feeOnSettled: row.feeOnSettled, feeRateBp: row.feeRateBp, accruedAtClose: row.accruedAtClose, paymentId: row.paymentId },
+        metadata: { settled: row.settled, feeOnSettled: row.feeOnSettled, feeRateBp: row.feeRateBp, accruedAtClose: row.accruedAtClose, paymentId: row.paymentId, closedPath },
       });
       return;
     }
@@ -572,8 +574,12 @@ export class CampaignsService {
         subjectKind: 'CAMPAIGN',
         subjectId: campaignId,
         from: {},
-        to: { reason: 'PAYMENT_HAS_NO_STORED_BUDGET' },
-        metadata: { paymentId: result.paymentId },
+        to: {
+          code: 'PAYMENT_HAS_NO_STORED_BUDGET',
+          message:
+            'No release row was written: the approved payment predates the stored budget, so the amount paid in cannot be split into budget and fee without guessing. Nothing was released.',
+        },
+        metadata: { paymentId: result.paymentId, closedPath },
       });
     }
   }
@@ -600,7 +606,9 @@ export class CampaignsService {
         .where(eq(schema.campaigns.id, id))
         .returning();
       const released = to === 'ACTIVE' ? await releaseQueuedInvitees(tx as unknown as Db, id) : null;
-      if (to === 'COMPLETED') await this.recordRelease(tx as unknown as Db, id);
+      if (to === 'COMPLETED' || to === 'CANCELED') {
+        await this.recordRelease(tx as unknown as Db, id, to === 'COMPLETED' ? 'ADMIN_COMPLETED' : 'ADMIN_CANCELED');
+      }
       await recordAudit(tx as unknown as Db, {
         scope: 'PLATFORM',
         actorUserId: null,
