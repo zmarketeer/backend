@@ -186,6 +186,12 @@ export const influencerAccounts = pgTable('influencer_accounts', {
   handle: text('handle').notNull(),
   followers: integer('followers').notNull().default(0),
   engagementRate: doublePrecision('engagement_rate'),
+  /**
+   * The account's own avatar, as the platform publishes it, so a card does not need a live platform
+   * call to draw a face. Null when the platform has no thumbnail or the account was never read: the
+   * portal falls back to initials, and a placeholder URL here would be a picture of nobody.
+   */
+  avatarUrl: text('avatar_url'),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('influencer_accounts_uq').on(t.platform, t.handle)]);
 

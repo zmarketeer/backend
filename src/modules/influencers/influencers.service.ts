@@ -32,6 +32,28 @@ const SORTS = {
   ENGAGEMENT: () => sql`(select coalesce(max(a.engagement_rate), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID}) desc`,
 };
 
+/**
+ * The order an influencer's avatar is picked in when more than one linked account has one.
+ *
+ * It is the order this product ranks platforms for a brand: the channel a brand reads first is the one
+ * whose face it expects to see. The order is stated here, once, and nowhere else, so the card and the
+ * profile cannot disagree about which picture is the person.
+ */
+const AVATAR_PLATFORM_ORDER = ['YOUTUBE', 'INSTAGRAM', 'FACEBOOK', 'TIKTOK', 'X', 'SNAPCHAT'] as const;
+
+const avatarRank = sql.raw(
+  `case a.platform ${AVATAR_PLATFORM_ORDER.map((platform, index) => `when '${platform}' then ${index + 1}`).join(' ')} else ${AVATAR_PLATFORM_ORDER.length + 1} end`,
+);
+
+/** The same rule for accounts already in memory, so the profile cannot drift from the card. */
+export function resolveAvatar(accounts: { platform: string; avatarUrl: string | null }[]): string | null {
+  const rank = (platform: string) => {
+    const index = AVATAR_PLATFORM_ORDER.indexOf(platform as (typeof AVATAR_PLATFORM_ORDER)[number]);
+    return index === -1 ? AVATAR_PLATFORM_ORDER.length : index;
+  };
+  return [...accounts].sort((a, b) => rank(a.platform) - rank(b.platform)).find((account) => account.avatarUrl)?.avatarUrl ?? null;
+}
+
 const publicColumns = {
   id: schema.influencers.id,
   displayName: schema.influencers.displayName,
@@ -57,6 +79,8 @@ const publicColumns = {
     join influencer_accounts a on a.id = m.account_id
     where a.influencer_id = ${OUTER_ID} and m.day >= current_date - 30
   )`.as('views'),
+  // Null, never a placeholder: the portal draws initials when no linked account has a picture.
+  avatarUrl: sql<string | null>`(select a.avatar_url from influencer_accounts a where a.influencer_id = ${OUTER_ID} and a.avatar_url is not null order by ${avatarRank} limit 1)`.as('avatar_url'),
 };
 
 @Injectable()
@@ -288,6 +312,7 @@ export class InfluencersService {
     const largest = accounts.length ? Math.max(...accounts.map((a) => a.followers)) : null;
     return {
       ...influencer,
+      avatarUrl: resolveAvatar(accounts),
       accounts,
       charts,
       lookalikes,

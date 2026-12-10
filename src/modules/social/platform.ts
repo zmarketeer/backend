@@ -38,6 +38,12 @@ export type AccountGrant = {
 /** One day of an account's own numbers. Null is a reading the platform did not publish, never a zero. */
 export type AccountReading = {
   followers: number | null;
+  /**
+   * The account's own avatar as the platform publishes it. Null when the platform has none or the
+   * account was never read: a card falls back to initials, and a placeholder URL would be a picture
+   * of nobody. This is the only image this product draws for a person, and the platform owns it.
+   */
+  avatarUrl: string | null;
   avgViews: number | null;
   avgLikes: number | null;
   avgComments: number | null;
