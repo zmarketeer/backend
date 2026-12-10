@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from '@nes
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, type Db } from '../../db/db.js';
+import { isoInstant, withInstants } from '../../common/instant.js';
 import { categoryCodes, contentProfileCodes } from '../../common/taxonomy.js';
 import { CoveragesService } from '../coverages/coverages.service.js';
 import { campaignStatus, coverageStatus } from '../../db/schema/enums.js';
@@ -199,7 +200,12 @@ export class AdminService {
         limit ${query.pageSize} offset ${(query.page - 1) * query.pageSize}
       `),
     );
-    return { items, page: query.page, pageSize: query.pageSize, total };
+    return {
+      items: items.map((row) => withInstants(row as Record<string, unknown>, ['createdAt', 'lastSessionAt'])),
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+    };
   }
 
   /**
@@ -243,7 +249,12 @@ export class AdminService {
         limit ${query.pageSize} offset ${(query.page - 1) * query.pageSize}
       `),
     );
-    return { items, page: query.page, pageSize: query.pageSize, total };
+    return {
+      items: items.map((row) => withInstants(row as Record<string, unknown>, ['createdAt'])),
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+    };
   }
 
   /**
@@ -332,7 +343,7 @@ export class AdminService {
     return {
       id: org.id,
       name: org.name,
-      createdAt: org.createdAt,
+      createdAt: isoInstant(org.createdAt) as string,
       owner: { id: org.ownerId, name: org.ownerName, email: org.ownerEmail },
       brandCount: org.brandCount,
       branchCount: org.branchCount,
@@ -399,7 +410,12 @@ export class AdminService {
       `),
     );
     const total = Number(result[0]?.total ?? 0);
-    return { items: result.map(({ total: _t, ...rest }) => rest), total, page, pageSize };
+    return {
+      items: result.map(({ total: _t, ...rest }) => withInstants(rest, ['createdAt', 'reviewedAt'])),
+      total,
+      page,
+      pageSize,
+    };
   }
 
   /**
@@ -428,7 +444,12 @@ export class AdminService {
       `),
     );
     const total = Number(result[0]?.total ?? 0);
-    return { items: result.map(({ total: _t, ...rest }) => rest), total, page: query.page, pageSize: query.pageSize };
+    return {
+      items: result.map(({ total: _t, ...rest }) => withInstants(rest, ['createdAt'])),
+      total,
+      page: query.page,
+      pageSize: query.pageSize,
+    };
   }
 
   /**
@@ -458,7 +479,7 @@ export class AdminService {
       `),
     );
     if (result.length === 0) throw new NotFoundException('Influencer not found');
-    return result[0];
+    return withInstants(result[0] as Record<string, unknown>, ['createdAt', 'reviewedAt']);
   }
 
   async updateInfluencer(id: string, patch: z.infer<typeof influencerPatchSchema>, actorUserId?: string) {
@@ -638,7 +659,7 @@ export class AdminService {
         order by br.name, br.id
       `),
     );
-    return { ...row, types, branches };
+    return { ...withInstants(row as Record<string, unknown>, ['createdAt']), types, branches };
   }
 
   /**
@@ -690,7 +711,14 @@ export class AdminService {
         limit ${pageSize} offset ${(page - 1) * pageSize}
       `),
     );
-    return { items, page, pageSize, total };
+    return {
+      items: items.map((row) =>
+        withInstants(row as Record<string, unknown>, ['createdAt', 'reviewedAt', 'metricsReadAt']),
+      ),
+      page,
+      pageSize,
+      total,
+    };
   }
 
   /**
