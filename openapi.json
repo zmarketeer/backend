@@ -11930,6 +11930,25 @@
       "AdminController_all_Response": {
         "type": "object",
         "properties": {
+          "unreadable": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          },
           "matrix": {},
           "taxonomies": {},
           "tiers": {},
@@ -11963,6 +11982,25 @@
       "AdminController_set_Response": {
         "type": "object",
         "properties": {
+          "unreadable": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          },
           "matrix": {},
           "taxonomies": {},
           "tiers": {},
