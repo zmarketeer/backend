@@ -87,3 +87,10 @@ export const conversationSide = pgEnum('conversation_side', ['PLATFORM', 'BRAND'
 // What a message is about, when it is about something. No default: most messages are about nothing
 // but the conversation, and a reference invented to fill the column would be a claim.
 export const messageRefKind = pgEnum('message_ref_kind', ['CAMPAIGN', 'INVITATION', 'COVERAGE']);
+
+// Who an audit row is for, not who wrote it: BRAND rows are read by the organization named on the row,
+// PLATFORM rows only by the platform. The scope is the audience, so a writer that cannot name the
+// audience writes no row.
+export const auditScope = pgEnum('audit_scope', ['BRAND', 'PLATFORM']);
+// A person acted, or the platform did: the no-show sweep and a migration have no user behind them.
+export const auditActorKind = pgEnum('audit_actor_kind', ['USER', 'SYSTEM']);

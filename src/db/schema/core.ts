@@ -1,9 +1,9 @@
 import { sql } from 'drizzle-orm';
 import {
-  boolean, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
+  boolean, check, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { brandMemberEventAction, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole } from './enums.js';
+import { auditActorKind, auditScope, brandMemberEventAction, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -558,4 +558,42 @@ export const pushDeliveries = pgTable('push_deliveries', {
 }, (t) => [
   index('push_deliveries_notification_idx').on(t.notificationId),
   index('push_deliveries_user_idx').on(t.userId, t.createdAt),
+]);
+
+/**
+ * The record, not the stream. Every row is written for one audience: BRAND rows are read by the
+ * organization named on the row, PLATFORM rows only by the platform, and a platform-only action (a
+ * settings change, a decision) carries no organization at all. The notification journal is a different
+ * table with a different promise: it keeps a window and a read state per person, and this one keeps
+ * everything and nothing marks it read.
+ *
+ * Append-only is enforced by a trigger in the migration, not by a grant. The application connects as
+ * the role that runs the migrations, so it owns this table and a REVOKE would enforce nothing while
+ * reading like a guarantee.
+ */
+export const auditEvents = pgTable('audit_events', {
+  id: id(),
+  scope: auditScope('scope').notNull(),
+  /**
+   * Required when the scope is BRAND: a brand row with no organization belongs to nobody, so nobody may
+   * read it. Deliberately not a foreign key: a cascade would delete the record with the organization and
+   * a set-null would rewrite it, and this table is the one that must not change after it is written. The
+   * id is kept as the value it was, so the row still says which organization it was about.
+   */
+  organizationId: uuid('organization_id'),
+  /** Null for a system action: the no-show sweep and a migration have no person behind them. */
+  actorUserId: uuid('actor_user_id'),
+  actorKind: auditActorKind('actor_kind').notNull(),
+  /** A stable code such as PAYMENT_APPROVED, never a sentence: the screen renders the words. */
+  action: text('action').notNull(),
+  subjectKind: text('subject_kind').notNull(),
+  subjectId: uuid('subject_id').notNull(),
+  /** Written for the audience the scope names; a brand row never carries a platform note. */
+  metadata: jsonb('metadata').notNull().default(sql`'{}'::jsonb`),
+  createdAt: createdAt(),
+}, (t) => [
+  check('audit_events_brand_has_org', sql`${t.scope} <> 'BRAND' or ${t.organizationId} is not null`),
+  check('audit_events_actor_is_whole', sql`(${t.actorKind} = 'USER' and ${t.actorUserId} is not null) or (${t.actorKind} = 'SYSTEM' and ${t.actorUserId} is null)`),
+  index('audit_events_org_idx').on(t.organizationId, t.createdAt),
+  index('audit_events_created_idx').on(t.createdAt),
 ]);
