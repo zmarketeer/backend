@@ -404,3 +404,98 @@ Setup:
 5. **Admin loads but every page redirects to `/login`.** The admin cookie is set by the Next server calling the API; if the API is unreachable from the admin container (wrong `API_URL`, or the DNS name does not resolve inside the compose network), `requireAdmin()` redirects instead of erroring. Fix: `docker compose exec admin node -e "fetch(process.env.API_URL+'/health').then(r=>console.log(r.status))"`.
 
 Two smaller ones worth knowing: `HOSTNAME` left unset in the Next standalone image binds to a container-internal name and the healthcheck fails; and `influencer-app` needs `PORT=3000` explicitly if the platform injects its own `PORT`.
+
+---
+
+## 6. Scheduled tasks on a Coolify application: a cron, not a runner
+
+The only way to run a command inside a running container when you have no shell on the server is a Coolify
+scheduled task (`POST /api/v1/applications/{uuid}/scheduled-tasks`). It works, and it has one property that has
+cost two clean-ups in a single night, so it belongs in this file rather than in a session log.
+
+**A scheduled task has no one-shot mode.** The frequency field is a cron expression and nothing else, at
+one-minute granularity. `* * * * *` therefore does not mean "run this now", it means "run this every minute for
+as long as the task exists". Nothing is carried between fires except the container's own filesystem, and
+nothing tells a fire that the previous one already did the work.
+
+**So the command must produce the same state on its second run as on its first, and the task must be deleted in
+the same pass that reads its output.**
+
+Both halves of that came from the same night. A task ran a SQL script whose body was an `INSERT` into `branches`
+plus its three working-hour rows. The first fire did exactly what was wanted (6 branches became 7); five more
+fires landed before the next read, so the count was 12 by the time anyone looked, and the clean-up deleted six
+throwaway branches and their hour rows to get back to 6 branches, 36 windows, 84 hours. The same night, the same
+mechanism with the script written as `DELETE ... WHERE id = <fixed uuid>` followed by an `INSERT` of that same
+uuid left exactly one row after six fires. That difference is the whole rule.
+
+Checklist for the next person:
+
+- Make the second run a no-op. Delete-then-insert on a fixed id, `ON CONFLICT DO NOTHING`, `WHERE NOT EXISTS`,
+  or a `/tmp/<name>.done` guard the command tests first. Any task that writes rows has to be one of those.
+- Delete the task as part of the job: read the executions, delete, then re-read the list and confirm it is empty.
+  An execution can sit at `running` for 30 to 60 seconds, so read before deleting or its output leaves with the
+  task.
+- `container` is the **compose service name** (`api`, `infra-postgres`), never the container's generated name,
+  which answers `No valid container was found`.
+- The command is short. Measured on Coolify 4.7.10 against this stack: about 246 characters works, 279 returns an
+  HTML error page, 478 returns a 500. Longer scripts go in as base64 parts written by short `printf` tasks and a
+  short runner that decodes them; decode per part (`for f in /tmp/b64.*; do base64 -d "$f"; done`) because the
+  writer and the runner race each other, and check `md5sum` and `wc -c` on the reassembled file before running it.
+  A silently truncated script is worse than no script.
+- The api image has no `curl` and no `wget`. `node -e "fetch('http://127.0.0.1:3000/health')..."` is how you call
+  the API from inside it.
+- Output is read at `GET /applications/{uuid}/scheduled-tasks/{task}/executions`, field `message`. Allow at least
+  120 seconds after creating the task: a read at 70 seconds usually returns nothing and looks like a failure.
+
+---
+
+## 7. What a deploy does, and why "finished" is not "live"
+
+Two different things went wrong on the night of 9-10 December, and they have different fixes.
+
+### 7.1 A finished deployment can be serving the previous image
+
+Coolify's deployment status says the deployment ran. It does not say that the commit's image is what is now
+answering. The compose file pulls `ghcr.io/zmarketeer/backend:latest`, and `latest` is whatever the registry holds
+at the instant of the pull.
+
+| Time (EET) | What happened | What the database said |
+| --- | --- | --- |
+| 02:31 | deploy triggered for `ae0a462` while that commit's image was still building | `finished`, and 22 migrations with no `influencer_accounts.avatar_url`: the previous image |
+| 02:37 | redeploy after that commit's build job reported success | 23 migrations, `0022_nervous_argent` applied, `avatar_url` present, 292 rows |
+
+So a green deploy is not a green build, and a deploy triggered by hand can pull an image older than the commit it
+was meant to ship. Two things prevent it: pin `IMAGE_TAG=sha-<short>` instead of `latest` (the workflow tags every
+commit), and deploy only after that exact commit's build job reports success. A `sha-` tag also makes rollback a
+one-field change, where with `latest` there is nothing to roll back to.
+
+### 7.2 The 503 during a deploy is the edge, not the app
+
+Every deploy replaces the api container. The hostname changed on each of three consecutive no-op deploys
+(`b2f6f62f8482` to `aeb858886897` to `d13dce881d11`), while the data containers were not recreated. During the
+swap the public host answers 503 while the new container is already healthy: at 02:31
+`fetch('http://127.0.0.1:3000/health')` inside the api container returned `{"status":"ok"}` and, in the same
+minutes, `https://163.192.207.41` with `Host: api.oktomart.com` returned 503 three times in a row. That is Traefik
+holding no routable backend for the route, not an application error: the old container is gone and the new one is
+not in the router's table yet.
+
+The limits of that evidence matter if it is going to be fixed:
+
+- The probes went to the origin IP with a `Host` header, which is not the path a browser takes. At 02:18 the
+  outside reading was 200 while a probe in the same minute read 503, so the window's edges are bounded by two
+  probes, not measured.
+- The earlier "no downtime" measurement (34 of 34 samples ok at 3 second intervals) was against the container's
+  own health endpoint during three no-op deploys. It measured the container, not the edge, which is why it and
+  the 503 do not contradict each other.
+- Sizing the window honestly needs a probe from outside the server against the public hostname at about 2 second
+  intervals across a deploy. Nobody has run that yet.
+
+What is worth doing, in order:
+
+1. Pin `IMAGE_TAG=sha-<short>` and deploy only on a green build check for that commit. This removes the
+   wrong-image failure, which is the one with lasting consequences.
+2. Accept the 503 window and control when it lands: batch merges and deploy once per batch, not while somebody is
+   showing the product. Compose cannot replace a single api service gradually, and Coolify's zero-downtime option
+   does not apply to a compose resource.
+3. If the window has to disappear, the options are a maintenance page at the edge, or a second api container
+   behind the router with a drain step. Both are changes to the compose stack and the proxy, not settings.
