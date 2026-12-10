@@ -8,6 +8,7 @@ import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard
 import { PaymentsService, reviewSchema, submitReceiptSchema } from './payments.service.js';
 import { CampaignsService } from './campaigns.service.js';
 import type { CampaignStatusValue } from './state.js';
+import { paymentStatus } from '../../db/schema/enums.js';
 
 const bankSchema = z
   .object({ bankName: z.string(), accountName: z.string(), iban: z.string() })
@@ -148,7 +149,7 @@ export class AdminPaymentsController {
 
   @ZodApi({
     summary: 'Bank transfer receipts awaiting review',
-    query: z.object({ status: z.enum(['SUBMITTED', 'APPROVED', 'REJECTED']).optional() }),
+    query: z.object({ status: z.enum(paymentStatus.enumValues).optional() }),
     response: z.object({ items: z.array(paymentRowSchema), total: z.number().int(), limit: z.number().int() }),
   })
   @Get()

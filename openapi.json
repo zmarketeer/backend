@@ -4116,6 +4116,8 @@
               "type": "string",
               "enum": [
                 "DRAFT",
+                "AWAITING_APPROVAL",
+                "AWAITING_PAYMENT",
                 "ACTIVE",
                 "PAUSED",
                 "COMPLETED",
@@ -4235,6 +4237,7 @@
               "enum": [
                 "DRAFT",
                 "AWAITING_APPROVAL",
+                "AWAITING_PAYMENT",
                 "ACTIVE",
                 "PAUSED",
                 "COMPLETED",
@@ -16745,6 +16748,8 @@
             "type": "string",
             "enum": [
               "DRAFT",
+              "AWAITING_APPROVAL",
+              "AWAITING_PAYMENT",
               "ACTIVE",
               "PAUSED",
               "COMPLETED",
@@ -16875,6 +16880,7 @@
             "enum": [
               "DRAFT",
               "AWAITING_APPROVAL",
+              "AWAITING_PAYMENT",
               "ACTIVE",
               "PAUSED",
               "COMPLETED",

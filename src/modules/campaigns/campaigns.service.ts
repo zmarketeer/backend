@@ -7,7 +7,7 @@ import { COUNTRY_TIMEZONE, endOfDayOn, startOfDayOn, zonedVisitSlot, asHHMM } fr
 import { closedVisitDayNames, deriveVisitWindows, hasOpenVisitHours } from '../brands/visit-windows.js';
 import { withLate } from './lateness.js';
 import { DB, schema, type Db } from '../../db/db.js';
-import { campaignPaymentModel, campaignTypeKey } from '../../db/schema/enums.js';
+import { campaignPaymentModel, campaignStatus, campaignTypeKey } from '../../db/schema/enums.js';
 import { CountriesService } from '../countries/countries.service.js';
 import {
   assertAgreementTransition,
@@ -67,10 +67,20 @@ const campaignListColumns = {
   ), '[]'::json)`,
 };
 
+/**
+ * The campaign status filter, derived from the state machine's own enum.
+ *
+ * It was a hand-written list beside `campaign_status`, and it fell one value behind: AWAITING_PAYMENT
+ * was a real status the portal asked for and the filter refused with a 400, which is how the billing
+ * page stopped rendering. A filter that names its own subset of an enum the code already owns is the
+ * same bug waiting to happen, so this one names nothing.
+ */
+export const campaignStatusFilter = z.enum(campaignStatus.enumValues);
+
 export const campaignSearchSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(CAMPAIGN_PAGE_SIZE),
-  status: z.enum(['DRAFT', 'AWAITING_APPROVAL', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELED']).optional(),
+  status: campaignStatusFilter.optional(),
   /** A name search. */
   q: z.string().trim().max(120).optional(),
   /** One of the campaign types the wizard writes, so the list can be narrowed to one kind of work. */

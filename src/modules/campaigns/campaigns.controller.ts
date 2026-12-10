@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { AllowBranchStaff, BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
-import { CampaignsService, campaignSearchSchema, createCampaignSchema, inviteeSelectionSchema, inviteSchema, updateCampaignSchema } from './campaigns.service.js';
+import { CampaignsService, campaignSearchSchema, campaignStatusFilter, createCampaignSchema, inviteeSelectionSchema, inviteSchema, updateCampaignSchema } from './campaigns.service.js';
 import { settlementLedgerSchema } from './settlements.schema.js';
 import type { CampaignStatusValue } from './state.js';
 
@@ -88,7 +88,7 @@ export class CampaignsController {
 
   @ZodApi({
     summary: 'Campaigns of this brand',
-    query: z.object({ status: z.enum(['DRAFT', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELED']).optional() }),
+    query: z.object({ status: campaignStatusFilter.optional() }),
     response: { schema: campaignSchema, isArray: true },
   })
   @Get()
@@ -105,7 +105,7 @@ export class CampaignsController {
     query: z.object({
       page: z.coerce.number().int().min(1).optional(),
       pageSize: z.coerce.number().int().min(1).max(50).optional(),
-      status: z.enum(['DRAFT', 'AWAITING_APPROVAL', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELED']).optional(),
+      status: campaignStatusFilter.optional(),
       q: z.string().optional(),
       type: z.enum(['BRANCH_VISIT', 'DELIVERY_REVIEW', 'POST_SHARE', 'POST_PUBLISH']).optional(),
     }),
