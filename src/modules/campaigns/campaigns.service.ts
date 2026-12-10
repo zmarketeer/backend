@@ -3,7 +3,7 @@ import { and, asc, desc, eq, getTableColumns, gte, ilike, inArray, sql } from 'd
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { randomToken, readableCode } from '../../common/crypto.js';
-import { endOfDayOn, startOfDayOn, zonedVisitSlot, asHHMM } from '../../common/local-day.js';
+import { COUNTRY_TIMEZONE, endOfDayOn, startOfDayOn, zonedVisitSlot, asHHMM } from '../../common/local-day.js';
 import { closedVisitDayNames, deriveVisitWindows, hasOpenVisitHours } from '../brands/visit-windows.js';
 import { withLate } from './lateness.js';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -360,12 +360,50 @@ export class CampaignsService {
       throw new ForbiddenException('A campaign goes live through payment, not by switching its status');
     }
     assertCampaignTransition(campaign.status, to);
+    if (to === 'ACTIVE') await this.assertStartNotPassed(campaign);
     const [updated] = await this.db
       .update(schema.campaigns)
       .set({ status: to, updatedAt: new Date() })
       .where(eq(schema.campaigns.id, id))
       .returning();
     return updated;
+  }
+
+
+  /**
+   * A campaign cannot go live once its start day has begun where its branches are.
+   *
+   * An invitation expires at 00:00 on `starts_on` in the branch's zone, so a campaign launched after
+   * that instant can never invite anyone: the brand would be holding a live campaign with no way to
+   * fill it, and no way to move the date either, because a launched campaign cannot be edited. The
+   * refusal happens here rather than in the invite call, where it would arrive too late to matter.
+   */
+  private async assertStartNotPassed(campaign: { id: string; startsOn: string | null; endsOn: string | null }) {
+    if (!campaign.startsOn) return;
+    const branches = await this.db
+      .select({ countryCode: schema.branches.countryCode })
+      .from(schema.campaignBranches)
+      .innerJoin(schema.branches, eq(schema.branches.id, schema.campaignBranches.branchId))
+      .where(eq(schema.campaignBranches.campaignId, campaign.id));
+    const now = new Date();
+    for (const branch of branches) {
+      // A country the platform does not run in has no zone to compare against, and inventing one
+      // would refuse a campaign on a guessed clock.
+      if (!branch.countryCode || !(branch.countryCode in COUNTRY_TIMEZONE)) continue;
+      // A campaign that is already over has a more specific refusal waiting for it further down the
+      // launch path, and that one names the real problem. This check speaks only for a campaign that
+      // has not finished yet, so the two never argue about which answer the caller gets.
+      if (campaign.endsOn && endOfDayOn(branch.countryCode, campaign.endsOn).getTime() < now.getTime()) continue;
+      const campaignStart = startOfDayOn(branch.countryCode, campaign.startsOn);
+      if (campaignStart.getTime() <= now.getTime()) {
+        throw new BadRequestException({
+          code: 'CAMPAIGN_START_HAS_PASSED',
+          message: 'The campaign cannot go live: its start day has already begun, so no invitation to it could be sent',
+          campaignStart,
+          startsOn: campaign.startsOn,
+        });
+      }
+    }
   }
 
   /** The platform's own way to move a campaign, used where a brand is not allowed to. */
@@ -376,6 +414,9 @@ export class CampaignsService {
     // brand's own machine keeps activation behind approval and the receipt. Everything else goes
     // through the same table, so the two paths cannot drift apart.
     if (!(campaign.status === 'DRAFT' && to === 'ACTIVE')) assertCampaignTransition(campaign.status, to);
+    // The platform's override reaches ACTIVE from a draft, so the start-day check belongs here too:
+    // an override that lands a campaign past its own start is the same dead end by a different door.
+    if (to === 'ACTIVE') await this.assertStartNotPassed(campaign);
     // One transaction, because going live is three facts that must not disagree: the status, the visit
     // windows any branch was missing, and the invitations the queue has been holding. A branch that
     // prints visit hours it cannot turn into a window refuses the whole move rather than leaving a
