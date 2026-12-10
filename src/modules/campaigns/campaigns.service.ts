@@ -290,6 +290,10 @@ export class CampaignsService {
         // approve rather than only the state it is in.
         proposedNet: schema.invitations.proposedNet,
         proposedAt: schema.invitations.proposedAt,
+        // When the brand approved her counter-offer. It is what makes the settled figure proposedNet
+        // rather than offerNet, so a screen that sums money needs it in the payload instead of
+        // inferring it from the status.
+        priceApprovedAt: schema.invitations.priceApprovedAt,
         visitAt: schema.invitations.visitAt,
         branchId: schema.invitations.branchId,
         // The branch's country decides which day the visit belonged to, so lateness is read in

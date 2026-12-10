@@ -56,6 +56,7 @@ const invitationSchema = z.object({
   expiresAt: z.coerce.date().nullable(),
   couponCode: z.string().nullable(),
   proposedNet: z.number().int().nullable(),
+  priceApprovedAt: z.coerce.date().nullable(),
   proposedAt: z.coerce.date().nullable(),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
