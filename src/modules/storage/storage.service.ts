@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { stat } from 'node:fs/promises';
 import { loadConfig } from '../../config.js';
-import { localDir, localDownloadUrl, localPath, localUploadUrl } from './local-storage.js';
+import { localDir, localDownloadUrl, localPath, localUploadUrl, localWrite } from './local-storage.js';
 import { objectUrl, presignUrl, type PresignConfig } from './presign.js';
 
 // A transfer receipt is usually a PDF, so the upload path has to take one.
@@ -25,6 +25,13 @@ export const CHAT_ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'applicati
 
 /** The ceiling on one message's attachment. Enforced when the URL is minted and again when it is sent. */
 export const CHAT_MAX_BYTES = 50 * 1024 * 1024;
+
+/**
+ * The ceiling on a file the server writes itself. It is smaller than a chat attachment on purpose: a
+ * coverage receipt or a logo is a document, and bytes that pass through the API cost it memory for
+ * the length of the request.
+ */
+export const UPLOAD_MAX_BYTES = 25 * 1024 * 1024;
 
 /** The conversation a key belongs to: every chat key is `conversations/<conversationId>/<object>`. */
 const KEY_CONVERSATION = /^conversations\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\//i;
@@ -82,6 +89,47 @@ export class StorageService {
     const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
     const key = `brands/${brandId}/coverage/${Date.now()}-${Math.random().toString(36).slice(2, 10)}-${safeName}`;
     return presignUrl(cfg, 'PUT', key, 900);
+  }
+
+  /**
+   * The bytes themselves, written by the server.
+   *
+   * The browser used to PUT straight at the bucket, which needs a CORS rule on the bucket and a
+   * credential path that reaches the browser. It does not: the API already holds the object
+   * credential, so the file is posted here and this writes it. The key is minted exactly as the
+   * presigned path mints it, so everything downstream (the brand prefix, the download check, the
+   * coverage row) keeps working unchanged.
+   *
+   * The size ceiling is the API's own now that the bytes pass through it, and it is checked before
+   * the write rather than after.
+   */
+  async putForBrand(brandId: string, input: { fileName: string; contentType: string; bytes: Buffer }) {
+    if (!ALLOWED.includes(input.contentType)) throw new BadRequestException(`Unsupported content type: ${input.contentType}`);
+    if (!input.bytes.length) throw new BadRequestException('The file is empty');
+    if (input.bytes.length > UPLOAD_MAX_BYTES) {
+      throw new BadRequestException(`Uploads are limited to ${Math.round(UPLOAD_MAX_BYTES / (1024 * 1024))} MB`);
+    }
+    const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
+    const key = `brands/${brandId.toLowerCase()}/coverage/${Date.now()}-${Math.random().toString(36).slice(2, 10)}-${safeName}`;
+    const cfg = this.cfg();
+    if (!cfg) {
+      if (!localDir()) throw new BadRequestException('Object storage is not configured');
+      await localWrite(key, input.bytes);
+      return { key, url: null, bytes: input.bytes.length };
+    }
+    // The server signs the PUT and then makes it, so the credential never leaves the process.
+    const signed = presignUrl(cfg, 'PUT', key, 300);
+    const response = await fetch(signed.url, {
+      method: 'PUT',
+      headers: { 'Content-Type': input.contentType, 'Content-Length': String(input.bytes.length) },
+      body: new Uint8Array(input.bytes),
+    });
+    if (!response.ok) {
+      // The store's own message, not a guess at what went wrong: a 403 here is a credential problem
+      // and a 413 is a limit, and the caller needs to be able to tell them apart.
+      throw new BadRequestException(`The object store refused the upload (${response.status})`);
+    }
+    return { key, url: objectUrl(cfg, key), bytes: input.bytes.length };
   }
 
   /**

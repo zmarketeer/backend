@@ -6177,6 +6177,61 @@
         }
       }
     },
+    "/v1/brand/uploads/object": {
+      "post": {
+        "operationId": "StorageController_putObject",
+        "parameters": [
+          {
+            "name": "X-Brand-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageController_putObject_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "brand"
+        ],
+        "summary": "Upload a coverage file; the server writes it to object storage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/brand/uploads/download": {
       "get": {
         "operationId": "StorageController_download",
@@ -22236,6 +22291,31 @@
           "key",
           "method",
           "expiresAt"
+        ],
+        "additionalProperties": false
+      },
+      "StorageController_putObject_Response": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "key",
+          "url",
+          "bytes"
         ],
         "additionalProperties": false
       },

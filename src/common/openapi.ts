@@ -30,6 +30,12 @@ export type ZodApiMeta = {
    * response from the one a caller gets.
    */
   produces?: string;
+  /**
+   * A request body that is not JSON: today that is the one upload, whose body is a multipart form
+   * carrying the file's bytes. The field name is what the caller has to send, and the document says
+   * so instead of describing a JSON object the route would never read.
+   */
+  multipart?: { field: string };
   /** Overrides the status derived from the HTTP method. */
   status?: number;
 };
@@ -172,6 +178,20 @@ export function applyZodApi(app: INestApplication, doc: OpenAPIObject): OpenAPIO
           operation.requestBody = {
             required: true,
             content: { 'application/json': { schema: toOpenApiSchema(meta.body, `${base}_Body`, components) } },
+          };
+        }
+        if (meta.multipart) {
+          operation.requestBody = {
+            required: true,
+            content: {
+              'multipart/form-data': {
+                schema: {
+                  type: 'object',
+                  required: [meta.multipart.field],
+                  properties: { [meta.multipart.field]: { type: 'string', format: 'binary' } },
+                },
+              },
+            },
           };
         }
 
