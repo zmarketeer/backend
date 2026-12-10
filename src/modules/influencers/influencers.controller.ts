@@ -5,7 +5,7 @@ import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
-import { filterCatalog } from './filters.js';
+import { PLATFORMS, filterCatalog } from './filters.js';
 import { InfluencersService, searchSchema } from './influencers.service.js';
 
 const ratingSchema = z.object({
@@ -246,6 +246,32 @@ const myProfileSchema = z.object({
   accounts: z.array(accountSchema),
 });
 
+/** One linked account as her own screen reads it: the platform's figures, and the trend she is looking at. */
+const linkedAccountSchema = z.object({
+  id: z.string(),
+  platform: z.string(),
+  handle: z.string(),
+  /** PENDING until the platform has proven the handle; no advertiser-facing read sees a PENDING row. */
+  status: z.enum(['PENDING', 'VERIFIED']),
+  formats: z.array(z.string()),
+  followers: z.number().int(),
+  engagementRate: z.number().nullable(),
+  avgViews: z.number().int().nullable(),
+  /** The account's own rating. Null when it has never been scored, never the person's score copied down. */
+  credibilityRating: z.number().int().nullable(),
+  avatarUrl: z.string().nullable(),
+  /** Up to 15 daily readings, oldest first. */
+  series: z.array(z.object({ day: z.string(), followers: z.number().int() })),
+  /** Followers gained across the series. Null when there is only one reading: one point is not a delta. */
+  delta: z.number().int().nullable(),
+});
+
+const linkAccountBody = z.object({
+  platform: z.enum(PLATFORMS),
+  /** As the person types it; an @ prefix is stripped rather than stored. */
+  handle: z.string().trim().min(1).max(80),
+});
+
 @ApiTags('influencer')
 @ApiBearerAuth()
 @UseGuards(RolesGuard)
@@ -264,5 +290,17 @@ export class InfluencerMeController {
   @Patch('me')
   update(@Req() req: any, @Body(new ZodPipe(profilePatch)) body: any) {
     return this.influencers.updateMe(req.user.id, body);
+  }
+
+  @ZodApi({ summary: 'The signed-in influencer linked accounts', response: z.array(linkedAccountSchema) })
+  @Get('me/accounts')
+  accounts(@Req() req: any) {
+    return this.influencers.myAccounts(req.user.id);
+  }
+
+  @ZodApi({ summary: 'Link an account by platform and handle', body: linkAccountBody, response: linkedAccountSchema })
+  @Post('me/accounts')
+  linkAccount(@Req() req: any, @Body(new ZodPipe(linkAccountBody)) body: any) {
+    return this.influencers.linkAccount(req.user.id, body);
   }
 }

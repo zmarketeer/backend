@@ -44,6 +44,12 @@ export const licenseStatus = pgEnum('license_status', ['NONE', 'PENDING', 'VERIF
 // admin-created) is already one the platform stands behind; only the signup path writes PENDING.
 export const influencerApprovalStatus = pgEnum('influencer_approval_status', ['PENDING', 'APPROVED', 'REJECTED']);
 export const paymentStatus = pgEnum('payment_status', ['SUBMITTED', 'APPROVED', 'REJECTED']);
+// Whether a linked account has been proven to belong to the influencer. The link-only entry point
+// creates a PENDING row, which is hers to see and nobody else's: every advertiser-facing read filters
+// to VERIFIED, so a handle she typed but nobody checked cannot move a follower count or a picture onto
+// a profile a brand is looking at. Defaults to VERIFIED because every account that existed before the
+// entry point was written came from a read of the platform itself.
+export const influencerAccountStatus = pgEnum('influencer_account_status', ['PENDING', 'VERIFIED']);
 
 // One fine-grained category per notification, chosen by the emitter. The chips a surface shows are a
 // client-side set over these values, so no grouping or chip name ever reaches the payload.

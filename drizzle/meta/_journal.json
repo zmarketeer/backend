@@ -176,6 +176,13 @@
       "when": 1796868989859,
       "tag": "0024_skinny_dark_phoenix",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796869934490,
+      "tag": "0025_cultured_stark_industries",
+      "breakpoints": true
     }
   ]
 }

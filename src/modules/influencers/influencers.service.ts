@@ -1,10 +1,10 @@
-import { ForbiddenException, Inject, Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
 import { and, asc, desc, eq, gte, ilike, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { SettingsService } from '../platform/settings.service.js';
-import { compileFilter, filterNodeSchema } from './filters.js';
+import { compileFilter, filterNodeSchema, PLATFORMS } from './filters.js';
 import { linearForecast } from './forecast.js';
 
 export const searchSchema = z.object({
@@ -28,8 +28,8 @@ const discoverable = sql`${schema.influencers.approvalStatus} = 'APPROVED' and $
 
 const SORTS = {
   CREDIBILITY: () => sql`${schema.influencers.credibilityScore} desc nulls last`,
-  FOLLOWERS: () => sql`(select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID}) desc`,
-  ENGAGEMENT: () => sql`(select coalesce(max(a.engagement_rate), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID}) desc`,
+  FOLLOWERS: () => sql`(select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED') desc`,
+  ENGAGEMENT: () => sql`(select coalesce(max(a.engagement_rate), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED') desc`,
 };
 
 /**
@@ -68,8 +68,8 @@ const publicColumns = {
   licenseStatus: schema.influencers.licenseStatus,
   ratePerCampaignNet: schema.influencers.ratePerCampaignNet,
   rateCurrency: schema.influencers.rateCurrency,
-  followers: sql<number>`(select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID})`.as('followers'),
-  engagementRate: sql<number>`(select coalesce(max(a.engagement_rate), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID})`.as('engagement_rate'),
+  followers: sql<number>`(select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED')`.as('followers'),
+  engagementRate: sql<number>`(select coalesce(max(a.engagement_rate), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED')`.as('engagement_rate'),
   // The highest average views any of the influencer's channels has recorded in the last 30 days.
   // Nullable with no default, like every other reading in this product: a profile whose channels were
   // never read has no figure, which is not the same as a figure of zero, and the card draws a dash.
@@ -77,10 +77,10 @@ const publicColumns = {
     select max(m.avg_views)
     from metric_snapshots m
     join influencer_accounts a on a.id = m.account_id
-    where a.influencer_id = ${OUTER_ID} and m.day >= current_date - 30
+    where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED' and m.day >= current_date - 30
   )`.as('views'),
   // Null, never a placeholder: the portal draws initials when no linked account has a picture.
-  avatarUrl: sql<string | null>`(select a.avatar_url from influencer_accounts a where a.influencer_id = ${OUTER_ID} and a.avatar_url is not null order by ${avatarRank} limit 1)`.as('avatar_url'),
+  avatarUrl: sql<string | null>`(select a.avatar_url from influencer_accounts a where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED' and a.avatar_url is not null order by ${avatarRank} limit 1)`.as('avatar_url'),
 };
 
 @Injectable()
@@ -222,7 +222,7 @@ export class InfluencersService {
     const accounts = await this.db
       .select()
       .from(schema.influencerAccounts)
-      .where(eq(schema.influencerAccounts.influencerId, id))
+      .where(and(eq(schema.influencerAccounts.influencerId, id), eq(schema.influencerAccounts.status, 'VERIFIED')))
       .orderBy(desc(schema.influencerAccounts.followers));
 
     const from = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
@@ -267,7 +267,7 @@ export class InfluencersService {
     const accounts = await this.db
       .select()
       .from(schema.influencerAccounts)
-      .where(eq(schema.influencerAccounts.influencerId, id))
+      .where(and(eq(schema.influencerAccounts.influencerId, id), eq(schema.influencerAccounts.status, 'VERIFIED')))
       .orderBy(desc(schema.influencerAccounts.followers));
 
     const snapshots = await this.db
@@ -281,7 +281,7 @@ export class InfluencersService {
       })
       .from(schema.metricSnapshots)
       .innerJoin(schema.influencerAccounts, eq(schema.influencerAccounts.id, schema.metricSnapshots.accountId))
-      .where(eq(schema.influencerAccounts.influencerId, id))
+      .where(and(eq(schema.influencerAccounts.influencerId, id), eq(schema.influencerAccounts.status, 'VERIFIED')))
       .orderBy(asc(schema.metricSnapshots.day));
 
     const charts = accounts.map((account) => {
@@ -334,6 +334,81 @@ export class InfluencersService {
     if (!row) throw new NotFoundException('No influencer profile for this account');
     const accounts = await this.db.select().from(schema.influencerAccounts).where(eq(schema.influencerAccounts.influencerId, row.id));
     return { ...row, accounts };
+  }
+
+  /**
+   * Her own linked accounts, with the readings the screen shows. Every account is here, PENDING ones
+   * included: this is the one view where a handle she typed but nobody verified is hers to see.
+   */
+  async myAccounts(userId: string) {
+    const me = await this.requireByUserId(userId);
+    const accounts = await this.db
+      .select()
+      .from(schema.influencerAccounts)
+      .where(eq(schema.influencerAccounts.influencerId, me.id))
+      .orderBy(asc(schema.influencerAccounts.createdAt));
+    const snapshots = await this.db
+      .select({
+        accountId: schema.metricSnapshots.accountId,
+        day: schema.metricSnapshots.day,
+        followers: schema.metricSnapshots.followers,
+        avgViews: schema.metricSnapshots.avgViews,
+      })
+      .from(schema.metricSnapshots)
+      .innerJoin(schema.influencerAccounts, eq(schema.influencerAccounts.id, schema.metricSnapshots.accountId))
+      .where(eq(schema.influencerAccounts.influencerId, me.id))
+      .orderBy(asc(schema.metricSnapshots.day));
+
+    return accounts.map((account) => {
+      const points = snapshots.filter((s) => s.accountId === account.id).slice(-15);
+      const latest = points[points.length - 1];
+      return {
+        id: account.id,
+        platform: account.platform,
+        handle: account.handle,
+        status: account.status,
+        formats: account.formats,
+        followers: account.followers,
+        engagementRate: account.engagementRate,
+        // The last reading the platform published. Averaging the daily readings would invent a figure
+        // the platform never stated, so the latest one is used and stays null when there is none.
+        avgViews: latest?.avgViews ?? null,
+        credibilityRating: account.credibilityScore,
+        avatarUrl: account.avatarUrl,
+        series: points.map((p) => ({ day: p.day, followers: p.followers })),
+        // Growth across the window she is looking at. One reading is not a delta: it is null, not zero.
+        delta: points.length > 1 ? points[points.length - 1].followers - points[0].followers : null,
+      };
+    });
+  }
+
+  /**
+   * The link-only entry: a platform and a handle, stored PENDING. Nothing is read from the platform
+   * here, which is why this path needs no OAuth review; proving the handle is hers is a separate act.
+   */
+  async linkAccount(userId: string, input: { platform: (typeof PLATFORMS)[number]; handle: string }) {
+    const me = await this.requireByUserId(userId);
+    // The handle as a person types it: an @ prefix and surrounding space are how it is copied, not
+    // part of the name the platform stores.
+    const handle = input.handle.trim().replace(/^@+/, '');
+    if (!handle) throw new BadRequestException('A handle is required to link an account');
+    const [clash] = await this.db
+      .select({ id: schema.influencerAccounts.id })
+      .from(schema.influencerAccounts)
+      .where(
+        and(
+          eq(schema.influencerAccounts.platform, input.platform),
+          sql`lower(${schema.influencerAccounts.handle}) = lower(${handle})`,
+        ),
+      );
+    // A handle names one account. Linking it a second time would put the same channel on two profiles
+    // and count its followers twice, so the second attempt is refused rather than stored.
+    if (clash) throw new ConflictException('That handle is already linked');
+    const [row] = await this.db
+      .insert(schema.influencerAccounts)
+      .values({ influencerId: me.id, platform: input.platform, handle, status: 'PENDING' })
+      .returning();
+    return row;
   }
 
   /** Influencer edits their own profile. Licensing and verification stay platform-controlled. */
