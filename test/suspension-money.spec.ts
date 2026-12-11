@@ -3,7 +3,6 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { schema } from '../src/db/db.js';
 import { CampaignsService } from '../src/modules/campaigns/campaigns.service.js';
-import { SettlementsService } from '../src/modules/campaigns/settlements.service.js';
 import { createTestApp, dayFrom, headers, seededContext, type TestCtx } from './helpers.js';
 
 /**
