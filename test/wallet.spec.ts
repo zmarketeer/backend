@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { schema } from '../src/db/db.js';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createTestApp, dayFrom, seededContext, type TestCtx } from './helpers.js';
 
 /**
  * The influencer wallet: what the settlement ledger owes her, what she can ask for, and what happens to
@@ -32,8 +32,10 @@ async function campaign(opts: { currency?: string; brandPaid?: boolean; name?: s
       currency: opts.currency ?? 'EGP',
       budget: 1_000_000,
       status: 'ACTIVE',
-      startsOn: '2026-12-01',
-      endsOn: '2026-12-31',
+      // An offset from today, in the timezone the service reads: a pinned date turns this fixture red
+      // at midnight without one line of code changing, which is what happened to the campaign fixtures.
+      startsOn: dayFrom(-10),
+      endsOn: dayFrom(21),
     })
     .returning();
   if (opts.brandPaid) {
