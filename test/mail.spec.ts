@@ -93,6 +93,42 @@ describe('password reset by email', () => {
       .send({ currentPassword: 'new-password-1', newPassword: PASSWORD });
   });
 
+  /**
+   * The figure is a setting, so it has to be read when the link is minted rather than at boot. This is
+   * the test that would pass on the constant and fail on a cached read: the value is changed, and the
+   * very next link has to carry both the new expiry and the new sentence.
+   */
+  it('mints the link, and writes its sentence, from the setting as it stands now', async () => {
+    const setResetMinutes = (passwordResetMinutes: number) =>
+      ctx.db
+        .insert(schema.platformSettings)
+        .values({ key: 'auth', value: { passwordResetMinutes } })
+        .onConflictDoUpdate({ target: schema.platformSettings.key, set: { value: { passwordResetMinutes } } });
+    await setResetMinutes(7);
+    await request(ctx.http()).post('/v1/auth/forgot-password').send({ email: 'owner1@zmarketeer.com' });
+    const mail1 = mail.sent[mail.sent.length - 1]!;
+    expect(mail1.text).toContain('الرابط صالح 7 دقيقة');
+
+    const token = tokenFrom(mail1.text);
+    const check = await request(ctx.http()).get('/v1/auth/reset-password/check').query({ token });
+    expect(check.body).toEqual({ status: 'valid', resetMinutes: 7 });
+
+    const [row] = await ctx.db
+      .select({ expiresAt: schema.passwordResetTokens.expiresAt, createdAt: schema.passwordResetTokens.createdAt })
+      .from(schema.passwordResetTokens)
+      .where(eq(schema.passwordResetTokens.tokenHash, sha256(token)));
+    const minutes = (row!.expiresAt.getTime() - row!.createdAt.getTime()) / 60000;
+    expect(Math.round(minutes)).toBe(7);
+
+    // And the change applies the other way too: nothing was cached from the first read.
+    await setResetMinutes(45);
+    await request(ctx.http()).post('/v1/auth/forgot-password').send({ email: 'owner1@zmarketeer.com' });
+    expect(mail.sent[mail.sent.length - 1]!.text).toContain('الرابط صالح 45 دقيقة');
+
+    // Back to the schema's default, so the cases after this one read the same platform they did before.
+    await setResetMinutes(30);
+  });
+
   it('refuses a link that has expired', async () => {
     const raw = 'a'.repeat(64);
     const [owner] = await ctx.db.select().from(schema.users).where(eq(schema.users.email, 'owner1@zmarketeer.com'));
@@ -142,18 +178,20 @@ describe('reset link check', () => {
 
     const before = await request(ctx.http()).get('/v1/auth/reset-password/check').query({ token });
     expect(before.status).toBe(200);
-    expect(before.body).toEqual({ status: 'valid' });
+    // The verdict carries the figure the screen explains itself with, so the page never states a
+    // duration of its own: 30 is the schema's default for an untouched platform.
+    expect(before.body).toEqual({ status: 'valid', resetMinutes: 30 });
 
     const reset = await request(ctx.http()).post('/v1/auth/reset-password').send({ token, newPassword: 'after-check-1' });
     expect(reset.status).toBe(200);
 
     const used = await request(ctx.http()).get('/v1/auth/reset-password/check').query({ token });
     expect(used.status).toBe(410);
-    expect(used.body).toEqual({ status: 'used' });
+    expect(used.body).toEqual({ status: 'used', resetMinutes: 30 });
 
     const unknown = await request(ctx.http()).get('/v1/auth/reset-password/check').query({ token: 'c'.repeat(64) });
     expect(unknown.status).toBe(410);
-    expect(unknown.body).toEqual({ status: 'unknown' });
+    expect(unknown.body).toEqual({ status: 'unknown', resetMinutes: 30 });
 
     const stale = 'expired-token-000000000000000000000000000000000000000000000000';
     await ctx.db.insert(schema.passwordResetTokens).values({
@@ -163,7 +201,7 @@ describe('reset link check', () => {
     });
     const expired = await request(ctx.http()).get('/v1/auth/reset-password/check').query({ token: stale });
     expect(expired.status).toBe(410);
-    expect(expired.body).toEqual({ status: 'expired' });
+    expect(expired.body).toEqual({ status: 'expired', resetMinutes: 30 });
 
     await ctx.db.update(schema.users).set({ passwordHash: originalHash }).where(eq(schema.users.id, owner!.id));
   });

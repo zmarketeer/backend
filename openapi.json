@@ -9057,10 +9057,16 @@
           "status": {
             "type": "string",
             "const": "accepted"
+          },
+          "resetMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440
           }
         },
         "required": [
-          "status"
+          "status",
+          "resetMinutes"
         ],
         "additionalProperties": false
       },
@@ -9088,10 +9094,16 @@
               "used",
               "unknown"
             ]
+          },
+          "resetMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440
           }
         },
         "required": [
-          "status"
+          "status",
+          "resetMinutes"
         ],
         "additionalProperties": false
       },
@@ -13827,6 +13839,7 @@
           "billing": {},
           "invitations": {},
           "wallet": {},
+          "auth": {},
           "followerBands": {},
           "industries": {}
         },
@@ -13839,6 +13852,7 @@
           "billing",
           "invitations",
           "wallet",
+          "auth",
           "followerBands",
           "industries"
         ],
@@ -13881,6 +13895,7 @@
           "billing": {},
           "invitations": {},
           "wallet": {},
+          "auth": {},
           "followerBands": {},
           "industries": {}
         },
@@ -13893,6 +13908,7 @@
           "billing",
           "invitations",
           "wallet",
+          "auth",
           "followerBands",
           "industries"
         ],

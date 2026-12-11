@@ -8,6 +8,7 @@ import { loadConfig } from '../../config.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { BrandsService } from '../brands/brands.service.js';
 import { MailService } from '../../mail/mail.service.js';
+import { SettingsService } from '../platform/settings.service.js';
 
 export const signupSchema = z.object({
   email: z.string().email(),
@@ -38,10 +39,27 @@ export const loginSchema = z.object({ email: z.string().email(), password: z.str
 
 export const forgotPasswordSchema = z.object({ email: z.string().email() });
 export const resetPasswordSchema = z.object({ token: z.string().min(20), newPassword: z.string().min(8) });
-export const resetCheckSchema = z.object({ status: z.enum(['valid', 'expired', 'used', 'unknown']) });
+/**
+ * The verdict on a link, and the figure the page needs to explain it. A screen that says "the link is
+ * valid for 30 minutes" while the setting says 45 is the product lying in a new way, so the number
+ * travels with the answer instead of being copied into the page.
+ */
+export const resetCheckSchema = z.object({
+  status: z.enum(['valid', 'expired', 'used', 'unknown']),
+  // Bounded the way the setting is: an unbounded integer renders as 9007199254740991 in the document.
+  resetMinutes: z.number().int().min(1).max(1440),
+});
 
 
-export const resetAcceptedSchema = z.object({ status: z.literal('accepted') });
+/**
+ * The answer to a request for a link. `resetMinutes` is the figure the page repeats back to the
+ * reader, taken from the setting at the moment the link was minted: a page that states a duration of
+ * its own is the product disagreeing with itself the first time the setting moves.
+ */
+export const resetAcceptedSchema = z.object({
+  status: z.literal('accepted'),
+  resetMinutes: z.number().int().min(1).max(1440),
+});
 /**
  * A finished reset hands back a session. Someone who just proved control of the mailbox and chose a
  * new password has earned one, and a screen whose button says "save the password and sign in" cannot
@@ -53,9 +71,6 @@ export const resetDoneSchema = z.object({
   refreshToken: z.string(),
   expiresIn: z.number().int(),
 });
-
-/** How long a reset link lives. Short on purpose: it is a password, sitting in a mailbox. */
-const RESET_TTL_MS = 30 * 60 * 1000;
 
 /** Changing your own password: the current one proves the person, the new one has to be long enough. */
 export const changePasswordSchema = z.object({
@@ -116,6 +131,7 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly brands: BrandsService,
     private readonly mail: MailService,
+    private readonly settings: SettingsService,
   ) {}
 
   /**
@@ -312,17 +328,20 @@ export class AuthService {
    * Sends a reset link to the account that owns the address, and answers the same way whether or not
    * one exists: a route that says "no such account" is a way to find out who is registered here.
    */
-  async forgotPassword(email: string): Promise<void> {
+  async forgotPassword(email: string): Promise<{ resetMinutes: number }> {
     const [user] = await this.db
       .select()
       .from(schema.users)
       .where(sql`lower(${schema.users.email}) = lower(${email})`);
-    if (!user || !user.isActive) return;
+    if (!user || !user.isActive) return { resetMinutes: (await this.settings.get('auth')).passwordResetMinutes };
+    // Read at the moment the link is minted, not at boot: a value changed in the console has to apply
+    // to the next link, and the sentence in the mail is built from the same number the expiry uses.
+    const { passwordResetMinutes } = await this.settings.get('auth');
     const raw = randomToken(32);
     await this.db.insert(schema.passwordResetTokens).values({
       userId: user.id,
       tokenHash: sha256(raw),
-      expiresAt: new Date(Date.now() + RESET_TTL_MS),
+      expiresAt: new Date(Date.now() + passwordResetMinutes * 60 * 1000),
     });
     const link = `${this.resetLinkBase(user)}/reset-password?token=${raw}`;
     await this.mail.send({
@@ -332,8 +351,9 @@ export class AuthService {
         `مرحبًا ${user.fullName},\n\n` +
         'طلبت إعادة تعيين كلمة المرور لحسابك في ZMarketeer.\n' +
         `افتح هذا الرابط لتعيين كلمة مرور جديدة:\n${link}\n\n` +
-        'الرابط صالح 30 دقيقة ويُستخدم مرة واحدة. إن لم تطلب ذلك فتجاهل هذه الرسالة، وكلمة مرورك تبقى كما هي.\n',
+        `الرابط صالح ${passwordResetMinutes} دقيقة ويُستخدم مرة واحدة. إن لم تطلب ذلك فتجاهل هذه الرسالة، وكلمة مرورك تبقى كما هي.\n`,
     });
+    return { resetMinutes: passwordResetMinutes };
   }
 
   /**
@@ -346,10 +366,14 @@ export class AuthService {
       .select({ usedAt: schema.passwordResetTokens.usedAt, expiresAt: schema.passwordResetTokens.expiresAt })
       .from(schema.passwordResetTokens)
       .where(eq(schema.passwordResetTokens.tokenHash, sha256(token)));
-    if (!row) return { status: 'unknown' as const };
-    if (row.usedAt) return { status: 'used' as const };
-    if (row.expiresAt.getTime() <= Date.now()) return { status: 'expired' as const };
-    return { status: 'valid' as const };
+    // The figure travels with every verdict, including a dead link: the screen that says the link is
+    // gone is the one that also has to say how long a link lives.
+    const { passwordResetMinutes } = await this.settings.get('auth');
+    const resetMinutes = passwordResetMinutes;
+    if (!row) return { status: 'unknown' as const, resetMinutes };
+    if (row.usedAt) return { status: 'used' as const, resetMinutes };
+    if (row.expiresAt.getTime() <= Date.now()) return { status: 'expired' as const, resetMinutes };
+    return { status: 'valid' as const, resetMinutes };
   }
 
   /**
