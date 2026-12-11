@@ -784,3 +784,22 @@ export const verificationRequests = pgTable('verification_requests', {
   index('verification_requests_influencer_idx').on(t.influencerId, t.requestedAt),
   index('verification_requests_status_idx').on(t.status, t.requestedAt),
 ]);
+
+/**
+ * The guarantee period, kept as history rather than as one row that is edited.
+ *
+ * A line is released its campaign's end plus the hours that were in force at that end, so a change
+ * applies from the moment it is made and never rewrites a line that was already released. One editable
+ * row would do the opposite: raising the period tomorrow would freeze money that was withdrawable this
+ * morning, and lowering it would release money early.
+ *
+ * Append-only: a change is a new row. `changed_by_user_id` is null on the seed row, because a seed is not
+ * a change and has no author to name.
+ */
+export const guaranteePeriods = pgTable('guarantee_periods', {
+  id: id(),
+  hours: integer('hours').notNull(),
+  effectiveFrom: timestamp('effective_from', { withTimezone: true }).notNull(),
+  changedByUserId: uuid('changed_by_user_id').references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [index('guarantee_periods_effective_idx').on(t.effectiveFrom)]);

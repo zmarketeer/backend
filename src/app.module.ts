@@ -41,6 +41,8 @@ import { AdminService } from './modules/platform/admin.service.js';
 import { BuildIdentityMiddleware } from './common/build.middleware.js';
 import { SettingsService } from './modules/platform/settings.service.js';
 import { IntegrationsService } from './modules/platform/integrations.service.js';
+import { AdminGuaranteeController } from './modules/platform/guarantee.controller.js';
+import { GuaranteeService } from './modules/platform/guarantee.service.js';
 import { InfluencerGroupsService } from './modules/influencers/influencer-groups.service.js';
 import { TaxonomyController } from './modules/platform/taxonomy.controller.js';
 import { ReportsController } from './modules/reports/reports.controller.js';
@@ -99,6 +101,7 @@ export class AppModule {
         InfluencerInvitationsController,
         InfluencerWalletController,
         AdminWithdrawalsController,
+        AdminGuaranteeController,
         NotificationsController,
         DevicesController,
         BrandCoveragesController,
@@ -118,6 +121,7 @@ export class AppModule {
         CountriesService,
         BuildIdentityMiddleware,
         SettingsService,
+        GuaranteeService,
         IntegrationsService,
         AdminService,
         AuditService,

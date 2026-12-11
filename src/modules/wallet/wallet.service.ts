@@ -1,12 +1,14 @@
 import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { endOfDayOn } from '../../common/local-day.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { SettlementsService } from '../campaigns/settlements.service.js';
 import { InfluencersService } from '../influencers/influencers.service.js';
 import { NotificationsService, type Executor } from '../notifications/notifications.service.js';
 import { withdrawalDecidedRows, withdrawalRequestedRows } from '../notifications/emitters.js';
 import { recordAudit } from '../platform/audit.service.js';
+import { GuaranteeService, hoursInForceAt } from '../platform/guarantee.service.js';
 import { SettingsService } from '../platform/settings.service.js';
 import type {
   CurrencyWallet,
@@ -94,6 +96,7 @@ export class WalletService {
     @Inject(DB) private readonly db: Db,
     private readonly influencers: InfluencersService,
     private readonly settings: SettingsService,
+    private readonly guarantee: GuaranteeService,
     private readonly ledger: SettlementsService,
     private readonly notifications: NotificationsService,
   ) {}
@@ -118,6 +121,41 @@ export class WalletService {
   }
 
   /**
+   * When each campaign's money is released: its last day's end, plus the guarantee period that was in
+   * force at that end.
+   *
+   * The end comes from the campaign's own `ends_on` column, which is a date the brand set, not something
+   * derived from visit slots: deleting a slot cannot move it. The end of that day is read on the
+   * platform's own clock, the same one invoice numbers use, which for a Saudi campaign is at most an hour
+   * later than the branch's own midnight and therefore holds the money slightly longer rather than less.
+   *
+   * The hours are read as of the campaign's end, never as of now, so an admin changing the period cannot
+   * freeze money that was already withdrawable or release money early.
+   *
+   * A campaign with no end date maps to null, which the caller treats as not released yet.
+   */
+  private async releaseInstants(exec: Executor, campaignIds: string[]) {
+    const out = new Map<string, Date | null>();
+    if (campaignIds.length === 0) return out;
+    const [rows, periods] = await Promise.all([
+      exec
+        .select({ id: schema.campaigns.id, endsOn: schema.campaigns.endsOn })
+        .from(schema.campaigns)
+        .where(inArray(schema.campaigns.id, campaignIds)),
+      this.guarantee.periods(exec),
+    ]);
+    for (const row of rows) {
+      if (!row.endsOn) {
+        out.set(row.id, null);
+        continue;
+      }
+      const endedAt = endOfDayOn('EG', row.endsOn);
+      out.set(row.id, new Date(endedAt.getTime() + hoursInForceAt(periods, endedAt) * 60 * 60 * 1000));
+    }
+    return out;
+  }
+
+  /**
    * Every currency's figures, from the rows themselves.
    *
    * A row is counted once: a reversal row is money owed again for an agreement already counted, so the
@@ -138,11 +176,11 @@ export class WalletService {
       .from(schema.settlements)
       .where(eq(schema.settlements.influencerId, influencerId));
 
-    // The brand's side of the deal, resolved once for the campaigns these rows belong to.
-    const paid = await this.paidCampaigns(
-      exec,
-      [...new Set(rows.map((row) => row.campaignId))],
-    );
+    // The brand's side of the deal, and the campaign's own end, resolved once for the campaigns these
+    // rows belong to.
+    const campaignIds = [...new Set(rows.map((row) => row.campaignId))];
+    const paid = await this.paidCampaigns(exec, campaignIds);
+    const releases = await this.releaseInstants(exec, campaignIds);
 
     const reservations = await exec
       .select({
@@ -162,6 +200,7 @@ export class WalletService {
         available: 0,
         payable: 0,
         reserved: 0,
+        held: 0,
         awaitingBrandPayment: 0,
         accrued: 0,
         paid: 0,
@@ -171,6 +210,7 @@ export class WalletService {
       return fresh;
     };
 
+    const now = Date.now();
     const reversed = new Set(
       rows.filter((row) => row.reversalOfId !== null && row.status !== 'VOID').map((row) => row.reversalOfId as string),
     );
@@ -179,8 +219,14 @@ export class WalletService {
       if (!reversed.has(row.id)) wallet.paid += row.paidAmount;
       if (row.status === 'PAYABLE') {
         const open = row.amount - row.paidAmount;
-        if (paid.has(row.campaignId)) wallet.payable += open;
-        else wallet.awaitingBrandPayment += open;
+        if (paid.has(row.campaignId)) {
+          wallet.payable += open;
+          // Two gates: the line is payable (the brand paid, which is what put it in this branch), and the
+          // campaign ended more than the hold ago. A campaign with no end date never passes the second
+          // gate, so no money leaves on a close nobody can see.
+          const releaseAt = releases.get(row.campaignId) ?? null;
+          if (releaseAt === null || now < releaseAt.getTime()) wallet.held += open;
+        } else wallet.awaitingBrandPayment += open;
       }
       if (row.status === 'ACCRUED' && row.reversalOfId === null) wallet.accrued += row.amount;
     }
@@ -189,9 +235,10 @@ export class WalletService {
     return [...wallets.values()]
       .map((wallet) => ({
         ...wallet,
-        // A row voided after a request was made can leave the reservation larger than what is payable.
-        // The screen shows zero rather than a negative balance, and `reserved` beside it says why.
-        available: Math.max(0, wallet.payable - wallet.reserved),
+        // Money inside its hold is not available, and a row voided after a request was made can leave the
+        // reservation larger than what is payable. The screen shows zero rather than a negative balance,
+        // and `held` and `reserved` beside it say why.
+        available: Math.max(0, wallet.payable - wallet.held - wallet.reserved),
       }))
       .sort((a, b) => a.currency.localeCompare(b.currency));
   }
@@ -263,11 +310,14 @@ export class WalletService {
         throw new ConflictException({
           code: 'WITHDRAWAL_EXCEEDS_AVAILABLE',
           message:
-            wallet.reserved > 0
-              ? `المتاح للسحب الآن ${wallet.available} ${currency}، وفيه ${wallet.reserved} ${currency} محجوزة في طلب لسه بيتدرس.`
+            wallet.reserved > 0 || wallet.held > 0
+              ? `المتاح للسحب الآن ${wallet.available} ${currency}${
+                  wallet.reserved > 0 ? `، وفيه ${wallet.reserved} ${currency} محجوزة في طلب لسه بيتدرس` : ''
+                }${wallet.held > 0 ? `، وفيه ${wallet.held} ${currency} لسه في مدة الانتظار بعد دفع البراند` : ''}.`
               : `المتاح للسحب الآن ${wallet.available} ${currency}.`,
           available: wallet.available,
           reserved: wallet.reserved,
+          held: wallet.held,
           currency,
         });
       }
@@ -383,6 +433,76 @@ export class WalletService {
       out.set(campaignId, { countryCode, taxRateBp: countryCode ? (rateOf.get(countryCode) ?? null) : null });
     }
     return out;
+  }
+
+  /**
+   * Her whole ledger as one list: deposits and requests together, newest first.
+   *
+   * A deposit is a settlement line that has become PAYABLE or PAID. A line that has not reached PAYABLE
+   * is not in this list at all: ACCRUED is an agreement whose work is not recorded, and drawing it as
+   * money arriving is the exact misunderstanding this screen exists to prevent.
+   *
+   * The amounts are signed, a deposit positive and a request negative, and nothing here is summed. A
+   * campaign is paid in its own currency and nothing converts, so a total across two currencies would be
+   * a number with an invented exchange rate behind it.
+   */
+  async transactions(userId: string) {
+    const me = await this.influencers.requireByUserId(userId);
+    const deposits = await this.db
+      .select({
+        id: schema.settlements.id,
+        amount: schema.settlements.amount,
+        currency: schema.settlements.currency,
+        status: schema.settlements.status,
+        agreedAt: schema.settlements.agreedAt,
+        payableAt: schema.settlements.payableAt,
+        campaignName: schema.campaigns.name,
+      })
+      .from(schema.settlements)
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.settlements.campaignId))
+      .where(and(eq(schema.settlements.influencerId, me.id), inArray(schema.settlements.status, ['PAYABLE', 'PAID'])))
+      .orderBy(desc(schema.settlements.agreedAt))
+      .limit(WALLET_HISTORY_LIMIT);
+    const requests = await this.db
+      .select({
+        id: schema.withdrawals.id,
+        amount: schema.withdrawals.amount,
+        currency: schema.withdrawals.currency,
+        status: schema.withdrawals.status,
+        requestedAt: schema.withdrawals.requestedAt,
+      })
+      .from(schema.withdrawals)
+      .where(eq(schema.withdrawals.influencerId, me.id))
+      .orderBy(desc(schema.withdrawals.requestedAt))
+      .limit(WALLET_HISTORY_LIMIT);
+
+    const rows = [
+      ...deposits.map((row) => ({
+        kind: 'DEPOSIT' as const,
+        // The moment it became hers to withdraw. A row only reaches PAYABLE with this set; the agreement
+        // date is the fallback rather than null, so the list still has a date to order by.
+        at: row.payableAt ?? row.agreedAt,
+        amount: row.amount,
+        currency: row.currency,
+        campaignName: row.campaignName,
+        status: row.status as 'PAYABLE' | 'PAID',
+        invoiceNumber: invoiceNumber(row),
+        settlementId: row.id,
+        withdrawalId: null,
+      })),
+      ...requests.map((row) => ({
+        kind: 'WITHDRAWAL' as const,
+        at: row.requestedAt,
+        amount: -row.amount,
+        currency: row.currency,
+        campaignName: null,
+        status: row.status,
+        invoiceNumber: null,
+        settlementId: null,
+        withdrawalId: row.id,
+      })),
+    ].sort((a, b) => b.at.getTime() - a.at.getTime());
+    return { items: rows.slice(0, WALLET_HISTORY_LIMIT) };
   }
 
   /**

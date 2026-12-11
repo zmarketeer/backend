@@ -16,7 +16,9 @@ export const WITHDRAWAL_STATES = ['REQUESTED', 'APPROVED', 'REJECTED', 'FAILED']
  * campaign's currency and nothing converts, so adding EGP to SAR would invent an exchange rate.
  *
  * - `available` is what she can ask for now: delivered work on campaigns the brand has paid for, minus
- *   what open requests are holding.
+ *   the part still inside its hold and minus what open requests are holding.
+ * - `held` is that same money while its hold runs, so the screen can say when it becomes available
+ *   instead of leaving her to wonder why `payable` is larger than what she can ask for.
  * - `payable` is that same figure before the reservations, so the screen can show both halves.
  * - `awaitingBrandPayment` is work that is done and owed, but the brand has not paid the platform for
  *   that campaign yet. It is money the ledger owes and she cannot withdraw, so it is named rather than
@@ -29,6 +31,9 @@ export const currencyWalletSchema = z.object({
   available: z.number().int(),
   payable: z.number().int(),
   reserved: z.number().int(),
+  // The part of `payable` still inside the wait that starts when a line becomes payable. It is not a
+  // stored state: a line is held while now is inside its own window, computed when the wallet is read.
+  held: z.number().int(),
   awaitingBrandPayment: z.number().int(),
   accrued: z.number().int(),
   paid: z.number().int(),
@@ -130,6 +135,29 @@ export const settlementInvoiceSchema = z.object({
 
 /** Her invoices: one per line that owes her money or has paid her, newest first. */
 export const settlementInvoicesSchema = z.object({ items: z.array(settlementInvoiceSchema) });
+
+/**
+ * One row of her ledger, as the transaction log draws it: money arriving, or money asked for.
+ *
+ * `amount` is signed, so a deposit is positive and a request is negative, and the list is never summed.
+ * A campaign is paid in its own currency and nothing converts, so one total across EGP and SAR would be
+ * a number with an invented exchange rate behind it.
+ */
+export const walletTransactionSchema = z.object({
+  kind: z.enum(['DEPOSIT', 'WITHDRAWAL']),
+  at: z.coerce.date(),
+  amount: z.number().int(),
+  currency: z.string().length(3),
+  // Null on a request: a withdrawal is not against a campaign, it is against the whole wallet.
+  campaignName: z.string().nullable(),
+  status: z.enum(['PAYABLE', 'PAID', 'REQUESTED', 'APPROVED', 'REJECTED', 'FAILED']),
+  // The same number the invoices read gives this line, so the log and the invoice cannot disagree.
+  invoiceNumber: z.string().nullable(),
+  settlementId: z.string().uuid().nullable(),
+  withdrawalId: z.string().uuid().nullable(),
+});
+
+export const walletTransactionsSchema = z.object({ items: z.array(walletTransactionSchema) });
 
 /**
  * A destination she has already used, so the withdraw screen offers it instead of asking her to retype

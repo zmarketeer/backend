@@ -23,7 +23,7 @@ const admin = () => ({ Authorization: `Bearer ${seed.adminToken}` });
 const owner = () => ({ Authorization: `Bearer ${seed.ownerToken}`, 'X-Brand-Id': seed.brandId });
 
 /** A campaign of her own, and whether the brand has paid the platform for it. */
-async function campaign(opts: { currency?: string; brandPaid?: boolean; name?: string } = {}) {
+async function campaign(opts: { currency?: string; brandPaid?: boolean; name?: string; endsIn?: number } = {}) {
   const [row] = await ctx.db
     .insert(schema.campaigns)
     .values({
@@ -35,7 +35,9 @@ async function campaign(opts: { currency?: string; brandPaid?: boolean; name?: s
       // An offset from today, in the timezone the service reads: a pinned date turns this fixture red
       // at midnight without one line of code changing, which is what happened to the campaign fixtures.
       startsOn: dayFrom(-10),
-      endsOn: dayFrom(21),
+      // Money waits 72 hours after its campaign ends before it can be asked for, so a wallet fixture's
+      // campaign has ended unless the case is about the wait itself.
+      endsOn: dayFrom(opts.endsIn ?? -4),
     })
     .returning();
   if (opts.brandPaid) {
@@ -115,6 +117,9 @@ beforeEach(async () => {
     .insert(schema.platformSettings)
     .values({ key: 'wallet', value: { minimumWithdrawal: 500 } })
     .onConflictDoUpdate({ target: schema.platformSettings.key, set: { value: { minimumWithdrawal: 500 } } });
+  // The guarantee period starts at its seed every time: a change in one case must not leak into the next.
+  await ctx.db.delete(schema.guaranteePeriods);
+  await ctx.db.insert(schema.guaranteePeriods).values({ hours: 72, effectiveFrom: new Date('1970-01-01T00:00:00Z') });
 });
 
 afterAll(async () => {
@@ -526,5 +531,150 @@ describe('the destinations she has already used', () => {
     const [other] = await ctx.db.select().from(schema.influencers).where(ne(schema.influencers.id, seed.influencerProfileId)).limit(1);
     await ctx.db.insert(schema.withdrawals).values({ influencerId: other.id, currency: 'EGP', amount: 500, method: 'BANK_TRANSFER', iban: 'SA0380000000608010167519', status: 'APPROVED' });
     expect((await destinations().expect(200)).body.items).toEqual([]);
+  });
+});
+
+describe('her ledger as one list', () => {
+  const transactions = () => request(ctx.http()).get('/v1/influencer/wallet/transactions').set(influencer());
+
+  it('puts a deposit and a request in one list, newest first, with signed amounts', async () => {
+    const row = await campaign({ brandPaid: true, name: 'حملة الحركة' });
+    const line = await ledgerRow(row, { amount: 3000 });
+    const asked = await ask({ amount: 500, currency: 'EGP', method: 'BANK_TRANSFER', iban: 'EG380019000500000000263180002' }).expect(201);
+
+    const res = await transactions().expect(200);
+    expect(res.body.items).toHaveLength(2);
+    const [newest, oldest] = res.body.items;
+    expect(newest).toMatchObject({
+      kind: 'WITHDRAWAL',
+      amount: -500,
+      currency: 'EGP',
+      campaignName: null,
+      status: 'REQUESTED',
+      invoiceNumber: null,
+      settlementId: null,
+      withdrawalId: asked.body.id,
+    });
+    expect(oldest).toMatchObject({
+      kind: 'DEPOSIT',
+      amount: 3000,
+      currency: 'EGP',
+      campaignName: 'حملة الحركة',
+      status: 'PAYABLE',
+      settlementId: line.id,
+      withdrawalId: null,
+    });
+    // The same number the invoices read gives that line: the log and the invoice cannot disagree.
+    const invoice = (await invoices().expect(200)).body.items[0];
+    expect(oldest.invoiceNumber).toBe(invoice.invoiceNumber);
+    expect(invoice.invoiceNumber).toMatch(/^INV-\d{4}-[0-9A-F]{10}$/);
+  });
+
+  it('leaves out a line that has not reached payable, and a void one', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 1500, status: 'ACCRUED' });
+    const voided = await ledgerRow(await campaign({ brandPaid: true }), { amount: 700 });
+    await ctx.db.update(schema.settlements).set({ status: 'VOID' }).where(eq(schema.settlements.id, voided.id));
+    expect((await transactions().expect(200)).body.items).toEqual([]);
+  });
+
+  it('shows a request in every state, with its own state and a negative amount', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const rejected = await ask({ amount: 500, currency: 'EGP', method: 'BANK_TRANSFER', iban: 'EG380019000500000000263180002' }).expect(201);
+    await request(ctx.http()).post(`/v1/admin/withdrawals/${rejected.body.id}/reject`).set(admin()).send({ reason: 'الآيبان مش مطابق لاسم الحساب' }).expect(201);
+    const res = await transactions().expect(200);
+    const row = res.body.items.find((item: any) => item.withdrawalId === rejected.body.id);
+    expect(row).toMatchObject({ kind: 'WITHDRAWAL', status: 'REJECTED', amount: -500, campaignName: null });
+  });
+
+  it('is hers alone', async () => {
+    await request(ctx.http()).get('/v1/influencer/wallet/transactions').set(admin()).expect(403);
+    await request(ctx.http()).get('/v1/influencer/wallet/transactions').set(owner()).expect(403);
+    const [other] = await ctx.db.select().from(schema.influencers).where(ne(schema.influencers.id, seed.influencerProfileId)).limit(1);
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const theirs = await ledgerRow(await campaign({ brandPaid: true }), { amount: 2000 });
+    await ctx.db.update(schema.settlements).set({ influencerId: other.id }).where(eq(schema.settlements.id, theirs.id));
+    const res = await transactions().expect(200);
+    expect(res.body.items).toHaveLength(1);
+    expect(res.body.items[0].settlementId).not.toBe(theirs.id);
+  });
+});
+
+describe('the wait after a campaign ends', () => {
+  const iban = 'EG380019000500000000263180002';
+
+  it('holds a line whose campaign ended inside the 72 hours, and releases the same line after', async () => {
+    const ended = await campaign({ brandPaid: true, endsIn: -1 });
+    await ledgerRow(ended, { amount: 3000 });
+
+    expect((await wallet()).currency).toMatchObject({ payable: 3000, held: 3000, available: 0 });
+    const refused = await ask({ amount: 500, currency: 'EGP', method: 'BANK_TRANSFER', iban }).expect(409);
+    expect(refused.body).toMatchObject({ code: 'WITHDRAWAL_EXCEEDS_AVAILABLE', available: 0, held: 3000 });
+    expect(refused.body.message).toContain('مدة الانتظار');
+
+    // The same line, with its campaign's end four days back: both gates are open and it can be asked for.
+    await ctx.db.update(schema.campaigns).set({ endsOn: dayFrom(-4) }).where(eq(schema.campaigns.id, ended.id));
+    expect((await wallet()).currency).toMatchObject({ payable: 3000, held: 0, available: 3000 });
+    await ask({ amount: 500, currency: 'EGP', method: 'BANK_TRANSFER', iban }).expect(201);
+  });
+
+  it('never releases money on a campaign with no end date', async () => {
+    const open = await campaign({ brandPaid: true });
+    await ctx.db.update(schema.campaigns).set({ endsOn: null }).where(eq(schema.campaigns.id, open.id));
+    await ledgerRow(open, { amount: 3000 });
+    expect((await wallet()).currency).toMatchObject({ payable: 3000, held: 3000, available: 0 });
+  });
+
+  it('has nothing to hold on an agreement whose work is not recorded', async () => {
+    await ledgerRow(await campaign({ brandPaid: true, endsIn: -1 }), { amount: 1500, status: 'ACCRUED' });
+    expect((await wallet()).currency).toMatchObject({ payable: 0, held: 0, available: 0, accrued: 1500 });
+  });
+
+  it('leaves held when a line is voided inside its hold', async () => {
+    const line = await ledgerRow(await campaign({ brandPaid: true, endsIn: -1 }), { amount: 3000 });
+    await ctx.db.update(schema.settlements).set({ status: 'VOID' }).where(eq(schema.settlements.id, line.id));
+    expect((await wallet()).currency).toMatchObject({ payable: 0, held: 0, available: 0 });
+  });
+});
+
+describe('the guarantee period as a setting', () => {
+  const guarantee = () => request(ctx.http()).get('/v1/admin/guarantee-period').set(admin());
+  const setGuarantee = (hours: number) => request(ctx.http()).put('/v1/admin/guarantee-period').set(admin()).send({ hours });
+
+  it('reads the seed with no author and no change time', async () => {
+    expect((await guarantee().expect(200)).body).toEqual({ hours: 72, updatedAt: null, updatedBy: null });
+  });
+
+  it('records who changed it and when, and names them', async () => {
+    const res = await setGuarantee(96).expect(200);
+    expect(res.body).toMatchObject({ hours: 96, updatedBy: { id: adminUserId, name: expect.any(String) } });
+    expect(res.body.updatedAt).toBeTruthy();
+    expect((await guarantee().expect(200)).body).toMatchObject({ hours: 96, updatedBy: { id: adminUserId } });
+  });
+
+  it('does not freeze money that was already released when the period is raised', async () => {
+    await ledgerRow(await campaign({ brandPaid: true, endsIn: -4 }), { amount: 3000 });
+    expect((await wallet()).currency).toMatchObject({ available: 3000, held: 0 });
+    await setGuarantee(240).expect(200);
+    expect((await wallet()).currency).toMatchObject({ available: 3000, held: 0 });
+  });
+
+  it('does not release money early when the period is lowered', async () => {
+    await ledgerRow(await campaign({ brandPaid: true, endsIn: -1 }), { amount: 3000 });
+    expect((await wallet()).currency).toMatchObject({ held: 3000, available: 0 });
+    await setGuarantee(0).expect(200);
+    expect((await wallet()).currency).toMatchObject({ held: 3000, available: 0 });
+  });
+
+  it('uses the hours that were in force at the campaign’s end, not the ones in force now', async () => {
+    // A longer period that was already in force when the campaign ended: the line is still held.
+    await ctx.db.insert(schema.guaranteePeriods).values({ hours: 120, effectiveFrom: new Date(Date.now() - 200 * 3600 * 1000) });
+    await ledgerRow(await campaign({ brandPaid: true, endsIn: -1 }), { amount: 3000 });
+    expect((await wallet()).currency).toMatchObject({ held: 3000, available: 0 });
+  });
+
+  it('is admin only, and refuses a number that is not a period', async () => {
+    await request(ctx.http()).get('/v1/admin/guarantee-period').set(influencer()).expect(403);
+    await request(ctx.http()).put('/v1/admin/guarantee-period').set(owner()).send({ hours: 0 }).expect(403);
+    await request(ctx.http()).put('/v1/admin/guarantee-period').set(admin()).send({ hours: -1 }).expect(400);
   });
 });

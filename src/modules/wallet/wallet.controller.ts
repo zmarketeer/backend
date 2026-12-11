@@ -8,6 +8,7 @@ import {
   requestWithdrawalSchema,
   savedDestinationsSchema,
   settlementInvoicesSchema,
+  walletTransactionsSchema,
   walletSchema,
   withdrawalSchema,
 } from './wallet.schema.js';
@@ -47,6 +48,15 @@ export class InfluencerWalletController {
   @Get('invoices')
   invoices(@Req() req: any) {
     return this.wallet.invoices(req.user.id);
+  }
+
+  @ZodApi({
+    summary: 'Her ledger as one list: deposits and requests, signed, newest first, never summed',
+    response: walletTransactionsSchema,
+  })
+  @Get('transactions')
+  transactions(@Req() req: any) {
+    return this.wallet.transactions(req.user.id);
   }
 
   @ZodApi({
