@@ -13,11 +13,65 @@ import type {
   approveWithdrawalSchema,
   rejectWithdrawalSchema,
   requestWithdrawalSchema,
+  savedDestinationSchema,
 } from './wallet.schema.js';
 
 /** How many requests one wallet screen draws at once. The count is a screen's, not a record's. */
 export const WALLET_HISTORY_LIMIT = 100;
 export const WITHDRAWAL_QUEUE_LIMIT = 200;
+
+/** How many saved destinations the withdraw screen offers. A screen's count, not a record's. */
+export const SAVED_DESTINATIONS_LIMIT = 10;
+
+/** The year a line was agreed in, on the platform's own clock. */
+const invoiceYear = (at: Date) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric' }).format(at);
+
+/**
+ * An invoice number, derived from the row and stored nowhere.
+ *
+ * A number that is a function of the settlement's own id cannot repeat (the id is unique), cannot skip
+ * (nothing is allocated in sequence, so a rolled-back transaction leaves no gap) and cannot change (the
+ * id and the agreement date are written once). Ten hex characters of the id rather than six: six is a
+ * 16.7-million space, which is roughly a one-in-nine chance of two lines sharing a number by two
+ * thousand lines, and a repeated invoice number is worse than a long one.
+ *
+ * The year is the platform's own (Cairo), not the branch's country: the number belongs to one book, and
+ * it must not change if a branch's country is ever corrected.
+ */
+export const invoiceNumber = (row: { id: string; agreedAt: Date }) =>
+  `INV-${invoiceYear(row.agreedAt)}-${row.id.replace(/-/g, '').slice(-10).toUpperCase()}`;
+
+/** Enough of a value to recognise it, not enough to read it off someone's shoulder. */
+const mask = (value: string, keepStart: number, keepEnd: number) => {
+  const hidden = value.length - keepStart - keepEnd;
+  if (hidden <= 0) return value;
+  return `${value.slice(0, keepStart)}${'•'.repeat(hidden)}${value.slice(value.length - keepEnd)}`;
+};
+
+/**
+ * A destination as the screen prints it, by rail: an IBAN keeps its country prefix and its last four
+ * digits, an InstaPay handle its first character and its domain, a wallet number its prefix and its last
+ * three digits. Each is what she would recognise, and none of them is the whole thing.
+ */
+export const maskedDestination = (row: {
+  method: string;
+  iban: string | null;
+  instapayAddress: string | null;
+  walletPhone: string | null;
+}) => {
+  if (row.method === 'BANK_TRANSFER' && row.iban) return mask(row.iban, 4, 4);
+  if (row.method === 'INSTAPAY' && row.instapayAddress) {
+    const at = row.instapayAddress.indexOf('@');
+    return at > 0 ? `${row.instapayAddress.slice(0, 1)}•••${row.instapayAddress.slice(at)}` : mask(row.instapayAddress, 1, 0);
+  }
+  if (row.walletPhone) return mask(row.walletPhone, 4, 3);
+  return '';
+};
+
+/** What makes two requests the same destination, so the screen offers it once. */
+const destinationKey = (row: { method: string; iban: string | null; instapayAddress: string | null; walletProvider: string | null; walletPhone: string | null }) =>
+  `${row.method}|${row.iban ?? row.instapayAddress ?? `${row.walletProvider}:${row.walletPhone}`}`;
 
 /**
  * The influencer wallet: what the settlement ledger owes her, what she can ask for, and the requests
@@ -244,6 +298,135 @@ export class WalletService {
     // Written after the request is committed, best effort: see NotificationsService.emit.
     await this.notifications.emit(this.db, await withdrawalRequestedRows(this.db, created.id));
     return created;
+  }
+
+  /**
+   * Her invoices: one per settlement line that owes her money or has paid her.
+   *
+   * An ACCRUED line is an agreement whose work is not recorded yet, so there is nothing to invoice yet,
+   * and a VOID line owes nothing. Every figure is read off the line and its campaign here rather than
+   * stored on an invoice of its own, so the document and the ledger cannot disagree.
+   */
+  async invoices(userId: string) {
+    const me = await this.influencers.requireByUserId(userId);
+    const rows = await this.db
+      .select({
+        id: schema.settlements.id,
+        amount: schema.settlements.amount,
+        currency: schema.settlements.currency,
+        status: schema.settlements.status,
+        agreedAt: schema.settlements.agreedAt,
+        campaignId: schema.settlements.campaignId,
+        campaignName: schema.campaigns.name,
+        campaignValue: schema.campaigns.budget,
+        brandName: schema.brands.name,
+      })
+      .from(schema.settlements)
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.settlements.campaignId))
+      .innerJoin(schema.brands, eq(schema.brands.id, schema.settlements.brandId))
+      .where(and(eq(schema.settlements.influencerId, me.id), inArray(schema.settlements.status, ['PAYABLE', 'PAID'])))
+      .orderBy(desc(schema.settlements.agreedAt))
+      .limit(WALLET_HISTORY_LIMIT);
+    const tax = await this.taxByCampaign([...new Set(rows.map((row) => row.campaignId))]);
+    return {
+      items: rows.map((row) => ({
+        invoiceNumber: invoiceNumber(row),
+        settlementId: row.id,
+        issuedAt: row.agreedAt,
+        status: row.status as 'PAYABLE' | 'PAID',
+        currency: row.currency,
+        brandName: row.brandName,
+        campaignName: row.campaignName,
+        campaignValue: row.campaignValue,
+        // The platform charges the brand, not her: a stated zero, not a rate read from anywhere.
+        commissionBp: 0,
+        commissionAmount: 0,
+        amount: row.amount,
+        net: row.amount,
+        taxCountryCode: tax.get(row.campaignId)?.countryCode ?? null,
+        taxRateBp: tax.get(row.campaignId)?.taxRateBp ?? null,
+      })),
+    };
+  }
+
+  /**
+   * The tax rate that applies to each campaign's line, through the country its branches sit in.
+   *
+   * A campaign with no branch, or with branches in more than one country, has no single rate, and a
+   * country with no rate set has none either: all three are null, never zero and never a guess.
+   */
+  private async taxByCampaign(campaignIds: string[]) {
+    const out = new Map<string, { countryCode: string | null; taxRateBp: number | null }>();
+    if (campaignIds.length === 0) return out;
+    const rows = await this.db
+      .select({ campaignId: schema.campaignBranches.campaignId, countryCode: schema.branches.countryCode })
+      .from(schema.campaignBranches)
+      .innerJoin(schema.branches, eq(schema.branches.id, schema.campaignBranches.branchId))
+      .where(inArray(schema.campaignBranches.campaignId, campaignIds));
+    const countries = new Map<string, Set<string>>();
+    for (const row of rows) {
+      const found = countries.get(row.campaignId) ?? new Set<string>();
+      found.add(row.countryCode);
+      countries.set(row.campaignId, found);
+    }
+    const codes = [...new Set(rows.map((row) => row.countryCode))];
+    const rates = codes.length
+      ? await this.db
+          .select({ code: schema.countries.code, taxRateBp: schema.countries.taxRateBp })
+          .from(schema.countries)
+          .where(inArray(schema.countries.code, codes))
+      : [];
+    const rateOf = new Map(rates.map((row) => [row.code, row.taxRateBp]));
+    for (const campaignId of campaignIds) {
+      const set = countries.get(campaignId);
+      const countryCode = set && set.size === 1 ? [...set][0] : null;
+      out.set(campaignId, { countryCode, taxRateBp: countryCode ? (rateOf.get(countryCode) ?? null) : null });
+    }
+    return out;
+  }
+
+  /**
+   * The destinations she has already used, newest first, one per rail and destination.
+   *
+   * Derived from her own requests rather than a table of saved ones: the request is already the record of
+   * where the money was sent, so there is nothing to keep in sync and nothing to go stale.
+   *
+   * Only a request the platform approved, or one still waiting, is offered back. A rejected request was
+   * usually refused because its destination was wrong, and a failed transfer is a destination that did
+   * not work: offering either again would invite the same mistake.
+   */
+  async destinations(userId: string) {
+    const me = await this.influencers.requireByUserId(userId);
+    const rows = await this.db
+      .select({
+        method: schema.withdrawals.method,
+        iban: schema.withdrawals.iban,
+        instapayAddress: schema.withdrawals.instapayAddress,
+        walletProvider: schema.withdrawals.walletProvider,
+        walletPhone: schema.withdrawals.walletPhone,
+        requestedAt: schema.withdrawals.requestedAt,
+      })
+      .from(schema.withdrawals)
+      .where(and(eq(schema.withdrawals.influencerId, me.id), inArray(schema.withdrawals.status, ['APPROVED', 'REQUESTED'])))
+      .orderBy(desc(schema.withdrawals.requestedAt));
+    const seen = new Set<string>();
+    const items: z.infer<typeof savedDestinationSchema>[] = [];
+    for (const row of rows) {
+      const key = destinationKey(row);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push({
+        method: row.method,
+        iban: row.iban,
+        instapayAddress: row.instapayAddress,
+        walletProvider: row.walletProvider,
+        walletPhone: row.walletPhone,
+        display: maskedDestination(row),
+        lastUsedAt: row.requestedAt,
+      });
+      if (items.length === SAVED_DESTINATIONS_LIMIT) break;
+    }
+    return { items };
   }
 
   /** The console's queue: every request in one state, with the destination in front of the decider. */

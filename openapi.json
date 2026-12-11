@@ -6145,6 +6145,60 @@
         }
       }
     },
+    "/v1/influencer/wallet/invoices": {
+      "get": {
+        "operationId": "InfluencerWalletController_invoices",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerWalletController_invoices_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "influencer"
+        ],
+        "summary": "Her invoices: one per settlement line that owes her money or has paid her, tax from the country setting"
+      }
+    },
+    "/v1/influencer/wallet/destinations": {
+      "get": {
+        "operationId": "InfluencerWalletController_destinations",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerWalletController_destinations_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "influencer"
+        ],
+        "summary": "The destinations she has already used, masked for display, so she does not retype an IBAN"
+      }
+    },
     "/v1/admin/withdrawals": {
       "get": {
         "operationId": "AdminWithdrawalsController_queue",
@@ -23288,6 +23342,191 @@
           "decidedAt",
           "transferReference",
           "decisionReason"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerWalletController_invoices_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "invoiceNumber": {
+                  "type": "string"
+                },
+                "settlementId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "issuedAt": {},
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "PAYABLE",
+                    "PAID"
+                  ]
+                },
+                "currency": {
+                  "type": "string",
+                  "minLength": 3,
+                  "maxLength": 3
+                },
+                "brandName": {
+                  "type": "string"
+                },
+                "campaignName": {
+                  "type": "string"
+                },
+                "campaignValue": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "commissionBp": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "commissionAmount": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "amount": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "net": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "taxCountryCode": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "taxRateBp": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "invoiceNumber",
+                "settlementId",
+                "issuedAt",
+                "status",
+                "currency",
+                "brandName",
+                "campaignName",
+                "campaignValue",
+                "commissionBp",
+                "commissionAmount",
+                "amount",
+                "net",
+                "taxCountryCode",
+                "taxRateBp"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerWalletController_destinations_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "type": "string",
+                  "enum": [
+                    "BANK_TRANSFER",
+                    "INSTAPAY",
+                    "WALLET"
+                  ]
+                },
+                "iban": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "instapayAddress": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "walletProvider": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "VODAFONE_CASH",
+                        "ORANGE_CASH",
+                        "WE_PAY",
+                        "ETISALAT_CASH",
+                        "BANK_WALLET"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "walletPhone": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "display": {
+                  "type": "string"
+                },
+                "lastUsedAt": {}
+              },
+              "required": [
+                "method",
+                "iban",
+                "instapayAddress",
+                "walletProvider",
+                "walletPhone",
+                "display",
+                "lastUsedAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
         ],
         "additionalProperties": false
       },

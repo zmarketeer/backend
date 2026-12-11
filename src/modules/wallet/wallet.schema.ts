@@ -99,6 +99,56 @@ export const adminWithdrawalDetailSchema = adminWithdrawalSchema.extend({
 });
 
 /**
+ * One settlement line as an invoice.
+ *
+ * Every figure here is read off the line and its campaign when it is asked for: an invoice is a view of
+ * the ledger, not a second copy of the money, so it cannot drift from what she is actually owed.
+ *
+ * - `commissionBp` and `commissionAmount` are a stated zero. The platform charges the brand, not her, so
+ *   there is no rate to read; if that ever changes it becomes a setting, not a constant in here.
+ * - `campaignValue` is the campaign's own budget as the brand set it, and is null on a campaign that
+ *   never carried one. It is the campaign's figure, not hers.
+ * - `taxRateBp` comes from the country's setting, and is null when the campaign has no branch, its
+ *   branches span countries, or no rate is set. Null is not zero: unset is not a rate of nothing.
+ */
+export const settlementInvoiceSchema = z.object({
+  invoiceNumber: z.string(),
+  settlementId: z.string().uuid(),
+  issuedAt: z.coerce.date(),
+  status: z.enum(['PAYABLE', 'PAID']),
+  currency: z.string().length(3),
+  brandName: z.string(),
+  campaignName: z.string(),
+  campaignValue: z.number().int().nullable(),
+  commissionBp: z.number().int(),
+  commissionAmount: z.number().int(),
+  amount: z.number().int(),
+  net: z.number().int(),
+  taxCountryCode: z.string().nullable(),
+  taxRateBp: z.number().int().nullable(),
+});
+
+/** Her invoices: one per line that owes her money or has paid her, newest first. */
+export const settlementInvoicesSchema = z.object({ items: z.array(settlementInvoiceSchema) });
+
+/**
+ * A destination she has already used, so the withdraw screen offers it instead of asking her to retype
+ * an IBAN. `display` is the masked string the screen prints; the rail's own fields ride along because her
+ * history route already returns them and the request that follows needs them to be resubmitted.
+ */
+export const savedDestinationSchema = z.object({
+  method: z.enum(WITHDRAWAL_METHODS),
+  iban: z.string().nullable(),
+  instapayAddress: z.string().nullable(),
+  walletProvider: z.enum(WALLET_PROVIDERS).nullable(),
+  walletPhone: z.string().nullable(),
+  display: z.string(),
+  lastUsedAt: z.coerce.date(),
+});
+
+export const savedDestinationsSchema = z.object({ items: z.array(savedDestinationSchema) });
+
+/**
  * A withdrawal request. The amount is hers to type; the destination belongs to the method, so a
  * request that carries two rails' fields is refused rather than silently half-used.
  */

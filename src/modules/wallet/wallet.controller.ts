@@ -4,7 +4,13 @@ import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { ZodPipe } from '../../common/zod.js';
-import { requestWithdrawalSchema, walletSchema, withdrawalSchema } from './wallet.schema.js';
+import {
+  requestWithdrawalSchema,
+  savedDestinationsSchema,
+  settlementInvoicesSchema,
+  walletSchema,
+  withdrawalSchema,
+} from './wallet.schema.js';
 import { WalletService } from './wallet.service.js';
 
 /**
@@ -32,6 +38,24 @@ export class InfluencerWalletController {
   @Get('withdrawals')
   history(@Req() req: any) {
     return this.wallet.history(req.user.id);
+  }
+
+  @ZodApi({
+    summary: 'Her invoices: one per settlement line that owes her money or has paid her, tax from the country setting',
+    response: settlementInvoicesSchema,
+  })
+  @Get('invoices')
+  invoices(@Req() req: any) {
+    return this.wallet.invoices(req.user.id);
+  }
+
+  @ZodApi({
+    summary: 'The destinations she has already used, masked for display, so she does not retype an IBAN',
+    response: savedDestinationsSchema,
+  })
+  @Get('destinations')
+  destinations(@Req() req: any) {
+    return this.wallet.destinations(req.user.id);
   }
 
   @ZodApi({

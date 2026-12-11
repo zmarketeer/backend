@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { schema } from '../src/db/db.js';
@@ -396,5 +396,135 @@ describe('the request the admin opens', () => {
     await ask({ amount: 500, currency: 'EGP', method: 'BANK_TRANSFER', iban }).expect(201);
     const queue = await request(ctx.http()).get('/v1/admin/withdrawals').set(admin()).expect(200);
     expect(queue.body.items[0]).not.toHaveProperty('wallet');
+  });
+});
+/** A branch on the campaign's brand, so the invoice has a country to read a tax rate from. */
+async function branchOn(campaignRow: typeof schema.campaigns.$inferSelect, countryCode: 'EG' | 'SA') {
+  const [branch] = await ctx.db
+    .insert(schema.branches)
+    .values({
+      brandId: campaignRow.brandId,
+      name: `branch-${Math.random().toString(36).slice(2, 8)}`,
+      countryCode,
+      currency: countryCode === 'SA' ? 'SAR' : 'EGP',
+    })
+    .returning();
+  await ctx.db.insert(schema.campaignBranches).values({ campaignId: campaignRow.id, branchId: branch.id });
+  return branch;
+}
+
+const invoices = () => request(ctx.http()).get('/v1/influencer/wallet/invoices').set(influencer());
+
+describe('her invoices', () => {
+  it('is one invoice per line that owes her or paid her, numbered off the row', async () => {
+    const owed = await ledgerRow(await campaign({ brandPaid: true, name: 'حملة الفواتير' }), { amount: 3000 });
+    // An agreement whose work is not recorded yet has nothing to invoice, and a void line owes nothing.
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 1500, status: 'ACCRUED' });
+    const voided = await ledgerRow(await campaign({ brandPaid: true }), { amount: 700 });
+    await ctx.db.update(schema.settlements).set({ status: 'VOID' }).where(eq(schema.settlements.id, voided.id));
+
+    const res = await invoices().expect(200);
+    expect(res.body.items).toHaveLength(1);
+    const invoice = res.body.items[0];
+    expect(invoice).toMatchObject({
+      settlementId: owed.id,
+      status: 'PAYABLE',
+      currency: 'EGP',
+      campaignName: 'حملة الفواتير',
+      brandName: expect.any(String),
+      campaignValue: 1_000_000,
+      commissionBp: 0,
+      commissionAmount: 0,
+      amount: 3000,
+      net: 3000,
+      taxCountryCode: null,
+      taxRateBp: null,
+    });
+    expect(invoice.invoiceNumber).toMatch(/^INV-\d{4}-[0-9A-F]{10}$/);
+    // The same row reads the same number again: nothing is allocated, so nothing can move.
+    expect((await invoices().expect(200)).body.items[0].invoiceNumber).toBe(invoice.invoiceNumber);
+  });
+
+  it('reads the tax from the country its branches sit in, and null until a rate is set', async () => {
+    const row = await campaign({ brandPaid: true });
+    await ledgerRow(row, { amount: 3000 });
+    await branchOn(row, 'EG');
+    expect((await invoices().expect(200)).body.items[0]).toMatchObject({ taxCountryCode: 'EG', taxRateBp: null });
+    await ctx.db.update(schema.countries).set({ taxRateBp: 1400 }).where(eq(schema.countries.code, 'EG'));
+    expect((await invoices().expect(200)).body.items[0]).toMatchObject({ taxCountryCode: 'EG', taxRateBp: 1400 });
+    await ctx.db.update(schema.countries).set({ taxRateBp: null }).where(eq(schema.countries.code, 'EG'));
+  });
+
+  it('gives no rate when its branches sit in two countries', async () => {
+    const row = await campaign({ brandPaid: true });
+    await ledgerRow(row, { amount: 3000 });
+    await branchOn(row, 'EG');
+    await branchOn(row, 'SA');
+    expect((await invoices().expect(200)).body.items[0]).toMatchObject({ taxCountryCode: null, taxRateBp: null });
+  });
+
+  it('is hers alone', async () => {
+    await request(ctx.http()).get('/v1/influencer/wallet/invoices').set(admin()).expect(403);
+    await request(ctx.http()).get('/v1/influencer/wallet/invoices').set(owner()).expect(403);
+    const [other] = await ctx.db.select().from(schema.influencers).where(ne(schema.influencers.id, seed.influencerProfileId)).limit(1);
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const theirs = await ledgerRow(await campaign({ brandPaid: true }), { amount: 2000 });
+    await ctx.db.update(schema.settlements).set({ influencerId: other.id }).where(eq(schema.settlements.id, theirs.id));
+    const res = await invoices().expect(200);
+    expect(res.body.items).toHaveLength(1);
+    expect(res.body.items[0].settlementId).not.toBe(theirs.id);
+  });
+});
+
+describe('the destinations she has already used', () => {
+  const iban = 'EG380019000500000000263180002';
+  const destinations = () => request(ctx.http()).get('/v1/influencer/wallet/destinations').set(influencer());
+
+  it('offers a destination she was paid to, masked, and the same one only once', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const first = await ask({ amount: 500, currency: 'EGP', method: 'BANK_TRANSFER', iban }).expect(201);
+    await request(ctx.http()).post(`/v1/admin/withdrawals/${first.body.id}/approve`).set(admin()).send({ transferReference: 'TRF-1' }).expect(201);
+    await ask({ amount: 500, currency: 'EGP', method: 'BANK_TRANSFER', iban }).expect(201);
+
+    const res = await destinations().expect(200);
+    expect(res.body.items).toHaveLength(1);
+    const item = res.body.items[0];
+    expect(item).toMatchObject({ method: 'BANK_TRANSFER', iban, instapayAddress: null, walletProvider: null, walletPhone: null });
+    expect(item.display).toContain('•');
+    expect(item.display.startsWith('EG38')).toBe(true);
+    expect(item.display.endsWith('0002')).toBe(true);
+    expect(item.display).not.toBe(iban);
+  });
+
+  it('does not offer back a destination that was refused or that failed', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const rejected = await ask({ amount: 500, currency: 'EGP', method: 'BANK_TRANSFER', iban }).expect(201);
+    await request(ctx.http()).post(`/v1/admin/withdrawals/${rejected.body.id}/reject`).set(admin()).send({ reason: 'الآيبان مش مطابق لاسم الحساب' }).expect(201);
+    const failed = await ask({ amount: 500, currency: 'EGP', method: 'WALLET', walletProvider: 'VODAFONE_CASH', walletPhone: '01012345678' }).expect(201);
+    await request(ctx.http()).post(`/v1/admin/withdrawals/${failed.body.id}/fail`).set(admin()).send({ reason: 'الرقم مش مفعّل' }).expect(201);
+    expect((await destinations().expect(200)).body.items).toEqual([]);
+  });
+
+  it('offers an open request’s destination too, and masks a wallet number', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    await ask({ amount: 500, currency: 'EGP', method: 'WALLET', walletProvider: 'VODAFONE_CASH', walletPhone: '01012345678' }).expect(201);
+    const res = await destinations().expect(200);
+    expect(res.body.items).toHaveLength(1);
+    expect(res.body.items[0]).toMatchObject({ method: 'WALLET', walletProvider: 'VODAFONE_CASH', walletPhone: '01012345678', iban: null });
+    expect(res.body.items[0].display).toBe('0101••••678');
+  });
+
+  it('masks an InstaPay handle by its first character and its domain', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    await ask({ amount: 500, currency: 'EGP', method: 'INSTAPAY', instapayAddress: 'maryam@instapay' }).expect(201);
+    expect((await destinations().expect(200)).body.items[0].display).toBe('m•••@instapay');
+  });
+
+  it('is hers alone', async () => {
+    await request(ctx.http()).get('/v1/influencer/wallet/destinations').set(admin()).expect(403);
+    await request(ctx.http()).get('/v1/influencer/wallet/destinations').set(owner()).expect(403);
+    const [other] = await ctx.db.select().from(schema.influencers).where(ne(schema.influencers.id, seed.influencerProfileId)).limit(1);
+    await ctx.db.insert(schema.withdrawals).values({ influencerId: other.id, currency: 'EGP', amount: 500, method: 'BANK_TRANSFER', iban: 'SA0380000000608010167519', status: 'APPROVED' });
+    expect((await destinations().expect(200)).body.items).toEqual([]);
   });
 });
