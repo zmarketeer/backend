@@ -456,6 +456,7 @@ export class WalletService {
         status: schema.settlements.status,
         agreedAt: schema.settlements.agreedAt,
         payableAt: schema.settlements.payableAt,
+        campaignId: schema.settlements.campaignId,
         campaignName: schema.campaigns.name,
       })
       .from(schema.settlements)
@@ -476,6 +477,13 @@ export class WalletService {
       .orderBy(desc(schema.withdrawals.requestedAt))
       .limit(WALLET_HISTORY_LIMIT);
 
+    // The same instants the wallet's `held` figure is built from, so a row can say when its own money
+    // leaves the hold and the log cannot disagree with the balance above it.
+    const releases = await this.releaseInstants(
+      this.db,
+      [...new Set(deposits.map((row) => row.campaignId))],
+    );
+
     const rows = [
       ...deposits.map((row) => ({
         kind: 'DEPOSIT' as const,
@@ -485,6 +493,8 @@ export class WalletService {
         amount: row.amount,
         currency: row.currency,
         campaignName: row.campaignName,
+        campaignId: row.campaignId,
+        releaseAt: releases.get(row.campaignId) ?? null,
         status: row.status as 'PAYABLE' | 'PAID',
         invoiceNumber: invoiceNumber(row),
         settlementId: row.id,
@@ -496,6 +506,8 @@ export class WalletService {
         amount: -row.amount,
         currency: row.currency,
         campaignName: null,
+        campaignId: null,
+        releaseAt: null,
         status: row.status,
         invoiceNumber: null,
         settlementId: null,

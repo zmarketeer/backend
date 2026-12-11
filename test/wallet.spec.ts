@@ -679,3 +679,60 @@ describe('the guarantee period as a setting', () => {
     await request(ctx.http()).put('/v1/admin/guarantee-period').set(admin()).send({ hours: -1 }).expect(400);
   });
 });
+
+/**
+ * What a ledger row says about its own money: which campaign it came from, and when its hold ends.
+ *
+ * The screen draws a timeline from this, so it must be the same instant the balance above it is built
+ * from. Reading the hours as of the campaign's end is what makes a later change to the period unable to
+ * move a line that already ended, and the cases below pin that by comparing two lines rather than by
+ * recomputing the instant in the test.
+ */
+describe('what a ledger row says about its own hold', () => {
+  const transactions = () => request(ctx.http()).get('/v1/influencer/wallet/transactions').set(influencer());
+  const rowFor = async (settlementId: string) =>
+    (await transactions().expect(200)).body.items.find((item: any) => item.settlementId === settlementId);
+  const releaseOf = (row: any) => new Date(row.releaseAt).getTime();
+  const HOUR = 3600 * 1000;
+
+  it('names the campaign the line came from, and puts a request against no campaign', async () => {
+    const camp = await campaign({ brandPaid: true });
+    const line = await ledgerRow(camp, { amount: 3000 });
+    const asked = await ask({ amount: 500, currency: 'EGP', method: 'BANK_TRANSFER', iban: 'EG380019000500000000263180002' }).expect(201);
+
+    expect(await rowFor(line.id)).toMatchObject({ campaignId: camp.id, kind: 'DEPOSIT' });
+    const request_ = (await transactions().expect(200)).body.items.find((item: any) => item.withdrawalId === asked.body.id);
+    expect(request_).toMatchObject({ campaignId: null, releaseAt: null });
+  });
+
+  it('moves the release with the campaign end, not with the day the line is read', async () => {
+    const early = await campaign({ brandPaid: true, endsIn: -4 });
+    const late = await campaign({ brandPaid: true, endsIn: -1 });
+    const earlyLine = await ledgerRow(early, { amount: 3000 });
+    const lateLine = await ledgerRow(late, { amount: 3000 });
+
+    // Three days apart as campaigns, three days apart as releases, and the later one is still ahead of now.
+    expect(releaseOf(await rowFor(lateLine.id)) - releaseOf(await rowFor(earlyLine.id))).toBe(3 * 24 * HOUR);
+    expect(releaseOf(await rowFor(lateLine.id))).toBeGreaterThan(Date.now());
+    expect(releaseOf(await rowFor(earlyLine.id))).toBeLessThan(Date.now());
+  });
+
+  it('uses the hours in force at the campaign’s end, not the ones in force now', async () => {
+    // A longer period that took effect after the older campaign ended: it can only reach the newer line.
+    await ctx.db.insert(schema.guaranteePeriods).values({ hours: 120, effectiveFrom: new Date(Date.now() - 50 * HOUR) });
+    const old = await campaign({ brandPaid: true, endsIn: -3 });
+    const recent = await campaign({ brandPaid: true, endsIn: -1 });
+    const oldLine = await ledgerRow(old, { amount: 3000 });
+    const recentLine = await ledgerRow(recent, { amount: 3000 });
+
+    // Two days apart as campaign ends, and the newer line also carries 48 extra hours of hold.
+    expect(releaseOf(await rowFor(recentLine.id)) - releaseOf(await rowFor(oldLine.id))).toBe(2 * 24 * HOUR + 48 * HOUR);
+  });
+
+  it('says nothing about a release on a campaign that has no end date', async () => {
+    const open = await campaign({ brandPaid: true });
+    await ctx.db.update(schema.campaigns).set({ endsOn: null }).where(eq(schema.campaigns.id, open.id));
+    const line = await ledgerRow(open, { amount: 3000 });
+    expect(await rowFor(line.id)).toMatchObject({ campaignId: open.id, releaseAt: null });
+  });
+});

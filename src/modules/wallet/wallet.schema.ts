@@ -153,6 +153,12 @@ export const walletTransactionSchema = z.object({
   currency: z.string().length(3),
   // Null on a request: a withdrawal is not against a campaign, it is against the whole wallet.
   campaignName: z.string().nullable(),
+  // The campaign the line came from, so the log can open it. Null on a request, for the same reason.
+  campaignId: z.string().uuid().nullable(),
+  // When this line leaves the guarantee hold: the campaign's end plus the hours that were in force at that
+  // end, the same instant the wallet's `held` figure is built from. Null on a request, and null on a line
+  // whose campaign has no end date, which never releases.
+  releaseAt: z.coerce.date().nullable(),
   status: z.enum(['PAYABLE', 'PAID', 'REQUESTED', 'APPROVED', 'REJECTED', 'FAILED']),
   // The same number the invoices read gives this line, so the log and the invoice cannot disagree.
   invoiceNumber: z.string().nullable(),
