@@ -23762,11 +23762,7 @@
               "WALLET"
             ]
           },
-          "iban": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 34
-          },
+          "iban": {},
           "instapayAddress": {
             "type": "string",
             "minLength": 1,
@@ -23782,11 +23778,7 @@
               "BANK_WALLET"
             ]
           },
-          "walletPhone": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 20
-          }
+          "walletPhone": {}
         },
         "required": [
           "amount",

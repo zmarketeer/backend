@@ -186,32 +186,104 @@ export const savedDestinationSchema = z.object({
 export const savedDestinationsSchema = z.object({ items: z.array(savedDestinationSchema) });
 
 /**
+ * The destination rules, written once here because the screen and the API have to agree on them: the
+ * screen refuses a bad number before it is posted, and the API refuses it again, because a request sent
+ * straight to the API never sees the screen. The sentences below are the ones the screen already shows,
+ * so a refusal from either side reads the same to her.
+ *
+ * Normalisation is part of the rule, not a nicety: a number typed with spaces or hyphens is the same
+ * number, and storing it unnormalised would make the same destination look like two.
+ */
+export const IBAN_SHAPE = /^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$/;
+
+/** An Egyptian mobile as the wallets write it: 01, then one of 0, 1, 2 or 5, then eight digits. */
+export const EG_WALLET_PHONE = /^01[0125][0-9]{8}$/;
+
+/** Strip every space and hyphen and upper-case: what she typed and what we store are one string. */
+export function normalizeIban(raw: string): string {
+  return raw.replace(/[\s-]/g, '').toUpperCase();
+}
+
+/**
+ * The local Egyptian form of a mobile, from the shapes people actually type: +20, 0020, or a bare 20
+ * in front of the number. Anything already local is left alone.
+ */
+export function normalizeWalletPhone(raw: string): string {
+  const bare = raw.replace(/[\s()-]/g, '');
+  if (bare.startsWith('+20')) return `0${bare.slice(3)}`;
+  if (bare.startsWith('0020')) return `0${bare.slice(4)}`;
+  if (bare.startsWith('20') && bare.length === 12) return `0${bare.slice(2)}`;
+  return bare;
+}
+
+/**
+ * ISO 7064 mod-97, the check digits every IBAN carries: move the first four characters to the end,
+ * replace each letter with its two-digit value (A=10 to Z=35), and the whole number must leave 1.
+ *
+ * The remainder is built digit by digit rather than as one integer, because a 34-character IBAN is a
+ * 70-digit number and JavaScript would round it into a wrong answer.
+ */
+export function ibanChecksumOk(iban: string): boolean {
+  const moved = `${iban.slice(4)}${iban.slice(0, 4)}`;
+  let remainder = 0;
+  for (const character of moved) {
+    const digits = /[A-Z]/.test(character) ? String(character.charCodeAt(0) - 55) : character;
+    for (const digit of digits) remainder = (remainder * 10 + Number(digit)) % 97;
+  }
+  return remainder === 1;
+}
+
+/** An InstaPay handle: one @ with something on each side and no whitespace inside it. */
+export function instapayShapeOk(address: string): boolean {
+  const parts = address.split('@');
+  return parts.length === 2 && parts[0].length > 0 && parts[1].length > 0 && !/\s/.test(address);
+}
+
+/**
  * A withdrawal request. The amount is hers to type; the destination belongs to the method, so a
  * request that carries two rails' fields is refused rather than silently half-used.
+ *
+ * The order is the order she meets them: the amount, then the field her chosen rail needs, then a
+ * refusal for the other rail's field. A shape error comes before the checksum, because a number of the
+ * wrong length cannot have a checksum worth computing.
  */
 export const requestWithdrawalSchema = z
   .object({
     amount: z.number().int().positive(),
     currency: z.string().trim().length(3),
     method: z.enum(WITHDRAWAL_METHODS),
-    iban: z.string().trim().min(1).max(34).optional(),
+    iban: z.string().transform(normalizeIban).optional(),
     instapayAddress: z.string().trim().min(1).max(120).optional(),
     walletProvider: z.enum(WALLET_PROVIDERS).optional(),
-    walletPhone: z.string().trim().min(1).max(20).optional(),
+    walletPhone: z.string().transform(normalizeWalletPhone).optional(),
   })
   .superRefine((value, ctx) => {
     const has = (key: 'iban' | 'instapayAddress' | 'walletProvider' | 'walletPhone') => value[key] !== undefined;
     if (value.method === 'BANK_TRANSFER') {
-      if (!has('iban')) ctx.addIssue({ code: 'custom', path: ['iban'], message: 'اكتب رقم الآيبان اللي هنحوّل عليه' });
+      if (!has('iban')) {
+        ctx.addIssue({ code: 'custom', path: ['iban'], message: 'اكتب رقم الآيبان اللي هنحوّل عليه' });
+      } else if (!IBAN_SHAPE.test(value.iban as string)) {
+        ctx.addIssue({ code: 'custom', path: ['iban'], message: 'رقم الآيبان مش كامل: حرفين الدولة، وبعدهم الأرقام، من غير مسافات.' });
+      } else if (!ibanChecksumOk(value.iban as string)) {
+        ctx.addIssue({ code: 'custom', path: ['iban'], message: 'رقم الآيبان مش متطابق، فيه خانة غلط. راجعيه من البنك.' });
+      }
       if (has('instapayAddress')) ctx.addIssue({ code: 'custom', path: ['instapayAddress'], message: 'عنوان إنستاباي مش للتحويل البنكي' });
       if (has('walletProvider') || has('walletPhone')) ctx.addIssue({ code: 'custom', path: ['walletProvider'], message: 'المحفظة مش للتحويل البنكي' });
     } else if (value.method === 'INSTAPAY') {
-      if (!has('instapayAddress')) ctx.addIssue({ code: 'custom', path: ['instapayAddress'], message: 'اكتب عنوان إنستاباي اللي هنحوّل عليه' });
+      if (!has('instapayAddress')) {
+        ctx.addIssue({ code: 'custom', path: ['instapayAddress'], message: 'اكتبي عنوان إنستاباي اللي هنحوّل عليه.' });
+      } else if (!instapayShapeOk(value.instapayAddress as string)) {
+        ctx.addIssue({ code: 'custom', path: ['instapayAddress'], message: 'عنوان إنستاباي بيتكتب بالشكل name@instapay.' });
+      }
       if (has('iban')) ctx.addIssue({ code: 'custom', path: ['iban'], message: 'الآيبان للتحويل البنكي بس' });
       if (has('walletProvider') || has('walletPhone')) ctx.addIssue({ code: 'custom', path: ['walletProvider'], message: 'المحفظة مش لإنستاباي' });
     } else {
       if (!has('walletProvider')) ctx.addIssue({ code: 'custom', path: ['walletProvider'], message: 'اختار المحفظة اللي هنحوّل عليها' });
-      if (!has('walletPhone')) ctx.addIssue({ code: 'custom', path: ['walletPhone'], message: 'اكتب رقم المحفظة' });
+      if (!has('walletPhone')) {
+        ctx.addIssue({ code: 'custom', path: ['walletPhone'], message: 'اكتبي رقم المحفظة.' });
+      } else if (!EG_WALLET_PHONE.test(value.walletPhone as string)) {
+        ctx.addIssue({ code: 'custom', path: ['walletPhone'], message: 'رقم المحفظة لازم يكون موبايل مصري، زي 01012345678.' });
+      }
       if (has('iban')) ctx.addIssue({ code: 'custom', path: ['iban'], message: 'الآيبان للتحويل البنكي بس' });
       if (has('instapayAddress')) ctx.addIssue({ code: 'custom', path: ['instapayAddress'], message: 'عنوان إنستاباي مش للمحفظة' });
     }

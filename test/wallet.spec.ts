@@ -215,7 +215,7 @@ describe('asking for a withdrawal', () => {
     const mixed = await ask({ amount: 500, currency: 'EGP', method: 'INSTAPAY', instapayAddress: 'a@b', iban: 'EG1' }).expect(400);
     expect(mixed.body.issues[0].path).toEqual(['iban']);
     const noPhone = await ask({ amount: 500, currency: 'EGP', method: 'WALLET', walletProvider: 'VODAFONE_CASH' }).expect(400);
-    expect(noPhone.body.issues[0].message).toBe('اكتب رقم المحفظة');
+    expect(noPhone.body.issues[0].message).toBe('اكتبي رقم المحفظة.');
     await ask({ amount: 500, currency: 'EGP', method: 'WALLET', walletProvider: 'VODAFONE_CASH', walletPhone: '01012345678' }).expect(201);
   });
 
@@ -734,5 +734,63 @@ describe('what a ledger row says about its own hold', () => {
     await ctx.db.update(schema.campaigns).set({ endsOn: null }).where(eq(schema.campaigns.id, open.id));
     const line = await ledgerRow(open, { amount: 3000 });
     expect(await rowFor(line.id)).toMatchObject({ campaignId: open.id, releaseAt: null });
+  });
+});
+
+/**
+ * The destination rules on the request path, which are the ones that count: the screen's check is a
+ * courtesy, and a request posted straight to the API never sees it. The sentences are the same ones the
+ * screen shows, so a refusal reads the same to her whichever side caught it.
+ */
+describe('the destination a request is allowed to carry', () => {
+  const iban = 'EG380019000500000000263180002';
+
+  it('stores an IBAN as it was typed, upper case and without the spaces', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const res = await ask({ amount: 500, currency: 'EGP', method: 'BANK_TRANSFER', iban: 'eg38 0019-0005 0000 0000 2631 80002' }).expect(201);
+    expect(res.body.iban).toBe(iban);
+  });
+
+  it('refuses an IBAN of the wrong shape, and says what a complete one looks like', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const res = await ask({ amount: 500, currency: 'EGP', method: 'BANK_TRANSFER', iban: 'EG1' }).expect(400);
+    expect(res.body.issues[0]).toMatchObject({ path: ['iban'], message: 'رقم الآيبان مش كامل: حرفين الدولة، وبعدهم الأرقام، من غير مسافات.' });
+  });
+
+  it('refuses an IBAN whose check digits do not match, and sends her back to the bank', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const res = await ask({ amount: 500, currency: 'EGP', method: 'BANK_TRANSFER', iban: 'EG380019000500000000263180003' }).expect(400);
+    expect(res.body.issues[0]).toMatchObject({ path: ['iban'], message: 'رقم الآيبان مش متطابق، فيه خانة غلط. راجعيه من البنك.' });
+  });
+
+  it('stores a wallet phone in one local form, whichever way she typed it', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    for (const typed of ['+201012345678', '00201012345678', '201012345678', '0101 234 5678']) {
+      const res = await ask({ amount: 500, currency: 'EGP', method: 'WALLET', walletProvider: 'VODAFONE_CASH', walletPhone: typed }).expect(201);
+      expect(res.body.walletPhone).toBe('01012345678');
+    }
+  });
+
+  it('refuses a wallet phone that is not an Egyptian mobile', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const res = await ask({ amount: 500, currency: 'EGP', method: 'WALLET', walletProvider: 'VODAFONE_CASH', walletPhone: '0123456789' }).expect(400);
+    expect(res.body.issues[0]).toMatchObject({ path: ['walletPhone'], message: 'رقم المحفظة لازم يكون موبايل مصري، زي 01012345678.' });
+  });
+
+  it('refuses an InstaPay handle that is not an address', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const res = await ask({ amount: 500, currency: 'EGP', method: 'INSTAPAY', instapayAddress: 'maryam.instapay' }).expect(400);
+    expect(res.body.issues[0]).toMatchObject({ path: ['instapayAddress'], message: 'عنوان إنستاباي بيتكتب بالشكل name@instapay.' });
+  });
+
+  it('answers the amount first, then the rail field, then the other rail', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    // A bad amount and a bad IBAN together: the amount is the first thing she is told about.
+    const both = await ask({ amount: 0, currency: 'EGP', method: 'BANK_TRANSFER', iban: 'EG1' }).expect(400);
+    expect(both.body.issues[0].path).toEqual(['amount']);
+    // A bad InstaPay handle beside an IBAN: the handle is hers to fix first, the other rail comes after.
+    const rails = await ask({ amount: 500, currency: 'EGP', method: 'INSTAPAY', instapayAddress: 'nope', iban }).expect(400);
+    expect(rails.body.issues[0].path).toEqual(['instapayAddress']);
+    expect(rails.body.issues[1].path).toEqual(['iban']);
   });
 });
