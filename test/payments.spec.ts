@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { and, eq } from 'drizzle-orm';
-import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
+import { createTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { computePayment } from '../src/modules/campaigns/payments.service.js';
 import { SettingsService } from '../src/modules/platform/settings.service.js';
@@ -32,7 +32,7 @@ async function awaitingPayment(name: string, budget = 50000) {
   const created = await request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
-    .send({ name, startsOn: '2026-12-11', endsOn: '2026-12-31', budget, landingUrl: 'https://example.com/landing' });
+    .send({ name, startsOn: dayFrom(1), endsOn: dayFrom(21), budget, landingUrl: 'https://example.com/landing' });
   expect(created.status).toBe(201);
   const id = created.body.id as string;
   const moved = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'AWAITING_APPROVAL' });
@@ -162,7 +162,7 @@ describe('submitting a receipt', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'Draft receipt', startsOn: '2026-12-11', endsOn: '2026-12-31', budget: 20000, landingUrl: 'https://example.com/landing' });
+      .send({ name: 'Draft receipt', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 20000, landingUrl: 'https://example.com/landing' });
     const res = await request(ctx.http()).post(`/v1/brand/campaigns/${created.body.id}/payment`).set(brand()).send({ receiptKey: 'receipts/three.pdf' });
     expect(res.status).toBe(409);
   });

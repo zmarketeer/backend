@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { and, eq } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
-import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
+import { createTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
 
 /**
  * The audit trail answers "who changed this, when, and from what to what" for the three classes of
@@ -60,7 +60,7 @@ describe('the trail records what changed', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'حملة للأرشيف', startsOn: '2026-12-11', endsOn: '2026-12-31', budget: 50000, branchIds: [seed.branchIds[0]] } as never);
+      .send({ name: 'حملة للأرشيف', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, branchIds: [seed.branchIds[0]] } as never);
     expect(created.status).toBe(201);
 
     const [made] = await ctx.db

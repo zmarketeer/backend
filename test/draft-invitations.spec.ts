@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { eq } from 'drizzle-orm';
-import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
+import { createTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
 import { schema } from '../src/db/db.js';
 
 let ctx: TestCtx;
@@ -37,7 +37,7 @@ describe('an invitation on a campaign that never went live', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(headers(seed.ownerToken, seed.brandId))
-      .send({ name: 'Draft with an offer', startsOn: '2026-12-11', endsOn: '2026-12-31', budget: 50000, landingUrl: 'https://example.com/landing' });
+      .send({ name: 'Draft with an offer', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
     expect(created.status).toBe(201);
     expect(created.body.status).toBe('DRAFT');
 
@@ -50,7 +50,7 @@ describe('an invitation on a campaign that never went live', () => {
         status: 'PENDING',
         executionStatus: 'NOT_BOOKED',
         offerNet: 8500,
-        expiresAt: new Date('2026-12-31T00:00:00Z'),
+        expiresAt: new Date(dayFrom(21)),
       })
       .returning();
 

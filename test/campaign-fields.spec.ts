@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { eq } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
-import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
+import { createTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
 
 /**
  * Two fields the campaign screens read and the API did not carry: what the campaign asks for as a
@@ -26,7 +26,7 @@ async function campaignWithTypes(name: string, types: ('BRANCH_VISIT' | 'DELIVER
   const created = await request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(h())
-    .send({ name, startsOn: '2026-12-11', endsOn: '2026-12-31', budget: 50000, landingUrl: 'https://example.com/landing', types });
+    .send({ name, startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing', types });
   expect(created.status).toBe(201);
   return created.body.id as string;
 }

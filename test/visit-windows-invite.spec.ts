@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { and, eq } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
-import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
+import { createTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
 
 /**
  * Sending an invitation is the fourth door that has to answer the visit-window question.
@@ -57,7 +57,7 @@ async function liveCampaign(name: string) {
   const created = await request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
-    .send({ name, startsOn: '2026-12-11', endsOn: '2026-12-31', budget: 50000, landingUrl: 'https://example.com/landing' });
+    .send({ name, startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
   expect(created.status).toBe(201);
   const campaignId = created.body.id as string;
   const published = await request(ctx.http()).post(`/v1/admin/campaigns/${campaignId}/status`).set(admin()).send({ status: 'ACTIVE' });

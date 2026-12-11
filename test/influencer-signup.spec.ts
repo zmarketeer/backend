@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { and, eq, sql } from 'drizzle-orm';
-import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
+import { createTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
 import { schema } from '../src/db/db.js';
 
 /**
@@ -35,7 +35,7 @@ async function activeCampaign(name: string) {
   const created = await request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
-    .send({ name, startsOn: '2026-12-11', endsOn: '2026-12-31', budget: 50000, branchIds: [seed.branchIds[0]] } as never);
+    .send({ name, startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, branchIds: [seed.branchIds[0]] } as never);
   expect(created.status).toBe(201);
   const activated = await request(ctx.http())
     .post(`/v1/admin/campaigns/${created.body.id}/status`)

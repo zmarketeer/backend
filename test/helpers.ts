@@ -59,6 +59,24 @@ export function headers(token: string, brandId: string) {
   return { Authorization: `Bearer ${token}`, 'X-Brand-Id': brandId };
 }
 
+/**
+ * A calendar date the fixtures can rely on, worked out when the test runs.
+ *
+ * The suite used to pin absolute dates, and they expired: the launch path refuses a campaign whose start
+ * day has begun, so a pinned start date turns a green suite red at midnight without one line of code
+ * changing. Every fixture date is now an offset from today in the branch's own timezone, which is the
+ * clock the service reads.
+ */
+export function dayFrom(days: number, timeZone = 'Africa/Cairo'): string {
+  const [y, m, d] = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+    .format(new Date())
+    .split('-')
+    .map(Number);
+  const base = new Date(Date.UTC(y, m - 1, d));
+  base.setUTCDate(base.getUTCDate() + days);
+  return base.toISOString().slice(0, 10);
+}
+
 /** Seeds demo data, then returns signed-in owners, admin, branch staff and an influencer. */
 export async function seededContext(ctx: TestCtx, influencerCount = 24) {
   const manifest = await seedDemo(ctx.db, { reset: true, influencerCount });

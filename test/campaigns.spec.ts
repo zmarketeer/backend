@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { eq } from 'drizzle-orm';
-import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
+import { createTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { ChatService } from '../src/modules/chat/chat.service.js';
 
@@ -25,14 +25,14 @@ const createCampaign = (overrides: Record<string, unknown> = {}) =>
   request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
-    .send({ name: 'Test campaign', startsOn: '2026-12-11', endsOn: '2026-12-31', budget: 50000, landingUrl: 'https://example.com/landing', ...overrides });
+    .send({ name: 'Test campaign', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing', ...overrides });
 
 describe('campaigns', () => {
   it('refuses a campaign that would mix currencies', async () => {
     const res = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(headers(seed.glowOwnerToken, seed.mixedCurrencyBrandId))
-      .send({ name: 'Mixed', startsOn: '2026-12-11', endsOn: '2026-12-31', branchIds: seed.mixedCurrencyBranchIds });
+      .send({ name: 'Mixed', startsOn: dayFrom(1), endsOn: dayFrom(21), branchIds: seed.mixedCurrencyBranchIds });
     expect(res.status).toBe(400);
     expect(JSON.stringify(res.body)).toContain('currencies');
   });
@@ -50,7 +50,7 @@ describe('campaigns', () => {
   });
 
   it('rejects an end date before the start date', async () => {
-    const res = await createCampaign({ startsOn: '2026-12-31', endsOn: '2026-12-01' });
+    const res = await createCampaign({ startsOn: dayFrom(21), endsOn: dayFrom(-9) });
     expect(res.status).toBe(400);
   });
 
@@ -178,7 +178,7 @@ describe('campaigns', () => {
   });
 
   it('sends a 48-hour window by default and refuses a longer one', async () => {
-    const active = await createCampaign({ name: 'Window default', startsOn: '2026-12-20' });
+    const active = await createCampaign({ name: 'Window default', startsOn: dayFrom(10) });
     await activateAsPlatform(active.body.id);
     const before = Date.now();
     const sent = await request(ctx.http())
@@ -192,7 +192,7 @@ describe('campaigns', () => {
     expect(expiresAt - before).toBeLessThanOrEqual(48 * 60 * 60 * 1000 + 60 * 1000);
 
     // A window longer than the ceiling is refused rather than quietly shortened.
-    const longer = await createCampaign({ name: 'Window too long', startsOn: '2026-12-20' });
+    const longer = await createCampaign({ name: 'Window too long', startsOn: dayFrom(10) });
     await activateAsPlatform(longer.body.id);
     const refused = await request(ctx.http())
       .post(`/v1/brand/campaigns/${longer.body.id}/invitations`)
@@ -208,7 +208,7 @@ describe('campaigns', () => {
     const put = await request(ctx.http()).put('/v1/admin/settings/invitations').set(platform()).send({ defaultValidityHours: 6 });
     expect(put.status).toBe(200);
     try {
-      const active = await createCampaign({ name: 'Window from setting', startsOn: '2026-12-20' });
+      const active = await createCampaign({ name: 'Window from setting', startsOn: dayFrom(10) });
       await activateAsPlatform(active.body.id);
       const before = Date.now();
       const sent = await request(ctx.http())
@@ -230,7 +230,7 @@ describe('campaigns', () => {
     const active = await createCampaign({ name: 'Window clamped' });
     await activateAsPlatform(active.body.id);
     // A campaign that starts tomorrow: the branch is in Cairo, so its first instant is Cairo midnight.
-    await ctx.db.update(schema.campaigns).set({ startsOn: '2026-12-11' }).where(eq(schema.campaigns.id, active.body.id));
+    await ctx.db.update(schema.campaigns).set({ startsOn: dayFrom(1) }).where(eq(schema.campaigns.id, active.body.id));
     const sent = await request(ctx.http())
       .post(`/v1/brand/campaigns/${active.body.id}/invitations`)
       .set(brand())
@@ -243,10 +243,10 @@ describe('campaigns', () => {
     expect(startOfDay).toBe('00:00');
 
     // And once the campaign has started, there is no invitation to give at all.
-    await ctx.db.update(schema.campaigns).set({ startsOn: '2026-12-09' }).where(eq(schema.campaigns.id, active.body.id));
+    await ctx.db.update(schema.campaigns).set({ startsOn: dayFrom(-1) }).where(eq(schema.campaigns.id, active.body.id));
     const started = await createCampaign({ name: 'Already started' });
     await activateAsPlatform(started.body.id);
-    await ctx.db.update(schema.campaigns).set({ startsOn: '2026-12-09' }).where(eq(schema.campaigns.id, started.body.id));
+    await ctx.db.update(schema.campaigns).set({ startsOn: dayFrom(-1) }).where(eq(schema.campaigns.id, started.body.id));
     const refused = await request(ctx.http())
       .post(`/v1/brand/campaigns/${started.body.id}/invitations`)
       .set(brand())
@@ -814,7 +814,7 @@ describe('campaign country rule', () => {
       const res = await request(ctx.http())
         .post('/v1/brand/campaigns')
         .set(brand())
-        .send({ name: 'Two countries', startsOn: '2026-12-11', endsOn: '2026-12-31', branchIds: [seed.branchIds[0], foreign.id] });
+        .send({ name: 'Two countries', startsOn: dayFrom(1), endsOn: dayFrom(21), branchIds: [seed.branchIds[0], foreign.id] });
       expect(res.status).toBe(400);
       expect(JSON.stringify(res.body)).toContain('country');
     } finally {
@@ -1030,7 +1030,7 @@ describe('the queue a draft carries', () => {
   });
 
   it('refuses to release a queue into a campaign whose end date has passed', async () => {
-    const created = await createCampaign({ startsOn: '2026-01-01', endsOn: '2026-01-31', branchIds: [seed.branchIds[0]] });
+    const created = await createCampaign({ startsOn: dayFrom(-340), endsOn: dayFrom(-310), branchIds: [seed.branchIds[0]] });
     expect(created.status).toBe(201);
     const [influencerId] = await visibleInfluencers(1);
     await request(ctx.http())
@@ -1158,7 +1158,7 @@ describe('launching a campaign whose start day has already begun', () => {
   it('refuses to go live, because no invitation to it could be sent', async () => {
     const campaign = await createCampaign({ name: 'Past start launch' });
     // A start of yesterday: the day has begun, so an invitation would expire on arrival.
-    await ctx.db.update(schema.campaigns).set({ startsOn: '2026-12-09' }).where(eq(schema.campaigns.id, campaign.body.id));
+    await ctx.db.update(schema.campaigns).set({ startsOn: dayFrom(-1) }).where(eq(schema.campaigns.id, campaign.body.id));
     const refused = await request(ctx.http())
       .post(`/v1/admin/campaigns/${campaign.body.id}/status`)
       .set(platform())
@@ -1171,7 +1171,7 @@ describe('launching a campaign whose start day has already begun', () => {
   });
 
   it('still launches a campaign whose start day is ahead', async () => {
-    const campaign = await createCampaign({ name: 'Future start launch', startsOn: '2026-12-20' });
+    const campaign = await createCampaign({ name: 'Future start launch', startsOn: dayFrom(10) });
     const launched = await request(ctx.http())
       .post(`/v1/admin/campaigns/${campaign.body.id}/status`)
       .set(platform())

@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { and, desc, eq } from 'drizzle-orm';
-import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
+import { createTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
 import { schema } from '../src/db/db.js';
 
 let ctx: TestCtx;
@@ -110,7 +110,7 @@ describe('saved influencer groups', () => {
     const campaign = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'Group campaign', startsOn: '2026-12-20', endsOn: '2026-12-31', budget: 50000, landingUrl: 'https://example.com/landing' });
+      .send({ name: 'Group campaign', startsOn: dayFrom(10), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
     expect(campaign.status).toBe(201);
     await request(ctx.http()).post(`/v1/admin/campaigns/${campaign.body.id}/status`).set(platform()).send({ status: 'ACTIVE' });
     const sent = await request(ctx.http())
@@ -143,7 +143,7 @@ describe('saved influencer groups', () => {
     const campaign = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'Group invite', startsOn: '2026-12-20', endsOn: '2026-12-31', budget: 50000, landingUrl: 'https://example.com/landing' });
+      .send({ name: 'Group invite', startsOn: dayFrom(10), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
     await request(ctx.http()).post(`/v1/admin/campaigns/${campaign.body.id}/status`).set(platform()).send({ status: 'ACTIVE' });
     const group = await createGroup({ name: 'One press', influencerIds: [seed.influencerProfileId] });
 
@@ -171,7 +171,7 @@ describe('saved influencer groups', () => {
     const campaign = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'Group nobody', startsOn: '2026-12-20', endsOn: '2026-12-31', budget: 50000, landingUrl: 'https://example.com/landing' });
+      .send({ name: 'Group nobody', startsOn: dayFrom(10), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
     await request(ctx.http()).post(`/v1/admin/campaigns/${campaign.body.id}/status`).set(platform()).send({ status: 'ACTIVE' });
     const group = await createGroup({ name: 'Nobody available', influencerIds: [seed.influencerProfileId] });
     await ctx.db.update(schema.influencers).set({ approvalStatus: 'PENDING' }).where(eq(schema.influencers.id, seed.influencerProfileId));
