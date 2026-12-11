@@ -6221,7 +6221,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "One withdrawal request, with who asked and who decided"
+        "summary": "One withdrawal request, with who asked, who decided, and the wallet behind it"
       }
     },
     "/v1/admin/withdrawals/{id}/approve": {
@@ -23723,6 +23723,62 @@
               "string",
               "null"
             ]
+          },
+          "wallet": {
+            "type": "object",
+            "properties": {
+              "currencies": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "currency": {
+                      "type": "string",
+                      "minLength": 3,
+                      "maxLength": 3
+                    },
+                    "available": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reserved": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "payable": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "awaitingBrandPayment": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "paid": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "currency",
+                    "available",
+                    "reserved",
+                    "payable",
+                    "awaitingBrandPayment",
+                    "paid"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "currencies"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

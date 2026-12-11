@@ -344,3 +344,57 @@ describe('the queue', () => {
     expect(history.body.map((row: any) => row.status).sort()).toEqual(['REJECTED', 'REQUESTED']);
   });
 });
+
+describe('the request the admin opens', () => {
+  const iban = 'EG380019000500000000263180002';
+
+  it('carries her wallet, a row per currency she has rows in, with this request inside reserved', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    await ledgerRow(await campaign({ brandPaid: true, currency: 'SAR' }), { amount: 900 });
+    const res = await ask({ amount: 2000, currency: 'EGP', method: 'BANK_TRANSFER', iban }).expect(201);
+
+    const detail = await request(ctx.http()).get(`/v1/admin/withdrawals/${res.body.id}`).set(admin()).expect(200);
+    // The same figures her own screen reads, not a second arithmetic written for the console.
+    const hers = (await wallet()).body.currencies.map((entry: any) => ({
+      currency: entry.currency,
+      available: entry.available,
+      reserved: entry.reserved,
+      payable: entry.payable,
+      awaitingBrandPayment: entry.awaitingBrandPayment,
+      paid: entry.paid,
+    }));
+    expect(detail.body.wallet.currencies).toEqual(hers);
+    expect(detail.body.wallet.currencies).toEqual([
+      { currency: 'EGP', available: 1000, reserved: 2000, payable: 3000, awaitingBrandPayment: 0, paid: 0 },
+      { currency: 'SAR', available: 900, reserved: 0, payable: 900, awaitingBrandPayment: 0, paid: 0 },
+    ]);
+  });
+
+  it('names no currency she has no rows in', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const res = await ask({ amount: 500, currency: 'EGP', method: 'BANK_TRANSFER', iban }).expect(201);
+    const detail = await request(ctx.http()).get(`/v1/admin/withdrawals/${res.body.id}`).set(admin()).expect(200);
+    expect(detail.body.wallet.currencies.map((entry: any) => entry.currency)).toEqual(['EGP']);
+  });
+
+  it('still answers the request when the wallet cannot be read, with the field absent rather than zeroed', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const res = await ask({ amount: 500, currency: 'EGP', method: 'BANK_TRANSFER', iban }).expect(201);
+    // A stored wallet setting that does not parse is what makes the figures unreadable here: the minimum
+    // is part of every wallet, so the read cannot answer honestly without it.
+    await ctx.db
+      .update(schema.platformSettings)
+      .set({ value: { minimumWithdrawal: 'not-a-number' } })
+      .where(eq(schema.platformSettings.key, 'wallet'));
+    const detail = await request(ctx.http()).get(`/v1/admin/withdrawals/${res.body.id}`).set(admin()).expect(200);
+    expect(detail.body).toMatchObject({ id: res.body.id, status: 'REQUESTED', amount: 500, currency: 'EGP' });
+    expect(detail.body).not.toHaveProperty('wallet');
+  });
+
+  it('is on the request read, not on the queue', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    await ask({ amount: 500, currency: 'EGP', method: 'BANK_TRANSFER', iban }).expect(201);
+    const queue = await request(ctx.http()).get('/v1/admin/withdrawals').set(admin()).expect(200);
+    expect(queue.body.items[0]).not.toHaveProperty('wallet');
+  });
+});

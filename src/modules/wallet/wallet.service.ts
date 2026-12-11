@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -34,6 +34,8 @@ export const WITHDRAWAL_QUEUE_LIMIT = 200;
  */
 @Injectable()
 export class WalletService {
+  private readonly logger = new Logger(WalletService.name);
+
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly influencers: InfluencersService,
@@ -291,7 +293,38 @@ export class WalletService {
     };
   }
 
-  /** One request, with the person and the decision on it. */
+  /**
+   * Her wallet beside the request, for the admin who is about to decide it.
+   *
+   * The figures are the ones her own route reads, from the same ledger: every currency she has rows in,
+   * never summed. `reserved` counts the request being viewed while it is still open, so the amount on
+   * the request and the hold behind it are the same money and the screen can say so.
+   *
+   * A wallet that cannot be computed is absent rather than zeroed: a request read that answers with
+   * `available: 0` would tell the admin the platform owes her nothing, which is a different and much
+   * worse statement than "the balance could not be read".
+   */
+  private async walletFor(influencerId: string) {
+    try {
+      const { minimumWithdrawal } = await this.settings.get('wallet');
+      const currencies = await this.figures(this.db, influencerId, minimumWithdrawal);
+      return {
+        currencies: currencies.map((entry) => ({
+          currency: entry.currency,
+          available: entry.available,
+          reserved: entry.reserved,
+          payable: entry.payable,
+          awaitingBrandPayment: entry.awaitingBrandPayment,
+          paid: entry.paid,
+        })),
+      };
+    } catch (error) {
+      this.logger.warn(`wallet could not be read for ${influencerId}: ${(error as Error).message}`);
+      return undefined;
+    }
+  }
+
+  /** One request, with the person, the decision on it, and her wallet behind it. */
   async detail(id: string) {
     const [row] = await this.db
       .select({
@@ -319,7 +352,7 @@ export class WalletService {
     const [decider] = row.decidedByUserId
       ? await this.db.select({ fullName: schema.users.fullName }).from(schema.users).where(eq(schema.users.id, row.decidedByUserId))
       : [];
-    return { ...row, decidedByName: decider?.fullName ?? null };
+    return { ...row, decidedByName: decider?.fullName ?? null, wallet: await this.walletFor(row.influencerId) };
   }
 
   /**

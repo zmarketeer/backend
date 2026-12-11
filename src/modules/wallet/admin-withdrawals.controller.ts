@@ -5,6 +5,7 @@ import { ZodApi } from '../../common/openapi.js';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { ZodPipe } from '../../common/zod.js';
 import {
+  adminWithdrawalDetailSchema,
   adminWithdrawalSchema,
   approveWithdrawalSchema,
   rejectWithdrawalSchema,
@@ -39,7 +40,10 @@ export class AdminWithdrawalsController {
     return this.wallet.queue(query.status);
   }
 
-  @ZodApi({ summary: 'One withdrawal request, with who asked and who decided', response: adminWithdrawalSchema })
+  @ZodApi({
+    summary: 'One withdrawal request, with who asked, who decided, and the wallet behind it',
+    response: adminWithdrawalDetailSchema,
+  })
   @Get(':id')
   detail(@Param('id', ParseUUIDPipe) id: string) {
     return this.wallet.detail(id);

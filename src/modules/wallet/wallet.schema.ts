@@ -61,11 +61,41 @@ export const withdrawalSchema = z.object({
   decisionReason: z.string().nullable(),
 });
 
+/**
+ * The wallet behind a request, for the admin deciding it: the same ledger figures her own route reads,
+ * one entry per currency she has rows in and never summed.
+ *
+ * `reserved` includes the request being viewed while it is still open, which is why the screen says so
+ * beside the amount: the request's own amount is part of the hold, not a second charge on top of it.
+ */
+export const adminWithdrawalWalletSchema = z.object({
+  currencies: z.array(
+    z.object({
+      currency: z.string().length(3),
+      available: z.number().int(),
+      reserved: z.number().int(),
+      payable: z.number().int(),
+      awaitingBrandPayment: z.number().int(),
+      paid: z.number().int(),
+    }),
+  ),
+});
+
 /** A row in the console's queue: the request, and who is behind it. */
 export const adminWithdrawalSchema = withdrawalSchema.extend({
   influencerId: z.string().uuid(),
   influencerName: z.string(),
   decidedByName: z.string().nullable(),
+});
+
+/**
+ * The request read on its own, with her wallet behind it. The wallet rides only on this shape: the queue
+ * draws a list of requests and reading every influencer's ledger to fill it would be a cost the screen
+ * never shows. Absent rather than zeroed when the wallet could not be computed, so the request still
+ * answers and the screen says the balance could not be read instead of drawing a zero.
+ */
+export const adminWithdrawalDetailSchema = adminWithdrawalSchema.extend({
+  wallet: adminWithdrawalWalletSchema.optional(),
 });
 
 /**
