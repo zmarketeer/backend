@@ -2248,6 +2248,33 @@
         "summary": "The industry vocabulary the organization filter offers, code and Arabic label"
       }
     },
+    "/v1/admin/integrations": {
+      "get": {
+        "operationId": "AdminController_integrationsList",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminController_integrationsList_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Which integrations this deployment has credentials for, and nothing about the credentials"
+      }
+    },
     "/v1/admin/countries": {
       "get": {
         "operationId": "AdminController_countriesList",
@@ -2311,7 +2338,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Toggle campaigns or rename a country",
+        "summary": "Toggle campaigns, rename a country, set its tax rate",
         "requestBody": {
           "required": true,
           "content": {
@@ -13744,6 +13771,34 @@
         ],
         "additionalProperties": false
       },
+      "AdminController_integrationsList_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "platform": {
+                  "type": "string"
+                },
+                "configured": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "platform",
+                "configured"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
       "AdminController_countriesList_Response": {
         "type": "object",
         "properties": {
@@ -13765,6 +13820,18 @@
           },
           "campaignsEnabled": {
             "type": "boolean"
+          },
+          "taxRateBp": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -13772,7 +13839,8 @@
           "nameAr",
           "nameEn",
           "currency",
-          "campaignsEnabled"
+          "campaignsEnabled",
+          "taxRateBp"
         ],
         "additionalProperties": false
       },
@@ -13794,6 +13862,18 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 3
+          },
+          "taxRateBp": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -13819,6 +13899,18 @@
           },
           "campaignsEnabled": {
             "type": "boolean"
+          },
+          "taxRateBp": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -13826,7 +13918,8 @@
           "nameAr",
           "nameEn",
           "currency",
-          "campaignsEnabled"
+          "campaignsEnabled",
+          "taxRateBp"
         ],
         "additionalProperties": false
       },

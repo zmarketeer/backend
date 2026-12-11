@@ -22,6 +22,7 @@ import {
   taxonomySchema,
 } from './admin.service.js';
 import { SettingsService } from './settings.service.js';
+import { IntegrationsService } from './integrations.service.js';
 import { InfluencersService } from '../influencers/influencers.service.js';
 import { influencerDetailSchema } from '../influencers/influencers.controller.js';
 import { markSettlementPaidSchema, reverseSettlementSchema, settlementLedgerSchema, settlementRowSchema, voidSettlementSchema } from '../campaigns/settlements.schema.js';
@@ -316,6 +317,7 @@ export class AdminController {
     private readonly admin: AdminService,
     private readonly profiles: InfluencersService,
     private readonly notifications: NotificationsService,
+    private readonly integrations: IntegrationsService,
     @Inject(DB) private readonly db: Db,
   ) {}
 
@@ -878,6 +880,17 @@ export class AdminController {
     // The same setting the brand portal's sector dropdown reads, so the console's filter cannot drift
     // from the values brands actually store, and no Arabic label is typed into a component.
     return this.settings.get('industries');
+  }
+
+  @ZodApi({
+    summary: 'Which integrations this deployment has credentials for, and nothing about the credentials',
+    response: z.object({
+      items: z.array(z.object({ platform: z.string(), configured: z.boolean() })),
+    }),
+  })
+  @Get('integrations')
+  integrationsList() {
+    return { items: this.integrations.list() };
   }
 
   @ZodApi({ summary: 'Every country with its campaign toggle', response: { schema: countryRow, isArray: true } })
