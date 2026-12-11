@@ -98,6 +98,9 @@ const countryPatch = z.object({
   nameAr: z.string().min(1).optional(),
   nameEn: z.string().min(1).optional(),
   currency: z.string().length(3).optional(),
+  // Basis points, so 14% is 1400 and 15% is 1500, and null clears it. A country with no rate set
+  // answers null, never 0: the console says it in words instead of drawing a zero nobody chose.
+  taxRateBp: z.number().int().min(0).max(10000).nullable().optional(),
 });
 
 
@@ -221,6 +224,8 @@ const countryRow = z.object({
   nameEn: z.string(),
   currency: z.string().length(3),
   campaignsEnabled: z.boolean(),
+  // Null when no rate is set for the country. There is no platform-wide default to fall back on.
+  taxRateBp: z.number().int().nullable(),
 });
 
 // The document is the list of settings the console can draw a screen for, so every key the service
@@ -881,7 +886,7 @@ export class AdminController {
     return this.countries.listAll();
   }
 
-  @ZodApi({ summary: 'Toggle campaigns or rename a country', body: countryPatch, response: countryRow })
+  @ZodApi({ summary: 'Toggle campaigns, rename a country, set its tax rate', body: countryPatch, response: countryRow })
   @Patch('countries/:code')
   async updateCountry(@Param('code') code: string, @Body(new ZodPipe(countryPatch)) body: z.infer<typeof countryPatch>) {
     if (Object.keys(body).length === 0) throw new BadRequestException('Nothing to update');

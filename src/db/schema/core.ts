@@ -16,6 +16,10 @@ export const countries = pgTable('countries', {
   nameEn: text('name_en').notNull(),
   currency: varchar('currency', { length: 3 }).notNull(),
   campaignsEnabled: boolean('campaigns_enabled').notNull().default(false),
+  // Tax is a per-country setting, in basis points like the platform's fee, and it has no default: a
+  // country nobody has set a rate for is null, which a screen reads as "not set" rather than as zero.
+  // Zero is a real rate a country can choose; the two must never look the same.
+  taxRateBp: integer('tax_rate_bp'),
 });
 
 export const users = pgTable('users', {
