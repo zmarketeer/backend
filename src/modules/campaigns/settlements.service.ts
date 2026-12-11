@@ -77,6 +77,24 @@ export class SettlementsService {
     // A gift-only campaign owes no money. Nothing is written, and nothing is refused.
     if (!agreed) return null;
 
+    // A suspended account accrues nothing while it is suspended: Ahmed's rule is that a suspended
+    // influencer does not block the campaign, owes no proofs, and has no dues unless an admin
+    // reactivates the account. So an agreement completed while she is suspended writes no row at all,
+    // and the campaign's budget keeps that money. Rows already accrued while she was active are left
+    // exactly as they are: the suspension stops new dues, it does not erase money already owed.
+    //
+    // OPEN, and deliberately not decided here: whether reactivating her should back-accrue the
+    // agreements completed during the suspension. Ahmed has not answered it, and there is no
+    // suspension history to date a period from, so a back-accrual would have to guess which part of a
+    // period was suspended. Until he answers, reactivation accrues nothing and this branch stands.
+    const [account] = await tx
+      .select({ isActive: schema.users.isActive })
+      .from(schema.influencers)
+      .innerJoin(schema.users, eq(schema.users.id, schema.influencers.userId))
+      .where(eq(schema.influencers.id, invitation.influencerId));
+    // No row means the influencer has no login account at all, which is not a suspension.
+    if (account && account.isActive === false) return null;
+
     const [campaign] = await tx
       .select({ id: schema.campaigns.id, brandId: schema.campaigns.brandId, currency: schema.campaigns.currency, budget: schema.campaigns.budget })
       .from(schema.campaigns)
