@@ -57,7 +57,10 @@ jobs:
         # A hung suite must fail the run instead of holding the queue. On 2026-12-11 this step sat in
         # "Run pnpm test" from 02:26 with no output at all, so the deploy job never started and the
         # container kept serving the previous build while the run looked merely slow.
-        timeout-minutes: 10
+        # The ceiling is 30, not 10: the suite is 101 spec files at roughly ten seconds each on a
+        # two-CPU runner, about seventeen minutes, and a ten-minute limit failed a run that was
+        # passing file after file. Thirty leaves room to finish and still ends a real hang.
+        timeout-minutes: 30
 
   image:
     name: Build multi-arch image
