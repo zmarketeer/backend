@@ -24175,6 +24175,11 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
                     },
+                    "held": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
                     "payable": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -24195,6 +24200,7 @@
                     "currency",
                     "available",
                     "reserved",
+                    "held",
                     "payable",
                     "awaitingBrandPayment",
                     "paid"

@@ -364,14 +364,15 @@ describe('the request the admin opens', () => {
       currency: entry.currency,
       available: entry.available,
       reserved: entry.reserved,
+      held: entry.held,
       payable: entry.payable,
       awaitingBrandPayment: entry.awaitingBrandPayment,
       paid: entry.paid,
     }));
     expect(detail.body.wallet.currencies).toEqual(hers);
     expect(detail.body.wallet.currencies).toEqual([
-      { currency: 'EGP', available: 1000, reserved: 2000, payable: 3000, awaitingBrandPayment: 0, paid: 0 },
-      { currency: 'SAR', available: 900, reserved: 0, payable: 900, awaitingBrandPayment: 0, paid: 0 },
+      { currency: 'EGP', available: 1000, reserved: 2000, held: 0, payable: 3000, awaitingBrandPayment: 0, paid: 0 },
+      { currency: 'SAR', available: 900, reserved: 0, held: 0, payable: 900, awaitingBrandPayment: 0, paid: 0 },
     ]);
   });
 

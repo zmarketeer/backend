@@ -79,6 +79,9 @@ export const adminWithdrawalWalletSchema = z.object({
       currency: z.string().length(3),
       available: z.number().int(),
       reserved: z.number().int(),
+      // The part of `payable` still inside the wait after its campaign ended. Without it an admin sees
+      // payable larger than available and nothing on the row that explains the gap.
+      held: z.number().int(),
       payable: z.number().int(),
       awaitingBrandPayment: z.number().int(),
       paid: z.number().int(),

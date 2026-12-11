@@ -616,6 +616,7 @@ export class WalletService {
           currency: entry.currency,
           available: entry.available,
           reserved: entry.reserved,
+          held: entry.held,
           payable: entry.payable,
           awaitingBrandPayment: entry.awaitingBrandPayment,
           paid: entry.paid,
