@@ -54,6 +54,10 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+        # A hung suite must fail the run instead of holding the queue. On 2026-12-11 this step sat in
+        # "Run pnpm test" from 02:26 with no output at all, so the deploy job never started and the
+        # container kept serving the previous build while the run looked merely slow.
+        timeout-minutes: 10
 
   image:
     name: Build multi-arch image
@@ -158,6 +162,9 @@ jobs:
         # until `latest` resolves to the digest this run pushed, and fails loudly on timeout. It only
         # reads; it never changes a Coolify setting.
         if: github.event_name != 'pull_request' && vars.COOLIFY_WEBHOOK_URL != ''
+        # The loop below is bounded, a stalled connection is not: a curl with no ceiling can hang the
+        # step for hours. The step itself gets a hard limit too, so a hang fails loudly.
+        timeout-minutes: 15
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BUILT_DIGEST: ${{ needs.image.outputs.digest }}
@@ -176,9 +183,9 @@ jobs:
           echo "Expecting ghcr.io/${image}:latest to resolve to $expected"
           live=""
           for attempt in $(seq 1 40); do
-            token=$(curl -fsS -u "${GITHUB_ACTOR}:${GITHUB_TOKEN}" \
+            token=$(curl -fsS --max-time 30 --connect-timeout 10 -u "${GITHUB_ACTOR}:${GITHUB_TOKEN}" \
               "https://ghcr.io/token?service=ghcr.io&scope=repository:${image}:pull" | jq -r '.token // empty')
-            live=$(curl -fsSI -H "Authorization: Bearer ${token}" \
+            live=$(curl -fsSI --max-time 30 --connect-timeout 10 -H "Authorization: Bearer ${token}" \
               -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json' \
               "https://ghcr.io/v2/${image}/manifests/latest" | tr -d '\r' \
               | awk 'tolower($1) == "docker-content-digest:" {print $2}')
@@ -201,6 +208,9 @@ jobs:
         # until Coolify reports it finished, so the job turns green only once the container has been
         # replaced. Read-only throughout.
         if: github.event_name != 'pull_request' && vars.COOLIFY_WEBHOOK_URL != ''
+        # This step is the one that would have caught a stale image, and on 2026-12-11 it hung here for
+        # two hours instead of failing. Bounded loop, bounded curl, and a hard ceiling on the step.
+        timeout-minutes: 15
         env:
           COOLIFY_WEBHOOK_URL: ${{ vars.COOLIFY_WEBHOOK_URL }}
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
@@ -221,7 +231,7 @@ jobs:
           echo "Following ${api}/api/v1/deployments/${uuid}"
           status=""
           for attempt in $(seq 1 40); do
-            code=$(curl -s -o /tmp/deployment.json -w '%{http_code}' \
+            code=$(curl -s --max-time 30 --connect-timeout 10 -o /tmp/deployment.json -w '%{http_code}' \
               -H "Authorization: Bearer ${COOLIFY_TOKEN:-}" \
               "${api}/api/v1/deployments/${uuid}") || code=000
             if [ "$code" = "401" ] || [ "$code" = "403" ]; then
