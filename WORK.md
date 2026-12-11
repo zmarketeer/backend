@@ -57,7 +57,7 @@
 11. مربعات أيقونات الإشعارات: موجودة في الرسم ومش مبنية. قرارك.
 12. محرر جدول العمل والخريطة ومواعيد الزيارة اللي اتشالوا من مسار إضافة الفرع: ده قرار هندسي من غير تعليمات منك مسجلة. قرارك لو عايزهم يرجعوا.
 13. مؤثر اتوقف وبعدين رجع: الاتفاقيات اللي اتعملت وهو متوقف تتحسب له بأثر رجعي ولا لأ؟ دلوقتي مش بتتحسب، ومفيش سجل للفترات المتوقفة نقيس عليه، فالسؤال مفتوح ومش هنختار بدالك.
-14. Tax rate per country (countries.tax_rate_bp) is a setting with no reader yet. It is edited on /matrix per country, in percent, stored in basis points, null when unset. Nothing reads it because the console has no invoice screen and the design export has no invoice frame; the only tax word in the export is «الرقم الضريبي», the registration number on the organization detail frame. When an invoice screen is built it reads the rate of the invoice's own country, and a country with no rate says so in words rather than printing zero.
+14. ضريبة لكل دولة (countries.tax_rate_bp): بيتعدل لكل دولة على /matrix، بيتكتب بالنسبة المئوية وبيتخزن بنقاط الأساس، وبيرجع null لو محدش حطّه. مفيش حاجة بتقراه لحد الآن لأن الكونسول مفيش فيه شاشة فواتير، والتصميم المستلم مفيش فيه فريم فاتورة؛ الكلمة الضريبية الوحيدة في التصميم هي «الرقم الضريبي» على فريم تفاصيل المؤسسة. ولما تتعمل شاشة فواتير، هتقرا سعر ضريبة الدولة بتاعة الفاتورة نفسها، والدولة اللي مفيش لها سعر هتقول كده بالكلام بدل ما تطبع صفر.
 
 ## 3. متوقف على شغل تاني
 - شاشات العملاء في الكونسول: مستنية مسارات الباك اند.
