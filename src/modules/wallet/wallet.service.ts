@@ -1,0 +1,491 @@
+import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { DB, schema, type Db } from '../../db/db.js';
+import { SettlementsService } from '../campaigns/settlements.service.js';
+import { InfluencersService } from '../influencers/influencers.service.js';
+import { NotificationsService, type Executor } from '../notifications/notifications.service.js';
+import { withdrawalDecidedRows, withdrawalRequestedRows } from '../notifications/emitters.js';
+import { recordAudit } from '../platform/audit.service.js';
+import { SettingsService } from '../platform/settings.service.js';
+import type {
+  CurrencyWallet,
+  approveWithdrawalSchema,
+  rejectWithdrawalSchema,
+  requestWithdrawalSchema,
+} from './wallet.schema.js';
+
+/** How many requests one wallet screen draws at once. The count is a screen's, not a record's. */
+export const WALLET_HISTORY_LIMIT = 100;
+export const WITHDRAWAL_QUEUE_LIMIT = 200;
+
+/**
+ * The influencer wallet: what the settlement ledger owes her, what she can ask for, and the requests
+ * that take it out.
+ *
+ * There is no balance column anywhere, on purpose. Every figure is read from the ledger's rows each
+ * time it is asked for: `available` is the payable remainder on campaigns the brand has paid for, minus
+ * the amounts open requests are holding. That is the only way the wallet and the ledger cannot drift,
+ * and it is why a rejection needs no compensating write: dropping the reservation gives the amount back
+ * because the amount was never moved out of the ledger in the first place.
+ *
+ * What a withdrawal does move is the ledger's own paid_amount, at approval, once an admin has made the
+ * transfer. Approving is the single writer of "this money went out".
+ */
+@Injectable()
+export class WalletService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly influencers: InfluencersService,
+    private readonly settings: SettingsService,
+    private readonly ledger: SettlementsService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  /**
+   * Which of these campaigns the brand has actually paid the platform for. That is the gate on a
+   * withdrawal: work delivered on a campaign the brand has not paid for is money the ledger owes and the
+   * platform cannot send yet.
+   *
+   * Read as its own query rather than as a subquery in the rows above, because a column written inside a
+   * `sql` template renders unqualified when the select has no join, and `"campaign_id" = "campaign_id"`
+   * compares a column to itself: the gate then answers yes for every row the moment any campaign has
+   * been paid. One query here cannot be wrong that way.
+   */
+  private async paidCampaigns(exec: Executor, campaignIds: string[]) {
+    if (campaignIds.length === 0) return new Set<string>();
+    const rows = await exec
+      .selectDistinct({ campaignId: schema.campaignPayments.campaignId })
+      .from(schema.campaignPayments)
+      .where(and(eq(schema.campaignPayments.status, 'APPROVED'), inArray(schema.campaignPayments.campaignId, campaignIds)));
+    return new Set(rows.map((row) => row.campaignId));
+  }
+
+  /**
+   * Every currency's figures, from the rows themselves.
+   *
+   * A row is counted once: a reversal row is money owed again for an agreement already counted, so the
+   * original it reverses stops counting as paid and the reversal counts as owed. Voided rows owe
+   * nothing and keep whatever was already paid against them, because that money left.
+   */
+  private async figures(exec: Executor, influencerId: string, minimumWithdrawal: number): Promise<CurrencyWallet[]> {
+    const rows = await exec
+      .select({
+        id: schema.settlements.id,
+        currency: schema.settlements.currency,
+        amount: schema.settlements.amount,
+        paidAmount: schema.settlements.paidAmount,
+        status: schema.settlements.status,
+        reversalOfId: schema.settlements.reversalOfId,
+        campaignId: schema.settlements.campaignId,
+      })
+      .from(schema.settlements)
+      .where(eq(schema.settlements.influencerId, influencerId));
+
+    // The brand's side of the deal, resolved once for the campaigns these rows belong to.
+    const paid = await this.paidCampaigns(
+      exec,
+      [...new Set(rows.map((row) => row.campaignId))],
+    );
+
+    const reservations = await exec
+      .select({
+        currency: schema.withdrawals.currency,
+        reserved: sql<number>`coalesce(sum(${schema.withdrawals.amount}), 0)::int`,
+      })
+      .from(schema.withdrawals)
+      .where(and(eq(schema.withdrawals.influencerId, influencerId), eq(schema.withdrawals.status, 'REQUESTED')))
+      .groupBy(schema.withdrawals.currency);
+
+    const wallets = new Map<string, CurrencyWallet>();
+    const walletFor = (currency: string): CurrencyWallet => {
+      const found = wallets.get(currency);
+      if (found) return found;
+      const fresh: CurrencyWallet = {
+        currency,
+        available: 0,
+        payable: 0,
+        reserved: 0,
+        awaitingBrandPayment: 0,
+        accrued: 0,
+        paid: 0,
+        minimumWithdrawal,
+      };
+      wallets.set(currency, fresh);
+      return fresh;
+    };
+
+    const reversed = new Set(
+      rows.filter((row) => row.reversalOfId !== null && row.status !== 'VOID').map((row) => row.reversalOfId as string),
+    );
+    for (const row of rows) {
+      const wallet = walletFor(row.currency);
+      if (!reversed.has(row.id)) wallet.paid += row.paidAmount;
+      if (row.status === 'PAYABLE') {
+        const open = row.amount - row.paidAmount;
+        if (paid.has(row.campaignId)) wallet.payable += open;
+        else wallet.awaitingBrandPayment += open;
+      }
+      if (row.status === 'ACCRUED' && row.reversalOfId === null) wallet.accrued += row.amount;
+    }
+    for (const reservation of reservations) walletFor(reservation.currency).reserved += reservation.reserved;
+
+    return [...wallets.values()]
+      .map((wallet) => ({
+        ...wallet,
+        // A row voided after a request was made can leave the reservation larger than what is payable.
+        // The screen shows zero rather than a negative balance, and `reserved` beside it says why.
+        available: Math.max(0, wallet.payable - wallet.reserved),
+      }))
+      .sort((a, b) => a.currency.localeCompare(b.currency));
+  }
+
+  /** Her wallet: one entry per currency, never a total, and the floor the platform has set. */
+  async read(userId: string) {
+    const me = await this.influencers.requireByUserId(userId);
+    const minimumWithdrawal = (await this.settings.get('wallet')).minimumWithdrawal;
+    const currencies = await this.figures(this.db, me.id, minimumWithdrawal);
+    return { currencies, minimumWithdrawal };
+  }
+
+  /** Her own requests, newest first, every state: a request that was refused is still her record of it. */
+  async history(userId: string) {
+    const me = await this.influencers.requireByUserId(userId);
+    return this.db
+      .select({
+        id: schema.withdrawals.id,
+        currency: schema.withdrawals.currency,
+        amount: schema.withdrawals.amount,
+        method: schema.withdrawals.method,
+        iban: schema.withdrawals.iban,
+        instapayAddress: schema.withdrawals.instapayAddress,
+        walletProvider: schema.withdrawals.walletProvider,
+        walletPhone: schema.withdrawals.walletPhone,
+        status: schema.withdrawals.status,
+        requestedAt: schema.withdrawals.requestedAt,
+        decidedAt: schema.withdrawals.decidedAt,
+        transferReference: schema.withdrawals.transferReference,
+        decisionReason: schema.withdrawals.decisionReason,
+      })
+      .from(schema.withdrawals)
+      .where(eq(schema.withdrawals.influencerId, me.id))
+      .orderBy(desc(schema.withdrawals.requestedAt))
+      .limit(WALLET_HISTORY_LIMIT);
+  }
+
+  /**
+   * Asks for a withdrawal. The request itself is the reservation: while it is REQUESTED its amount is
+   * held against the wallet, which is what stops the same money being asked for twice.
+   *
+   * The lock on her profile is what makes that true when two requests arrive together: without it both
+   * would read the same available figure, both would pass, and both would be reserved.
+   */
+  async request(userId: string, body: z.infer<typeof requestWithdrawalSchema>) {
+    const me = await this.influencers.requireByUserId(userId);
+    const currency = body.currency.toUpperCase();
+    const { minimumWithdrawal } = await this.settings.get('wallet');
+
+    const created = await this.db.transaction(async (tx) => {
+      await tx.select({ id: schema.influencers.id }).from(schema.influencers).where(eq(schema.influencers.id, me.id)).for('update');
+      const wallet = (await this.figures(tx as Executor, me.id, minimumWithdrawal)).find((entry) => entry.currency === currency);
+      if (!wallet) {
+        throw new ConflictException({
+          code: 'WITHDRAWAL_NO_BALANCE',
+          message: `مفيش رصيد ليكي بالعملة ${currency}، فمفيش حاجة تنسحبي منها.`,
+          currency,
+        });
+      }
+      if (body.amount < minimumWithdrawal) {
+        throw new ConflictException({
+          code: 'WITHDRAWAL_BELOW_MINIMUM',
+          message: `أقل مبلغ للسحب هو ${minimumWithdrawal} ${currency}.`,
+          minimumWithdrawal,
+          currency,
+        });
+      }
+      if (body.amount > wallet.available) {
+        throw new ConflictException({
+          code: 'WITHDRAWAL_EXCEEDS_AVAILABLE',
+          message:
+            wallet.reserved > 0
+              ? `المتاح للسحب الآن ${wallet.available} ${currency}، وفيه ${wallet.reserved} ${currency} محجوزة في طلب لسه بيتدرس.`
+              : `المتاح للسحب الآن ${wallet.available} ${currency}.`,
+          available: wallet.available,
+          reserved: wallet.reserved,
+          currency,
+        });
+      }
+      const [row] = await tx
+        .insert(schema.withdrawals)
+        .values({
+          influencerId: me.id,
+          currency,
+          amount: body.amount,
+          method: body.method,
+          iban: body.method === 'BANK_TRANSFER' ? (body.iban ?? null) : null,
+          instapayAddress: body.method === 'INSTAPAY' ? (body.instapayAddress ?? null) : null,
+          walletProvider: body.method === 'WALLET' ? (body.walletProvider ?? null) : null,
+          walletPhone: body.method === 'WALLET' ? (body.walletPhone ?? null) : null,
+        })
+        .returning();
+      await recordAudit(tx as unknown as Db, {
+        scope: 'PLATFORM',
+        actorUserId: userId,
+        action: 'WITHDRAWAL_REQUESTED',
+        subjectKind: 'WITHDRAWAL',
+        subjectId: row.id,
+        to: { status: 'REQUESTED', amount: row.amount, currency: row.currency, method: row.method },
+        metadata: { influencerId: me.id, availableBefore: wallet.available, reservedBefore: wallet.reserved },
+      });
+      return row;
+    });
+    // Written after the request is committed, best effort: see NotificationsService.emit.
+    await this.notifications.emit(this.db, await withdrawalRequestedRows(this.db, created.id));
+    return created;
+  }
+
+  /** The console's queue: every request in one state, with the destination in front of the decider. */
+  async queue(status?: (typeof schema.withdrawalStatus.enumValues)[number]) {
+    const where = status ? eq(schema.withdrawals.status, status) : undefined;
+    const rows = await this.db
+      .select({
+        id: schema.withdrawals.id,
+        currency: schema.withdrawals.currency,
+        amount: schema.withdrawals.amount,
+        method: schema.withdrawals.method,
+        iban: schema.withdrawals.iban,
+        instapayAddress: schema.withdrawals.instapayAddress,
+        walletProvider: schema.withdrawals.walletProvider,
+        walletPhone: schema.withdrawals.walletPhone,
+        status: schema.withdrawals.status,
+        requestedAt: schema.withdrawals.requestedAt,
+        decidedAt: schema.withdrawals.decidedAt,
+        transferReference: schema.withdrawals.transferReference,
+        decisionReason: schema.withdrawals.decisionReason,
+        influencerId: schema.withdrawals.influencerId,
+        influencerName: schema.influencers.displayName,
+        decidedByUserId: schema.withdrawals.decidedByUserId,
+      })
+      .from(schema.withdrawals)
+      .innerJoin(schema.influencers, eq(schema.influencers.id, schema.withdrawals.influencerId))
+      .where(where)
+      .orderBy(asc(schema.withdrawals.requestedAt))
+      .limit(WITHDRAWAL_QUEUE_LIMIT);
+    // The list stops at the cap so the screen stays a screen; the count does not, so the number beside
+    // it is how many requests are in that state rather than how many rows were drawn.
+    const [{ count }] = await this.db.select({ count: sql<number>`count(*)::int` }).from(schema.withdrawals).where(where);
+    // Who decided, named in one query rather than one per row. Null on a row still waiting, which is a
+    // different thing from a name nobody could find.
+    const deciderIds = [...new Set(rows.map((row) => row.decidedByUserId).filter((id): id is string => Boolean(id)))];
+    const deciders = deciderIds.length
+      ? await this.db.select({ id: schema.users.id, fullName: schema.users.fullName }).from(schema.users).where(inArray(schema.users.id, deciderIds))
+      : [];
+    const nameOf = new Map(deciders.map((user) => [user.id, user.fullName]));
+    return {
+      items: rows.map((row) => ({
+        ...row,
+        decidedByName: row.decidedByUserId ? (nameOf.get(row.decidedByUserId) ?? null) : null,
+      })),
+      total: count,
+      limit: WITHDRAWAL_QUEUE_LIMIT,
+    };
+  }
+
+  /** One request, with the person and the decision on it. */
+  async detail(id: string) {
+    const [row] = await this.db
+      .select({
+        id: schema.withdrawals.id,
+        currency: schema.withdrawals.currency,
+        amount: schema.withdrawals.amount,
+        method: schema.withdrawals.method,
+        iban: schema.withdrawals.iban,
+        instapayAddress: schema.withdrawals.instapayAddress,
+        walletProvider: schema.withdrawals.walletProvider,
+        walletPhone: schema.withdrawals.walletPhone,
+        status: schema.withdrawals.status,
+        requestedAt: schema.withdrawals.requestedAt,
+        decidedAt: schema.withdrawals.decidedAt,
+        transferReference: schema.withdrawals.transferReference,
+        decisionReason: schema.withdrawals.decisionReason,
+        influencerId: schema.withdrawals.influencerId,
+        influencerName: schema.influencers.displayName,
+        decidedByUserId: schema.withdrawals.decidedByUserId,
+      })
+      .from(schema.withdrawals)
+      .innerJoin(schema.influencers, eq(schema.influencers.id, schema.withdrawals.influencerId))
+      .where(eq(schema.withdrawals.id, id));
+    if (!row) throw new NotFoundException('Withdrawal not found');
+    const [decider] = row.decidedByUserId
+      ? await this.db.select({ fullName: schema.users.fullName }).from(schema.users).where(eq(schema.users.id, row.decidedByUserId))
+      : [];
+    return { ...row, decidedByName: decider?.fullName ?? null };
+  }
+
+  /**
+   * Approves a request: the transfer was made, and this is where the ledger learns it.
+   *
+   * The rows are taken oldest agreement first, and a row is paid only up to what it still owes, so a
+   * request that does not land on a row boundary pays the last row in part. If the ledger no longer
+   * covers the request (a row was voided after she asked), nothing is paid and the admin is told, rather
+   * than sending less than she asked for under an approval that says otherwise.
+   */
+  async approve(id: string, adminUserId: string, body: z.infer<typeof approveWithdrawalSchema>) {
+    const decided = await this.db.transaction(async (tx) => {
+      const [withdrawal] = await tx.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id));
+      if (!withdrawal) throw new NotFoundException('Withdrawal not found');
+      if (withdrawal.status !== 'REQUESTED') {
+        throw new ConflictException({
+          code: 'WITHDRAWAL_ALREADY_DECIDED',
+          message: `This request is ${withdrawal.status}; only a REQUESTED one can be decided`,
+          status: withdrawal.status,
+        });
+      }
+      // The same lock the request path takes, so an approval and a new request cannot interleave.
+      await tx.select({ id: schema.influencers.id }).from(schema.influencers).where(eq(schema.influencers.id, withdrawal.influencerId)).for('update');
+
+      const payable = await tx
+        .select({
+          id: schema.settlements.id,
+          amount: schema.settlements.amount,
+          paidAmount: schema.settlements.paidAmount,
+          campaignId: schema.settlements.campaignId,
+        })
+        .from(schema.settlements)
+        .where(
+          and(
+            eq(schema.settlements.influencerId, withdrawal.influencerId),
+            eq(schema.settlements.currency, withdrawal.currency),
+            eq(schema.settlements.status, 'PAYABLE'),
+          ),
+        )
+        .orderBy(asc(schema.settlements.agreedAt), asc(schema.settlements.id));
+      // Oldest agreement first, and only rows on campaigns the brand has paid for: the same gate the
+      // wallet read applies, applied again where the money actually moves.
+      const paid = await this.paidCampaigns(tx as Executor, [...new Set(payable.map((row) => row.campaignId))]);
+      const candidates = payable.filter((row) => paid.has(row.campaignId));
+
+      let remaining = withdrawal.amount;
+      const allocations: { settlementId: string; amount: number }[] = [];
+      for (const row of candidates) {
+        if (remaining <= 0) break;
+        const take = Math.min(remaining, row.amount - row.paidAmount);
+        if (take <= 0) continue;
+        allocations.push({ settlementId: row.id, amount: take });
+        remaining -= take;
+      }
+      if (remaining > 0) {
+        throw new ConflictException({
+          code: 'WITHDRAWAL_NOT_COVERED',
+          message: `The ledger no longer covers this request: ${remaining} ${withdrawal.currency} short. Reject it and ask her to request again`,
+          missing: remaining,
+          currency: withdrawal.currency,
+        });
+      }
+
+      for (const allocation of allocations) {
+        const paid = await this.ledger.pay(tx as unknown as Db, allocation.settlementId, {
+          amount: allocation.amount,
+          paidByUserId: adminUserId,
+          paymentReference: body.transferReference,
+        });
+        if (!paid) {
+          throw new ConflictException({
+            code: 'WITHDRAWAL_NOT_COVERED',
+            message: 'A settlement row behind this request moved while it was being paid; nothing was sent',
+            settlementId: allocation.settlementId,
+          });
+        }
+        await recordAudit(tx as unknown as Db, {
+          scope: 'PLATFORM',
+          actorUserId: adminUserId,
+          action: 'SETTLEMENT_PAID',
+          subjectKind: 'SETTLEMENT',
+          subjectId: allocation.settlementId,
+          from: { status: 'PAYABLE', paidAmount: paid.paidAmount - allocation.amount },
+          to: { status: paid.status, paidAmount: paid.paidAmount, amount: paid.amount, currency: paid.currency },
+          metadata: { withdrawalId: id, amount: allocation.amount, paymentReference: body.transferReference },
+        });
+      }
+
+      const [updated] = await tx
+        .update(schema.withdrawals)
+        .set({
+          status: 'APPROVED',
+          decidedAt: new Date(),
+          decidedByUserId: adminUserId,
+          transferReference: body.transferReference,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(schema.withdrawals.id, id), eq(schema.withdrawals.status, 'REQUESTED')))
+        .returning();
+      if (!updated) {
+        throw new ConflictException({ code: 'WITHDRAWAL_ALREADY_DECIDED', message: 'This request was decided by someone else' });
+      }
+      await recordAudit(tx as unknown as Db, {
+        scope: 'PLATFORM',
+        actorUserId: adminUserId,
+        action: 'WITHDRAWAL_APPROVED',
+        subjectKind: 'WITHDRAWAL',
+        subjectId: id,
+        from: { status: 'REQUESTED' },
+        to: {
+          status: 'APPROVED',
+          amount: updated.amount,
+          currency: updated.currency,
+          transferReference: body.transferReference,
+          allocations,
+        },
+        metadata: { influencerId: updated.influencerId, method: updated.method },
+      });
+      return updated;
+    });
+    await this.notifications.emit(this.db, await withdrawalDecidedRows(this.db, id, 'APPROVED', null));
+    return decided;
+  }
+
+  /**
+   * Refuses a request, or records a transfer that did not go through. Neither touches the ledger: the
+   * money was only ever held by the request, so ending the request is the whole release.
+   */
+  async decide(id: string, adminUserId: string, decision: 'REJECTED' | 'FAILED', body: z.infer<typeof rejectWithdrawalSchema>) {
+    const decided = await this.db.transaction(async (tx) => {
+      const [before] = await tx.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id));
+      if (!before) throw new NotFoundException('Withdrawal not found');
+      if (before.status !== 'REQUESTED') {
+        throw new ConflictException({
+          code: 'WITHDRAWAL_ALREADY_DECIDED',
+          message: `This request is ${before.status}; only a REQUESTED one can be decided`,
+          status: before.status,
+        });
+      }
+      const [updated] = await tx
+        .update(schema.withdrawals)
+        .set({
+          status: decision,
+          decidedAt: new Date(),
+          decidedByUserId: adminUserId,
+          decisionReason: body.reason,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(schema.withdrawals.id, id), eq(schema.withdrawals.status, 'REQUESTED')))
+        .returning();
+      if (!updated) {
+        throw new ConflictException({ code: 'WITHDRAWAL_ALREADY_DECIDED', message: 'This request was decided by someone else' });
+      }
+      await recordAudit(tx as unknown as Db, {
+        scope: 'PLATFORM',
+        actorUserId: adminUserId,
+        action: decision === 'REJECTED' ? 'WITHDRAWAL_REJECTED' : 'WITHDRAWAL_FAILED',
+        subjectKind: 'WITHDRAWAL',
+        subjectId: id,
+        from: { status: 'REQUESTED' },
+        to: { status: decision, amount: updated.amount, currency: updated.currency, reason: body.reason },
+        metadata: { influencerId: updated.influencerId, method: updated.method },
+      });
+      return updated;
+    });
+    await this.notifications.emit(this.db, await withdrawalDecidedRows(this.db, id, decision, body.reason));
+    return decided;
+  }
+}

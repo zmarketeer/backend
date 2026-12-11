@@ -1,0 +1,346 @@
+import { and, eq } from 'drizzle-orm';
+import request from 'supertest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { schema } from '../src/db/db.js';
+import { createTestApp, dayFrom, seededContext, type TestCtx } from './helpers.js';
+
+/**
+ * The influencer wallet: what the settlement ledger owes her, what she can ask for, and what happens to
+ * a request.
+ *
+ * The wallet holds no balance of its own, so these cases are written against the ledger's rows: available
+ * is the payable remainder on campaigns the brand has paid for, a request holds its amount, and approving
+ * one is the only thing that moves money out of the ledger. A rejection has to give the amount back
+ * without a second write, which is exactly what a reservation buys.
+ */
+let ctx: TestCtx;
+let seed: Awaited<ReturnType<typeof seededContext>>;
+let ownerUserId: string;
+let adminUserId: string;
+
+const influencer = () => ({ Authorization: `Bearer ${seed.influencerToken}` });
+const admin = () => ({ Authorization: `Bearer ${seed.adminToken}` });
+const owner = () => ({ Authorization: `Bearer ${seed.ownerToken}`, 'X-Brand-Id': seed.brandId });
+
+/** A campaign of her own, and whether the brand has paid the platform for it. */
+async function campaign(opts: { currency?: string; brandPaid?: boolean; name?: string } = {}) {
+  const [row] = await ctx.db
+    .insert(schema.campaigns)
+    .values({
+      brandId: seed.brandId,
+      name: opts.name ?? `wallet-${Math.random().toString(36).slice(2, 8)}`,
+      currency: opts.currency ?? 'EGP',
+      budget: 1_000_000,
+      status: 'ACTIVE',
+      // An offset from today, in the timezone the service reads: a pinned date turns this fixture red
+      // at midnight without one line of code changing, which is what happened to the campaign fixtures.
+      startsOn: dayFrom(-10),
+      endsOn: dayFrom(21),
+    })
+    .returning();
+  if (opts.brandPaid) {
+    await ctx.db.insert(schema.campaignPayments).values({
+      campaignId: row.id,
+      amount: 1_100_000,
+      budget: 1_000_000,
+      currency: row.currency,
+      feeRateBp: 1000,
+      receiptKey: 'receipts/test.pdf',
+      status: 'APPROVED',
+      submittedByUserId: ownerUserId,
+      reviewedByUserId: adminUserId,
+      reviewedAt: new Date(),
+    });
+  }
+  return row;
+}
+
+/** One settlement row for her, written straight into the ledger the wallet reads. */
+async function ledgerRow(
+  campaignRow: typeof schema.campaigns.$inferSelect,
+  opts: { amount: number; status?: 'ACCRUED' | 'PAYABLE' | 'PAID' | 'VOID'; paidAmount?: number },
+) {
+  const [invitation] = await ctx.db
+    .insert(schema.invitations)
+    .values({
+      campaignId: campaignRow.id,
+      influencerId: seed.influencerProfileId,
+      status: 'COMPLETED',
+      executionStatus: 'CHECKED_IN',
+      offerNet: opts.amount,
+    })
+    .returning();
+  const [row] = await ctx.db
+    .insert(schema.settlements)
+    .values({
+      campaignId: campaignRow.id,
+      invitationId: invitation.id,
+      influencerId: seed.influencerProfileId,
+      brandId: campaignRow.brandId,
+      currency: campaignRow.currency,
+      amount: opts.amount,
+      basis: 'OFFER_ACCEPTED',
+      status: opts.status ?? 'PAYABLE',
+      paidAmount: opts.paidAmount ?? 0,
+      ...(opts.status === 'PAID' ? { paidAt: new Date() } : {}),
+    })
+    .returning();
+  return row;
+}
+
+const wallet = async (currency = 'EGP') => {
+  const res = await request(ctx.http()).get('/v1/influencer/wallet').set(influencer()).expect(200);
+  return {
+    body: res.body,
+    currency: res.body.currencies.find((entry: any) => entry.currency === currency),
+  };
+};
+
+const ask = (body: Record<string, unknown>) => request(ctx.http()).post('/v1/influencer/wallet/withdrawals').set(influencer()).send(body as never);
+
+beforeAll(async () => {
+  ctx = await createTestApp();
+  seed = await seededContext(ctx, 6);
+  const [ownerUser] = await ctx.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, 'owner1@zmarketeer.com'));
+  const [adminUser] = await ctx.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, 'admin@zmarketeer.com'));
+  ownerUserId = ownerUser.id;
+  adminUserId = adminUser.id;
+}, 180000);
+
+beforeEach(async () => {
+  await ctx.db.delete(schema.withdrawals);
+  await ctx.db.delete(schema.settlements);
+  await ctx.db.delete(schema.campaigns);
+  await ctx.db
+    .insert(schema.platformSettings)
+    .values({ key: 'wallet', value: { minimumWithdrawal: 500 } })
+    .onConflictDoUpdate({ target: schema.platformSettings.key, set: { value: { minimumWithdrawal: 500 } } });
+});
+
+afterAll(async () => {
+  await ctx.close();
+});
+
+describe('what she can withdraw', () => {
+  it('counts only payable work on a campaign the brand has paid for', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    await ledgerRow(await campaign({ brandPaid: false }), { amount: 2000 });
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 1500, status: 'ACCRUED' });
+    const { currency } = await wallet();
+    expect(currency).toMatchObject({
+      currency: 'EGP',
+      payable: 3000,
+      available: 3000,
+      reserved: 0,
+      awaitingBrandPayment: 2000,
+      accrued: 1500,
+      paid: 0,
+      minimumWithdrawal: 500,
+    });
+  });
+
+  it('never adds one currency to another', async () => {
+    await ledgerRow(await campaign({ brandPaid: true, currency: 'EGP' }), { amount: 3000 });
+    await ledgerRow(await campaign({ brandPaid: true, currency: 'SAR' }), { amount: 800 });
+    const { body } = await wallet();
+    expect(body.currencies.map((entry: any) => entry.currency)).toEqual(['EGP', 'SAR']);
+    expect(body.currencies.find((entry: any) => entry.currency === 'SAR')).toMatchObject({ available: 800 });
+  });
+
+  it('answers an account with no ledger rows at all with no currencies, not a zero', async () => {
+    const { body } = await wallet();
+    expect(body.currencies).toEqual([]);
+    expect(body.minimumWithdrawal).toBe(500);
+  });
+
+  it('shows what was already paid, and keeps a partly paid row payable for its remainder', async () => {
+    const paid = await campaign({ brandPaid: true });
+    await ledgerRow(paid, { amount: 4000, status: 'PAID', paidAmount: 4000 });
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000, paidAmount: 1000 });
+    const { currency } = await wallet();
+    expect(currency).toMatchObject({ payable: 2000, available: 2000, paid: 5000 });
+  });
+});
+
+describe('asking for a withdrawal', () => {
+  it('holds the amount so the same money cannot be asked for twice', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const first = await ask({ amount: 2000, currency: 'EGP', method: 'BANK_TRANSFER', iban: 'EG380019000500000000263180002' }).expect(201);
+    expect(first.body).toMatchObject({ amount: 2000, currency: 'EGP', status: 'REQUESTED', method: 'BANK_TRANSFER' });
+
+    const after = await wallet();
+    expect(after.currency).toMatchObject({ payable: 3000, reserved: 2000, available: 1000 });
+
+    const second = await ask({ amount: 1500, currency: 'EGP', method: 'BANK_TRANSFER', iban: 'EG380019000500000000263180002' }).expect(409);
+    expect(second.body).toMatchObject({ code: 'WITHDRAWAL_EXCEEDS_AVAILABLE', available: 1000, reserved: 2000 });
+    expect(second.body.message).toContain('1000');
+  });
+
+  it('refuses an amount below the minimum, in the API sentence that names it', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const res = await ask({ amount: 100, currency: 'EGP', method: 'INSTAPAY', instapayAddress: 'maryam@instapay' }).expect(409);
+    expect(res.body).toMatchObject({ code: 'WITHDRAWAL_BELOW_MINIMUM', minimumWithdrawal: 500 });
+    expect(res.body.message).toContain('500');
+  });
+
+  it('takes the minimum from the platform setting rather than a constant', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 9000 });
+    await request(ctx.http()).put('/v1/admin/settings/wallet').set(admin()).send({ minimumWithdrawal: 5000 }).expect(200);
+    const refused = await ask({ amount: 1000, currency: 'EGP', method: 'BANK_TRANSFER', iban: 'EG380019000500000000263180002' }).expect(409);
+    expect(refused.body).toMatchObject({ code: 'WITHDRAWAL_BELOW_MINIMUM', minimumWithdrawal: 5000 });
+    await ask({ amount: 5000, currency: 'EGP', method: 'BANK_TRANSFER', iban: 'EG380019000500000000263180002' }).expect(201);
+  });
+
+  it('refuses money owed on a campaign the brand has not paid for', async () => {
+    await ledgerRow(await campaign({ brandPaid: false }), { amount: 9000 });
+    const res = await ask({ amount: 500, currency: 'EGP', method: 'BANK_TRANSFER', iban: 'EG380019000500000000263180002' }).expect(409);
+    expect(res.body).toMatchObject({ code: 'WITHDRAWAL_EXCEEDS_AVAILABLE', available: 0 });
+  });
+
+  it('refuses a currency she has no rows in, and says which', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const res = await ask({ amount: 500, currency: 'SAR', method: 'BANK_TRANSFER', iban: 'SA0380000000608010167519' }).expect(409);
+    expect(res.body).toMatchObject({ code: 'WITHDRAWAL_NO_BALANCE', currency: 'SAR' });
+  });
+
+  it('wants the destination the chosen method actually needs', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const noIban = await ask({ amount: 500, currency: 'EGP', method: 'BANK_TRANSFER' }).expect(400);
+    expect(noIban.body.issues[0].message).toBe('اكتب رقم الآيبان اللي هنحوّل عليه');
+    const mixed = await ask({ amount: 500, currency: 'EGP', method: 'INSTAPAY', instapayAddress: 'a@b', iban: 'EG1' }).expect(400);
+    expect(mixed.body.issues[0].path).toEqual(['iban']);
+    const noPhone = await ask({ amount: 500, currency: 'EGP', method: 'WALLET', walletProvider: 'VODAFONE_CASH' }).expect(400);
+    expect(noPhone.body.issues[0].message).toBe('اكتب رقم المحفظة');
+    await ask({ amount: 500, currency: 'EGP', method: 'WALLET', walletProvider: 'VODAFONE_CASH', walletPhone: '01012345678' }).expect(201);
+  });
+
+  it('writes the request into the audit trail', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const res = await ask({ amount: 500, currency: 'EGP', method: 'BANK_TRANSFER', iban: 'EG380019000500000000263180002' }).expect(201);
+    const [row] = await ctx.db
+      .select()
+      .from(schema.auditEvents)
+      .where(and(eq(schema.auditEvents.subjectId, res.body.id), eq(schema.auditEvents.action, 'WITHDRAWAL_REQUESTED')));
+    expect(row, 'a request left no audit row').toBeTruthy();
+    expect(row.toValue).toMatchObject({ status: 'REQUESTED', amount: 500, currency: 'EGP' });
+  });
+
+  it('tells the platform there is a request to decide', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const res = await ask({ amount: 500, currency: 'EGP', method: 'BANK_TRANSFER', iban: 'EG380019000500000000263180002' }).expect(201);
+    const rows = await ctx.db.select().from(schema.notifications).where(eq(schema.notifications.subjectId, res.body.id));
+    expect(rows.some((row) => row.category === 'payments' && row.title.includes('طلب سحب'))).toBe(true);
+  });
+});
+
+describe('the admin decision', () => {
+  it('pays the ledger when approved, in part when the amount does not land on a row', async () => {
+    const first = await campaign({ brandPaid: true });
+    const row = await ledgerRow(first, { amount: 3000 });
+    const res = await ask({ amount: 500, currency: 'EGP', method: 'BANK_TRANSFER', iban: 'EG380019000500000000263180002' }).expect(201);
+
+    const approved = await request(ctx.http())
+      .post(`/v1/admin/withdrawals/${res.body.id}/approve`)
+      .set(admin())
+      .send({ transferReference: 'TRF-9911' })
+      .expect(201);
+    expect(approved.body).toMatchObject({ status: 'APPROVED', transferReference: 'TRF-9911' });
+
+    const [ledger] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.id, row.id));
+    expect(ledger.paidAmount).toBe(500);
+    expect(ledger.status, 'a row paid in part is still payable').toBe('PAYABLE');
+    expect(ledger.paymentReference).toBe('TRF-9911');
+
+    const after = await wallet();
+    expect(after.currency).toMatchObject({ payable: 2500, available: 2500, reserved: 0, paid: 500 });
+
+    const audit = await ctx.db.select().from(schema.auditEvents).where(eq(schema.auditEvents.subjectId, res.body.id));
+    expect(audit.map((row) => row.action)).toContain('WITHDRAWAL_APPROVED');
+    const paidRow = await ctx.db
+      .select()
+      .from(schema.auditEvents)
+      .where(and(eq(schema.auditEvents.subjectId, row.id), eq(schema.auditEvents.action, 'SETTLEMENT_PAID')));
+    expect(paidRow).toHaveLength(1);
+    expect(paidRow[0].toValue).toMatchObject({ paidAmount: 500, status: 'PAYABLE' });
+  });
+
+  it('closes a row that the withdrawal pays in full, and refuses a second decision', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const res = await ask({ amount: 3000, currency: 'EGP', method: 'BANK_TRANSFER', iban: 'EG380019000500000000263180002' }).expect(201);
+    await request(ctx.http()).post(`/v1/admin/withdrawals/${res.body.id}/approve`).set(admin()).send({ transferReference: 'TRF-1' }).expect(201);
+    const [ledger] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.influencerId, seed.influencerProfileId));
+    expect(ledger).toMatchObject({ status: 'PAID', paidAmount: 3000 });
+    expect(ledger.paidAt).toBeTruthy();
+    const again = await request(ctx.http()).post(`/v1/admin/withdrawals/${res.body.id}/approve`).set(admin()).send({ transferReference: 'TRF-2' }).expect(409);
+    expect(again.body.code).toBe('WITHDRAWAL_ALREADY_DECIDED');
+    const after = await wallet();
+    expect(after.currency).toMatchObject({ payable: 0, available: 0, paid: 3000 });
+  });
+
+  it('gives the money back on rejection without touching the ledger', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const res = await ask({ amount: 2000, currency: 'EGP', method: 'BANK_TRANSFER', iban: 'EG380019000500000000263180002' }).expect(201);
+    expect((await wallet()).currency.available).toBe(1000);
+    const rejected = await request(ctx.http())
+      .post(`/v1/admin/withdrawals/${res.body.id}/reject`)
+      .set(admin())
+      .send({ reason: 'الآيبان مش مطابق لاسم الحساب' })
+      .expect(201);
+    expect(rejected.body).toMatchObject({ status: 'REJECTED', decisionReason: 'الآيبان مش مطابق لاسم الحساب' });
+    const after = await wallet();
+    expect(after.currency).toMatchObject({ available: 3000, reserved: 0, paid: 0 });
+    const [ledger] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.influencerId, seed.influencerProfileId));
+    expect(ledger).toMatchObject({ status: 'PAYABLE', paidAmount: 0 });
+  });
+
+  it('releases the same way when a transfer fails, and tells her', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const res = await ask({ amount: 2000, currency: 'EGP', method: 'WALLET', walletProvider: 'VODAFONE_CASH', walletPhone: '01012345678' }).expect(201);
+    await request(ctx.http()).post(`/v1/admin/withdrawals/${res.body.id}/fail`).set(admin()).send({ reason: 'رقم المحفظة مش مفعّل' }).expect(201);
+    expect((await wallet()).currency).toMatchObject({ available: 3000, reserved: 0 });
+    const rows = await ctx.db.select().from(schema.notifications).where(eq(schema.notifications.subjectId, res.body.id));
+    const hers = rows.filter((row) => row.title.includes('ما كملش'));
+    expect(hers.length).toBeGreaterThan(0);
+    expect(hers[0].body).toBe('رقم المحفظة مش مفعّل');
+  });
+
+  it('refuses to approve a request the ledger no longer covers', async () => {
+    const campaignRow = await campaign({ brandPaid: true });
+    const row = await ledgerRow(campaignRow, { amount: 3000 });
+    const res = await ask({ amount: 2000, currency: 'EGP', method: 'BANK_TRANSFER', iban: 'EG380019000500000000263180002' }).expect(201);
+    // The row is voided while the request waits: an admin tidying up must not leave an approval that
+    // would send less than she asked for.
+    await ctx.db.update(schema.settlements).set({ status: 'VOID', voidReason: 'اتلغى' }).where(eq(schema.settlements.id, row.id));
+    const refused = await request(ctx.http()).post(`/v1/admin/withdrawals/${res.body.id}/approve`).set(admin()).send({ transferReference: 'TRF-3' }).expect(409);
+    expect(refused.body).toMatchObject({ code: 'WITHDRAWAL_NOT_COVERED', missing: 2000 });
+    const [unchanged] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, res.body.id));
+    expect(unchanged.status).toBe('REQUESTED');
+  });
+});
+
+describe('the queue', () => {
+  it('shows the destination before anything is transferred', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const res = await ask({ amount: 500, currency: 'EGP', method: 'INSTAPAY', instapayAddress: 'maryam@instapay' }).expect(201);
+    const queue = await request(ctx.http()).get('/v1/admin/withdrawals?status=REQUESTED').set(admin()).expect(200);
+    const row = queue.body.items.find((item: any) => item.id === res.body.id);
+    expect(row).toMatchObject({ instapayAddress: 'maryam@instapay', iban: null, status: 'REQUESTED', influencerName: expect.any(String) });
+    expect(queue.body.total).toBe(1);
+  });
+
+  it('is the platform’s own door, and the wallet is hers', async () => {
+    await request(ctx.http()).get('/v1/admin/withdrawals').set(influencer()).expect(403);
+    await request(ctx.http()).get('/v1/admin/withdrawals').set(owner()).expect(403);
+    await request(ctx.http()).get('/v1/influencer/wallet').set(admin()).expect(403);
+  });
+
+  it('is her own history, every state', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const first = await ask({ amount: 500, currency: 'EGP', method: 'BANK_TRANSFER', iban: 'EG380019000500000000263180002' }).expect(201);
+    await request(ctx.http()).post(`/v1/admin/withdrawals/${first.body.id}/reject`).set(admin()).send({ reason: 'مش هنقدر' }).expect(201);
+    await ask({ amount: 500, currency: 'EGP', method: 'BANK_TRANSFER', iban: 'EG380019000500000000263180002' }).expect(201);
+    const history = await request(ctx.http()).get('/v1/influencer/wallet/withdrawals').set(influencer()).expect(200);
+    expect(history.body).toHaveLength(2);
+    expect(history.body.map((row: any) => row.status).sort()).toEqual(['REJECTED', 'REQUESTED']);
+  });
+});

@@ -31,6 +31,18 @@ export const coverageStatus = pgEnum('coverage_status', ['PENDING', 'APPROVED', 
 export const settlementStatus = pgEnum('settlement_status', ['ACCRUED', 'PAYABLE', 'PAID', 'VOID', 'REVERSED']);
 // Which agreement number the row carries: the offer she accepted, or the counter the brand approved.
 export const settlementBasis = pgEnum('settlement_basis', ['OFFER_ACCEPTED', 'COUNTER_APPROVED']);
+// How she wants a withdrawal sent. The three rails are the ones the platform pays out on: a bank
+// transfer, an InstaPay address, or a mobile wallet. The bank's own wallet is one of the providers
+// rather than a fourth rail, because to the person it is the same thing: a wallet number and a phone.
+export const withdrawalMethod = pgEnum('withdrawal_method', ['BANK_TRANSFER', 'INSTAPAY', 'WALLET']);
+// The wallets the platform pays into. A new provider is an ADD VALUE here and one line in the app's
+// list: the code is stored, so a label can change without a migration.
+export const walletProvider = pgEnum('wallet_provider', ['VODAFONE_CASH', 'ORANGE_CASH', 'WE_PAY', 'ETISALAT_CASH', 'BANK_WALLET']);
+// A withdrawal's life. REQUESTED is the reservation: the amount is held against the wallet while an
+// admin decides. APPROVED means the transfer went out and the ledger rows behind it were paid.
+// REJECTED and FAILED both return the reservation, and they are separate states because "we decided
+// not to send it" and "we tried and the transfer did not go through" are different things to explain.
+export const withdrawalStatus = pgEnum('withdrawal_status', ['REQUESTED', 'APPROVED', 'REJECTED', 'FAILED']);
 // What a campaign asks influencers to do. Stored and shown, and gating nothing yet: only BRANCH_VISIT
 // and POST_SHARE have mechanics behind them today, and a type that promised a mechanic it does not
 // have would be a label lying about behaviour.

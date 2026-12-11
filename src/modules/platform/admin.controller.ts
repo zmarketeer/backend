@@ -237,6 +237,7 @@ const settingsSchema = z.object({
   discovery: z.unknown(),
   billing: z.unknown(),
   invitations: z.unknown(),
+  wallet: z.unknown(),
   followerBands: z.unknown(),
   industries: z.unknown(),
 });

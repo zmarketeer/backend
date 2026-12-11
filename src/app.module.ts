@@ -15,6 +15,9 @@ import { PaymentsService } from './modules/campaigns/payments.service.js';
 import { SettlementsService } from './modules/campaigns/settlements.service.js';
 import { AdminCampaignReviewController, AdminPaymentsController, BrandPaymentsController } from './modules/campaigns/payments.controller.js';
 import { InfluencerInvitationsController } from './modules/campaigns/influencer-invitations.controller.js';
+import { InfluencerWalletController } from './modules/wallet/wallet.controller.js';
+import { AdminWithdrawalsController } from './modules/wallet/admin-withdrawals.controller.js';
+import { WalletService } from './modules/wallet/wallet.service.js';
 import { NotificationsController } from './modules/notifications/notifications.controller.js';
 import { NotificationsService } from './modules/notifications/notifications.service.js';
 import { TrackingController } from './modules/campaigns/tracking.controller.js';
@@ -93,6 +96,8 @@ export class AppModule {
         AdminCampaignReviewController,
         BranchOpsController,
         InfluencerInvitationsController,
+        InfluencerWalletController,
+        AdminWithdrawalsController,
         NotificationsController,
         DevicesController,
         BrandCoveragesController,
@@ -121,6 +126,7 @@ export class AppModule {
         CampaignsService,
         PaymentsService,
         SettlementsService,
+        WalletService,
         CoveragesService,
         NotificationsService,
         PushService,

@@ -153,6 +153,7 @@ export class SettlementsService {
         influencerId: schema.settlements.influencerId,
         influencerName: schema.influencers.displayName,
         amount: schema.settlements.amount,
+        paidAmount: schema.settlements.paidAmount,
         currency: schema.settlements.currency,
         basis: schema.settlements.basis,
         status: schema.settlements.status,
@@ -186,10 +187,12 @@ export class SettlementsService {
       totals: {
         committed,
         accrued: sum(originals.filter((row) => row.status === 'ACCRUED')),
-        payable: sum(rows.filter((row) => row.status === 'PAYABLE')),
+        // What is still owed on a delivered row. A row can be paid in parts, so a payable row answers
+        // its remainder rather than its whole amount, and `paid` answers what actually went out.
+        payable: rows.filter((row) => row.status === 'PAYABLE').reduce((total, row) => total + (row.amount - row.paidAmount), 0),
         // A paid row that has been reversed no longer counts as paid: the money is owed again, and the
         // row that owes it is the reversal. The original stays on the record unedited.
-        paid: sum(rows.filter((row) => row.status === 'PAID' && !reversed.has(row.id))),
+        paid: rows.filter((row) => !reversed.has(row.id)).reduce((total, row) => total + row.paidAmount, 0),
         remaining: budget - committed,
       },
       rows,
@@ -296,23 +299,46 @@ export class SettlementsService {
   }
 
   /**
-   * Marks one payable row as paid. One row, one payment: the update only matches a PAYABLE row, so a
-   * second attempt answers null instead of paying twice, and an ACCRUED row is refused until the
-   * execution axis makes it payable. Nothing is partially paid and nothing is edited after the fact.
+   * Pays a row, or a part of it. The one writer for "money sent": the console's mark-paid pays the whole
+   * remainder, and a withdrawal pays exactly the part it was approved for.
+   *
+   * Only a PAYABLE row is matched, so a second attempt answers null instead of paying twice, and an
+   * ACCRUED row is refused until the execution axis makes it payable. A row is never paid past its
+   * amount, and the row that reaches its amount becomes PAID in the same write.
    */
-  async markPaid(tx: Handle, settlementId: string, input: { paidByUserId: string; paymentReference: string | null }) {
+  async pay(
+    tx: Handle,
+    settlementId: string,
+    input: { amount?: number; paidByUserId: string; paymentReference: string | null },
+  ) {
+    const [before] = await tx.select().from(schema.settlements).where(eq(schema.settlements.id, settlementId));
+    if (!before || before.status !== 'PAYABLE') return null;
+    const remaining = before.amount - before.paidAmount;
+    const amount = input.amount ?? remaining;
+    if (amount <= 0 || amount > remaining) return null;
+    const fullyPaid = amount === remaining;
     const [row] = await tx
       .update(schema.settlements)
       .set({
-        status: 'PAID',
-        paidAt: new Date(),
+        paidAmount: before.paidAmount + amount,
+        status: fullyPaid ? 'PAID' : 'PAYABLE',
+        // The instant the row became paid in full, not the instant of its last part: a half-paid row
+        // has no paid_at, because it has not finished being paid.
+        paidAt: fullyPaid ? new Date() : before.paidAt,
         paidByUserId: input.paidByUserId,
+        // The reference of the transfer that paid this part. A row paid by two transfers carries the
+        // later one; the audit trail holds every transfer with the rows it paid.
         paymentReference: input.paymentReference,
         updatedAt: new Date(),
       })
       .where(and(eq(schema.settlements.id, settlementId), eq(schema.settlements.status, 'PAYABLE')))
       .returning();
     return row ?? null;
+  }
+
+  /** Marks a whole payable row paid: the console's one-row, one-payment route. */
+  async markPaid(tx: Handle, settlementId: string, input: { paidByUserId: string; paymentReference: string | null }) {
+    return this.pay(tx, settlementId, input);
   }
 
   /** Voids a row by its own id. A paid row is never voided; a correction after payment is a reversal. */

@@ -173,6 +173,9 @@ describe('openapi document', () => {
       // The delivery read is paged and can be narrowed to the status the operator is chasing.
       'get /v1/admin/push-deliveries': ['page', 'pageSize', 'status'],
       'get /v1/admin/payments': ['status'],
+      // The withdrawal queue is read one state at a time: the requests waiting on a decision are the
+      // screen, and the decided ones are its history.
+      'get /v1/admin/withdrawals': ['status'],
       'get /v1/admin/verification-requests': ['status', 'page', 'pageSize'],
       // The discovery rail refills its city select when the country changes.
       // Saved groups: the list is paged, and a group's members are read a page at a time.
