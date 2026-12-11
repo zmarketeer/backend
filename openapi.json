@@ -23369,23 +23369,6 @@
               "null"
             ]
           },
-          "walletProvider": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "VODAFONE_CASH",
-                  "ORANGE_CASH",
-                  "WE_PAY",
-                  "ETISALAT_CASH",
-                  "BANK_WALLET"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "walletPhone": {
             "type": [
               "string",
@@ -23430,7 +23413,6 @@
           "method",
           "iban",
           "instapayAddress",
-          "walletProvider",
           "walletPhone",
           "status",
           "requestedAt",
@@ -23695,23 +23677,6 @@
                     "null"
                   ]
                 },
-                "walletProvider": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "enum": [
-                        "VODAFONE_CASH",
-                        "ORANGE_CASH",
-                        "WE_PAY",
-                        "ETISALAT_CASH",
-                        "BANK_WALLET"
-                      ]
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
                 "walletPhone": {
                   "type": [
                     "string",
@@ -23727,7 +23692,6 @@
                 "method",
                 "iban",
                 "instapayAddress",
-                "walletProvider",
                 "walletPhone",
                 "display",
                 "lastUsedAt"
@@ -23825,23 +23789,6 @@
               "null"
             ]
           },
-          "walletProvider": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "VODAFONE_CASH",
-                  "ORANGE_CASH",
-                  "WE_PAY",
-                  "ETISALAT_CASH",
-                  "BANK_WALLET"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "walletPhone": {
             "type": [
               "string",
@@ -23886,7 +23833,6 @@
           "method",
           "iban",
           "instapayAddress",
-          "walletProvider",
           "walletPhone",
           "status",
           "requestedAt",
@@ -23954,23 +23900,6 @@
                     "null"
                   ]
                 },
-                "walletProvider": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "enum": [
-                        "VODAFONE_CASH",
-                        "ORANGE_CASH",
-                        "WE_PAY",
-                        "ETISALAT_CASH",
-                        "BANK_WALLET"
-                      ]
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
                 "walletPhone": {
                   "type": [
                     "string",
@@ -24029,7 +23958,6 @@
                 "method",
                 "iban",
                 "instapayAddress",
-                "walletProvider",
                 "walletPhone",
                 "status",
                 "requestedAt",
@@ -24097,23 +24025,6 @@
             "type": [
               "string",
               "null"
-            ]
-          },
-          "walletProvider": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "VODAFONE_CASH",
-                  "ORANGE_CASH",
-                  "WE_PAY",
-                  "ETISALAT_CASH",
-                  "BANK_WALLET"
-                ]
-              },
-              {
-                "type": "null"
-              }
             ]
           },
           "walletPhone": {
@@ -24236,7 +24147,6 @@
           "method",
           "iban",
           "instapayAddress",
-          "walletProvider",
           "walletPhone",
           "status",
           "requestedAt",
@@ -24301,23 +24211,6 @@
               "null"
             ]
           },
-          "walletProvider": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "VODAFONE_CASH",
-                  "ORANGE_CASH",
-                  "WE_PAY",
-                  "ETISALAT_CASH",
-                  "BANK_WALLET"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "walletPhone": {
             "type": [
               "string",
@@ -24376,7 +24269,6 @@
           "method",
           "iban",
           "instapayAddress",
-          "walletProvider",
           "walletPhone",
           "status",
           "requestedAt",
@@ -24441,23 +24333,6 @@
               "null"
             ]
           },
-          "walletProvider": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "VODAFONE_CASH",
-                  "ORANGE_CASH",
-                  "WE_PAY",
-                  "ETISALAT_CASH",
-                  "BANK_WALLET"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "walletPhone": {
             "type": [
               "string",
@@ -24516,7 +24391,6 @@
           "method",
           "iban",
           "instapayAddress",
-          "walletProvider",
           "walletPhone",
           "status",
           "requestedAt",
@@ -24581,23 +24455,6 @@
               "null"
             ]
           },
-          "walletProvider": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "VODAFONE_CASH",
-                  "ORANGE_CASH",
-                  "WE_PAY",
-                  "ETISALAT_CASH",
-                  "BANK_WALLET"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "walletPhone": {
             "type": [
               "string",
@@ -24656,7 +24513,6 @@
           "method",
           "iban",
           "instapayAddress",
-          "walletProvider",
           "walletPhone",
           "status",
           "requestedAt",

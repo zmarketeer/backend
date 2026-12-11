@@ -71,9 +71,15 @@ export const maskedDestination = (row: {
   return '';
 };
 
-/** What makes two requests the same destination, so the screen offers it once. */
-const destinationKey = (row: { method: string; iban: string | null; instapayAddress: string | null; walletProvider: string | null; walletPhone: string | null }) =>
-  `${row.method}|${row.iban ?? row.instapayAddress ?? `${row.walletProvider}:${row.walletPhone}`}`;
+/**
+ * What makes two requests the same destination, so the screen offers it once.
+ *
+ * The rail plus the number, and nothing else: the provider list left the withdraw screen on 11 December,
+ * so a provider in this key would split one wallet number into as many destinations as it was ever
+ * stored with, and the screen would offer her the same number twice.
+ */
+const destinationKey = (row: { method: string; iban: string | null; instapayAddress: string | null; walletPhone: string | null }) =>
+  `${row.method}|${row.iban ?? row.instapayAddress ?? row.walletPhone ?? ''}`;
 
 /**
  * The influencer wallet: what the settlement ledger owes her, what she can ask for, and the requests
@@ -262,7 +268,6 @@ export class WalletService {
         method: schema.withdrawals.method,
         iban: schema.withdrawals.iban,
         instapayAddress: schema.withdrawals.instapayAddress,
-        walletProvider: schema.withdrawals.walletProvider,
         walletPhone: schema.withdrawals.walletPhone,
         status: schema.withdrawals.status,
         requestedAt: schema.withdrawals.requestedAt,
@@ -347,7 +352,11 @@ export class WalletService {
     });
     // Written after the request is committed, best effort: see NotificationsService.emit.
     await this.notifications.emit(this.db, await withdrawalRequestedRows(this.db, created.id));
-    return created;
+    // The row still carries the provider it was stored with, and the read no longer returns it: the answer
+    // to the request is the same shape as the queue and the detail, so no screen sees a field nobody asked for.
+    const answer = { ...created };
+    delete (answer as Partial<typeof created>).walletProvider;
+    return answer;
   }
 
   /**
@@ -534,7 +543,6 @@ export class WalletService {
         method: schema.withdrawals.method,
         iban: schema.withdrawals.iban,
         instapayAddress: schema.withdrawals.instapayAddress,
-        walletProvider: schema.withdrawals.walletProvider,
         walletPhone: schema.withdrawals.walletPhone,
         requestedAt: schema.withdrawals.requestedAt,
       })
@@ -551,7 +559,6 @@ export class WalletService {
         method: row.method,
         iban: row.iban,
         instapayAddress: row.instapayAddress,
-        walletProvider: row.walletProvider,
         walletPhone: row.walletPhone,
         display: maskedDestination(row),
         lastUsedAt: row.requestedAt,
@@ -572,7 +579,6 @@ export class WalletService {
         method: schema.withdrawals.method,
         iban: schema.withdrawals.iban,
         instapayAddress: schema.withdrawals.instapayAddress,
-        walletProvider: schema.withdrawals.walletProvider,
         walletPhone: schema.withdrawals.walletPhone,
         status: schema.withdrawals.status,
         requestedAt: schema.withdrawals.requestedAt,
@@ -650,7 +656,6 @@ export class WalletService {
         method: schema.withdrawals.method,
         iban: schema.withdrawals.iban,
         instapayAddress: schema.withdrawals.instapayAddress,
-        walletProvider: schema.withdrawals.walletProvider,
         walletPhone: schema.withdrawals.walletPhone,
         status: schema.withdrawals.status,
         requestedAt: schema.withdrawals.requestedAt,

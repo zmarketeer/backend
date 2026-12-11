@@ -495,7 +495,9 @@ describe('the destinations she has already used', () => {
     const res = await destinations().expect(200);
     expect(res.body.items).toHaveLength(1);
     const item = res.body.items[0];
-    expect(item).toMatchObject({ method: 'BANK_TRANSFER', iban, instapayAddress: null, walletProvider: null, walletPhone: null });
+    expect(item).toMatchObject({ method: 'BANK_TRANSFER', iban, instapayAddress: null, walletPhone: null });
+    // The provider list left the withdraw screen, so the read no longer carries it at all.
+    expect(item).not.toHaveProperty('walletProvider');
     expect(item.display).toContain('•');
     expect(item.display.startsWith('EG38')).toBe(true);
     expect(item.display.endsWith('0002')).toBe(true);
@@ -516,7 +518,8 @@ describe('the destinations she has already used', () => {
     await ask({ amount: 500, currency: 'EGP', method: 'WALLET', walletProvider: 'VODAFONE_CASH', walletPhone: '01012345678' }).expect(201);
     const res = await destinations().expect(200);
     expect(res.body.items).toHaveLength(1);
-    expect(res.body.items[0]).toMatchObject({ method: 'WALLET', walletProvider: 'VODAFONE_CASH', walletPhone: '01012345678', iban: null });
+    expect(res.body.items[0]).toMatchObject({ method: 'WALLET', walletPhone: '01012345678', iban: null });
+    expect(res.body.items[0]).not.toHaveProperty('walletProvider');
     expect(res.body.items[0].display).toBe('0101••••678');
   });
 
@@ -792,5 +795,62 @@ describe('the destination a request is allowed to carry', () => {
     const rails = await ask({ amount: 500, currency: 'EGP', method: 'INSTAPAY', instapayAddress: 'nope', iban }).expect(400);
     expect(rails.body.issues[0].path).toEqual(['instapayAddress']);
     expect(rails.body.issues[1].path).toEqual(['iban']);
+  });
+});
+
+/**
+ * The provider list left the influencer's withdraw screen on 11 December, so the API stops asking for it
+ * and stops returning it. What is left of a destination is the rail and the number, which is also what
+ * keeps one number from being offered back as two.
+ */
+describe('a destination after the provider list left the screen', () => {
+  const destinations = () => request(ctx.http()).get('/v1/influencer/wallet/destinations').set(influencer());
+
+  it('takes a wallet request with no provider, and never returns one', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const asked = await ask({ amount: 500, currency: 'EGP', method: 'WALLET', walletPhone: '01012345678' }).expect(201);
+    expect(asked.body).not.toHaveProperty('walletProvider');
+
+    const queue = await request(ctx.http()).get('/v1/admin/withdrawals').set(admin()).expect(200);
+    expect(queue.body.items[0]).not.toHaveProperty('walletProvider');
+    const detail = await request(ctx.http()).get(`/v1/admin/withdrawals/${asked.body.id}`).set(admin()).expect(200);
+    expect(detail.body).not.toHaveProperty('walletProvider');
+    const saved = await destinations().expect(200);
+    expect(saved.body.items[0]).not.toHaveProperty('walletProvider');
+  });
+
+  it('offers one number once, even when old rows recorded different providers against it', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const first = await ask({ amount: 500, currency: 'EGP', method: 'WALLET', walletProvider: 'VODAFONE_CASH', walletPhone: '01012345678' }).expect(201);
+    const second = await ask({ amount: 500, currency: 'EGP', method: 'WALLET', walletProvider: 'ORANGE_CASH', walletPhone: '01012345678' }).expect(201);
+    // Both requests are hers and both are open, and the screen must not offer the same number twice.
+    expect(first.body.id).not.toBe(second.body.id);
+    const items = (await destinations().expect(200)).body.items;
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ method: 'WALLET', walletPhone: '01012345678' });
+  });
+});
+
+/**
+ * The constraint behind the request schema, proved at the table rather than through the route: the route
+ * refuses a request with no destination before it reaches the database, so a row written straight into
+ * the table is the only way to show the rule still holds there.
+ */
+describe('the destination constraint after the provider became free', () => {
+  it('still refuses a wallet row with no phone, and accepts one with a phone and no provider', async () => {
+    const [me] = await ctx.db.select().from(schema.influencers).where(eq(schema.influencers.id, seed.influencerProfileId));
+    // The database refuses it, not the schema: this row never passes through the route.
+    const refused = await ctx.db
+      .insert(schema.withdrawals)
+      .values({ influencerId: me.id, currency: 'EGP', amount: 500, method: 'WALLET', walletPhone: null, status: 'REQUESTED' })
+      .then(() => null)
+      .catch((error: unknown) => String((error as { cause?: { message?: string } }).cause?.message ?? error));
+    expect(refused).toContain('destination_matches_method');
+    const [row] = await ctx.db
+      .insert(schema.withdrawals)
+      .values({ influencerId: me.id, currency: 'EGP', amount: 500, method: 'WALLET', walletPhone: '01012345678', status: 'REQUESTED' })
+      .returning();
+    expect(row.walletPhone).toBe('01012345678');
+    expect(row.walletProvider).toBeNull();
   });
 });

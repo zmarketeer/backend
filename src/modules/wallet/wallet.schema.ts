@@ -57,7 +57,8 @@ export const withdrawalSchema = z.object({
   // Exactly one of these is filled, the one the method needs.
   iban: z.string().nullable(),
   instapayAddress: z.string().nullable(),
-  walletProvider: z.enum(WALLET_PROVIDERS).nullable(),
+  // The provider list left the withdraw screen on 11 December, so nothing collects it and a read that
+  // carried it would print a blank the console cannot fill. The rail is the method and the number.
   walletPhone: z.string().nullable(),
   status: z.enum(WITHDRAWAL_STATES),
   requestedAt: z.coerce.date(),
@@ -177,7 +178,6 @@ export const savedDestinationSchema = z.object({
   method: z.enum(WITHDRAWAL_METHODS),
   iban: z.string().nullable(),
   instapayAddress: z.string().nullable(),
-  walletProvider: z.enum(WALLET_PROVIDERS).nullable(),
   walletPhone: z.string().nullable(),
   display: z.string(),
   lastUsedAt: z.coerce.date(),
@@ -278,7 +278,6 @@ export const requestWithdrawalSchema = z
       if (has('iban')) ctx.addIssue({ code: 'custom', path: ['iban'], message: 'الآيبان للتحويل البنكي بس' });
       if (has('walletProvider') || has('walletPhone')) ctx.addIssue({ code: 'custom', path: ['walletProvider'], message: 'المحفظة مش لإنستاباي' });
     } else {
-      if (!has('walletProvider')) ctx.addIssue({ code: 'custom', path: ['walletProvider'], message: 'اختار المحفظة اللي هنحوّل عليها' });
       if (!has('walletPhone')) {
         ctx.addIssue({ code: 'custom', path: ['walletPhone'], message: 'اكتبي رقم المحفظة.' });
       } else if (!EG_WALLET_PHONE.test(value.walletPhone as string)) {
