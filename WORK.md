@@ -222,3 +222,12 @@
   pushed and never selected, and a PR proved a build for the architecture that never runs.
 - Both are now `linux/arm64`. Measured before the change: main 845cc6d's image job took 19m00s for two
   platforms against 2m43s for one on the same runner with the same cache.
+## The campaign's queued selection is drawn as the cards the picker shows
+- `GET /v1/brand/campaigns/:id/invitees` returned only `{ influencerId, branchId, displayName }`, so the
+  portal's picker had ids and a name where it draws a card. It now selects discovery's own projection
+  (`influencerCardColumns`) plus the band, computed by the same `bandForFollowers` discovery uses, so a
+  person looks the same on both screens and there is no second version of a card.
+- The selection ceiling was 200 and the invitation ceiling 100. Both are 100 now: a brand cannot build a
+  selection it could not send.
+- The reject route's OpenAPI line said the note was optional while its pipe requires it. The line is
+  fixed, not the schema: the runtime was already right.

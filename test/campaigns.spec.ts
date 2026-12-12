@@ -1000,6 +1000,50 @@ describe('the queue a draft carries', () => {
     expect(invitations).toHaveLength(0);
   });
 
+  it('draws the queued selection as the same card discovery draws', async () => {
+    const created = await createCampaign({ branchIds: [seed.branchIds[0]] });
+    expect(created.status).toBe(201);
+    const [influencerId] = await visibleInfluencers(1);
+
+    const queued = await request(ctx.http())
+      .put(`/v1/brand/campaigns/${created.body.id}/invitees`)
+      .set(brand())
+      .send({ invitees: [{ influencerId }] });
+    expect(queued.status).toBe(200);
+    // The picker draws a card, and a card needs more than a name: where she is, how big her channel is,
+    // her band, her categories and her picture. The projection is discovery's own, so the same person
+    // looks the same on both screens.
+    const card = queued.body.items[0];
+    expect(card.influencerId).toBe(influencerId);
+    expect(typeof card.displayName).toBe('string');
+    expect(typeof card.city).toBe('string');
+    expect(typeof card.countryCode).toBe('string');
+    expect(typeof card.followers).toBe('number');
+    expect(Array.isArray(card.categories)).toBe(true);
+    expect(card).toHaveProperty('avatarUrl');
+    // The band is either a configured band or null when no band covers her count - never a guess.
+    expect(card.band === null || typeof card.band.labelAr === 'string').toBe(true);
+  });
+
+  it('refuses a selection larger than the ceiling the invitation endpoint enforces', async () => {
+    const created = await createCampaign({ branchIds: [seed.branchIds[0]] });
+    expect(created.status).toBe(201);
+    // The ceiling counts what the client sent, not distinct people: the schema refuses the request
+    // before the service dedupes it, which is the point - the browser never posts 101 rows.
+    const [influencerId] = await visibleInfluencers(1);
+    const tooMany = Array.from({ length: 101 }, () => ({ influencerId }));
+
+    const refused = await request(ctx.http())
+      .put(`/v1/brand/campaigns/${created.body.id}/invitees`)
+      .set(brand())
+      .send({ invitees: tooMany });
+    // 100 is the invitation endpoint's own ceiling, so a selection cannot be built that could not be
+    // sent. 101 is refused at the schema, before any row is written.
+    expect(refused.status).toBe(400);
+    const rows = await ctx.db.select().from(schema.campaignInvitees).where(eq(schema.campaignInvitees.campaignId, created.body.id));
+    expect(rows).toHaveLength(0);
+  });
+
   it('refuses a multi-branch selection with no branch, then releases the queue when the campaign goes live', async () => {
     const created = await createCampaign({ branchIds: seed.branchIds.slice(0, 2) });
     expect(created.status).toBe(201);

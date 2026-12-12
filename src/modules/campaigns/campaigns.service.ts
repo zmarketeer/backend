@@ -9,6 +9,7 @@ import { withLate } from './lateness.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { campaignPaymentModel, campaignStatus, campaignTypeKey } from '../../db/schema/enums.js';
 import { CountriesService } from '../countries/countries.service.js';
+import { bandForFollowers, influencerCardColumns } from '../influencers/influencers.service.js';
 import {
   assertAgreementTransition,
   assertCampaignTransition,
@@ -146,9 +147,11 @@ export const updateCampaignSchema = z.object({
 });
 
 export const inviteeSelectionSchema = z.object({
+  // The same ceiling the invitation endpoint enforces, so a brand cannot build a selection it cannot
+  // then send: one limit, and the stricter of the two numbers.
   invitees: z
     .array(z.object({ influencerId: z.string().uuid(), branchId: z.string().uuid().optional() }))
-    .max(200),
+    .max(100),
 });
 
 export const inviteSchema = z.object({
@@ -744,23 +747,33 @@ export class CampaignsService {
     return this.invitees(ctx, campaignId);
   }
 
-  /** The queued selection, with the count the campaign page shows. */
+  /**
+   * The queued selection, drawn as the cards the picker shows.
+   *
+   * The projection is the one discovery uses, so an influencer looks the same in the campaign wizard as
+   * she does in the list she was found in, and there is no second version of a card to keep in step.
+   * Readable in every campaign state: reviewing the selection before submitting is the point of it.
+   */
   async invitees(ctx: BrandContext, campaignId: string) {
     const [campaign] = await this.db
       .select({ id: schema.campaigns.id })
       .from(schema.campaigns)
       .where(and(eq(schema.campaigns.id, campaignId), eq(schema.campaigns.brandId, ctx.brandId)));
     if (!campaign) throw new NotFoundException('Campaign not found');
-    const items = await this.db
+    const rows = await this.db
       .select({
         influencerId: schema.campaignInvitees.influencerId,
         branchId: schema.campaignInvitees.branchId,
-        displayName: schema.influencers.displayName,
+        ...influencerCardColumns,
       })
       .from(schema.campaignInvitees)
       .innerJoin(schema.influencers, eq(schema.influencers.id, schema.campaignInvitees.influencerId))
       .where(eq(schema.campaignInvitees.campaignId, campaignId))
       .orderBy(asc(schema.campaignInvitees.createdAt), asc(schema.campaignInvitees.influencerId));
+    // The band comes from the configured bands rather than from a number the client would have to know
+    // how to read, and it is the same function discovery uses.
+    const bands = await this.settings.get('followerBands');
+    const items = rows.map((row) => ({ ...row, band: bandForFollowers(bands, row.followers ?? null) }));
     return { items, count: items.length };
   }
 
