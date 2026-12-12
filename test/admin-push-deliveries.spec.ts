@@ -6,7 +6,9 @@ import { schema } from '../src/db/db.js';
 let ctx: TestCtx;
 beforeAll(async () => {
   ctx = await createTestApp();
-  await seedDemo(ctx.db, { reset: true, influencerCount: 2 });
+  // demoPush off: this file counts deliveries, and the demo's own rows exist for the screen, not for a
+  // test that starts from an empty table.
+  await seedDemo(ctx.db, { reset: true, influencerCount: 2, demoPush: false });
 }, 120000);
 afterAll(async () => {
   await ctx.close();

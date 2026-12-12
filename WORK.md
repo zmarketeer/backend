@@ -279,3 +279,5 @@ total          = influencerCost + serviceFee + vatAmount
 - The seed now writes one accepted delivery per platform (ANDROID and IOS) with tokens that carry the
   TEST marker and cannot reach a device, so the screen reads as what it is instead of as an outage.
   Nothing is sent: these rows are the record of a send, not a send.
+- The demo push rows are behind `demoPush`, on by default and off in the tests that count deliveries:
+  a seeded row is for the screen, not for a test that starts from an empty table.

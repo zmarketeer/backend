@@ -205,6 +205,12 @@ export interface SeedOptions {
    * so with `--force`.
    */
   force?: boolean;
+  /**
+   * Write the demo's push rows. On by default, because the push-delivery screen is part of the demo.
+   * A test turns it off when it needs a delivery table that starts empty - the seeded rows are for a
+   * person looking at the screen, and a test that counts deliveries should not count them.
+   */
+  demoPush?: boolean;
 }
 
 /**
@@ -1003,7 +1009,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     .from(schema.users)
     .where(eq(schema.users.email, 'influencer1@example.com'));
   const [alreadyDelivered] = await db.select({ id: schema.pushDeliveries.id }).from(schema.pushDeliveries).limit(1);
-  if (pushOwner && !alreadyDelivered) {
+  if (options.demoPush !== false && pushOwner && !alreadyDelivered) {
     const demoDevices = [
       { platform: 'ANDROID' as const, token: 'TEST-FCM-ANDROID-0000-not-a-real-token', messageId: 'test-projects/zmarketeer-demo/messages/android-0' },
       { platform: 'IOS' as const, token: 'TEST-APNS-IOS-0000-not-a-real-token', messageId: 'test-projects/zmarketeer-demo/messages/ios-0' },
