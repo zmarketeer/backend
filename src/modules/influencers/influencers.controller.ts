@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
@@ -218,6 +218,25 @@ export const profilePatch = z.object({
   isVisible: z.boolean().optional(),
 });
 
+/** Her own prices: one number per kind of work, and no currency field, because the currency is her
+ * country's and not hers to pick. A null amount removes the price rather than storing zero. */
+export const myRatesBody = z.object({
+  rates: z
+    .array(
+      z.object({
+        type: z.enum(['BRANCH_VISIT', 'DELIVERY_REVIEW', 'POST_SHARE', 'POST_PUBLISH']),
+        amountNet: z.number().int().min(0).max(10_000_000).nullable(),
+      }),
+    )
+    .min(1)
+    .max(4),
+});
+
+const myRatesSchema = z.object({
+  currency: z.string().length(3),
+  rates: z.array(z.object({ type: z.string(), amountNet: z.number().int() })),
+});
+
 const myProfileSchema = z.object({
   id: z.string().uuid(),
   userId: z.string().uuid().nullable(),
@@ -289,6 +308,18 @@ export class InfluencerMeController {
   @Patch('me')
   update(@Req() req: any, @Body(new ZodPipe(profilePatch)) body: any) {
     return this.influencers.updateMe(req.user.id, body);
+  }
+
+  @ZodApi({ summary: "Her own prices, one per post type, in her country's currency", response: myRatesSchema })
+  @Get('me/rates')
+  rates(@Req() req: any) {
+    return this.influencers.myRates(req.user.id);
+  }
+
+  @ZodApi({ summary: 'Save her price for a post type, in her country\'s currency', body: myRatesBody, response: myRatesSchema })
+  @Put('me/rates')
+  setRates(@Req() req: any, @Body(new ZodPipe(myRatesBody)) body: any) {
+    return this.influencers.setMyRates(req.user.id, body);
   }
 
   @ZodApi({ summary: 'The signed-in influencer linked accounts', response: z.array(linkedAccountSchema) })

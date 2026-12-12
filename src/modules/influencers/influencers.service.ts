@@ -430,6 +430,78 @@ export class InfluencersService {
   }
 
   /**
+   * Her country's currency, or a refusal. A rate with no currency is not a rate: it is a number nobody
+   * can pay, and writing it would look like a price while being unreadable by every campaign.
+   */
+  private async currencyForCountry(influencer: { countryCode: string | null }): Promise<string> {
+    if (!influencer.countryCode) {
+      throw new BadRequestException({
+        code: 'COUNTRY_NOT_SET',
+        message: 'حددي دولتك أولًا، فسعرك يُكتب بعملة دولتك.',
+      });
+    }
+    const [country] = await this.db
+      .select({ currency: schema.countries.currency })
+      .from(schema.countries)
+      .where(eq(schema.countries.code, influencer.countryCode));
+    if (!country) {
+      throw new BadRequestException({
+        code: 'COUNTRY_NOT_SUPPORTED',
+        message: 'دولتك غير مفعّلة على المنصة، فمفيش عملة تتكتب بيها أسعارك.',
+      });
+    }
+    return country.currency;
+  }
+
+  /**
+   * What she asks for her work: one number per post type, in her country's currency. The currency is not
+   * hers to choose and is never taken from the request - it is read from her profile's country - so this
+   * returns it for the screen to label the field rather than to edit it.
+   */
+  async myRates(userId: string) {
+    const me = await this.requireByUserId(userId);
+    const currency = await this.currencyForCountry(me);
+    const rates = await this.db
+      .select({ type: schema.influencerRates.type, amountNet: schema.influencerRates.amountNet })
+      .from(schema.influencerRates)
+      .where(and(eq(schema.influencerRates.influencerId, me.id), eq(schema.influencerRates.currency, currency)))
+      .orderBy(asc(schema.influencerRates.type));
+    return { currency, rates };
+  }
+
+  /**
+   * Saves the prices she typed. A null amount removes the price for that type rather than storing zero:
+   * zero is a price and "I do not do this kind of work" is not. The currency comes from her country, and
+   * anything the client sends for it is ignored because the field is not the client's to set.
+   */
+  async setMyRates(userId: string, input: { rates: Array<{ type: string; amountNet: number | null }> }) {
+    const me = await this.requireByUserId(userId);
+    const currency = await this.currencyForCountry(me);
+    for (const rate of input.rates) {
+      if (rate.amountNet === null) {
+        await this.db
+          .delete(schema.influencerRates)
+          .where(
+            and(
+              eq(schema.influencerRates.influencerId, me.id),
+              eq(schema.influencerRates.type, rate.type as never),
+              eq(schema.influencerRates.currency, currency),
+            ),
+          );
+        continue;
+      }
+      await this.db
+        .insert(schema.influencerRates)
+        .values({ influencerId: me.id, type: rate.type as never, currency, amountNet: rate.amountNet })
+        .onConflictDoUpdate({
+          target: [schema.influencerRates.influencerId, schema.influencerRates.type, schema.influencerRates.currency],
+          set: { amountNet: rate.amountNet, updatedAt: new Date() },
+        });
+    }
+    return this.myRates(userId);
+  }
+
+  /**
    * Her own linked accounts, with the readings the screen shows. Every account is here, PENDING ones
    * included: this is the one view where a handle she typed but nobody verified is hers to see.
    */

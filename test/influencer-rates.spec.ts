@@ -115,3 +115,46 @@ describe('an influencer prices her own work', () => {
     expect(detail.body.rates).toEqual([{ type: 'BRANCH_VISIT', currency, amountNet: 4200 }]);
   });
 });
+
+describe('her own prices', () => {
+  const asHer = () => ({ Authorization: `Bearer ${seed.influencerToken}` });
+
+  it('reads back her country\'s currency, not one she could choose', async () => {
+    const res = await request(ctx.http()).get('/v1/influencer/me/rates').set(asHer());
+    expect(res.status).toBe(200);
+    // The seed's influencer is in Egypt, and the currency is read from her country rather than sent.
+    expect(res.body.currency).toBe('EGP');
+    expect(res.body.rates).toEqual([]);
+  });
+
+  it('saves a price in her country\'s currency and ignores a currency in the request', async () => {
+    const saved = await request(ctx.http())
+      .put('/v1/influencer/me/rates')
+      .set(asHer())
+      .send({ currency: 'SAR', rates: [{ type: 'BRANCH_VISIT', amountNet: 3000 }] });
+    expect(saved.status).toBe(200);
+    expect(saved.body.currency).toBe('EGP');
+    expect(saved.body.rates).toEqual([{ type: 'BRANCH_VISIT', amountNet: 3000 }]);
+    const [row] = await ctx.db.select().from(schema.influencerRates).where(eq(schema.influencerRates.influencerId, seed.influencerProfileId));
+    expect(row.currency).toBe('EGP');
+  });
+
+  it('removes a price when the amount is null rather than storing zero', async () => {
+    await request(ctx.http()).put('/v1/influencer/me/rates').set(asHer()).send({ rates: [{ type: 'BRANCH_VISIT', amountNet: 3000 }] });
+    const cleared = await request(ctx.http()).put('/v1/influencer/me/rates').set(asHer()).send({ rates: [{ type: 'BRANCH_VISIT', amountNet: null }] });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.rates).toEqual([]);
+    const rows = await ctx.db.select().from(schema.influencerRates).where(eq(schema.influencerRates.influencerId, seed.influencerProfileId));
+    expect(rows).toHaveLength(0);
+  });
+
+  it('refuses to write a price when her profile has no country', async () => {
+    await ctx.db.update(schema.influencers).set({ countryCode: null }).where(eq(schema.influencers.id, seed.influencerProfileId));
+    const refused = await request(ctx.http()).put('/v1/influencer/me/rates').set(asHer()).send({ rates: [{ type: 'BRANCH_VISIT', amountNet: 3000 }] });
+    expect(refused.status).toBe(400);
+    expect(refused.body.code).toBe('COUNTRY_NOT_SET');
+    // Nothing was written: a rate with no currency is not a rate.
+    const rows = await ctx.db.select().from(schema.influencerRates).where(eq(schema.influencerRates.influencerId, seed.influencerProfileId));
+    expect(rows).toHaveLength(0);
+  });
+});
