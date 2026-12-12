@@ -212,3 +212,10 @@
 - The live demo was backfilled for the three Glow Lab campaigns Main named (افتتاح الفرع - الإسكندرية and
   QA إشعارات as BRANCH_VISIT, إطلاق سيروم Glow Lab - الإسكندرية as POST_PUBLISH). The six others -
   Nile Home, Qahwa House, QAV, QAV2 - still carry none; say the word and they get the same treatment.
+
+## CI builds the architecture the host actually runs
+- The deployed host is aarch64 (the api container reports `arm64 linux`), but every build produced
+  `linux/amd64,linux/arm64` on main and `linux/amd64` alone on a pull request: the amd64 half was built,
+  pushed and never selected, and a PR proved a build for the architecture that never runs.
+- Both are now `linux/arm64`. Measured before the change: main 845cc6d's image job took 19m00s for two
+  platforms against 2m43s for one on the same runner with the same cache.

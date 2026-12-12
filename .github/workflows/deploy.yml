@@ -102,7 +102,12 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
+          # The deployed host is aarch64, so arm64 is the only architecture Coolify ever pulls. Building
+          # amd64 too produced an image that was built, pushed and never selected, and a pull request
+          # built amd64 alone, proving a build for the architecture that never runs. Measured on
+          # 2026-12-12: the main build took 19m00s for amd64+arm64 against 2m43s for a single platform
+          # on the same runner and the same cache.
+          platforms: linux/arm64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
