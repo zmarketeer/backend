@@ -937,14 +937,14 @@ export class CampaignsService {
       .from(schema.campaigns)
       .where(and(eq(schema.campaigns.id, campaignId), eq(schema.campaigns.brandId, ctx.brandId)));
     if (!campaign) throw new NotFoundException('Campaign not found');
-    // Where a direct invitation is allowed. COLLECTING_RESPONSES is where a submitted campaign sits while
-    // the influencers answer, and adding one more person before the cost is fixed is a normal thing for a
-    // brand to do. From AWAITING_PAYMENT the cost is fixed - the brand is being asked for a total built
-    // from the agreements already reached - so another invitation would change what they owe after they
-    // were told what it costs. ACTIVE stays allowed for the campaigns started under the old order, whose
-    // invitations went out at activation.
-    if (campaign.status !== 'ACTIVE' && campaign.status !== 'COLLECTING_RESPONSES') {
-      const costFixed = campaign.status === 'AWAITING_PAYMENT' || campaign.status === 'PAID_AWAITING_VERIFICATION';
+    // Where a direct invitation is allowed: only while the responses are being collected. From
+    // AWAITING_PAYMENT onward the cost is fixed - the brand has been asked for a total built from the
+    // agreements already reached - so another invitation would change what they owe after they were told
+    // what it costs. ACTIVE is the worst case rather than the exception: an influencer invited to a
+    // campaign that is already paid for is someone nobody was charged for, and she still accrues a
+    // settlement, which is a liability the platform created by accepting the request.
+    if (campaign.status !== 'COLLECTING_RESPONSES') {
+      const costFixed = ['AWAITING_PAYMENT', 'PAID_AWAITING_VERIFICATION', 'ACTIVE'].includes(campaign.status);
       throw new ConflictException({
         code: costFixed ? 'CAMPAIGN_COST_FIXED' : 'CAMPAIGN_NOT_INVITABLE',
         message: costFixed
