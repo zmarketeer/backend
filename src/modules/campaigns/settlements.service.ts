@@ -283,6 +283,10 @@ export class SettlementsService {
     if (!payment) return { kind: 'NO_PAYMENT' as const };
     // A payment from before the budget was stored cannot be netted without guessing it.
     if (payment.budget === null) return { kind: 'NO_BUDGET' as const, paymentId: payment.id };
+    // A gift payment carries no percentage, because the percentage never priced it: the country's gift fee
+    // did. There is no budget-and-fee split to make, so the release says so by name instead of dividing by
+    // a rate that does not exist.
+    if (payment.feeRateBp === null) return { kind: 'GIFT_PAYMENT' as const, paymentId: payment.id };
     const rows = await tx
       .select({ amount: schema.settlements.amount, status: schema.settlements.status })
       .from(schema.settlements)

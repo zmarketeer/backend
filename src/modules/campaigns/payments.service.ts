@@ -59,6 +59,30 @@ export function computeCost(input: { influencerCost: number; feeRateBp: number |
   return { influencerCost: input.influencerCost, serviceFee, vatAmount: input.vatAmount, totalDue };
 }
 
+/**
+ * What a gift campaign costs: the fixed fee per participating influencer, and VAT on that fee.
+ *
+ * The influencer cost is genuinely zero - the gift is her value, and no money moves to her - so VAT falls on
+ * the fee alone through the same `vatBase()` cash campaigns use. A country with no gift fee set refuses to
+ * price rather than charging zero: a free campaign is a decision, and nobody made it.
+ */
+export function computeGiftCost(input: {
+  participants: number;
+  giftFeeAmount: number | null;
+  vatRateBp: number | null;
+}): { influencerCost: number; serviceFee: number; vatAmount: number | null; totalDue: number } {
+  if (input.giftFeeAmount === null) {
+    throw new BadRequestException({
+      code: 'GIFT_FEE_NOT_SET',
+      message: 'This country has no gift fee set, so a gift campaign cannot be priced here',
+    });
+  }
+  const influencerCost = 0;
+  const serviceFee = input.participants * input.giftFeeAmount;
+  const vatAmount = vatAmountFor(vatBase({ influencerCost, serviceFee }), input.vatRateBp);
+  return { influencerCost, serviceFee, vatAmount, totalDue: influencerCost + serviceFee + (vatAmount ?? 0) };
+}
+
 export function computePayment(budget: number, feeRateBp: number | null): PaymentAmounts {
   if (feeRateBp === null) return { budget, currency: '', feeRateBp: null, feeAmount: null, totalDue: null };
   const feeAmount = Math.round((budget * feeRateBp) / 10_000);
@@ -94,6 +118,7 @@ export class PaymentsService {
             feeRateBp: schema.countries.feeRateBp,
             taxRateBp: schema.countries.taxRateBp,
             vatEnabled: schema.countries.vatEnabled,
+            giftFeeAmount: schema.countries.giftFeeAmount,
           })
           .from(schema.countries)
           .where(eq(schema.countries.code, countryCode))
@@ -175,6 +200,9 @@ export class PaymentsService {
       currency: campaign.currency,
       agreedInvitations: agreed.length,
       pendingInvitations: rows.filter((row) => ['PENDING', 'PRICED', 'ACCEPTED'].includes(row.status)).length,
+      // Everyone who agreed to take part, with or without an amount. A gift campaign's participants have
+      // no amount, and they are still the set the fixed fee multiplies.
+      completedInvitations: rows.filter((row) => row.status === 'COMPLETED').length,
       influencerCost: agreed.reduce((total, amount) => total + amount.amount, 0),
       budget: campaign.budget,
     };
@@ -207,18 +235,17 @@ export class PaymentsService {
       .filter((row) => row.status === 'COMPLETED')
       .map((row) => {
         const agreed = agreedAmount(row);
-        return agreed
-          ? {
-              invitationId: row.invitationId,
-              influencerId: row.influencerId,
-              displayName: row.displayName,
-              amount: agreed.amount,
-              basis: agreed.basis,
-              invitationStatus: row.status,
-            }
-          : null;
+        return {
+          invitationId: row.invitationId,
+          influencerId: row.influencerId,
+          displayName: row.displayName,
+          // A gift participant is on the list with no amount of her own: she is who the fixed fee is
+          // charged for, and leaving her out would make the fee look unexplained.
+          amount: agreed?.amount ?? 0,
+          basis: agreed?.basis ?? ('GIFT' as const),
+          invitationStatus: row.status,
+        };
       })
-      .filter((line): line is NonNullable<typeof line> => line !== null)
       // Largest first, so a line that does not belong stands out at the top of the list rather than
       // hiding in invitation order.
       .sort((a, b) => b.amount - a.amount);
@@ -240,10 +267,11 @@ export class PaymentsService {
     // The one number the rest of the read is built on: the sum of the lines, not a second query.
     const lineTotal = lines.reduce((total, line) => total + line.amount, 0);
     const [campaign] = await this.db
-      .select({ status: schema.campaigns.status })
+      .select({ status: schema.campaigns.status, compensation: schema.campaigns.compensation })
       .from(schema.campaigns)
       .where(eq(schema.campaigns.id, campaignId));
     if (!campaign) throw new NotFoundException('Campaign not found');
+    const campaignCompensation = campaign.compensation;
     const rates = await this.campaignRates(campaignId);
     const [latest] = await this.db
       .select()
@@ -255,6 +283,9 @@ export class PaymentsService {
     const common = {
       campaignId,
       campaignStatus: campaign.status as CampaignStatusValue,
+      // On the read in both branches, so it is there whether the figures are a provisional quote or the
+      // ones stored on a receipt.
+      compensation: campaignCompensation,
       currency: cost.currency,
       agreedInvitations: cost.agreedInvitations,
       pendingInvitations: cost.pendingInvitations,
@@ -286,6 +317,28 @@ export class PaymentsService {
       };
     }
 
+    if (campaignCompensation === 'GIFT') {
+      // The gift fee, or nothing at all: a country with no amount set has no total to show, and the card
+      // says so rather than drawing a zero.
+      const gift =
+        rates.giftFeeAmount === null
+          ? null
+          : computeGiftCost({ participants: cost.completedInvitations, giftFeeAmount: rates.giftFeeAmount, vatRateBp: rates.vatRateBp });
+      return {
+        ...common,
+        influencerCost: 0,
+        feeRateBp: rates.feeRateBp,
+        feeRateSource: rates.feeRateSource,
+        feeAmount: gift?.serviceFee ?? null,
+        vatRateBp: rates.vatRateBp,
+        vatAmount: gift?.vatAmount ?? null,
+        totalDue: gift?.totalDue ?? null,
+        giftFeeAmount: rates.giftFeeAmount,
+        giftParticipants: cost.completedInvitations,
+        source: 'provisional' as const,
+        paymentId: null,
+      };
+    }
     const feeOnly = computeCost({ influencerCost: cost.influencerCost, feeRateBp: rates.feeRateBp, vatAmount: null });
     const vatAmount = vatAmountFor(
       vatBase({ influencerCost: cost.influencerCost, serviceFee: feeOnly.serviceFee }),
@@ -348,9 +401,35 @@ export class PaymentsService {
    * number and the platform records another - the worst defect this path can carry. So this is the only
    * place the total is built, and `summary()` and `submit()` both read it.
    */
-  private async priceCampaign(campaign: { id: string; budget: number | null; currency: string }) {
+  private async priceCampaign(campaign: { id: string; budget: number | null; currency: string; compensation: string }) {
     const rates = await this.campaignRates(campaign.id);
     const cost = await this.influencerCost(campaign.id);
+    if (campaign.compensation === 'GIFT') {
+      // The fixed fee per participating influencer, VAT on that fee alone, and no influencer cost at all:
+      // the gift is her value and no money moves to her.
+      const gift =
+        rates.giftFeeAmount === null
+          ? null
+          : computeGiftCost({
+              participants: cost.completedInvitations,
+              giftFeeAmount: rates.giftFeeAmount,
+              vatRateBp: rates.vatRateBp,
+            });
+      return {
+        influencerCost: 0,
+        // A gift campaign was not priced by the percentage, so it has no rate to show or to store.
+        feeRateBp: null as number | null,
+        feeRateSource: rates.feeRateSource,
+        feeAmount: gift?.serviceFee ?? null,
+        vatRateBp: rates.vatRateBp,
+        vatAmount: gift?.vatAmount ?? null,
+        totalDue: gift?.totalDue ?? null,
+        giftFeeAmount: rates.giftFeeAmount,
+        giftParticipants: cost.completedInvitations,
+        budget: campaign.budget,
+        currency: campaign.currency,
+      };
+    }
     if (rates.feeRateBp === null) {
       return {
         influencerCost: cost.influencerCost,
@@ -360,6 +439,8 @@ export class PaymentsService {
         vatRateBp: rates.vatRateBp,
         vatAmount: null,
         totalDue: null,
+        giftFeeAmount: null,
+        giftParticipants: 0,
         budget: campaign.budget,
         currency: campaign.currency,
       };
@@ -376,6 +457,8 @@ export class PaymentsService {
       vatRateBp: rates.vatRateBp,
       vatAmount: amounts.vatAmount,
       totalDue: amounts.totalDue,
+      giftFeeAmount: null,
+      giftParticipants: 0,
       budget: campaign.budget,
       currency: campaign.currency,
     };
@@ -409,6 +492,7 @@ export class PaymentsService {
       campaignId,
       state: campaign.status as CampaignStatusValue,
       currency: campaign.currency,
+      compensation: campaign.compensation,
       budget: campaign.budget ?? 0,
       influencerCost: priced.influencerCost,
       feeRateBp: priced.feeRateBp,
@@ -417,6 +501,8 @@ export class PaymentsService {
       vatRateBp: priced.vatRateBp,
       vatAmount: priced.vatAmount,
       totalDue: priced.totalDue,
+      giftFeeAmount: 'giftFeeAmount' in priced ? priced.giftFeeAmount : null,
+      giftParticipants: 'giftParticipants' in priced ? priced.giftParticipants : 0,
       // A brand must never be shown an amount to transfer that a fee will later change.
       payable: priced.totalDue !== null && bankConfigured,
       bank: bankConfigured ? billing.bank : null,
@@ -458,11 +544,18 @@ export class PaymentsService {
       });
     }
     const cost = await this.influencerCost(campaignId);
-    if (cost.influencerCost === 0) {
+    // A gift campaign owes the fee, not the influencer cost, so the cash refusal must not fire on it.
+    if (cost.influencerCost === 0 && campaign.compensation !== 'GIFT') {
       throw new ConflictException('No influencer has agreed a price on this campaign, so there is nothing to pay');
     }
     // The same figures the summary showed the brand, because it is the same function.
     const amounts = await this.priceCampaign(campaign);
+    if (campaign.compensation === 'GIFT' && amounts.giftFeeAmount === null) {
+      throw new BadRequestException({
+        code: 'GIFT_FEE_NOT_SET',
+        message: 'This country has no gift fee set, so a gift campaign cannot be priced here',
+      });
+    }
     if (amounts.totalDue === null) throw new BadRequestException('The payment amount is not configured yet');
 
     const payment = await this.db.transaction(async (tx) => {

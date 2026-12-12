@@ -29,7 +29,7 @@ const paymentSummarySchema = z.object({
       id: z.string().uuid(),
       amount: z.number().int(),
       currency: z.string().length(3),
-      feeRateBp: z.number().int(),
+      feeRateBp: z.number().int().nullable(),
       status: z.string(),
       reference: z.string().nullable(),
       submittedAt: z.coerce.date(),
@@ -117,6 +117,9 @@ export class AdminCampaignReviewController {
     response: z.object({
       campaignId: z.string().uuid(),
       campaignStatus: z.string(),
+      // Cash or gift. The console must never infer it from a zero influencer cost: that is the guess a
+      // money screen cannot make.
+      compensation: z.enum(['CASH', 'GIFT']),
       currency: z.string(),
       agreedInvitations: z.number().int(),
       pendingInvitations: z.number().int(),
@@ -133,7 +136,9 @@ export class AdminCampaignReviewController {
           displayName: z.string(),
           amount: z.number().int(),
           // A code, never a sentence: the console owns the Arabic words for it.
-          basis: z.enum(['OFFER_ACCEPTED', 'COUNTER_APPROVED']),
+          // GIFT for a participant on a gift campaign: she is on the list with no amount of her own,
+          // because she is who the fixed fee is charged for.
+          basis: z.enum(['OFFER_ACCEPTED', 'COUNTER_APPROVED', 'GIFT']),
           invitationStatus: z.string(),
         }),
       ),

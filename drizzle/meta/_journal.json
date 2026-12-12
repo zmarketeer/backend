@@ -386,6 +386,13 @@
       "when": 1797148800000,
       "tag": "0055_campaign_payment_verification",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1797152400000,
+      "tag": "0056_campaign_compensation",
+      "breakpoints": true
     }
   ]
 }

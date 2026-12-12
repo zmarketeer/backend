@@ -107,6 +107,7 @@ const countryPatch = z.object({
   vatEnabled: z.boolean().optional(),
   // The country's fee, or null to fall back to the global `billing.feeRateBp`. Never a silent zero.
   feeRateBp: z.number().int().min(0).max(10000).nullable().optional(),
+  giftFeeAmount: z.number().int().min(0).nullable().optional(),
 });
 
 
@@ -256,6 +257,9 @@ const countryRow = z.object({
   // global `billing.feeRateBp`. The console has to be able to tell those two apart, so the row carries
   // both this and the global rate's source.
   feeRateBp: z.number().int().nullable(),
+  // The fixed fee a gift campaign charges per participating influencer, in this country's currency. Null
+  // when the country has not set one, and a gift campaign there refuses to price rather than being free.
+  giftFeeAmount: z.number().int().nullable(),
 });
 
 // The document is the list of settings the console can draw a screen for, so every key the service
@@ -397,6 +401,9 @@ export class AdminController {
       brief: z.string().nullable(),
       landingUrl: z.string().nullable(),
       paymentModel: z.string().nullable(),
+      // Cash or gift, on the campaign row itself: a console that has to infer it from a zero cost is
+      // guessing on a money screen.
+      compensation: z.string(),
       amountPerInfluencer: z.number().int().nullable(),
       createdAt: z.coerce.date(),
       brandName: z.string(),
