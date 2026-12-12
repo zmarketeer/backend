@@ -47,8 +47,8 @@ export class AuthController {
   })
   @Public() @Post('forgot-password') @HttpCode(202)
   async forgotPassword(@Body(new ZodPipe(forgotPasswordSchema)) body: any) {
-    await this.auth.forgotPassword(body.email);
-    return { status: 'accepted' };
+    const { resetMinutes } = await this.auth.forgotPassword(body.email);
+    return { status: 'accepted', resetMinutes };
   }
 
   @ZodApi({

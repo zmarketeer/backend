@@ -60,6 +60,10 @@ export const settingsSchemas = {
   // move without a deploy. One number rather than one per currency: the platform pays in the campaign's
   // currency and has one policy, and a per-currency table would be a promise nobody asked for.
   wallet: z.object({ minimumWithdrawal: z.number().int().min(0) }),
+  // How long a password-reset link lives, in minutes. A password sitting in a mailbox: shorter is
+  // safer, longer is friendlier, and which one the platform wants is a policy call rather than a
+  // constant in the file. The mail, the link's expiry and the sentence on two screens all read it.
+  auth: z.object({ passwordResetMinutes: z.number().int().min(5).max(1440) }),
 } as const;
 
 export type SettingKey = keyof typeof settingsSchemas;
@@ -91,6 +95,7 @@ export const DEFAULT_SETTINGS = {
   // The figure Ahmed suggested at 01:18 on 11 December, and the admin's to change: a withdrawal below
   // it is refused by the API in a sentence that names the current number.
   wallet: { minimumWithdrawal: 500 },
+  auth: { passwordResetMinutes: 30 },
   followerBands: [
     { name: 'NANO', labelAr: 'نانو', minFollowers: 1000, maxFollowers: 10000, sortOrder: 0 },
     { name: 'MICRO', labelAr: 'مايكرو', minFollowers: 10000, maxFollowers: 100000, sortOrder: 1 },
