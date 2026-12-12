@@ -83,31 +83,14 @@ export class StorageService {
     };
   }
 
-  /** Presigned upload for coverage media. Keys are namespaced by brand and random suffix. */
-  upload(brandId: string, input: { fileName: string; contentType: string }) {
-    const cfg = this.cfg();
-    if (!cfg) {
-      if (!localDir()) throw new BadRequestException('Object storage is not configured');
-      if (!ALLOWED.includes(input.contentType)) throw new BadRequestException(`Unsupported content type: ${input.contentType}`);
-      const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
-      const key = `brands/${brandId}/coverage/${Date.now()}-${Math.random().toString(36).slice(2, 10)}-${safeName}`;
-      const expiresAt = Date.now() + 900_000;
-      return { url: localUploadUrl(key, expiresAt), key, method: 'PUT' as const, expiresAt };
-    }
-    if (!ALLOWED.includes(input.contentType)) throw new BadRequestException(`Unsupported content type: ${input.contentType}`);
-    const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
-    const key = `brands/${brandId}/coverage/${Date.now()}-${Math.random().toString(36).slice(2, 10)}-${safeName}`;
-    return presignUrl(cfg, 'PUT', key, 900);
-  }
-
   /**
    * The bytes themselves, written by the server.
    *
    * The browser used to PUT straight at the bucket, which needs a CORS rule on the bucket and a
    * credential path that reaches the browser. It does not: the API already holds the object
-   * credential, so the file is posted here and this writes it. The key is minted exactly as the
-   * presigned path mints it, so everything downstream (the brand prefix, the download check, the
-   * coverage row) keeps working unchanged.
+   * credential, so the file is posted here and this writes it. The key is minted in the shape the
+   * removed presigned route minted, so everything downstream (the brand prefix, the download check,
+   * the coverage row) keeps working unchanged.
    *
    * The size ceiling is the API's own now that the bytes pass through it, and it is checked before
    * the write rather than after.

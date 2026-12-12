@@ -30,14 +30,14 @@ describe('health and public data', () => {
 });
 
 describe('coverage uploads', () => {
-  it('presigns an allowed media type', async () => {
+  it('no longer serves the presigned route the browser used to need', async () => {
+    // Removed with the browser-facing path: the file is posted to the API now. A route left behind
+    // would be found by a future change and used again, so its absence is asserted.
     const res = await request(ctx.http())
       .post('/v1/brand/uploads/presign')
       .set(headers(seed.ownerToken, seed.brandId))
       .send({ fileName: 'story cover.jpg', contentType: 'image/jpeg' });
-    expect(res.status).toBe(201);
-    expect(res.body.url).toContain('X-Amz-Signature=');
-    expect(res.body.key).toContain(`brands/${seed.brandId}/coverage/`);
+    expect(res.status).toBe(404);
   });
 
   it('signs every read, and stays signed even when a public host is configured', async () => {
@@ -75,9 +75,9 @@ describe('coverage uploads', () => {
 
   it('refuses an unsupported type', async () => {
     const res = await request(ctx.http())
-      .post('/v1/brand/uploads/presign')
+      .post('/v1/brand/uploads/object')
       .set(headers(seed.ownerToken, seed.brandId))
-      .send({ fileName: 'script.sh', contentType: 'application/x-sh' });
+      .attach('file', Buffer.from('#!/bin/sh\necho hi\n'), { filename: 'script.sh', contentType: 'application/x-sh' });
     expect(res.status).toBe(400);
   });
 });

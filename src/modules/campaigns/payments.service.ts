@@ -18,7 +18,7 @@ import { recordAudit } from '../platform/audit.service.js';
 export const QUEUE_LIMIT = 200;
 
 export const submitReceiptSchema = z.object({
-  // The receipt itself goes up through the existing presigned-upload path; this is its key.
+  // The receipt itself goes up through POST /v1/brand/uploads/object; this is the key it returned.
   receiptKey: z.string().min(1),
   reference: z.string().max(120).optional(),
 });
