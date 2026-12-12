@@ -1421,7 +1421,12 @@ export class CampaignsService {
         .where(
           and(
             eq(schema.invitations.id, invitationId),
-            sql`exists (select 1 from ${schema.campaigns} c where c.id = ${schema.invitations.campaignId} and c.status = 'ACTIVE')`,
+            // Answers are taken while the campaign is still collecting them. COLLECTING_RESPONSES is where
+            // a campaign submitted under the settled order sits; ACTIVE is where a campaign started under
+            // the old order sits, and its invitations went out at activation, so its influencers may still
+            // be answering. Requiring ACTIVE alone deadlocked every new campaign: the invitations were out,
+            // nobody could accept one, no price was agreed, and the cost could never be built.
+            sql`exists (select 1 from ${schema.campaigns} c where c.id = ${schema.invitations.campaignId} and c.status in ('COLLECTING_RESPONSES', 'ACTIVE'))`,
           ),
         )
         .returning();

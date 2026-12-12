@@ -1008,6 +1008,38 @@ describe('the queue a draft carries', () => {
     expect(invitations).toHaveLength(0);
   });
 
+  it('takes an answer while the campaign is collecting responses, on the routes a client calls', async () => {
+    // This is the test whose absence let a deadlock reach production: a campaign submitted under the
+    // settled order sends its invitations at submit, and acceptance used to require ACTIVE, which a
+    // campaign only reaches after payment - which needs agreed prices - which needs an acceptance.
+    // Nothing here writes to the database; every step is the route a client would call.
+    const created = await createCampaign({ branchIds: [seed.branchIds[0]] });
+    expect(created.status).toBe(201);
+    const campaignId = created.body.id as string;
+    const [influencerId] = await visibleInfluencers(1);
+
+    const queued = await request(ctx.http())
+      .put(`/v1/brand/campaigns/${campaignId}/invitees`)
+      .set(brand())
+      .send({ invitees: [{ influencerId }] });
+    expect(queued.status).toBe(200);
+
+    const submitted = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${campaignId}/status`)
+      .set(brand())
+      .send({ status: 'COLLECTING_RESPONSES' });
+    expect(submitted.status).toBe(201);
+    expect(submitted.body.status).toBe('COLLECTING_RESPONSES');
+
+    const sent = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.campaignId, campaignId));
+    expect(sent).toHaveLength(1);
+
+    const accepted = await request(ctx.http()).post(`/v1/influencer/invitations/${sent[0].id}/accept`).set(influencer());
+    expect(accepted.status).toBe(201);
+    const [after] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.id, sent[0].id));
+    expect(after.status).toBe('COMPLETED');
+  });
+
   it('draws the queued selection as the same card discovery draws', async () => {
     const created = await createCampaign({ branchIds: [seed.branchIds[0]] });
     expect(created.status).toBe(201);
