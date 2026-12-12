@@ -291,3 +291,35 @@ total          = influencerCost + serviceFee + vatAmount
   the next one, and a pool with nothing left reports NO_KEY rather than blaming the platform.
 - The pool is keyed by provider, never by platform: two platforms behind one provider share one
   allowance, so a new platform is still one adapter and nothing else. 13 tests in `test/key-pool.spec.ts`.
+
+## How a change reaches production, and which commit is actually serving
+
+- The chain has three steps and a queue in the middle:
+  1. **Merge to main.** Nothing is live yet. A merge only moves the branch.
+  2. **CI builds and pushes the image.** The `image` job in `deploy.yml` builds `linux/arm64` and pushes
+     `ghcr.io/zmarketeer/backend:latest` plus a `sha-` tag. Only a successful build makes a new image exist.
+  3. **Coolify pulls and restarts.** The Coolify app does **not** build anything: its deploy log says
+     `No services to build` and it runs `docker compose pull` for the prebuilt image, then recreates the
+     api and worker containers. So "merge and deploy" is really "merge, wait for CI to build and push, then
+     redeploy", and deploying before the image exists only restarts the previous image.
+- **Which commit is serving, and how to prove it.** `BUILD_COMMIT` is what is running: it is baked into the
+  image as a build argument and read inside the container with `printenv BUILD_COMMIT`. `SOURCE_COMMIT` is
+  **not** the image: it is the commit Coolify checked out to read the compose file, so it can read newer than
+  the code that is actually executing. The deployment record's `commit` field is the same checkout, not the
+  image either. The public proof is `x-build-commit` on `GET /health`.
+- Read the deploy as: `x-build-commit` (or `BUILD_COMMIT` in the container) must equal the commit you meant
+  to ship. If it does not, the image for that commit does not exist yet and the deploy has restarted the
+  old one. On 2026-12-12 a deploy of `554c1af` finished "successfully" while serving `d982ee2`, because the
+  `554c1af` image had not been built.
+- The image build uses no cache. BuildKit's `gha` cache backend needs
+  `results-receiver.actions.githubusercontent.com`, which the self-hosted runner cannot resolve reliably; a
+  build that cannot reach it stalls until the job deadline and the image is never pushed. A slower build
+  that always finishes beats a fast one that fails half the time.
+- **The deploy host is a single point of failure, and it needs a manual start after a reboot.** On
+  2026-12-12 a power cut took the machine down; it came back by itself, but Colima and the Coolify
+  containers did not, so every deploy was dead for 82 minutes (08:25 to 10:05) while production itself
+  stayed up. How to tell it is this and not the app: `console.hizidan.com` answers 502 (Cloudflare) and
+  every other name on that origin answers 502 too, while `api.oktomart.com/health` returns 200. Nothing
+  on the application side explains that combination. The recovery is on the host - start Colima, then the
+  stopped Coolify containers - and Ahmed has since configured Colima to start at boot; that is configured
+  but not yet proven, and the first real reboot is the test.

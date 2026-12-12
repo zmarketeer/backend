@@ -114,8 +114,10 @@ jobs:
           # Baked into the image so the running process can answer which commit it is.
           build-args: |
             BUILD_COMMIT=${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # No GHA cache. BuildKit's gha cache backend reaches results-receiver.actions.githubusercontent.com,
+          # which this self-hosted runner cannot resolve reliably; a build that cannot reach it stalls until the
+          # job deadline and the image is never pushed, so a whole deploy dies on a cache lookup. Dropped rather
+          # than tuned: a build that always finishes beats one that is quick only when the cache host answers.
 
   coolify:
     name: Trigger Coolify deployment
