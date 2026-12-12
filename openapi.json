@@ -7430,7 +7430,7 @@
         "tags": [
           "brand"
         ],
-        "summary": "A presigned PUT for coverage media",
+        "summary": "Deprecated: a presigned PUT for coverage media, kept until the portal moves to /object",
         "requestBody": {
           "required": true,
           "content": {

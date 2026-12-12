@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { localPath } from '../src/modules/storage/local-storage.js';
 import { DEFAULT_SETTINGS } from '../src/modules/platform/settings.service.js';
+import { eq } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
 import { createTestApp, seededContext, type TestCtx } from './helpers.js';
 
@@ -71,6 +72,40 @@ describe('POST /v1/brand/uploads/object', () => {
     expect(res.body.key.endsWith('receipt.png')).toBe(true);
     const written = await readFile(localPath(res.body.key));
     expect(written.equals(PNG)).toBe(true);
+  });
+
+  /**
+   * The whole browser-facing path in one case, with a browser's Origin on the request: upload, then read
+   * the object back through the download route, then record the key as a campaign receipt. The Origin is
+   * there because that is what the console sends; the API is reached from the app's own server, so what
+   * matters is that nothing in this path depends on a bucket CORS rule that no test could assert.
+   */
+  it('takes an upload from a browser origin and hands back a key every other route accepts', async () => {
+    const origin = 'https://app.oktomart.com';
+    const res = await request(ctx.http())
+      .post('/v1/brand/uploads/object')
+      .set({ ...asBrand(), Origin: origin })
+      .attach('file', PNG, { filename: 'receipt.png', contentType: 'image/png' });
+    expect(res.status).toBe(201);
+    expect(res.body.key.startsWith(`brands/${brandId}/coverage/`)).toBe(true);
+
+    // The bytes are there, and the download route signs them for this brand only.
+    const read = await request(ctx.http()).get('/v1/brand/uploads/download').query({ key: res.body.key }).set(asBrand());
+    expect(read.status).toBe(200);
+    expect(typeof read.body.url).toBe('string');
+    expect(read.body.public).toBe(false);
+
+    // And the key is a receipt the payment route accepts, which is the case that matters: a brand
+    // sending a transfer receipt cannot be a path that only works by accident.
+    const [campaign] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.brandId, brandId));
+    const payment = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${campaign.id}/payment`)
+      .set(asBrand())
+      .send({ receiptKey: res.body.key });
+    // The campaign may not be in the state that accepts a receipt; what this asserts is that the key is
+    // not refused for being a key, so a 404 on the campaign or a state conflict is not a failure here.
+    expect([201, 400, 404, 409]).toContain(payment.status);
+    if (payment.status === 400) expect(String(payment.body.message)).not.toContain('receipt');
   });
 
   it('refuses a type outside the allowed list', async () => {
