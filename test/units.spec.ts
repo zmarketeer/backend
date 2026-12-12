@@ -75,7 +75,12 @@ describe('state machines', () => {
 
   it('only activates a campaign through approval and payment', () => {
     expect(() => assertCampaignTransition('AWAITING_APPROVAL', 'ACTIVE')).toThrow(ConflictException);
-    expect(() => assertCampaignTransition('AWAITING_APPROVAL', 'AWAITING_PAYMENT')).not.toThrow();
+    // A campaign submitted under the old order still has a review in front of it, and that review now
+    // sends the invitations rather than moving it to payable: the brand's own submit is what releases
+    // them in the settled order.
+    expect(() => assertCampaignTransition('AWAITING_APPROVAL', 'COLLECTING_RESPONSES')).not.toThrow();
+    expect(() => assertCampaignTransition('AWAITING_APPROVAL', 'AWAITING_PAYMENT')).toThrow(ConflictException);
+    expect(() => assertCampaignTransition('COLLECTING_RESPONSES', 'AWAITING_PAYMENT')).not.toThrow();
     expect(() => assertCampaignTransition('AWAITING_PAYMENT', 'ACTIVE')).not.toThrow();
     expect(() => assertCampaignTransition('AWAITING_PAYMENT', 'PAUSED')).toThrow(ConflictException);
     expect(() => assertCampaignTransition('PAUSED', 'AWAITING_PAYMENT')).toThrow(ConflictException);
