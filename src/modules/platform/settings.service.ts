@@ -4,6 +4,16 @@ import { z } from 'zod';
 import { DB, schema, type Db } from '../../db/db.js';
 import { CATEGORIES, CONTENT_PROFILES, DISCOVERY_SORTS, GENDERS, PLATFORMS, matrixSchema, taxonomySchema } from './settings-shapes.js';
 
+/**
+ * The hard ceiling on any upload, in megabytes, whatever the setting says.
+ *
+ * It exists so the request body's own guard (multer's fileSize, fixed when the route is built) can be
+ * generous enough never to refuse a limit an operator raised, while the setting stays the number that
+ * decides. The schema above refuses anything above it, so a setting can never exceed what the route
+ * will accept.
+ */
+export const MAX_UPLOAD_MB_CEILING = 500;
+
 export const tierSchema = z.object({
   // Eight characters, the same ceiling the admin patch enforces on an influencer's tier. Two limits for
   // one field meant the console's form was the only thing refusing a name the settings endpoint took.
@@ -64,6 +74,26 @@ export const settingsSchemas = {
   // safer, longer is friendlier, and which one the platform wants is a policy call rather than a
   // constant in the file. The mail, the link's expiry and the sentence on two screens all read it.
   auth: z.object({ passwordResetMinutes: z.number().int().min(5).max(1440) }),
+  // The ceilings on one uploaded file, in megabytes. Two numbers rather than one because they bound
+  // two different things: a document that passes through the API, and an attachment a phone sends
+  // straight to storage. Both are policies an operator should be able to move without a deploy.
+  // The three surfaces' addresses. A mail links into one of them, so the host in a message is a
+  // product figure, not a deploy constant. The env var still wins when it is set, which is the way
+  // back in if a stored value is wrong: a console that cannot reach itself cannot fix itself.
+  urls: z.object({
+    webApp: z.string().url(),
+    mobileApp: z.string().url(),
+    adminApp: z.string().url(),
+  }),
+  // What the notification stream keeps: how far back it reads, and how many rows one page returns.
+  notifications: z.object({
+    retentionDays: z.number().int().min(1).max(3650),
+    newest: z.number().int().min(1).max(1000),
+  }),
+  uploads: z.object({
+    maxUploadMb: z.number().int().min(1).max(MAX_UPLOAD_MB_CEILING),
+    chatAttachmentMaxMb: z.number().int().min(1).max(MAX_UPLOAD_MB_CEILING),
+  }),
 } as const;
 
 export type SettingKey = keyof typeof settingsSchemas;
@@ -96,6 +126,9 @@ export const DEFAULT_SETTINGS = {
   // it is refused by the API in a sentence that names the current number.
   wallet: { minimumWithdrawal: 500 },
   auth: { passwordResetMinutes: 30 },
+  uploads: { maxUploadMb: 25, chatAttachmentMaxMb: 50 },
+  urls: { webApp: 'https://app.oktomart.com', mobileApp: 'https://mobile.oktomart.com', adminApp: 'https://admin.oktomart.com' },
+  notifications: { retentionDays: 90, newest: 100 },
   followerBands: [
     { name: 'NANO', labelAr: 'نانو', minFollowers: 1000, maxFollowers: 10000, sortOrder: 0 },
     { name: 'MICRO', labelAr: 'مايكرو', minFollowers: 10000, maxFollowers: 100000, sortOrder: 1 },

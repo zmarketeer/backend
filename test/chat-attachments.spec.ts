@@ -6,7 +6,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { schema } from '../src/db/db.js';
 import { localPath, localWrite } from '../src/modules/storage/local-storage.js';
-import { CHAT_MAX_BYTES, StorageService } from '../src/modules/storage/storage.service.js';
+import { StorageService } from '../src/modules/storage/storage.service.js';
+import { DEFAULT_SETTINGS } from '../src/modules/platform/settings.service.js';
+
+/** The chat attachment ceiling the platform ships with, in bytes: the setting, not a constant. */
+const CHAT_MAX_BYTES = DEFAULT_SETTINGS.uploads.chatAttachmentMaxMb * 1024 * 1024;
 import { createTestApp, seededContext, type TestCtx } from './helpers.js';
 
 /**
@@ -81,7 +85,7 @@ describe('the door that mints an upload', () => {
     // The name is kept as a suffix, cleaned: a key is not a place for a path.
     expect(res.body.key.endsWith('.png')).toBe(true);
     expect(res.body.method).toBe('PUT');
-    expect(res.body.maxBytes).toBe(CHAT_MAX_BYTES);
+    expect(res.body.maxBytes).toBe(DEFAULT_SETTINGS.uploads.chatAttachmentMaxMb * 1024 * 1024);
     expect(res.body.allowedTypes).toContain('image/png');
     expect(res.body.url).toContain('/v1/storage/local/');
   });

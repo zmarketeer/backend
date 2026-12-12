@@ -20,9 +20,9 @@ import { campaignStatusChangedRows, invitationAnsweredRows, priceApprovedRows, p
 import { ChatService } from '../chat/chat.service.js';
 import { SettlementsService } from './settlements.service.js';
 import { NotificationsService, type Executor } from '../notifications/notifications.service.js';
+import { appUrl } from '../platform/app-urls.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { MailService } from '../../mail/mail.service.js';
-import { loadConfig } from '../../config.js';
 import { recordAudit } from '../platform/audit.service.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -781,7 +781,7 @@ export class CampaignsService {
       // The link names the invitation it is about. The reader lands on that invitation instead of a
       // list she has to search, and a person holding more than one invitation is not sent to the
       // wrong one: the id is the record this message was written from.
-      const link = `${loadConfig().MOBILE_APP_URL}/invitations?invitation=${invitation.id}`;
+      const link = `${await appUrl(this.settings, 'mobile')}/invitations?invitation=${invitation.id}`;
       await this.mail.send({
         to: row.email,
         subject: `دعوة جديدة: ${campaignTitle}`,

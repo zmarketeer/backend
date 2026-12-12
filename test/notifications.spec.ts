@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
 import { NotificationsService } from '../src/modules/notifications/notifications.service.js';
 import { createTestApp, seededContext, tokenFor, type TestCtx } from './helpers.js';
@@ -50,6 +50,37 @@ afterAll(async () => {
 });
 
 describe('the journal page', () => {
+  /**
+   * The kept window is a setting, so it has to be read when the page is built. A row written just
+   * outside a one-day window is invisible, and the same row is visible again once the window widens:
+   * a cached read would answer the same both times.
+   */
+  it('keeps the window the setting names, read at the moment the page is built', async () => {
+    const setRetention = (retentionDays: number, newest = 100) =>
+      ctx.db
+        .insert(schema.platformSettings)
+        .values({ key: 'notifications', value: { retentionDays, newest } })
+        .onConflictDoUpdate({ target: schema.platformSettings.key, set: { value: { retentionDays, newest } } });
+
+    const old = new Date(Date.now() - 3 * 86_400_000);
+    await svc.write(ctx.db, [row(ownerId, { category: 'system', title: 'قديمة', createdAt: old })]);
+
+    await setRetention(1);
+    const narrow = await request(ctx.http()).get('/v1/notifications').set({ Authorization: `Bearer ${ownerToken}` });
+    expect(narrow.body.rows.map((r: { title: string }) => r.title)).not.toContain('قديمة');
+
+    await setRetention(30);
+    const wide = await request(ctx.http()).get('/v1/notifications').set({ Authorization: `Bearer ${ownerToken}` });
+    expect(wide.body.rows.map((r: { title: string }) => r.title)).toContain('قديمة');
+
+    await ctx.db.delete(schema.platformSettings).where(eq(schema.platformSettings.key, 'notifications'));
+    // The row this case wrote is the only one outside the window; leaving it would change the counts
+    // the cases after it assert.
+    await ctx.db
+      .delete(schema.notifications)
+      .where(and(eq(schema.notifications.userId, ownerId), eq(schema.notifications.title, 'قديمة')));
+  });
+
   it('writes one row per recipient and counts unread across the kept window', async () => {
     // Distinct timestamps on purpose: two rows written in the same millisecond have no order to assert,
     // and the page now breaks ties on the id so a page boundary is stable rather than physical.
