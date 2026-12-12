@@ -203,3 +203,12 @@
 نتيجة على القايمة: أول مزوّد حقيقي هيتكتب على العقد هو مزوّد RapidAPI، فالبند 7 (اختبار المزوّد المؤقت) بقى الحاجة الوحيدة بيننا وبين أول تنفيذ حقيقي، وأولويته بتعلى مش بتقل.
 
 43. مزوّد OCR بصورة OpenAI-compatible: base URL ومفتاح من الخزنة واسم موديل كإعداد. الإثبات: اختبار بمزوّد وهمي، ومكالمة واحدة على الأقل برد حقيقي لما المفتاح يوصل.
+
+## The demo carried no campaign kinds
+- Every campaign the seed wrote had `types: []`, so the portal's kind chips had nothing to draw on any
+  card. The field was returned and the portal's mapping was right; the seed simply never wrote a kind.
+- The plans now carry the kinds their briefs describe, from the enum: branch visits for إطلاق القهوة and
+  افتتاح الفرع, published posts for the other six. Written into `campaign_types` beside each campaign.
+- The live demo was backfilled for the three Glow Lab campaigns Main named (افتتاح الفرع - الإسكندرية and
+  QA إشعارات as BRANCH_VISIT, إطلاق سيروم Glow Lab - الإسكندرية as POST_PUBLISH). The six others -
+  Nile Home, Qahwa House, QAV, QAV2 - still carry none; say the word and they get the same treatment.
