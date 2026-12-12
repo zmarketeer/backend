@@ -5682,7 +5682,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Send a submitted campaign back to draft",
+        "summary": "Send a submitted campaign back to draft, with the reason the brand will read",
         "requestBody": {
           "required": true,
           "content": {
@@ -20459,7 +20459,7 @@
         "type": "object",
         "properties": {
           "invitees": {
-            "maxItems": 200,
+            "maxItems": 100,
             "type": "array",
             "items": {
               "type": "object",
@@ -22167,9 +22167,13 @@
         "properties": {
           "note": {
             "type": "string",
+            "minLength": 1,
             "maxLength": 1000
           }
         },
+        "required": [
+          "note"
+        ],
         "additionalProperties": false
       },
       "AdminCampaignReviewController_reject_Response": {
