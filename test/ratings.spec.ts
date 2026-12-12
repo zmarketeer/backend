@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { asc } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { createTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
 import { schema } from '../src/db/db.js';
 
@@ -19,9 +19,13 @@ const platform = () => ({ Authorization: `Bearer ${seed.adminToken}` });
 beforeAll(async () => {
   ctx = await createTestApp();
   seed = await seededContext(ctx, 24);
+  // The campaign these cases invite into is created against the seed's first branch, which is Egyptian,
+  // and an invitation refuses an influencer who does not work in the campaign's country. So the subjects
+  // are the influencers who work in Egypt, not simply the oldest rows in the table.
   const rows = await ctx.db
     .select({ id: schema.influencers.id })
     .from(schema.influencers)
+    .where(eq(schema.influencers.countryCode, 'EG'))
     .orderBy(asc(schema.influencers.createdAt))
     .limit(8);
   subjects = rows.map((row) => row.id);
