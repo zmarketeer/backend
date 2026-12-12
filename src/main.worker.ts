@@ -7,6 +7,7 @@ import { Pool } from 'pg';
 import { loadConfig } from './config.js';
 import * as schema from './db/schema/index.js';
 import { expireInvitations, runMetricsSnapshot, sweepNoShows } from './worker/handlers.js';
+import { SettingsService } from './modules/platform/settings.service.js';
 
 export const QUEUES = { metricsSnapshot: 'metrics-snapshot', invitationExpiry: 'invitation-expiry', noShowSweep: 'no-show-sweep' } as const;
 
@@ -18,7 +19,12 @@ async function main() {
   const workers = [
     new Worker(QUEUES.metricsSnapshot, async () => runMetricsSnapshot(db), { connection }),
     new Worker(QUEUES.invitationExpiry, async () => expireInvitations(db), { connection }),
-    new Worker(QUEUES.noShowSweep, async () => sweepNoShows(db), { connection }),
+    // The grace period is read at the moment of each sweep, so a change applies to the next hour.
+    new Worker(
+      QUEUES.noShowSweep,
+      async () => sweepNoShows(db, new Date(), (await new SettingsService(db).get('visits')).noShowGraceHours),
+      { connection },
+    ),
   ];
 
   for (const [name, every] of [

@@ -56,7 +56,9 @@ export async function expireInvitations(db: Db, now = new Date()) {
  * what happened instead of a booking that quietly never occurred. A row that was checked in is
  * never touched, however old, because that visit did happen.
  */
-export async function sweepNoShows(db: Db, now = new Date()) {
+export async function sweepNoShows(db: Db, now = new Date(), graceHours = 0) {
+  // The grace period is the platform's, read by the caller (main.worker) at the moment of the sweep.
+  const graceMs = Math.max(0, graceHours) * 3600_000;
   const candidates = await db
     .select({
       id: schema.invitations.id,
@@ -73,9 +75,9 @@ export async function sweepNoShows(db: Db, now = new Date()) {
     // in a server running on UTC, and marking it missed would take a slot the branch still holds.
     let ended: boolean;
     try {
-      ended = endOfDayInZone(row.countryCode ?? null, 0, new Date(row.visitAt)) < now;
+      ended = endOfDayInZone(row.countryCode ?? null, 0, new Date(row.visitAt)).getTime() + graceMs < now.getTime();
     } catch {
-      ended = new Date(row.visitAt).getTime() + 24 * 3600_000 < now.getTime();
+      ended = new Date(row.visitAt).getTime() + 24 * 3600_000 + graceMs < now.getTime();
     }
     if (ended) missed.push(row.id);
   }

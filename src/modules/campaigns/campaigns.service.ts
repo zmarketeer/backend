@@ -383,7 +383,7 @@ export class CampaignsService {
     return {
       ...campaign,
       branchIds: branches.map((row) => row.id),
-      invitations: withLate(invitations).map((invitation) => ({ ...invitation, myRating: byInfluencer.get(invitation.influencerId) ?? null })),
+      invitations: withLate(invitations, (await this.settings.get('visits')).noShowGraceHours).map((invitation) => ({ ...invitation, myRating: byInfluencer.get(invitation.influencerId) ?? null })),
     };
   }
 

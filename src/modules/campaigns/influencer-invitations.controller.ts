@@ -270,7 +270,7 @@ export class InfluencerInvitationsController {
       .where(and(eq(schema.invitations.influencerId, me.id), notInArray(schema.campaigns.status, [...NOT_LIVE_CAMPAIGN_STATES])))
       .orderBy(desc(schema.invitations.createdAt));
     const labelled = await this.withIndustryLabel(rows);
-    return withLate(labelled);
+    return withLate(labelled, (await this.settings.get('visits')).noShowGraceHours);
   }
 
   /**
@@ -380,7 +380,7 @@ export class InfluencerInvitationsController {
 
     const { qrToken, ...rest } = row;
     const [labelled] = await this.withIndustryLabel([rest]);
-    const [late] = withLate([labelled]);
+    const [late] = withLate([labelled], (await this.settings.get('visits')).noShowGraceHours);
     return {
       ...late,
       branch: row.branchId

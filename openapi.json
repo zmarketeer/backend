@@ -13952,6 +13952,7 @@
           "auth": {},
           "uploads": {},
           "urls": {},
+          "visits": {},
           "notifications": {},
           "followerBands": {},
           "industries": {}
@@ -13968,6 +13969,7 @@
           "auth",
           "uploads",
           "urls",
+          "visits",
           "notifications",
           "followerBands",
           "industries"
@@ -14014,6 +14016,7 @@
           "auth": {},
           "uploads": {},
           "urls": {},
+          "visits": {},
           "notifications": {},
           "followerBands": {},
           "industries": {}
@@ -14030,6 +14033,7 @@
           "auth",
           "uploads",
           "urls",
+          "visits",
           "notifications",
           "followerBands",
           "industries"
