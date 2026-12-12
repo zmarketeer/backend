@@ -281,3 +281,13 @@ total          = influencerCost + serviceFee + vatAmount
   Nothing is sent: these rows are the record of a send, not a send.
 - The demo push rows are behind `demoPush`, on by default and off in the tests that count deliveries:
   a seeded row is for the screen, not for a test that starts from an empty table.
+## The key pool (collectors slice 2)
+- `social_key_usage` (one row per key per window) and `social_key_cooldowns` (migration 0052). The row is
+  the quota: a rolled-over window is a row nobody has written to, so there is no counter to reset.
+- `ScrapingKeyPool.acquire()` leases a key with room on both ceilings in one statement that adds to the
+  hour and the month together, so two collectors asking at once cannot both take the last unit. Keys are
+  tried least-used first; a key the provider refused rests for its Retry-After or a minute.
+- `ScraperClient` is the only place a key is spent: on a 429 it rests that key and finishes the read on
+  the next one, and a pool with nothing left reports NO_KEY rather than blaming the platform.
+- The pool is keyed by provider, never by platform: two platforms behind one provider share one
+  allowance, so a new platform is still one adapter and nothing else. 13 tests in `test/key-pool.spec.ts`.
