@@ -990,6 +990,41 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     }
   }
 
+  // The push-delivery screen reads these two tables, and an empty screen is honest but reads as a
+  // feature that never ran. One accepted delivery per platform makes it read as what it is.
+  //
+  // The tokens are test values and cannot reach a device: each carries the TEST marker and the
+  // platform name, so anyone who finds one in a database knows where it came from, and nothing in the
+  // seed ever sends a push - these rows are the record of a send, not a send. The provider message id
+  // is a test id for the same reason. Idempotent like the rest of the seed: a second run must not add
+  // a second pair, so the block runs only while the screen is empty.
+  const [pushOwner] = await db
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(eq(schema.users.email, 'influencer1@example.com'));
+  const [alreadyDelivered] = await db.select({ id: schema.pushDeliveries.id }).from(schema.pushDeliveries).limit(1);
+  if (pushOwner && !alreadyDelivered) {
+    const demoDevices = [
+      { platform: 'ANDROID' as const, token: 'TEST-FCM-ANDROID-0000-not-a-real-token', messageId: 'test-projects/zmarketeer-demo/messages/android-0' },
+      { platform: 'IOS' as const, token: 'TEST-APNS-IOS-0000-not-a-real-token', messageId: 'test-projects/zmarketeer-demo/messages/ios-0' },
+    ];
+    for (const device of demoDevices) {
+      const [stored] = await db
+        .insert(schema.deviceTokens)
+        .values({ userId: pushOwner.id, platform: device.platform, token: device.token, appVersion: 'demo' })
+        .onConflictDoNothing()
+        .returning();
+      if (!stored) continue;
+      await db.insert(schema.pushDeliveries).values({
+        userId: pushOwner.id,
+        deviceId: stored.id,
+        platform: device.platform,
+        status: 'SENT',
+        providerMessageId: device.messageId,
+      });
+    }
+  }
+
   return {
     countries: 2,
     // Stable handles for tests: index order is the insertion order above, so a
