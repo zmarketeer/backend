@@ -137,13 +137,15 @@ describe('submitting a receipt', () => {
     expect(res.status).toBe(400);
   });
 
-  it('stores the amount and the applied rate, and moves the campaign to awaiting payment', async () => {
+  it('stores the amount and the applied rate, and moves the campaign to paid awaiting verification', async () => {
     await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
     const id = await awaitingPayment('Paid campaign');
     const res = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/one.pdf', reference: 'TRX-991' });
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ amount: 55000, currency: 'EGP', feeRateBp: 1000, status: 'SUBMITTED', reference: 'TRX-991' });
-    expect(await campaignStatus(id)).toBe('AWAITING_PAYMENT');
+    // Paid, and deliberately not running: the one approval comes after the platform has checked the
+    // transfer landed.
+    expect(await campaignStatus(id)).toBe('PAID_AWAITING_VERIFICATION');
 
     const summary = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
     expect(summary.body.payment).toMatchObject({ amount: 55000, status: 'SUBMITTED' });
@@ -182,6 +184,9 @@ describe('reviewing a receipt', () => {
     return { campaignId: id, paymentId: res.body.id as string };
   }
 
+  /** The check that the transfer landed, which the approval refuses without. */
+  const verify = (paymentId: string) => request(ctx.http()).post(`/v1/admin/payments/${paymentId}/verify`).set(admin());
+
   it('lists the queue newest first and filters by status', async () => {
     const { paymentId } = await submitted('Queue');
     const queue = await request(ctx.http()).get('/v1/admin/payments?status=SUBMITTED').set(admin());
@@ -205,7 +210,7 @@ describe('reviewing a receipt', () => {
       id: paymentId,
       campaignId,
       status: 'SUBMITTED',
-      campaignStatus: 'AWAITING_PAYMENT',
+      campaignStatus: 'PAID_AWAITING_VERIFICATION',
       currency: expect.stringMatching(/^[A-Z]{3}$/),
       campaignCurrency: expect.stringMatching(/^[A-Z]{3}$/),
       amount: expect.any(Number),
@@ -228,22 +233,58 @@ describe('reviewing a receipt', () => {
 
   it('activates the campaign on approval, in the same write', async () => {
     const { campaignId, paymentId } = await submitted('Approved');
+    expect((await verify(paymentId)).status).toBe(201);
     const res = await request(ctx.http()).post(`/v1/admin/payments/${paymentId}/approve`).set(admin()).send({ note: 'وصل التحويل' });
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ status: 'APPROVED', reviewNote: 'وصل التحويل' });
     expect(await campaignStatus(campaignId)).toBe('ACTIVE');
   });
 
-  it('returns the campaign to draft on rejection', async () => {
+  it('refuses to approve a transfer nobody has checked landed', async () => {
+    const { campaignId, paymentId } = await submitted('Unverified');
+    const res = await request(ctx.http()).post(`/v1/admin/payments/${paymentId}/approve`).set(admin()).send({ note: 'تمام' });
+    expect(res.status).toBe(409);
+    expect(res.body.message).toMatch(/verified/);
+    // Refused, and the campaign did not move: an approval that fails must not leave it running.
+    expect(await campaignStatus(campaignId)).toBe('PAID_AWAITING_VERIFICATION');
+    const [row] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.id, paymentId));
+    expect(row.status).toBe('SUBMITTED');
+    expect(row.verifiedByUserId).toBeNull();
+    expect(row.verifiedAt).toBeNull();
+  });
+
+  it('records who verified the transfer and when, and repeating the check is the same record', async () => {
+    const { paymentId } = await submitted('Verified twice');
+    const first = await verify(paymentId);
+    expect(first.status).toBe(201);
+    expect(first.body.verifiedAt).not.toBeNull();
+    const [row] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.id, paymentId));
+    expect(row.verifiedByUserId).toBeTruthy();
+    const second = await verify(paymentId);
+    expect(second.status).toBe(201);
+    expect(second.body.verifiedAt).toBe(first.body.verifiedAt);
+  });
+
+  it('still rejects a transfer without a verification, and the cost stays owed', async () => {
+    const { campaignId, paymentId } = await submitted('Rejected unverified');
+    const res = await request(ctx.http()).post(`/v1/admin/payments/${paymentId}/reject`).set(admin()).send({ note: 'مش وصل' });
+    expect(res.status).toBe(201);
+    // Rejected, and back to awaiting payment: the cost is final and still owed, so the brand pays again
+    // rather than starting over from a draft with its invitations gone.
+    expect(await campaignStatus(campaignId)).toBe('AWAITING_PAYMENT');
+  });
+
+  it('returns the campaign to awaiting payment on rejection', async () => {
     const { campaignId, paymentId } = await submitted('Rejected');
     const res = await request(ctx.http()).post(`/v1/admin/payments/${paymentId}/reject`).set(admin()).send({ note: 'المبلغ ناقص' });
     expect(res.status).toBe(201);
     expect(res.body.status).toBe('REJECTED');
-    expect(await campaignStatus(campaignId)).toBe('DRAFT');
+    expect(await campaignStatus(campaignId)).toBe('AWAITING_PAYMENT');
   });
 
   it('refuses to review the same receipt twice', async () => {
     const { paymentId } = await submitted('Twice');
+    await verify(paymentId);
     expect((await request(ctx.http()).post(`/v1/admin/payments/${paymentId}/approve`).set(admin()).send({})).status).toBe(201);
     const again = await request(ctx.http()).post(`/v1/admin/payments/${paymentId}/approve`).set(admin()).send({});
     expect(again.status).toBe(409);
@@ -261,7 +302,7 @@ describe('reviewing a receipt', () => {
     const queue = await request(ctx.http()).get('/v1/admin/payments?status=SUBMITTED').set(admin());
     const row = queue.body.items.find((r: { id: string }) => r.id === paymentId);
     // 50,000 budget plus a 10% fee is the 55,000 the brand transferred.
-    expect(row).toMatchObject({ amount: 55000, budget: 50000, feeAmount: 5000, feeRateBp: 1000, campaignStatus: 'AWAITING_PAYMENT' });
+    expect(row).toMatchObject({ amount: 55000, budget: 50000, feeAmount: 5000, feeRateBp: 1000, campaignStatus: 'PAID_AWAITING_VERIFICATION' });
     expect(row.campaignId).toBe(campaignId);
   });
 
@@ -330,7 +371,9 @@ describe('deciding a submitted campaign', () => {
     await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'AWAITING_APPROVAL' });
     const approved = await request(ctx.http()).post(`/v1/admin/campaigns/${id}/approve`).set(admin()).send({});
     expect(approved.status).toBe(201);
-    expect(approved.body.status).toBe('AWAITING_PAYMENT');
+    // Approving a campaign submitted under the old order sends its invitations: in the settled order the
+    // brand's own submit is what releases them, and this review no longer exists.
+    expect(approved.body.status).toBe('COLLECTING_RESPONSES');
 
     const [row] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, id));
     expect(row.decisionReason).toBeNull();
@@ -371,7 +414,9 @@ describe('the cost a brand pays for', () => {
     await ctx.db.insert(schema.invitations).values([
       { campaignId: id, influencerId: influencers[0].id, status: 'COMPLETED', offerNet: 8000 },
       { campaignId: id, influencerId: influencers[1].id, status: 'COMPLETED', offerNet: 8000, proposedNet: 9500, priceApprovedAt: new Date() },
-      { campaignId: id, influencerId: influencers[2].id, status: 'PENDING', offerNet: 8000 },
+      // Never answered, and its window has passed: the pay action opens on the expiry even though one
+      // invitation ended without an answer.
+      { campaignId: id, influencerId: influencers[2].id, status: 'PENDING', offerNet: 8000, expiresAt: new Date(Date.now() - 60_000) },
     ]);
     await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'AWAITING_APPROVAL' });
 
@@ -396,5 +441,141 @@ describe('the cost a brand pays for', () => {
     const refused = await request(ctx.http()).post(`/v1/brand/campaigns/${created.body.id}/payment`).set(brand()).send({ receiptKey: 'receipts/none.pdf' });
     expect(refused.status).toBe(409);
     expect(JSON.stringify(refused.body)).toContain('nothing to pay');
+  });
+});
+
+describe('the admin cost read', () => {
+  const setEgRates = (feeRateBp: number | null, vat: { taxRateBp: number | null; vatEnabled: boolean }) =>
+    ctx.db
+      .update(schema.countries)
+      .set({ feeRateBp, taxRateBp: vat.taxRateBp, vatEnabled: vat.vatEnabled })
+      .where(eq(schema.countries.code, 'EG'));
+
+  beforeEach(async () => {
+    await setEgRates(null, { taxRateBp: null, vatEnabled: false });
+  });
+
+  it('quotes the breakdown from the rows, with the global fee and no VAT', async () => {
+    const id = await awaitingPayment('Cost read', 50000);
+    const res = await request(ctx.http()).get(`/v1/admin/campaigns/${id}/cost`).set(admin());
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      campaignId: id,
+      currency: 'EGP',
+      influencerCost: 50000,
+      feeRateBp: 1000,
+      feeRateSource: 'global',
+      feeAmount: 5000,
+      vatRateBp: null,
+      vatAmount: null,
+      totalDue: 55000,
+      source: 'provisional',
+      paymentId: null,
+    });
+  });
+
+  it("takes the country's own fee and VAT, and charges VAT on the fee too", async () => {
+    await setEgRates(500, { taxRateBp: 1400, vatEnabled: true });
+    const id = await awaitingPayment('Cost read country', 10000);
+    const res = await request(ctx.http()).get(`/v1/admin/campaigns/${id}/cost`).set(admin());
+    expect(res.body).toMatchObject({
+      influencerCost: 10000,
+      feeRateBp: 500,
+      feeRateSource: 'country',
+      feeAmount: 500,
+      vatRateBp: 1400,
+      // 14% of (10,000 + 500), because the fee is part of the base.
+      vatAmount: 1470,
+      totalDue: 11970,
+    });
+  });
+
+  it('reports the figures stored on the receipt once one exists, not today’s rates', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    const id = await awaitingPayment('Cost read paid', 50000);
+    const paid = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/cost-read.pdf' });
+    expect(paid.status).toBe(201);
+
+    // The country's rate moves after the brand paid. The card must still show what was charged.
+    await setEgRates(500, { taxRateBp: 1400, vatEnabled: true });
+    const res = await request(ctx.http()).get(`/v1/admin/campaigns/${id}/cost`).set(admin());
+    expect(res.body).toMatchObject({
+      influencerCost: 50000,
+      feeRateBp: 1000,
+      feeRateSource: 'stored',
+      feeAmount: 5000,
+      totalDue: 55000,
+      source: 'payment',
+      paymentId: paid.body.id,
+    });
+  });
+
+  it('is closed to a brand session', async () => {
+    const id = await awaitingPayment('Cost read brand');
+    const res = await request(ctx.http()).get(`/v1/admin/campaigns/${id}/cost`).set(brand());
+    expect(res.status).toBe(403);
+  });
+});
+
+describe('the pay window', () => {
+  it('refuses payment while an invitation is still open, and names when the window ends', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    const created = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(brand())
+      .send({ name: 'لسه مفتوحة', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+    const id = created.body.id as string;
+    await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'COLLECTING_RESPONSES' });
+    const later = new Date(Date.now() + 86_400_000);
+    const influencers = await ctx.db.select({ id: schema.influencers.id }).from(schema.influencers).where(eq(schema.influencers.isVisible, true)).limit(2);
+    await ctx.db.insert(schema.invitations).values([
+      { campaignId: id, influencerId: influencers[0].id, status: 'COMPLETED', offerNet: 50000 },
+      { campaignId: id, influencerId: influencers[1].id, status: 'PENDING', offerNet: 50000, expiresAt: later },
+    ]);
+
+    const refused = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/early.pdf' });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('INVITATIONS_STILL_OPEN');
+    expect(refused.body.unanswered).toBe(1);
+
+    // The same invitation, once its expiry has passed, opens the window.
+    await ctx.db.update(schema.invitations).set({ expiresAt: new Date(Date.now() - 60_000) }).where(eq(schema.invitations.campaignId, id));
+    const allowed = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/after.pdf' });
+    expect(allowed.status).toBe(201);
+  });
+
+  it('closes the responses on payment, so a later answer cannot change the cost', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    const id = await awaitingPayment('يقفل الردود', 50000);
+    const [, other] = await ctx.db.select({ id: schema.influencers.id }).from(schema.influencers).where(eq(schema.influencers.isVisible, true)).limit(2);
+    await ctx.db.insert(schema.invitations).values({ campaignId: id, influencerId: other.id, status: 'PENDING', offerNet: 9999, expiresAt: new Date(Date.now() - 60_000) });
+    const paid = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/close.pdf' });
+    expect(paid.status).toBe(201);
+    expect(paid.body.amount).toBe(55000);
+    const rows = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.campaignId, id));
+    expect(rows.filter((row) => row.status === 'PENDING')).toHaveLength(0);
+  });
+});
+
+describe('the pay action opening early', () => {
+  it('opens before the expiry once every invitation has answered', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    const created = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(brand())
+      .send({ name: 'اتفقوا كلهم', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+    const id = created.body.id as string;
+    await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'COLLECTING_RESPONSES' });
+    const influencers = await ctx.db.select({ id: schema.influencers.id }).from(schema.influencers).where(eq(schema.influencers.isVisible, true)).limit(2);
+    const later = new Date(Date.now() + 86_400_000);
+    await ctx.db.insert(schema.invitations).values([
+      { campaignId: id, influencerId: influencers[0].id, status: 'COMPLETED', offerNet: 10000, expiresAt: later },
+      { campaignId: id, influencerId: influencers[1].id, status: 'DECLINED', offerNet: 10000, expiresAt: later },
+    ]);
+    // Every invitation has a final response, so nothing can change the cost and the window is open even
+    // though the expiry has not passed.
+    const paid = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/early-open.pdf' });
+    expect(paid.status).toBe(201);
+    expect(paid.body).toMatchObject({ influencerCost: 10000, serviceFee: 1000, amount: 11000 });
   });
 });

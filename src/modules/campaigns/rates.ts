@@ -48,3 +48,24 @@ export function singleCountry(codes: (string | null)[]): string | null {
   }
   return distinct[0] ?? null;
 }
+
+/**
+ * The base VAT is charged on: the influencer cost plus the platform's service fee.
+ *
+ * Settled by Ahmed on 2026-12-12 with a worked example - 10,000 cost, 10% fee, 14% VAT gives 12,540, which
+ * is only true when VAT is charged on the fee too. The whole money rule is
+ *   influencerCost = sum of agreed prices
+ *   serviceFee    = feeRate x influencerCost
+ *   vatAmount     = vatRate x (influencerCost + serviceFee)
+ *   total         = influencerCost + serviceFee + vatAmount
+ * and it lives in this function so there is one place to read it.
+ */
+export function vatBase(input: { influencerCost: number; serviceFee: number | null }): number {
+  return input.influencerCost + (input.serviceFee ?? 0);
+}
+
+/** The VAT amount for a base and a rate, or null when the country charges no VAT. */
+export function vatAmountFor(base: number, vatRateBp: number | null): number | null {
+  if (vatRateBp === null) return null;
+  return Math.round((base * vatRateBp) / 10_000);
+}

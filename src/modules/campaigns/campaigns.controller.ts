@@ -1,6 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
+import { campaignStatus } from '../../db/schema/enums.js';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { AllowBranchStaff, BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
@@ -16,7 +17,9 @@ function parseWindow(raw?: string): number {
   return days;
 }
 
-const transitionSchema = z.object({ status: z.enum(['AWAITING_APPROVAL', 'DRAFT', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELED']) });
+// The list is the enum, not a hand-kept copy of it: a status the table allows but the wire refuses is a
+// transition nobody can reach, and a copy is how the two drift apart.
+const transitionSchema = z.object({ status: z.enum(campaignStatus.enumValues) });
 
 const campaignSchema = z.object({
   id: z.string().uuid(),

@@ -246,3 +246,21 @@
   claim from "not applied yet".
 - A payment is refused while no influencer has agreed a price, in a sentence that says so: there is
   nothing to pay until the cost is real.
+
+## The money rule, settled (أحمد، 12 ديسمبر 05:22)
+```
+influencerCost = مجموع الأسعار المتفق عليها على كل دعوة وصلت لاتفاق
+serviceFee     = feeRate × influencerCost
+vatAmount      = vatRate × (influencerCost + serviceFee)
+total          = influencerCost + serviceFee + vatAmount
+```
+- الـ VAT على الكوست + الدمغة، مش على الكوست لوحده. مثال أحمد: كوست 10,000، دمغة 10%، ضريبة 14% = 12,540.
+- الـ feeRate والـ vatRate بيتحلّوا من **دولة فروع الحملة** (مش منظمة البراند ولا المدينة): `campaigns.service.ts`
+  `resolveCurrency` بيرفض حملة على أكتر من دولة، فكل فروع الحملة على نفس الدولة. `rates.ts` بيعمل الحل،
+  وبيرفض بدل ما يختار لو الفروع اختلفت. مسار تعديل الفرع كمان بيعدّي على نفس الرفض
+  (`assertCountryMoveKeepsCampaignsWhole`).
+- الـ fee بيرجع للـ `billing.feeRateBp` العام لو الدولة مالهاش سعر، فالـ fallback مش صفر. الـ VAT مالوش fallback:
+  لكل دولة rate + سويتش `vat_enabled`، والدولة اللي السويتش بتاعها مفتوح من غير rate بترجع null مش صفر.
+- الأرقام الثلاثة بتتخزن على صف الدفعة مع `fee_rate_bp` و`vat_rate_bp`، فتغيير سعر دولة بعدين مبيغيّرش
+  اللي اتحسب للبراند.
+- `vatBase()` هي الدالة الوحيدة اللي فيها القاعدة، فأي تغيير فيها بيغيّر الحساب كله من مكان واحد.

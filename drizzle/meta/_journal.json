@@ -379,6 +379,13 @@
       "when": 1797145200000,
       "tag": "0054_country_fee_and_vat",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1797148800000,
+      "tag": "0055_campaign_payment_verification",
+      "breakpoints": true
     }
   ]
 }

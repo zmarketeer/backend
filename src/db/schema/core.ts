@@ -478,6 +478,11 @@ export const campaignPayments = pgTable('campaign_payments', {
   reviewedByUserId: uuid('reviewed_by_user_id').references(() => users.id),
   reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
   reviewNote: text('review_note'),
+  // Who checked that the transfer actually landed, and when. Separate from `reviewedBy` because they are
+  // separate acts: verification is a person reading a bank statement, the approval is the decision that
+  // follows it, and the approval refuses until this is set.
+  verifiedByUserId: uuid('verified_by_user_id').references(() => users.id),
+  verifiedAt: timestamp('verified_at', { withTimezone: true }),
 }, (t) => [index('campaign_payments_campaign_idx').on(t.campaignId), index('campaign_payments_status_idx').on(t.status)]);
 
 // What the platform owes one influencer for one campaign, written when the agreement completes.

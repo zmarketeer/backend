@@ -40,8 +40,10 @@ export const CAMPAIGN_TRANSITIONS: Record<CampaignStatusValue, CampaignStatusVal
   // the platform, because the review exists to confirm the transfer landed rather than to trust a file.
   // ACTIVE stays reachable from here for the campaigns that were paid under the old order.
   AWAITING_PAYMENT: ['PAID_AWAITING_VERIFICATION', 'ACTIVE', 'DRAFT', 'CANCELED'],
-  // Money in, campaign deliberately not running. The one approval starts it.
-  PAID_AWAITING_VERIFICATION: ['ACTIVE', 'CANCELED'],
+  // Money in, campaign deliberately not running. The one approval starts it. A receipt that fails the
+  // check goes back to AWAITING_PAYMENT rather than DRAFT: the cost is still final and still owed, and
+  // sending the brand back to a draft would throw away the invitations its money was for.
+  PAID_AWAITING_VERIFICATION: ['ACTIVE', 'AWAITING_PAYMENT', 'CANCELED'],
   ACTIVE: ['PAUSED', 'COMPLETED', 'CANCELED'],
   PAUSED: ['ACTIVE', 'CANCELED'],
   COMPLETED: [],
