@@ -40,7 +40,7 @@ async function activeCampaign(name: string) {
   const activated = await request(ctx.http())
     .post(`/v1/admin/campaigns/${created.body.id}/status`)
     .set(platform())
-    .send({ status: 'ACTIVE' } as never);
+    .send({ status: 'COLLECTING_RESPONSES' } as never);
   expect(activated.status).toBe(201);
   return created.body.id as string;
 }

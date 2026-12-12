@@ -13,6 +13,12 @@ const influencer = () => ({ Authorization: `Bearer ${seed.influencerToken}` });
 const platform = () => ({ Authorization: `Bearer ${seed.adminToken}` });
 /** Brands can no longer self-activate: the platform does it through its own route. */
 const activateAsPlatform = (id: string) => request(ctx.http()).post(`/v1/admin/campaigns/${id}/status`).set(platform()).send({ status: 'ACTIVE' });
+/**
+ * Where a brand can still invite. Inviting is allowed only while the responses are being collected: from
+ * AWAITING_PAYMENT onward the cost is fixed, and on a running campaign an invitation is someone nobody was
+ * charged for who still accrues a settlement.
+ */
+const collectAsPlatform = (id: string) => request(ctx.http()).post(`/v1/admin/campaigns/${id}/status`).set(platform()).send({ status: 'COLLECTING_RESPONSES' });
 
 beforeAll(async () => {
   ctx = await createTestApp();
@@ -168,7 +174,7 @@ describe('campaigns', () => {
     expect(tooEarly.status).toBe(409);
 
     const active = await createCampaign({ name: 'Invite active' });
-    await activateAsPlatform(active.body.id);
+    await collectAsPlatform(active.body.id);
     const first = await request(ctx.http())
       .post(`/v1/brand/campaigns/${active.body.id}/invitations`)
       .set(brand())
@@ -185,9 +191,52 @@ describe('campaigns', () => {
     expect(again.body.skipped).toBe(1);
   });
 
+  it('invites while the campaign is collecting responses, and refuses once the cost is fixed', async () => {
+    const collecting = await createCampaign({ name: 'Invite while collecting' });
+    const submitted = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${collecting.body.id}/status`)
+      .set(brand())
+      .send({ status: 'COLLECTING_RESPONSES' });
+    expect(submitted.status).toBe(201);
+    const invited = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${collecting.body.id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0] });
+    expect(invited.status).toBe(201);
+    expect(invited.body.created).toBe(1);
+
+    // The answers are closed and the brand is being asked for a total: one more person now would change it.
+    const closed = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${collecting.body.id}/status`)
+      .set(brand())
+      .send({ status: 'AWAITING_PAYMENT' });
+    expect(closed.status).toBe(201);
+    const refused = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${collecting.body.id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0] });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('CAMPAIGN_COST_FIXED');
+    expect(JSON.stringify(refused.body)).toContain('already fixed');
+
+    // And on a campaign that is already running: the invitation would be someone nobody was charged for,
+    // who still accrues a settlement, so the platform would be creating a liability it never billed.
+    const paid = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${collecting.body.id}/status`)
+      .set(brand())
+      .send({ status: 'ACTIVE' });
+    expect(paid.status).toBe(201);
+    const onRunning = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${collecting.body.id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0] });
+    expect(onRunning.status).toBe(409);
+    expect(onRunning.body.code).toBe('CAMPAIGN_COST_FIXED');
+  });
+
   it('sends a 48-hour window by default and refuses a longer one', async () => {
     const active = await createCampaign({ name: 'Window default', startsOn: dayFrom(10) });
-    await activateAsPlatform(active.body.id);
+    await collectAsPlatform(active.body.id);
     const before = Date.now();
     const sent = await request(ctx.http())
       .post(`/v1/brand/campaigns/${active.body.id}/invitations`)
@@ -201,7 +250,7 @@ describe('campaigns', () => {
 
     // A window longer than the ceiling is refused rather than quietly shortened.
     const longer = await createCampaign({ name: 'Window too long', startsOn: dayFrom(10) });
-    await activateAsPlatform(longer.body.id);
+    await collectAsPlatform(longer.body.id);
     const refused = await request(ctx.http())
       .post(`/v1/brand/campaigns/${longer.body.id}/invitations`)
       .set(brand())
@@ -217,7 +266,7 @@ describe('campaigns', () => {
     expect(put.status).toBe(200);
     try {
       const active = await createCampaign({ name: 'Window from setting', startsOn: dayFrom(10) });
-      await activateAsPlatform(active.body.id);
+      await collectAsPlatform(active.body.id);
       const before = Date.now();
       const sent = await request(ctx.http())
         .post(`/v1/brand/campaigns/${active.body.id}/invitations`)
@@ -236,7 +285,7 @@ describe('campaigns', () => {
 
   it('ends the window at the campaign start, and refuses a campaign that has already begun', async () => {
     const active = await createCampaign({ name: 'Window clamped' });
-    await activateAsPlatform(active.body.id);
+    await collectAsPlatform(active.body.id);
     // A campaign that starts tomorrow: the branch is in Cairo, so its first instant is Cairo midnight.
     await ctx.db.update(schema.campaigns).set({ startsOn: dayFrom(1) }).where(eq(schema.campaigns.id, active.body.id));
     const sent = await request(ctx.http())
@@ -253,7 +302,7 @@ describe('campaigns', () => {
     // And once the campaign has started, there is no invitation to give at all.
     await ctx.db.update(schema.campaigns).set({ startsOn: dayFrom(-1) }).where(eq(schema.campaigns.id, active.body.id));
     const started = await createCampaign({ name: 'Already started' });
-    await activateAsPlatform(started.body.id);
+    await collectAsPlatform(started.body.id);
     await ctx.db.update(schema.campaigns).set({ startsOn: dayFrom(-1) }).where(eq(schema.campaigns.id, started.body.id));
     const refused = await request(ctx.http())
       .post(`/v1/brand/campaigns/${started.body.id}/invitations`)
@@ -265,7 +314,7 @@ describe('campaigns', () => {
 
   it('rejects unknown influencers on invite', async () => {
     const active = await createCampaign({ name: 'Invite unknown' });
-    await activateAsPlatform(active.body.id);
+    await collectAsPlatform(active.body.id);
     const res = await request(ctx.http())
       .post(`/v1/brand/campaigns/${active.body.id}/invitations`)
       .set(brand())
@@ -342,7 +391,7 @@ describe('invitation, check-in and coverage flow', () => {
   it('runs the whole flow end to end', async () => {
     const created = await createCampaign({ name: 'Flow campaign' });
     campaignId = created.body.id;
-    await activateAsPlatform(campaignId);
+    await collectAsPlatform(campaignId);
     // The staff member who scans the QR belongs to one branch, so the invitation names it rather
     // than taking the campaign's default and landing on the other one.
     const invited = await request(ctx.http())
@@ -351,6 +400,8 @@ describe('invitation, check-in and coverage flow', () => {
       .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0] });
     expect(invited.status).toBe(201);
     invitationId = invited.body.invitations[0].id;
+    // The invitation goes out while responses are being collected; the campaign runs from here.
+    await activateAsPlatform(campaignId);
 
     const list = await request(ctx.http()).get('/v1/influencer/invitations').set(influencer());
     expect(list.status).toBe(200);
@@ -464,7 +515,7 @@ describe('invitation, check-in and coverage flow', () => {
 
     // A full window refuses the next booking: the place is counted inside the booking transaction.
     const occupying = await createCampaign({ name: 'Occupied window' });
-    await activateAsPlatform(occupying.body.id);
+    await collectAsPlatform(occupying.body.id);
     const occupyingInvite = await request(ctx.http())
       .post(`/v1/brand/campaigns/${occupying.body.id}/invitations`)
       .set(brand())
@@ -848,7 +899,7 @@ describe('campaign platforms', () => {
     expect(chosen).toBeDefined();
 
     const campaign = await createCampaign({ name: 'Platforms from coverages' });
-    await activateAsPlatform(campaign.body.id);
+    await collectAsPlatform(campaign.body.id);
     const invited = await request(ctx.http())
       .post(`/v1/brand/campaigns/${campaign.body.id}/invitations`)
       .set(brand())
@@ -898,7 +949,7 @@ describe('campaign payment model', () => {
     // when accept answered SETTLEMENT_EXCEEDS_BUDGET with remaining 0 on a 2500 campaign.
     const atRate = await createCampaign({ name: 'Fixed amount at rate', budget: undefined, paymentModel: 'PER_INFLUENCER', amountPerInfluencer: 2500 });
     const atRateId = atRate.body.id as string;
-    await activateAsPlatform(atRateId);
+    await collectAsPlatform(atRateId);
     const atRateInvite = await request(ctx.http())
       .post(`/v1/brand/campaigns/${atRateId}/invitations`)
       .set(brand())
@@ -912,7 +963,7 @@ describe('campaign payment model', () => {
     // Above the posted rate: she asks for more, the brand agrees, and the higher number is what accrues.
     const above = await createCampaign({ name: 'Fixed amount above', budget: undefined, paymentModel: 'PER_INFLUENCER', amountPerInfluencer: 1500 });
     const aboveId = above.body.id as string;
-    await activateAsPlatform(aboveId);
+    await collectAsPlatform(aboveId);
     const aboveInvite = await request(ctx.http())
       .post(`/v1/brand/campaigns/${aboveId}/invitations`)
       .set(brand())
@@ -926,7 +977,7 @@ describe('campaign payment model', () => {
     // Below the posted rate: the lower agreed number is the one that accrues.
     const below = await createCampaign({ name: 'Fixed amount below', budget: undefined, paymentModel: 'PER_INFLUENCER', amountPerInfluencer: 3000 });
     const belowId = below.body.id as string;
-    await activateAsPlatform(belowId);
+    await collectAsPlatform(belowId);
     const belowInvite = await request(ctx.http())
       .post(`/v1/brand/campaigns/${belowId}/invitations`)
       .set(brand())
@@ -941,7 +992,7 @@ describe('campaign payment model', () => {
   it('still refuses an agreement above a campaign total', async () => {
     const total = await createCampaign({ name: 'Total ceiling', budget: 2000, paymentModel: 'CAMPAIGN_TOTAL' });
     const totalId = total.body.id as string;
-    await activateAsPlatform(totalId);
+    await collectAsPlatform(totalId);
     const totalInvite = await request(ctx.http())
       .post(`/v1/brand/campaigns/${totalId}/invitations`)
       .set(brand())
@@ -954,7 +1005,7 @@ describe('campaign payment model', () => {
 
   it('prefills every invitation with the campaign\'s fixed amount per influencer', async () => {
     const active = await createCampaign({ name: 'Fixed amount' });
-    await activateAsPlatform(active.body.id);
+    await collectAsPlatform(active.body.id);
     await setPayment(active.body.id, 'PER_INFLUENCER', 1500);
     const ids = await twoInfluencers();
     const res = await request(ctx.http())
@@ -969,7 +1020,7 @@ describe('campaign payment model', () => {
 
   it('leaves the offer empty on a campaign that pays a budget', async () => {
     const active = await createCampaign({ name: 'Budget campaign' });
-    await activateAsPlatform(active.body.id);
+    await collectAsPlatform(active.body.id);
     await setPayment(active.body.id, 'CAMPAIGN_TOTAL', null);
     const ids = await twoInfluencers();
     const res = await request(ctx.http())
@@ -982,7 +1033,7 @@ describe('campaign payment model', () => {
 
   it('keeps an offer the caller named over the campaign\'s fixed amount', async () => {
     const active = await createCampaign({ name: 'Explicit offer' });
-    await activateAsPlatform(active.body.id);
+    await collectAsPlatform(active.body.id);
     await setPayment(active.body.id, 'PER_INFLUENCER', 1500);
     const [id] = await twoInfluencers();
     const res = await request(ctx.http())
@@ -1197,12 +1248,17 @@ describe('accepting an invitation into a campaign that is not running', () => {
   const setup = async (name: string) => {
     const created = await createCampaign({ name });
     const id = created.body.id as string;
-    await activateAsPlatform(id);
+    await collectAsPlatform(id);
     const invited = await request(ctx.http())
       .post(`/v1/brand/campaigns/${id}/invitations`)
       .set(brand())
       .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0] });
     expect(invited.status).toBe(201);
+    // A running campaign is reached the way a real one is: the answers close, the cost becomes final, the
+    // campaign goes live. The invitation was sent while it was still collecting, which is the only window
+    // that allows one.
+    await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'AWAITING_PAYMENT' });
+    await activateAsPlatform(id);
     return { campaignId: id, invitationId: invited.body.invitations[0].id as string };
   };
 

@@ -44,7 +44,7 @@ async function campaignWithInvitation(name: string, influencerId: string) {
   const activated = await request(ctx.http())
     .post(`/v1/admin/campaigns/${created.body.id}/status`)
     .set(platform())
-    .send({ status: 'ACTIVE' });
+    .send({ status: 'COLLECTING_RESPONSES' });
   expect(activated.status).toBe(201);
   const invited = await request(ctx.http())
     .post(`/v1/brand/campaigns/${created.body.id}/invitations`)

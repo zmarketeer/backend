@@ -26,8 +26,13 @@ describe('inviting to a campaign by its start date', () => {
   });
 
   it('refuses a campaign that already started with a code and its start date in the body', async () => {
-    const [launch] = (await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.brandId, seed.brandId))).filter((c) => c.status === 'ACTIVE');
-    await ctx.db.update(schema.campaigns).set({ startsOn: '2020-01-01' }).where(eq(schema.campaigns.id, launch.id));
+    // A campaign that is still collecting responses but whose start date has passed: inviting is allowed in
+    // that state, so the refusal this test is about is the start date and not the campaign having gone live.
+    // A campaign that is still collecting responses but whose start date has passed: inviting is allowed in
+    // that state, so the refusal this test is about is the start date and not the campaign having gone live.
+    const [candidate] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.brandId, seed.brandId));
+    await ctx.db.update(schema.campaigns).set({ status: 'COLLECTING_RESPONSES', startsOn: '2020-01-01' }).where(eq(schema.campaigns.id, candidate.id));
+    const [launch] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, candidate.id));
     const [infl] = await ctx.db.select().from(schema.influencers).where(eq(schema.influencers.id, seed.influencerProfileId));
     const res = await request(ctx.http())
       .post(`/v1/brand/campaigns/${launch.id}/invitations`)

@@ -50,7 +50,7 @@ beforeAll(async () => {
   campaigns = ctx.app.get(CampaignsService);
   const [campaign] = await ctx.db
     .update(schema.campaigns)
-    .set({ status: 'ACTIVE', budget: 1_000_000 })
+    .set({ status: 'COLLECTING_RESPONSES', budget: 1_000_000 })
     .where(eq(schema.campaigns.brandId, seed.brandId))
     .returning();
   campaignId = campaign.id;
@@ -127,7 +127,7 @@ describe('a suspended invitee does not block the campaign', () => {
       .set(headers(seed.ownerToken, seed.brandId))
       .send({ name: 'Suspended invitee campaign', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
     expect(created.status).toBe(201);
-    await ctx.db.update(schema.campaigns).set({ status: 'ACTIVE' }).where(eq(schema.campaigns.id, created.body.id));
+    await ctx.db.update(schema.campaigns).set({ status: 'COLLECTING_RESPONSES' }).where(eq(schema.campaigns.id, created.body.id));
 
     const invited = await request(ctx.http())
       .post(`/v1/brand/campaigns/${created.body.id}/invitations`)

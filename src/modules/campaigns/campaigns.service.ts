@@ -937,7 +937,21 @@ export class CampaignsService {
       .from(schema.campaigns)
       .where(and(eq(schema.campaigns.id, campaignId), eq(schema.campaigns.brandId, ctx.brandId)));
     if (!campaign) throw new NotFoundException('Campaign not found');
-    if (campaign.status !== 'ACTIVE') throw new ConflictException('Campaign must be active to invite influencers');
+    // Where a direct invitation is allowed: only while the responses are being collected. From
+    // AWAITING_PAYMENT onward the cost is fixed - the brand has been asked for a total built from the
+    // agreements already reached - so another invitation would change what they owe after they were told
+    // what it costs. ACTIVE is the worst case rather than the exception: an influencer invited to a
+    // campaign that is already paid for is someone nobody was charged for, and she still accrues a
+    // settlement, which is a liability the platform created by accepting the request.
+    if (campaign.status !== 'COLLECTING_RESPONSES') {
+      const costFixed = ['AWAITING_PAYMENT', 'PAID_AWAITING_VERIFICATION', 'ACTIVE'].includes(campaign.status);
+      throw new ConflictException({
+        code: costFixed ? 'CAMPAIGN_COST_FIXED' : 'CAMPAIGN_NOT_INVITABLE',
+        message: costFixed
+          ? 'The campaign\'s cost is already fixed, so no more influencers can be invited'
+          : 'Campaign must be active to invite influencers',
+      });
+    }
 
     // Who this call invites. An explicit list is taken as sent; a group is resolved here, and a member
     // the brand could no longer invite is reported rather than silently dropped, so the screen can say
