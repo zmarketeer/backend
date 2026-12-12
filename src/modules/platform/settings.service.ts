@@ -204,6 +204,20 @@ export class SettingsService {
   }
 
   /**
+   * The value as the console actually saved it, or null when nothing has been saved for that key.
+   *
+   * `get` cannot answer this: it falls back to the schema default, which is right for a screen that has
+   * to render and wrong for a caller that has to know whether a person chose the value. The app hosts are
+   * that second case - a stored host must win over everything else, and a default must not look stored.
+   */
+  async stored<K extends SettingKey>(key: K): Promise<z.infer<(typeof settingsSchemas)[K]> | null> {
+    const [row] = await this.db.select().from(schema.platformSettings).where(eq(schema.platformSettings.key, key));
+    if (!row) return null;
+    const parsed = settingsSchemas[key].safeParse(row.value);
+    return parsed.success ? (parsed.data as z.infer<(typeof settingsSchemas)[K]>) : null;
+  }
+
+  /**
    * Every key, degrading one at a time.
    *
    * This used to reject the whole response when any single row failed its schema, which is how a stored
