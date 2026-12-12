@@ -1,9 +1,8 @@
-import { BadRequestException, Body, Controller, Get, Post, Query, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Post, Query, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
-import { ZodPipe } from '../../common/zod.js';
 import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
 import { StorageService, UPLOAD_BODY_CEILING_BYTES } from './storage.service.js';
 
@@ -16,11 +15,6 @@ const presignedSchema = z.object({
 
 const downloadSchema = presignedSchema.extend({ public: z.boolean() });
 
-const uploadSchema = z.object({
-  fileName: z.string().min(1),
-  contentType: z.enum(['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'video/mp4', 'video/quicktime']),
-});
-
 @ApiTags('brand')
 @ApiBearerAuth()
 @ApiHeader({ name: 'X-Brand-Id', required: true })
@@ -28,27 +22,6 @@ const uploadSchema = z.object({
 @Controller('v1/brand/uploads')
 export class StorageController {
   constructor(private readonly storage: StorageService) {}
-
-  /**
-   * Deprecated for browser use: kept until the portal stops calling it.
-   *
-   * A presigned PUT is written from wherever the URL is used, so a browser needs a CORS rule on the
-   * bucket - a setting outside this repository, outside every test, and outside the console, whose
-   * failure appears only as an unexplained failed upload. `POST /v1/brand/uploads/object` needs none of
-   * that: the API holds the credential and writes the bytes, and its ceiling is a setting.
-   *
-   * Order of removal, so nothing breaks: the portal switches to `/object` first, then this route goes.
-   */
-  @ZodApi({
-    summary: 'Deprecated: a presigned PUT for coverage media, kept until the portal moves to /object',
-    body: uploadSchema,
-    response: presignedSchema,
-  })
-  @Post('presign')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
-  presign(@Req() req: any, @Body(new ZodPipe(uploadSchema)) body: any) {
-    return this.storage.upload(req.brand.brandId, body);
-  }
 
   /**
    * The file itself, posted here and written by the server.
