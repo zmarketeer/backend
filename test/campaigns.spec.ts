@@ -185,6 +185,35 @@ describe('campaigns', () => {
     expect(again.body.skipped).toBe(1);
   });
 
+  it('invites while the campaign is collecting responses, and refuses once the cost is fixed', async () => {
+    const collecting = await createCampaign({ name: 'Invite while collecting' });
+    const submitted = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${collecting.body.id}/status`)
+      .set(brand())
+      .send({ status: 'COLLECTING_RESPONSES' });
+    expect(submitted.status).toBe(201);
+    const invited = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${collecting.body.id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0] });
+    expect(invited.status).toBe(201);
+    expect(invited.body.created).toBe(1);
+
+    // The answers are closed and the brand is being asked for a total: one more person now would change it.
+    const closed = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${collecting.body.id}/status`)
+      .set(brand())
+      .send({ status: 'AWAITING_PAYMENT' });
+    expect(closed.status).toBe(201);
+    const refused = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${collecting.body.id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0] });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('CAMPAIGN_COST_FIXED');
+    expect(JSON.stringify(refused.body)).toContain('already fixed');
+  });
+
   it('sends a 48-hour window by default and refuses a longer one', async () => {
     const active = await createCampaign({ name: 'Window default', startsOn: dayFrom(10) });
     await activateAsPlatform(active.body.id);
