@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assertChannelSwitchAllowed,
   deliverOtp,
+  describeAttempts,
   OtpUndeliverableError,
   type OtpChannelSettings,
   type OtpRecipient,
@@ -78,5 +80,30 @@ describe('choosing the channel for a login code', () => {
       attempts: [{ channel: 'email', outcome: 'no-address' }],
     });
     expect(email.calls).toBe(0);
+  });
+});
+
+describe('switching channels off', () => {
+  it('refuses to switch off the last channel that can actually send', () => {
+    // WhatsApp and SMS have no credentials, so email is the only one that works: turning it off would
+    // lock everyone out of the app, including whoever would turn it back on.
+    const next: OtpChannelSettings = { whatsapp: { enabled: true }, email: { enabled: false }, sms: { enabled: true } };
+    expect(() => assertChannelSwitchAllowed(next, { whatsapp: false, email: true, sms: false })).toThrow(/last channel/);
+  });
+
+  it('allows a switch that leaves a connected channel on', () => {
+    const next: OtpChannelSettings = { whatsapp: { enabled: false }, email: { enabled: true }, sms: { enabled: false } };
+    expect(() => assertChannelSwitchAllowed(next, { whatsapp: false, email: true, sms: false })).not.toThrow();
+  });
+});
+
+describe('the line written for a failed login', () => {
+  it('names every channel and why it was skipped', () => {
+    expect(
+      describeAttempts([
+        { channel: 'whatsapp', outcome: 'not-configured' },
+        { channel: 'email', outcome: 'send-failed', detail: 'relay refused' },
+      ]),
+    ).toBe('WhatsApp: not-configured -> email: send-failed (relay refused)');
   });
 });

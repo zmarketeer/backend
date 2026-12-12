@@ -95,3 +95,34 @@ export async function deliverOtp(
 export function label(channel: OtpChannel): string {
   return channel === 'whatsapp' ? 'WhatsApp' : channel === 'sms' ? 'SMS' : 'email';
 }
+
+/**
+ * Whether a settings write would leave at least one channel that can actually send.
+ *
+ * Switching channels off one at a time is a normal thing for an operator to do, and switching off the
+ * last one that works is a way to lock every person out of the app at once - including the people who
+ * would switch it back on, because they cannot log in either. So the write is refused with the reason
+ * rather than accepted and discovered later.
+ */
+export function assertChannelSwitchAllowed(
+  next: OtpChannelSettings,
+  configured: Record<OtpChannel, boolean>,
+): void {
+  const usable = OTP_CHANNEL_PRIORITY.filter((channel) => next[channel]?.enabled && configured[channel]);
+  if (usable.length === 0) {
+    throw new Error(
+      'This would switch off the last channel that can send a login code, and nobody could sign in to switch it back on.',
+    );
+  }
+}
+
+/**
+ * The one line a person debugging a failed login needs: which channel was used, and why the ones before
+ * it were not. It is written to the log for every attempt, not only failures, because the interesting
+ * case is the one that "worked" by falling through three channels.
+ */
+export function describeAttempts(attempts: OtpAttempt[]): string {
+  return attempts
+    .map((attempt) => `${label(attempt.channel)}: ${attempt.outcome}${attempt.detail ? ` (${attempt.detail})` : ''}`)
+    .join(' -> ');
+}
