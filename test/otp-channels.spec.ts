@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest';
+import {
+  deliverOtp,
+  OtpUndeliverableError,
+  type OtpChannelSettings,
+  type OtpRecipient,
+  type OtpSender,
+} from '../src/modules/auth/otp/channels.js';
+
+/**
+ * The login code's channel choice. The rules that matter are the unhappy ones: a channel that is on but
+ * has no credentials must not be used, and nothing may be reported as sent when it was not.
+ */
+const allOff: OtpChannelSettings = { whatsapp: { enabled: false }, email: { enabled: false }, sms: { enabled: false } };
+const to: OtpRecipient = { email: 'her@example.test', phone: '+201000000000' };
+
+const sender = (channel: OtpSender['channel'], opts: { configured?: boolean; fails?: boolean } = {}): OtpSender & { calls: number } => {
+  const state = { calls: 0 };
+  return {
+    channel,
+    get calls() {
+      return state.calls;
+    },
+    configured: () => opts.configured ?? true,
+    send: async () => {
+      state.calls += 1;
+      if (opts.fails) throw new Error('provider refused');
+    },
+  };
+};
+
+describe('choosing the channel for a login code', () => {
+  it('uses WhatsApp first when it is enabled and connected', async () => {
+    const whatsapp = sender('whatsapp');
+    const email = sender('email');
+    const res = await deliverOtp([whatsapp, email], { ...allOff, whatsapp: { enabled: true }, email: { enabled: true } }, to, '1234', 10);
+    expect(res.channel).toBe('whatsapp');
+    expect(email.calls).toBe(0);
+  });
+
+  it('falls to email when WhatsApp is enabled but not connected, and says so in the attempts', async () => {
+    const whatsapp = sender('whatsapp', { configured: false });
+    const email = sender('email');
+    const res = await deliverOtp([whatsapp, email], { ...allOff, whatsapp: { enabled: true }, email: { enabled: true } }, to, '1234', 10);
+    expect(res.channel).toBe('email');
+    expect(res.attempts[0]).toMatchObject({ channel: 'whatsapp', outcome: 'not-configured' });
+  });
+
+  it('falls through a provider that fails, rather than reporting a code that never left', async () => {
+    const whatsapp = sender('whatsapp', { fails: true });
+    const email = sender('email');
+    const res = await deliverOtp([whatsapp, email], { ...allOff, whatsapp: { enabled: true }, email: { enabled: true } }, to, '1234', 10);
+    expect(res.channel).toBe('email');
+    expect(res.attempts[0]).toMatchObject({ channel: 'whatsapp', outcome: 'send-failed' });
+  });
+
+  it('refuses instead of falling back to email when the chosen channel is not connected and email is off', async () => {
+    const whatsapp = sender('whatsapp', { configured: false });
+    const email = sender('email');
+    const attempt = deliverOtp([whatsapp, email], { ...allOff, whatsapp: { enabled: true } }, to, '1234', 10);
+    await expect(attempt).rejects.toBeInstanceOf(OtpUndeliverableError);
+    await expect(attempt).rejects.toThrow(/WhatsApp channel is not connected/);
+    expect(email.calls).toBe(0);
+  });
+
+  it('never claims a send when no channel is enabled at all', async () => {
+    const whatsapp = sender('whatsapp');
+    const email = sender('email');
+    const sms = sender('sms');
+    await expect(deliverOtp([whatsapp, email, sms], allOff, to, '1234', 10)).rejects.toBeInstanceOf(OtpUndeliverableError);
+    expect(whatsapp.calls + email.calls + sms.calls).toBe(0);
+  });
+
+  it('skips a channel the person cannot be reached on', async () => {
+    const email = sender('email');
+    // No address for email means no send: the attempt records why, and nothing is claimed as sent.
+    await expect(deliverOtp([email], { ...allOff, email: { enabled: true } }, { email: null, phone: '+201000000000' }, '1234', 10)).rejects.toMatchObject({
+      attempts: [{ channel: 'email', outcome: 'no-address' }],
+    });
+    expect(email.calls).toBe(0);
+  });
+});
