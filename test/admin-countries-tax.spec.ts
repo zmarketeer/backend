@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
+import { eq } from 'drizzle-orm';
 import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
+import { schema } from '../src/db/db.js';
 
 /**
  * Tax is a per-country setting, edited from the countries panel, with no platform-wide default and no
@@ -79,11 +81,42 @@ describe('a country tax rate', () => {
  * apart from "a rate of zero": the first falls back, the second would price the fee at nothing.
  */
 describe('a country platform fee and VAT switch', () => {
+  /** The billing row as it stands, so a case that blanks the global rate can put it back exactly. */
+  let billingValue: Record<string, unknown> = {};
+  beforeAll(async () => {
+    const [row] = await ctx.db.select().from(schema.platformSettings).where(eq(schema.platformSettings.key, 'billing'));
+    billingValue = (row?.value as Record<string, unknown>) ?? { feeRateBp: 1000, bank: { bankName: '', accountName: '', iban: '' } };
+  });
+
   it('reads the fee as null and VAT as off before anyone sets them', async () => {
     const list = await request(ctx.http()).get('/v1/admin/countries').set(admin());
     const eg = list.body.find((row: { code: string }) => row.code === 'EG');
     expect(eg.feeRateBp).toBeNull();
     expect(eg.vatEnabled).toBe(false);
+  });
+
+  it('says which rate a blank fee falls back to, so a screen can print it beside the field', async () => {
+    const list = await request(ctx.http()).get('/v1/admin/countries').set(admin());
+    const eg = list.body.find((row: { code: string }) => row.code === 'EG');
+    // Blank in the field, but the number that applies is the global one, and the row says so.
+    expect(eg.feeRateBp).toBeNull();
+    expect(eg.feeRateSource).toBe('global');
+    expect(eg.effectiveFeeRateBp).toBe(1000);
+    expect(eg.feeRateWarning).toBeNull();
+  });
+
+  it('warns instead of showing a blank when neither the country nor the global has a rate', async () => {
+    // Nothing is charged and the total is unknown in that state, which is not the same as a fee of zero.
+    await ctx.db.update(schema.platformSettings).set({ value: { ...billingValue, feeRateBp: null } }).where(eq(schema.platformSettings.key, 'billing'));
+    try {
+      const list = await request(ctx.http()).get('/v1/admin/countries').set(admin());
+      const eg = list.body.find((row: { code: string }) => row.code === 'EG');
+      expect(eg.feeRateSource).toBe('unset');
+      expect(eg.effectiveFeeRateBp).toBeNull();
+      expect(String(eg.feeRateWarning)).toContain('غير معروف');
+    } finally {
+      await ctx.db.update(schema.platformSettings).set({ value: billingValue }).where(eq(schema.platformSettings.key, 'billing'));
+    }
   });
 
   it('sets a country fee and a VAT switch, and reads them back', async () => {

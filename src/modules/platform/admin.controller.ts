@@ -8,6 +8,7 @@ import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { CountriesService } from '../countries/countries.service.js';
+import { resolveRates } from '../campaigns/rates.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { journalRowSchema, toJournalRow } from '../notifications/journal.js';
 import {
@@ -255,8 +256,16 @@ const countryRow = z.object({
   vatEnabled: z.boolean(),
   // The country's own platform fee, null when it has none, in which case the campaign is priced with the
   // global `billing.feeRateBp`. The console has to be able to tell those two apart, so the row carries
-  // both this and the global rate's source.
+  // both this and the rate that actually applies.
   feeRateBp: z.number().int().nullable(),
+  // The fee a campaign in this country is really charged, and where it came from. Blank in the field above
+  // with 'global' here means the global rate applies - the number the screen can print beside the blank
+  // instead of leaving a reader to know the rule.
+  effectiveFeeRateBp: z.number().int().nullable(),
+  feeRateSource: z.enum(['country', 'global', 'unset']),
+  // The one state a blank must not be shown for: no country rate and no global rate means nothing is
+  // charged and the total is unknown, not zero. A sentence, because a screen shows it to a person.
+  feeRateWarning: z.string().nullable(),
   // The fixed fee a gift campaign charges per participating influencer, in this country's currency. Null
   // when the country has not set one, and a gift campaign there refuses to price rather than being free.
   giftFeeAmount: z.number().int().nullable(),
@@ -952,10 +961,27 @@ export class AdminController {
     return { items: this.integrations.list() };
   }
 
-  @ZodApi({ summary: 'Every country with its campaign toggle', response: { schema: countryRow, isArray: true } })
+  @ZodApi({ summary: 'Every country with its campaign toggle and the fee that actually applies', response: { schema: countryRow, isArray: true } })
   @Get('countries')
-  countriesList() {
-    return this.countries.listAll();
+  async countriesList() {
+    const [rows, billing] = await Promise.all([this.countries.listAll(), this.settings.get('billing')]);
+    // The same `resolveRates` the pricing uses, so a screen and an invoice cannot disagree about which
+    // rate answered. Additive: the stored `feeRateBp` stays exactly as it was saved.
+    return rows.map((row) => {
+      const rates = resolveRates(
+        { countryCode: row.code, feeRateBp: row.feeRateBp, taxRateBp: row.taxRateBp, vatEnabled: row.vatEnabled, giftFeeAmount: row.giftFeeAmount },
+        billing.feeRateBp,
+      );
+      return {
+        ...row,
+        effectiveFeeRateBp: rates.feeRateBp,
+        feeRateSource: rates.feeRateSource,
+        feeRateWarning:
+          rates.feeRateSource === 'unset'
+            ? 'مفيش نسبة لهذا البلد ومفيش نسبة عامة، فالمبلغ الإجمالي غير معروف ولن يتم تحصيل أي رسم. اضبط النسبة العامة أو نسبة البلد قبل أي حملة هنا.'
+            : null,
+      };
+    });
   }
 
   @ZodApi({ summary: 'Toggle campaigns, rename a country, set its tax rate, VAT switch and platform fee', body: countryPatch, response: countryRow })
