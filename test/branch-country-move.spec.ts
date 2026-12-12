@@ -10,7 +10,6 @@ import { createTestApp, headers, seededContext, type TestCtx, dayFrom } from './
 let ctx: TestCtx;
 let seed: Awaited<ReturnType<typeof seededContext>>;
 const brand = () => headers(seed.ownerToken, seed.brandId);
-const admin = () => ({ Authorization: `Bearer ${seed.adminToken}` });
 
 beforeAll(async () => {
   ctx = await createTestApp();
