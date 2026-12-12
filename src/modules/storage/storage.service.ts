@@ -3,7 +3,7 @@ import { stat } from 'node:fs/promises';
 import { loadConfig } from '../../config.js';
 import { MAX_UPLOAD_MB_CEILING, SettingsService } from '../platform/settings.service.js';
 import { localDir, localDownloadUrl, localPath, localUploadUrl, localWrite } from './local-storage.js';
-import { objectUrl, presignUrl, type PresignConfig } from './presign.js';
+import { presignUrl, type PresignConfig } from './presign.js';
 
 // A transfer receipt is usually a PDF, so the upload path has to take one.
 const ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'video/mp4', 'video/quicktime'];
@@ -80,7 +80,6 @@ export class StorageService {
       accessKey: env.S3_ACCESS_KEY,
       secretKey: env.S3_SECRET_KEY,
       forcePathStyle: env.S3_FORCE_PATH_STYLE !== 'false',
-      publicBaseUrl: env.S3_PUBLIC_BASE_URL,
     };
   }
 
@@ -142,7 +141,9 @@ export class StorageService {
       // and a 413 is a limit, and the caller needs to be able to tell them apart.
       throw new BadRequestException(`The object store refused the upload (${response.status})`);
     }
-    return { key, url: objectUrl(cfg, key), bytes: input.bytes.length };
+    // No public URL: the object is private, so the only way to read it is a signed link the API hands
+    // out per request after checking who is asking. A caller that wants to render it asks for that.
+    return { key, url: null, bytes: input.bytes.length };
   }
 
   /**
@@ -161,8 +162,13 @@ export class StorageService {
   }
 
   /**
-   * A URL a screen can render. With a public object host configured the object is served straight
-   * from it; without one every read is a short-lived signed URL, which is the private-bucket path.
+   * A short-lived link a screen can render, signed per request and never a public path.
+   *
+   * There used to be a branch here: with a public object host configured, the object's bare URL went
+   * out instead, with no expiry. That made every receipt a permanent public link to a brand's payment
+   * proof - a bank name and an IBAN, readable by anyone who ever saw the path. An upload is private
+   * data, so there is no public form of it: the caller is entitled to the key or it is not, and if it
+   * is, it gets five minutes.
    */
   download(key: string) {
     const cfg = this.cfg();
@@ -171,9 +177,10 @@ export class StorageService {
       const expiresAt = Date.now() + 300_000;
       return { url: localDownloadUrl(key, expiresAt), key, method: 'GET' as const, expiresAt, public: false };
     }
-    const publicUrl = objectUrl(cfg, key);
-    if (publicUrl) return { url: publicUrl, key, method: 'GET' as const, expiresAt: null, public: true };
-    return { ...presignUrl(cfg, 'GET', key, 300), public: false };
+    // The signed form carries its expiry as an ISO string; a caller checking whether a link is still
+    // good wants a number, and the filesystem branch above already returns one.
+    const signed = presignUrl(cfg, 'GET', key, 300);
+    return { ...signed, expiresAt: Date.parse(signed.expiresAt), public: false };
   }
 
   /**
@@ -251,6 +258,9 @@ export class StorageService {
       const expiresAt = Date.now() + 300_000;
       return { url: localDownloadUrl(key, expiresAt), key, method: 'GET' as const, expiresAt: new Date(expiresAt).toISOString(), public: false };
     }
-    return { ...presignUrl(cfg, 'GET', key, 300), public: false };
+    // The signed form carries its expiry as an ISO string; a caller checking whether a link is still
+    // good wants a number, and the filesystem branch above already returns one.
+    const signed = presignUrl(cfg, 'GET', key, 300);
+    return { ...signed, expiresAt: Date.parse(signed.expiresAt), public: false };
   }
 }

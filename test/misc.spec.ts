@@ -40,7 +40,7 @@ describe('coverage uploads', () => {
     expect(res.body.key).toContain(`brands/${seed.brandId}/coverage/`);
   });
 
-  it('serves a signed read while the bucket is private, and a public url once a host is set', async () => {
+  it('signs every read, and stays signed even when a public host is configured', async () => {
     const key = `brands/${seed.brandId}/coverage/proof.jpg`;
     const signed = await request(ctx.http())
       .get('/v1/brand/uploads/download')
@@ -49,18 +49,24 @@ describe('coverage uploads', () => {
     expect(signed.status).toBe(200);
     expect(signed.body.url).toContain('X-Amz-Signature=');
     expect(signed.body.public).toBe(false);
+    const ttl = signed.body.expiresAt - Date.now();
+    expect(ttl).toBeGreaterThan(0);
+    expect(ttl).toBeLessThanOrEqual(300_000);
 
+    // A public host used to turn this into a bare, permanent path to a brand's payment proof. It is
+    // not a supported way to read an upload any more, so setting one changes nothing.
     const previous = process.env.S3_PUBLIC_BASE_URL;
-    process.env.S3_PUBLIC_BASE_URL = 'https://cdn.example.com';
+    process.env.S3_PUBLIC_BASE_URL = 'https://assets.example.com';
     try {
-      const open = await request(ctx.http())
+      const withHost = await request(ctx.http())
         .get('/v1/brand/uploads/download')
         .query({ key })
         .set(headers(seed.ownerToken, seed.brandId));
-      expect(open.status).toBe(200);
-      expect(open.body.url).toBe(`https://cdn.example.com/${key}`);
-      expect(open.body.public).toBe(true);
-      expect(open.body.expiresAt).toBeNull();
+      expect(withHost.status).toBe(200);
+      expect(withHost.body.url).toContain('X-Amz-Signature=');
+      expect(withHost.body.url).not.toContain('assets.example.com');
+      expect(withHost.body.public).toBe(false);
+      expect(withHost.body.expiresAt).toBeTruthy();
     } finally {
       if (previous === undefined) delete process.env.S3_PUBLIC_BASE_URL;
       else process.env.S3_PUBLIC_BASE_URL = previous;
