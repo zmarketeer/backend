@@ -131,8 +131,17 @@ describe('platform admin console API', () => {
     // The counts are the whole set, not a page: the brand count agrees with the filtered list's total.
     const brands = await request(ctx.http()).get(`/v1/admin/brands?pageSize=1&organizationId=${brand.organizationId}`).set(admin());
     expect(res.body.brandCount).toBe(brands.body.total);
-    // No field pretends to be an account manager: nothing in the schema carries one.
-    expect(res.body).not.toHaveProperty('accountManager');
+    // The commercial fields are part of this read now. Two are stored on the organization and two are
+    // computed, and the seeded organization has filled in neither stored one, so both read null while
+    // the keys are still present: a missing key is a field the console cannot draw at all.
+    expect(res.body.commercialRegister).toBeNull();
+    expect(res.body.accountManager).toBeNull();
+    // Spend is a row per currency and never one total, so an organization with no settlements answers
+    // with an empty list rather than a zero that would look like a sum across currencies.
+    expect(res.body.totalSpend).toEqual([]);
+    // Growth is computed, so it is asserted as a shape: the seed has campaigns with readings on both
+    // sides of them, and a number here would be a fixture pretending to be a calculation.
+    expect(Object.keys(res.body.brandGrowth).sort()).toEqual(['afterAvg', 'beforeAvg', 'campaigns', 'deltaAvg']);
 
     expect((await request(ctx.http()).get(`/v1/admin/organizations/${randomUUID()}`).set(admin())).status).toBe(404);
     expect((await request(ctx.http()).get('/v1/admin/organizations/nope').set(admin())).status).toBe(400);
