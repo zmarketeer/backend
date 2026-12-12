@@ -272,3 +272,12 @@ total          = influencerCost + serviceFee + vatAmount
 - Null, not a 404 and not an empty list: a 404 is also what a wrong campaign id returns, so "not paid"
   and "no such campaign" would look the same. A missing campaign is still a 404.
 - The console links to the receipt with the payment id, which the detail already carries.
+## The push-delivery screen reads as a working feature
+- The screen had one row and it was a failure: a token posted through the API on 9 December, refused by
+  FCM as an invalid argument and revoked within a second. The row and the revoked token were deleted
+  from production, because test residue that makes a working feature look broken is noise.
+- The seed now writes one accepted delivery per platform (ANDROID and IOS) with tokens that carry the
+  TEST marker and cannot reach a device, so the screen reads as what it is instead of as an outage.
+  Nothing is sent: these rows are the record of a send, not a send.
+- The demo push rows are behind `demoPush`, on by default and off in the tests that count deliveries:
+  a seeded row is for the screen, not for a test that starts from an empty table.

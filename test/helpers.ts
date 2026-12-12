@@ -79,7 +79,9 @@ export function dayFrom(days: number, timeZone = 'Africa/Cairo'): string {
 
 /** Seeds demo data, then returns signed-in owners, admin, branch staff and an influencer. */
 export async function seededContext(ctx: TestCtx, influencerCount = 24) {
-  const manifest = await seedDemo(ctx.db, { reset: true, influencerCount });
+  // demoPush is off: a test that counts push deliveries must start from an empty table, and the seeded
+  // rows exist so the demo screen reads as a working feature, which is a different job.
+  const manifest = await seedDemo(ctx.db, { reset: true, influencerCount, demoPush: false });
 
   const owner = await login(ctx, 'owner1@zmarketeer.com');
   const admin = await login(ctx, 'admin@zmarketeer.com');

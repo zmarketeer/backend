@@ -36,6 +36,16 @@ describe('demo seed', () => {
     const [metricCount] = await ctx.db.select({ count: sql<number>`count(*)::int` }).from(schema.campaignDailyMetrics);
     expect(metricCount.count).toBeGreaterThan(50);
 
+    // The push-delivery screen is part of the demo: one accepted delivery per platform, so it reads as
+    // a working feature rather than an empty table. The tokens are test values and must say so - a
+    // seeded token that looked real would be a push aimed at a device nobody owns.
+    const deliveries = await ctx.db.select().from(schema.pushDeliveries);
+    expect(deliveries.map((row) => row.platform).sort()).toEqual(['ANDROID', 'IOS']);
+    expect(deliveries.every((row) => row.status === 'SENT' && row.providerMessageId?.startsWith('test-'))).toBe(true);
+    const seededDevices = await ctx.db.select().from(schema.deviceTokens);
+    expect(seededDevices).toHaveLength(2);
+    expect(seededDevices.every((row) => row.token.startsWith('TEST-') && row.revokedAt === null)).toBe(true);
+
     const settings = await ctx.db.select().from(schema.platformSettings);
     // The seeded set is the schema's own key list: a new setting is seeded with its default, and this
     // expectation is what fails when one is added and the seed forgets it.
