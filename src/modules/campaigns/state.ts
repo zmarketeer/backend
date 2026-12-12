@@ -3,7 +3,9 @@ import { ConflictException } from '@nestjs/common';
 export type CampaignStatusValue =
   | 'DRAFT'
   | 'AWAITING_APPROVAL'
+  | 'COLLECTING_RESPONSES'
   | 'AWAITING_PAYMENT'
+  | 'PAID_AWAITING_VERIFICATION'
   | 'ACTIVE'
   | 'PAUSED'
   | 'COMPLETED'
@@ -25,11 +27,21 @@ export const CAMPAIGN_TRANSITIONS: Record<CampaignStatusValue, CampaignStatusVal
   // A draft is submitted for approval; it cannot jump straight to ACTIVE, because going live is
   // what paying buys. The table mirrors what the service actually allows, so nobody reads it and
   // believes a shortcut exists.
-  DRAFT: ['AWAITING_APPROVAL', 'CANCELED'],
-  // Approval is the brand's decision over submitted requests; payment is what follows it.
-  AWAITING_APPROVAL: ['AWAITING_PAYMENT', 'DRAFT', 'CANCELED'],
-  // An admin approving the receipt is the only way a paid campaign goes live.
-  AWAITING_PAYMENT: ['ACTIVE', 'DRAFT', 'CANCELED'],
+  // Submitting is what sends the invitations: there is no platform review between a brand choosing its
+  // influencers and those influencers hearing about it. AWAITING_APPROVAL stays for the campaigns that
+  // were submitted under the old order and still have a review in front of them.
+  DRAFT: ['COLLECTING_RESPONSES', 'AWAITING_APPROVAL', 'CANCELED'],
+  // Legacy: a campaign waiting on the old first approval. Its approval sends the invitations too.
+  AWAITING_APPROVAL: ['COLLECTING_RESPONSES', 'DRAFT', 'CANCELED'],
+  // Invitations are out and influencers are answering. When the answers are closed the cost is final and
+  // the brand owes it - see `costIsFinal` for the one place that decides what "closed" means.
+  COLLECTING_RESPONSES: ['AWAITING_PAYMENT', 'DRAFT', 'CANCELED'],
+  // The cost is final and unpaid. Paying does not start the campaign: it puts the receipt in front of
+  // the platform, because the review exists to confirm the transfer landed rather than to trust a file.
+  // ACTIVE stays reachable from here for the campaigns that were paid under the old order.
+  AWAITING_PAYMENT: ['PAID_AWAITING_VERIFICATION', 'ACTIVE', 'DRAFT', 'CANCELED'],
+  // Money in, campaign deliberately not running. The one approval starts it.
+  PAID_AWAITING_VERIFICATION: ['ACTIVE', 'CANCELED'],
   ACTIVE: ['PAUSED', 'COMPLETED', 'CANCELED'],
   PAUSED: ['ACTIVE', 'CANCELED'],
   COMPLETED: [],
