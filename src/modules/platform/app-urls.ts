@@ -3,10 +3,13 @@ import { SettingsService } from './settings.service.js';
 /**
  * The address of one of the three surfaces, as the platform should use it right now.
  *
- * Two sources, one rule: an environment variable that is actually set wins, and the stored setting is
- * the value otherwise. The direction matters. A console value that points a mail at the wrong host is
- * fixed from the console, but a value that makes the console itself unreachable is fixed by setting
- * the env var and restarting, which is the only way back in. The card's help text says so.
+ * One source: the `urls` platform setting, which the console edits. Nothing else in the code carries a
+ * copy of a host - not config.ts, not a mail template - because two answers to the same question drift
+ * and a wrong host in a mail fails silently until somebody clicks it.
+ *
+ * The environment variable is an override, not a second source: it exists so that a stored value which
+ * is wrong can be bypassed without waiting for a console that may itself be unreachable, and it has no
+ * default. Unset or blank means the setting answers.
  *
  * Read per call, not cached: a change applies to the next mail.
  */
