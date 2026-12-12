@@ -457,7 +457,7 @@ export class ChatService {
    */
   async attachmentUrl(viewer: ChatViewer, conversationId: string, key: string) {
     const { conversation } = await this.loadFor(viewer, conversationId);
-    const object = this.storage.downloadForConversation(conversation.id, key);
+    const object = await this.storage.downloadForConversation(conversation.id, key);
     return { url: object.url, key: object.key, expiresAt: object.expiresAt };
   }
 
