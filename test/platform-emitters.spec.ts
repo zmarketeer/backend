@@ -167,6 +167,10 @@ describe("the platform's own decisions reach its journal", () => {
     expect(submittedRows.some((r) => r.subject.entityId === paymentId)).toBe(true);
     expectRenderedBodies(submittedRows);
 
+    // The approval requires that someone recorded checking the transfer landed, so the check comes first.
+    // Without it the platform decision is refused, which is the rule this flow was built around.
+    const checked = await request(ctx.http()).post(`/v1/admin/payments/${paymentId}/verify`).set(admin()).send({});
+    expect(checked.status).toBeLessThan(300);
     const decided = await request(ctx.http()).post(`/v1/admin/payments/${paymentId}/approve`).set(admin()).send({ note: 'وصل التحويل' });
     expect(decided.status).toBeLessThan(300);
     // The decision is the platform's own act, so it is a second row on the same payment.

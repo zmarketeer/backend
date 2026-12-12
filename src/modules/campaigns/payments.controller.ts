@@ -8,7 +8,7 @@ import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard
 import { PaymentsService, reviewSchema, submitReceiptSchema } from './payments.service.js';
 import { CampaignsService } from './campaigns.service.js';
 import type { CampaignStatusValue } from './state.js';
-import { paymentStatus } from '../../db/schema/enums.js';
+import { campaignStatus, paymentStatus } from '../../db/schema/enums.js';
 
 const bankSchema = z
   .object({ bankName: z.string(), accountName: z.string(), iban: z.string() })
@@ -58,6 +58,8 @@ const paymentRowSchema = z.object({
   submittedAt: z.coerce.date(),
   reviewedAt: z.coerce.date().nullable(),
   reviewNote: z.string().nullable(),
+  // When someone checked the transfer landed. Null until then, and the approval refuses while it is null.
+  verifiedAt: z.coerce.date().nullable(),
 });
 
 /** A brand reads what it owes and submits its transfer receipt. */
@@ -102,28 +104,60 @@ export class AdminCampaignReviewController {
 
   @ZodApi({
     summary: 'Move any campaign through its state machine, including a draft straight to active',
-    body: z.object({ status: z.enum(['AWAITING_APPROVAL', 'AWAITING_PAYMENT', 'DRAFT', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELED']) }),
+    body: z.object({ status: z.enum(campaignStatus.enumValues) }),
     response: z.object({ id: z.string().uuid(), status: z.string() }).passthrough(),
   })
   @Post(':id/status')
-  status(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(z.object({ status: z.enum(['AWAITING_APPROVAL', 'AWAITING_PAYMENT', 'DRAFT', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELED']) }))) body: { status: CampaignStatusValue }) {
+  status(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(z.object({ status: z.enum(campaignStatus.enumValues) }))) body: { status: CampaignStatusValue }) {
     return this.campaigns.adminTransition(id, body.status);
   }
 
   @ZodApi({
-    summary: "The campaign's influencer cost: the agreed price of every invitation that reached an agreement",
+    summary: "What the campaign costs: the agreed prices, the fee and its rate, VAT and its rate, the total",
     response: z.object({
       campaignId: z.string().uuid(),
+      campaignStatus: z.string(),
       currency: z.string(),
       agreedInvitations: z.number().int(),
       pendingInvitations: z.number().int(),
       influencerCost: z.number().int(),
+      // The same total, summed from the lines below in the same pass, so the console can compare two
+      // numbers the API produced instead of adding anything up in the browser.
+      linesTotal: z.number().int(),
+      // Who the cost is made of: exactly the invitations that reached an agreement, which is the set the
+      // total sums - not everyone invited and not everyone who accepted. A decline changes neither.
+      lines: z.array(
+        z.object({
+          invitationId: z.string().uuid(),
+          influencerId: z.string().uuid(),
+          displayName: z.string(),
+          amount: z.number().int(),
+          // A code, never a sentence: the console owns the Arabic words for it.
+          basis: z.enum(['OFFER_ACCEPTED', 'COUNTER_APPROVED']),
+          invitationStatus: z.string(),
+        }),
+      ),
       budget: z.number().int().nullable(),
+      // Every figure below is computed on the server. The console draws them; it never adds or rounds
+      // them, because two implementations of one total is how a reviewer approves a number that was
+      // never charged.
+      feeRateBp: z.number().int().nullable(),
+      // Whether the country's own rate applied, the global fallback did, or neither is set. The card
+      // says why the number is what it is instead of asserting it.
+      feeRateSource: z.enum(['country', 'global', 'unset', 'stored']),
+      feeAmount: z.number().int().nullable(),
+      vatRateBp: z.number().int().nullable(),
+      vatAmount: z.number().int().nullable(),
+      totalDue: z.number().int().nullable(),
+      // `payment` means these are the figures stored on the receipt the brand paid against; `provisional`
+      // means nobody has paid yet and this is today's quote.
+      source: z.enum(['payment', 'provisional']),
+      paymentId: z.string().uuid().nullable(),
     }),
   })
   @Get(':id/cost')
   cost(@Param('id', ParseUUIDPipe) id: string) {
-    return this.payments.influencerCost(id);
+    return this.payments.costRead(id);
   }
 
   @ZodApi({
@@ -200,6 +234,19 @@ export class AdminPaymentsController {
   @Get(':id/receipt')
   receipt(@Param('id', ParseUUIDPipe) id: string) {
     return this.payments.receipt(id);
+  }
+
+  @ZodApi({
+    summary: 'Record that the transfer behind a receipt was checked, which the approval then requires',
+    // No fields: the check is "I looked at the statement and the money is there", and who did it and when
+    // are the server's to write. Declared rather than left implicit because every operation that takes a
+    // body has to describe it.
+    body: z.object({}),
+    response: paymentRowSchema,
+  })
+  @Post(':id/verify')
+  verify(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.payments.verify(id, req.user.id);
   }
 
   @ZodApi({ summary: 'Approve a receipt, which activates its campaign', body: reviewSchema, response: paymentRowSchema })

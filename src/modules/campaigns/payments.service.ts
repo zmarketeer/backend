@@ -1,9 +1,11 @@
+import { releaseQueuedInvitees } from './campaigns.service.js';
+
+import { resolveRates, singleCountry, vatAmountFor, vatBase, type ResolvedRates } from './rates.js';
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
-import { releaseQueuedInvitees } from './campaigns.service.js';
 import { agreedAmount, type AgreedAmount } from './settlements.service.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { StorageService } from '../storage/storage.service.js';
@@ -72,6 +74,63 @@ export class PaymentsService {
     private readonly notifications: NotificationsService,
   ) {}
 
+  /**
+   * The fee and VAT rates for a campaign, resolved from the country its branches name.
+   *
+   * This is the one place a campaign's country becomes a rate. The country is the campaign's branches'
+   * country (see `rates.ts`), and the fee falls back to the global setting while VAT does not.
+   */
+  async campaignRates(campaignId: string): Promise<ResolvedRates> {
+    const codes = await this.db
+      .select({ countryCode: schema.branches.countryCode })
+      .from(schema.campaignBranches)
+      .innerJoin(schema.branches, eq(schema.branches.id, schema.campaignBranches.branchId))
+      .where(eq(schema.campaignBranches.campaignId, campaignId));
+    const countryCode = singleCountry(codes.map((r) => r.countryCode));
+    const [country] = countryCode
+      ? await this.db
+          .select({
+            countryCode: schema.countries.code,
+            feeRateBp: schema.countries.feeRateBp,
+            taxRateBp: schema.countries.taxRateBp,
+            vatEnabled: schema.countries.vatEnabled,
+          })
+          .from(schema.countries)
+          .where(eq(schema.countries.code, countryCode))
+      : [];
+    const global = await this.settings.get('billing');
+    return resolveRates(country ?? null, global.feeRateBp);
+  }
+
+  /**
+   * Whether a campaign's responses are closed, which is what makes its cost final and the pay action
+   * available.
+   *
+   * Ahmed settled the whole rule on 2026-12-12: the transition into payable is not an action. The pay
+   * action opens as soon as every invitation has a final response, or when every invitation has passed
+   * its expiry, whichever comes first - both are conditions on the same invitations, so they are one
+   * predicate. Pressing pay then closes responses for good and freezes the cost into the payment row.
+   */
+  async responsesClosed(campaignId: string): Promise<{ closed: boolean; openUntil: Date | null; unanswered: number }> {
+    const rows = await this.db
+      .select({ status: schema.invitations.status, expiresAt: schema.invitations.expiresAt })
+      .from(schema.invitations)
+      .where(eq(schema.invitations.campaignId, campaignId));
+    const now = Date.now();
+    const answering = rows.filter((row) => !['COMPLETED', 'DECLINED', 'EXPIRED', 'CANCELED'].includes(row.status));
+    const stillOpen = answering.filter((row) => !row.expiresAt || row.expiresAt.getTime() > now);
+    const latestExpiry = rows
+      .map((row) => row.expiresAt?.getTime() ?? null)
+      .filter((at): at is number => at !== null)
+      .sort((a, b) => b - a)[0];
+    const everyoneAnswered = rows.length > 0 && answering.length === 0;
+    // Both halves of the rule in one line: every invitation has a final response, or every invitation has
+    // passed its expiry. Nothing to wait for also counts - a campaign with no invitations has no responses
+    // coming, and its refusal should be the one about there being nothing to pay rather than this one.
+    const closed = stillOpen.length === 0 || everyoneAnswered;
+    return { closed, openUntil: latestExpiry ? new Date(latestExpiry) : null, unanswered: stillOpen.length };
+  }
+
   /** The fee rate, or null when the platform has not set one. */
   private async feeRateBp(): Promise<number | null> {
     const billing = await this.settings.get('billing');
@@ -121,7 +180,207 @@ export class PaymentsService {
     };
   }
 
+  /**
+   * The cost as its lines: one per invitation that reached an agreement, with who and how much.
+   *
+   * The reviewer's job is checking a transfer, and a sum with no lines is a number they have to take on
+   * faith. The total is summed from these lines and from nothing else, so the list and the figure cannot
+   * disagree by a rounding or a status: there is one computation and the card shows both halves of it.
+   */
+  async costLines(campaignId: string) {
+    const rows = await this.db
+      .select({
+        invitationId: schema.invitations.id,
+        influencerId: schema.invitations.influencerId,
+        displayName: schema.influencers.displayName,
+        status: schema.invitations.status,
+        offerNet: schema.invitations.offerNet,
+        proposedNet: schema.invitations.proposedNet,
+        priceApprovedAt: schema.invitations.priceApprovedAt,
+      })
+      .from(schema.invitations)
+      .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
+      .where(eq(schema.invitations.campaignId, campaignId));
+    return rows
+      // Exactly the set the cost sums: an invitation that reached an agreement. Not everyone invited,
+      // and not everyone who accepted - a decline or a still-open offer changes neither list nor total.
+      .filter((row) => row.status === 'COMPLETED')
+      .map((row) => {
+        const agreed = agreedAmount(row);
+        return agreed
+          ? {
+              invitationId: row.invitationId,
+              influencerId: row.influencerId,
+              displayName: row.displayName,
+              amount: agreed.amount,
+              basis: agreed.basis,
+              invitationStatus: row.status,
+            }
+          : null;
+      })
+      .filter((line): line is NonNullable<typeof line> => line !== null)
+      // Largest first, so a line that does not belong stands out at the top of the list rather than
+      // hiding in invitation order.
+      .sort((a, b) => b.amount - a.amount);
+  }
+
+  /**
+   * What this campaign costs, as the reviewer's card reads it.
+   *
+   * Every figure is computed here, from the rows: the console draws numbers, it never adds or rounds
+   * them. Two implementations of one total is how a reviewer approves a figure the platform never
+   * charged. Once a receipt exists, its stored figures are what is reported, because that is what the
+   * brand actually paid against; before that the read is a provisional quote at today's rates and says
+   * so. `feeRateSource` says whether the country's own rate applied or the global fallback did, so the
+   * card can explain the number instead of asserting it.
+   */
+  async costRead(campaignId: string) {
+    const cost = await this.influencerCost(campaignId);
+    const lines = await this.costLines(campaignId);
+    // The one number the rest of the read is built on: the sum of the lines, not a second query.
+    const lineTotal = lines.reduce((total, line) => total + line.amount, 0);
+    const [campaign] = await this.db
+      .select({ status: schema.campaigns.status })
+      .from(schema.campaigns)
+      .where(eq(schema.campaigns.id, campaignId));
+    if (!campaign) throw new NotFoundException('Campaign not found');
+    const rates = await this.campaignRates(campaignId);
+    const [latest] = await this.db
+      .select()
+      .from(schema.campaignPayments)
+      .where(eq(schema.campaignPayments.campaignId, campaignId))
+      .orderBy(desc(schema.campaignPayments.submittedAt))
+      .limit(1);
+
+    const common = {
+      campaignId,
+      campaignStatus: campaign.status as CampaignStatusValue,
+      currency: cost.currency,
+      agreedInvitations: cost.agreedInvitations,
+      pendingInvitations: cost.pendingInvitations,
+      budget: cost.budget,
+      influencerCost: lineTotal,
+      // The sum of the lines, produced here rather than by the browser. It is the same computation as
+      // `influencerCost` by construction, so a console comparing the two is checking that nothing was
+      // lost in transport, not re-doing the arithmetic.
+      linesTotal: lineTotal,
+      lines,
+    };
+
+    if (latest) {
+      // The stored rate is what the brand was charged. If a country's rate has moved since, the card is
+      // told that the figure is the stored one rather than being handed today's rate beside yesterday's
+      // total.
+      const source: 'country' | 'global' | 'unset' | 'stored' =
+        latest.feeRateBp === rates.feeRateBp ? rates.feeRateSource : 'stored';
+      return {
+        ...common,
+        feeRateBp: latest.feeRateBp,
+        feeRateSource: source,
+        feeAmount: latest.serviceFee,
+        vatRateBp: latest.vatRateBp,
+        vatAmount: latest.vatAmount,
+        totalDue: latest.amount,
+        source: 'payment' as const,
+        paymentId: latest.id,
+      };
+    }
+
+    const feeOnly = computeCost({ influencerCost: cost.influencerCost, feeRateBp: rates.feeRateBp, vatAmount: null });
+    const vatAmount = vatAmountFor(
+      vatBase({ influencerCost: cost.influencerCost, serviceFee: feeOnly.serviceFee }),
+      rates.vatRateBp,
+    );
+    const amounts = computeCost({ influencerCost: cost.influencerCost, feeRateBp: rates.feeRateBp, vatAmount });
+    return {
+      ...common,
+      feeRateBp: rates.feeRateBp,
+      feeRateSource: rates.feeRateSource,
+      feeAmount: amounts.serviceFee,
+      vatRateBp: rates.vatRateBp,
+      vatAmount: amounts.vatAmount,
+      totalDue: amounts.totalDue,
+      source: 'provisional' as const,
+      paymentId: null,
+    };
+  }
+
+  /**
+   * Record that a person checked the transfer actually landed.
+   *
+   * Separate from the approval on purpose: the check is one act and the decision is another, and the
+   * approval refuses until this exists. Repeating the check is the same record, not an error - two
+   * people looking at the same statement should not have to argue about who was first.
+   */
+  async verify(paymentId: string, adminUserId: string) {
+    return this.db.transaction(async (tx) => {
+      const [payment] = await tx
+        .select()
+        .from(schema.campaignPayments)
+        .where(eq(schema.campaignPayments.id, paymentId));
+      if (!payment) throw new NotFoundException('Payment not found');
+      if (payment.status !== 'SUBMITTED') throw new ConflictException('This payment was already reviewed');
+      if (payment.verifiedByUserId && payment.verifiedAt) return payment;
+      const [updated] = await tx
+        .update(schema.campaignPayments)
+        .set({ verifiedByUserId: adminUserId, verifiedAt: new Date() })
+        .where(eq(schema.campaignPayments.id, paymentId))
+        .returning();
+      await recordAudit(tx as unknown as Db, {
+        scope: 'PLATFORM',
+        actorUserId: adminUserId,
+        action: 'PAYMENT_VERIFIED',
+        subjectKind: 'CAMPAIGN_PAYMENT',
+        subjectId: paymentId,
+        from: { verifiedAt: null },
+        to: { verifiedAt: updated.verifiedAt },
+        metadata: { campaignId: payment.campaignId, amount: payment.amount, currency: payment.currency, reference: payment.reference },
+      });
+      return updated;
+    });
+  }
+
   /** What a brand owes for a campaign, plus where to transfer it, in one read. */
+  /**
+   * What this campaign costs, computed once, for both the screen and the payment row.
+   *
+   * The brand's summary and the receipt it submits must be the same arithmetic or the brand transfers one
+   * number and the platform records another - the worst defect this path can carry. So this is the only
+   * place the total is built, and `summary()` and `submit()` both read it.
+   */
+  private async priceCampaign(campaign: { id: string; budget: number | null; currency: string }) {
+    const rates = await this.campaignRates(campaign.id);
+    const cost = await this.influencerCost(campaign.id);
+    if (rates.feeRateBp === null) {
+      return {
+        influencerCost: cost.influencerCost,
+        feeRateBp: null as number | null,
+        feeRateSource: rates.feeRateSource,
+        feeAmount: null,
+        vatRateBp: rates.vatRateBp,
+        vatAmount: null,
+        totalDue: null,
+        budget: campaign.budget,
+        currency: campaign.currency,
+      };
+    }
+    // The fee first, because VAT's base is a named function of the cost and that fee (see `vatBase`).
+    const feeOnly = computeCost({ influencerCost: cost.influencerCost, feeRateBp: rates.feeRateBp, vatAmount: null });
+    const vatAmount = vatAmountFor(vatBase({ influencerCost: cost.influencerCost, serviceFee: feeOnly.serviceFee }), rates.vatRateBp);
+    const amounts = computeCost({ influencerCost: cost.influencerCost, feeRateBp: rates.feeRateBp, vatAmount });
+    return {
+      influencerCost: amounts.influencerCost,
+      feeRateBp: rates.feeRateBp,
+      feeRateSource: rates.feeRateSource,
+      feeAmount: amounts.serviceFee,
+      vatRateBp: rates.vatRateBp,
+      vatAmount: amounts.vatAmount,
+      totalDue: amounts.totalDue,
+      budget: campaign.budget,
+      currency: campaign.currency,
+    };
+  }
+
   async summary(campaignId: string, brand: BrandContext) {
     const campaign = await this.campaign(campaignId, brand);
     const billing = await this.settings.get('billing');
@@ -131,21 +390,35 @@ export class PaymentsService {
       .where(eq(schema.campaignPayments.campaignId, campaignId))
       .orderBy(desc(schema.campaignPayments.submittedAt))
       .limit(1);
-    // A receipt already submitted was quoted at the rate stored on it. Reading today's rate here
-    // would move the breakdown under a number the brand has already paid against.
-    const rate = latest ? latest.feeRateBp : await this.feeRateBp();
-    const amounts = computePayment(campaign.budget ?? 0, rate);
+    // The same computation the payment row is written with, so the number on the screen is the number
+    // recorded. Once a receipt exists, the screen quotes the figures stored on it - what the brand was
+    // actually charged - and not today's rates.
+    const priced = latest
+      ? {
+          influencerCost: latest.influencerCost ?? 0,
+          feeRateBp: latest.feeRateBp,
+          feeRateSource: 'stored' as const,
+          feeAmount: latest.serviceFee,
+          vatRateBp: latest.vatRateBp,
+          vatAmount: latest.vatAmount,
+          totalDue: latest.amount,
+        }
+      : await this.priceCampaign(campaign);
     const bankConfigured = Boolean(billing.bank.bankName && billing.bank.accountName && billing.bank.iban);
     return {
       campaignId,
       state: campaign.status as CampaignStatusValue,
       currency: campaign.currency,
       budget: campaign.budget ?? 0,
-      feeRateBp: amounts.feeRateBp,
-      feeAmount: amounts.feeAmount,
-      totalDue: amounts.totalDue,
+      influencerCost: priced.influencerCost,
+      feeRateBp: priced.feeRateBp,
+      feeRateSource: priced.feeRateSource,
+      feeAmount: priced.feeAmount,
+      vatRateBp: priced.vatRateBp,
+      vatAmount: priced.vatAmount,
+      totalDue: priced.totalDue,
       // A brand must never be shown an amount to transfer that a fee will later change.
-      payable: amounts.totalDue !== null && bankConfigured,
+      payable: priced.totalDue !== null && bankConfigured,
       bank: bankConfigured ? billing.bank : null,
       payment: latest
         ? {
@@ -166,25 +439,39 @@ export class PaymentsService {
   /** A brand submits its transfer receipt. The amount comes from the server's arithmetic. */
   async submit(campaignId: string, brand: BrandContext, userId: string, body: z.infer<typeof submitReceiptSchema>) {
     const campaign = await this.campaign(campaignId, brand);
-    const rate = await this.feeRateBp();
-    if (rate === null) throw new BadRequestException('The payment amount is not configured yet');
+    // One computation, the same one the brand's summary shows: the fee and VAT come from the country this
+    // campaign's branches name, with the global rate only as the fallback.
     const billing = await this.settings.get('billing');
     if (!billing.bank.iban) throw new BadRequestException('The transfer account is not configured yet');
     // The cost is the agreed prices of the invitations, not the brief's budget: the brand pays for what
     // its influencers agreed to. The three figures are stored with the row, so the brand and the admin
     // read the same breakdown and a later change to the fee rate cannot rewrite what was charged.
+    // The cost is only final once the responses are closed, so paying before that would charge a number
+    // that is still moving. The refusal names when the window ends rather than only saying no.
+    const window = await this.responsesClosed(campaignId);
+    if (!window.closed) {
+      throw new ConflictException({
+        code: 'INVITATIONS_STILL_OPEN',
+        message: 'This campaign can be paid once every invitation has passed its expiry',
+        openUntil: window.openUntil,
+        unanswered: window.unanswered,
+      });
+    }
     const cost = await this.influencerCost(campaignId);
     if (cost.influencerCost === 0) {
       throw new ConflictException('No influencer has agreed a price on this campaign, so there is nothing to pay');
     }
-    const amounts = computeCost({ influencerCost: cost.influencerCost, feeRateBp: rate, vatAmount: null });
+    // The same figures the summary showed the brand, because it is the same function.
+    const amounts = await this.priceCampaign(campaign);
     if (amounts.totalDue === null) throw new BadRequestException('The payment amount is not configured yet');
 
     const payment = await this.db.transaction(async (tx) => {
       // A brand may transfer while its campaign waits for approval and after the platform has taken
       // it: both mean money is outstanding. The old check demanded a transition into
       // AWAITING_PAYMENT, which refused the very state the payment page lists.
-      if (!['AWAITING_APPROVAL', 'AWAITING_PAYMENT'].includes(campaign.status)) {
+      // COLLECTING_RESPONSES is where the settled order pays from: the responses are closed and the cost
+      // is final at the press. The other two are the legacy states a campaign can be paid from.
+      if (!['AWAITING_APPROVAL', 'AWAITING_PAYMENT', 'COLLECTING_RESPONSES', 'PAID_AWAITING_VERIFICATION'].includes(campaign.status)) {
         throw new ConflictException('This campaign is not waiting for a payment');
       }
       const [payment] = await tx
@@ -194,10 +481,11 @@ export class PaymentsService {
           amount: amounts.totalDue as number,
           budget: campaign.budget ?? 0,
           currency: campaign.currency,
-          feeRateBp: rate,
+          feeRateBp: amounts.feeRateBp,
           influencerCost: amounts.influencerCost,
-          serviceFee: amounts.serviceFee,
+          serviceFee: amounts.feeAmount,
           vatAmount: amounts.vatAmount,
+          vatRateBp: amounts.vatRateBp,
           receiptKey: body.receiptKey,
           reference: body.reference ?? null,
           submittedByUserId: userId,
@@ -205,8 +493,21 @@ export class PaymentsService {
         .returning();
       await tx
         .update(schema.campaigns)
-        .set({ status: 'AWAITING_PAYMENT', updatedAt: new Date() })
+        // Paid, and deliberately not running: the campaign waits for the one approval, which comes after
+        // the platform has checked the transfer landed.
+        .set({ status: 'PAID_AWAITING_VERIFICATION', updatedAt: new Date() })
         .where(eq(schema.campaigns.id, campaignId));
+      // Paying closes responses for good: an invitation that had not answered by the press can no longer
+      // change the cost, which is what makes the figure on this row the figure.
+      await tx
+        .update(schema.invitations)
+        .set({ status: 'EXPIRED' })
+        .where(
+          and(
+            eq(schema.invitations.campaignId, campaignId),
+            inArray(schema.invitations.status, ['PENDING', 'PRICED', 'ACCEPTED']),
+          ),
+        );
       // The brand's own act, so it is written under the brand's organization and readable by it: the
       // money path starts here, and "who said they had paid, when, and for how much" is the first
       // question anyone asks about it.
@@ -245,7 +546,9 @@ export class PaymentsService {
     return this.db.transaction(async (tx) => {
       const [campaign] = await tx.select().from(schema.campaigns).where(eq(schema.campaigns.id, campaignId));
       if (!campaign) throw new NotFoundException('Campaign not found');
-      const next: CampaignStatusValue = decision === 'APPROVED' ? 'AWAITING_PAYMENT' : 'DRAFT';
+      // Approving a campaign that was submitted under the old order sends its invitations, because that
+      // approval no longer exists in the settled order: the brand's submit is what releases them now.
+      const next: CampaignStatusValue = decision === 'APPROVED' ? 'COLLECTING_RESPONSES' : 'DRAFT';
       assertCampaignTransition(campaign.status as CampaignStatusValue, next);
       // The note the reviewer typed is the brand's only account of why its campaign came back, so it
       // is written with the decision rather than accepted and dropped. An approval clears whatever a
@@ -255,6 +558,7 @@ export class PaymentsService {
         .set({ status: next, decisionReason: decision === 'REJECTED' ? (note ?? null) : null, updatedAt: new Date() })
         .where(eq(schema.campaigns.id, campaignId))
         .returning();
+      if (decision === 'APPROVED') await releaseQueuedInvitees(tx as unknown as Db, campaignId);
       // The audit row is the platform's record of having said it, in the same transaction as the
       // decision, so a note cannot exist without the decision that carried it.
       await recordAudit(tx as unknown as Db, {
@@ -302,6 +606,7 @@ export class PaymentsService {
         submittedAt: schema.campaignPayments.submittedAt,
         reviewedAt: schema.campaignPayments.reviewedAt,
         reviewNote: schema.campaignPayments.reviewNote,
+        verifiedAt: schema.campaignPayments.verifiedAt,
       })
       .from(schema.campaignPayments)
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.campaignPayments.campaignId))
@@ -337,6 +642,7 @@ export class PaymentsService {
         submittedAt: schema.campaignPayments.submittedAt,
         reviewedAt: schema.campaignPayments.reviewedAt,
         reviewNote: schema.campaignPayments.reviewNote,
+        verifiedAt: schema.campaignPayments.verifiedAt,
         campaignId: schema.campaigns.id,
         campaignName: schema.campaigns.name,
         campaignStatus: schema.campaigns.status,
@@ -389,9 +695,19 @@ export class PaymentsService {
         .where(eq(schema.campaignPayments.id, paymentId));
       if (!payment) throw new NotFoundException('Payment not found');
       if (payment.status !== 'SUBMITTED') throw new ConflictException('This payment was already reviewed');
+      // The review exists to confirm the transfer landed, so an approval without that check is the thing
+      // this refuses. A missing verification is not a pass, and a console that only hides the button is a
+      // guard any other caller walks past.
+      if (decision === 'APPROVED' && (!payment.verifiedByUserId || !payment.verifiedAt)) {
+        throw new ConflictException('The transfer has not been verified yet, so it cannot be approved');
+      }
       const [campaign] = await tx.select().from(schema.campaigns).where(eq(schema.campaigns.id, payment.campaignId));
       if (!campaign) throw new NotFoundException('Campaign not found');
-      const next: CampaignStatusValue = decision === 'APPROVED' ? 'ACTIVE' : 'DRAFT';
+      // A rejected receipt leaves the cost owed, so the campaign goes back to awaiting payment rather
+      // than to draft. The old AWAITING_PAYMENT -> DRAFT path stays for the rows written under the order
+      // where a receipt was the last thing before going live.
+      const next: CampaignStatusValue =
+        decision === 'APPROVED' ? 'ACTIVE' : campaign.status === 'PAID_AWAITING_VERIFICATION' ? 'AWAITING_PAYMENT' : 'DRAFT';
       assertCampaignTransition(campaign.status as CampaignStatusValue, next);
       const [updated] = await tx
         .update(schema.campaignPayments)

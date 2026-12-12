@@ -501,6 +501,11 @@ export class CampaignsService {
         to: { status: to },
         metadata: { brandId: ctx.brandId },
       });
+      // Submitting is what sends the invitations: there is no platform review between a brand choosing
+      // its influencers and those influencers hearing about it. Released in the same transaction as the
+      // status, so a campaign that reads as collecting responses cannot be one whose invitations never
+      // went out.
+      if (to === 'COLLECTING_RESPONSES') await releaseQueuedInvitees(tx as unknown as Db, id);
       if (to === 'COMPLETED' || to === 'CANCELED') {
         await this.recordRelease(tx as unknown as Db, id, to === 'COMPLETED' ? 'BRAND_COMPLETED' : 'BRAND_CANCELED');
       }

@@ -102,6 +102,11 @@ const countryPatch = z.object({
   // Basis points, so 14% is 1400 and 15% is 1500, and null clears it. A country with no rate set
   // answers null, never 0: the console says it in words instead of drawing a zero nobody chose.
   taxRateBp: z.number().int().min(0).max(10000).nullable().optional(),
+  // VAT on or off for the country. Off is not the same as a zero rate: off means the line is not charged
+  // at all, and a zero rate would say the country charges nothing, which is a different claim.
+  vatEnabled: z.boolean().optional(),
+  // The country's fee, or null to fall back to the global `billing.feeRateBp`. Never a silent zero.
+  feeRateBp: z.number().int().min(0).max(10000).nullable().optional(),
 });
 
 
@@ -243,8 +248,14 @@ const countryRow = z.object({
   nameEn: z.string(),
   currency: z.string().length(3),
   campaignsEnabled: z.boolean(),
-  // Null when no rate is set for the country. There is no platform-wide default to fall back on.
+  // The country's own VAT rate, in basis points, null when it has none. Beside it is the switch: a
+  // country can carry a rate with VAT off, and that is a different state from having no rate at all.
   taxRateBp: z.number().int().nullable(),
+  vatEnabled: z.boolean(),
+  // The country's own platform fee, null when it has none, in which case the campaign is priced with the
+  // global `billing.feeRateBp`. The console has to be able to tell those two apart, so the row carries
+  // both this and the global rate's source.
+  feeRateBp: z.number().int().nullable(),
 });
 
 // The document is the list of settings the console can draw a screen for, so every key the service
@@ -939,7 +950,7 @@ export class AdminController {
     return this.countries.listAll();
   }
 
-  @ZodApi({ summary: 'Toggle campaigns, rename a country, set its tax rate', body: countryPatch, response: countryRow })
+  @ZodApi({ summary: 'Toggle campaigns, rename a country, set its tax rate, VAT switch and platform fee', body: countryPatch, response: countryRow })
   @Patch('countries/:code')
   async updateCountry(@Param('code') code: string, @Body(new ZodPipe(countryPatch)) body: z.infer<typeof countryPatch>) {
     if (Object.keys(body).length === 0) throw new BadRequestException('Nothing to update');

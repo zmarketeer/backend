@@ -2338,7 +2338,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Toggle campaigns, rename a country, set its tax rate",
+        "summary": "Toggle campaigns, rename a country, set its tax rate, VAT switch and platform fee",
         "requestBody": {
           "required": true,
           "content": {
@@ -4475,7 +4475,9 @@
               "enum": [
                 "DRAFT",
                 "AWAITING_APPROVAL",
+                "COLLECTING_RESPONSES",
                 "AWAITING_PAYMENT",
+                "PAID_AWAITING_VERIFICATION",
                 "ACTIVE",
                 "PAUSED",
                 "COMPLETED",
@@ -4595,7 +4597,9 @@
               "enum": [
                 "DRAFT",
                 "AWAITING_APPROVAL",
+                "COLLECTING_RESPONSES",
                 "AWAITING_PAYMENT",
+                "PAID_AWAITING_VERIFICATION",
                 "ACTIVE",
                 "PAUSED",
                 "COMPLETED",
@@ -5372,6 +5376,53 @@
         "summary": "A short-lived link to the receipt behind a submitted payment"
       }
     },
+    "/v1/admin/payments/{id}/verify": {
+      "post": {
+        "operationId": "AdminPaymentsController_verify",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPaymentsController_verify_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Record that the transfer behind a receipt was checked, which the approval then requires",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminPaymentsController_verify_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/payments/{id}/approve": {
       "post": {
         "operationId": "AdminPaymentsController_approve",
@@ -5547,7 +5598,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "The campaign's influencer cost: the agreed price of every invitation that reached an agreement"
+        "summary": "What the campaign costs: the agreed prices, the fee and its rate, VAT and its rate, the total"
       }
     },
     "/v1/admin/campaigns/{id}/approve": {
@@ -14154,6 +14205,21 @@
                 "type": "null"
               }
             ]
+          },
+          "vatEnabled": {
+            "type": "boolean"
+          },
+          "feeRateBp": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -14162,7 +14228,9 @@
           "nameEn",
           "currency",
           "campaignsEnabled",
-          "taxRateBp"
+          "taxRateBp",
+          "vatEnabled",
+          "feeRateBp"
         ],
         "additionalProperties": false
       },
@@ -14186,6 +14254,21 @@
             "maxLength": 3
           },
           "taxRateBp": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "vatEnabled": {
+            "type": "boolean"
+          },
+          "feeRateBp": {
             "anyOf": [
               {
                 "type": "integer",
@@ -14233,6 +14316,21 @@
                 "type": "null"
               }
             ]
+          },
+          "vatEnabled": {
+            "type": "boolean"
+          },
+          "feeRateBp": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -14241,7 +14339,9 @@
           "nameEn",
           "currency",
           "campaignsEnabled",
-          "taxRateBp"
+          "taxRateBp",
+          "vatEnabled",
+          "feeRateBp"
         ],
         "additionalProperties": false
       },
@@ -18666,7 +18766,9 @@
             "enum": [
               "DRAFT",
               "AWAITING_APPROVAL",
+              "COLLECTING_RESPONSES",
               "AWAITING_PAYMENT",
+              "PAID_AWAITING_VERIFICATION",
               "ACTIVE",
               "PAUSED",
               "COMPLETED",
@@ -18797,7 +18899,9 @@
             "enum": [
               "DRAFT",
               "AWAITING_APPROVAL",
+              "COLLECTING_RESPONSES",
               "AWAITING_PAYMENT",
+              "PAID_AWAITING_VERIFICATION",
               "ACTIVE",
               "PAUSED",
               "COMPLETED",
@@ -19870,8 +19974,11 @@
           "status": {
             "type": "string",
             "enum": [
-              "AWAITING_APPROVAL",
               "DRAFT",
+              "AWAITING_APPROVAL",
+              "COLLECTING_RESPONSES",
+              "AWAITING_PAYMENT",
+              "PAID_AWAITING_VERIFICATION",
               "ACTIVE",
               "PAUSED",
               "COMPLETED",
@@ -21009,6 +21116,14 @@
               "string",
               "null"
             ]
+          },
+          "verifiedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -21119,6 +21234,14 @@
                     "string",
                     "null"
                   ]
+                },
+                "verifiedAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -21137,7 +21260,8 @@
                 "campaignStatus",
                 "submittedAt",
                 "reviewedAt",
-                "reviewNote"
+                "reviewNote",
+                "verifiedAt"
               ],
               "additionalProperties": false
             }
@@ -21248,6 +21372,14 @@
               "null"
             ]
           },
+          "verifiedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
           "campaignCurrency": {
             "type": "string",
             "minLength": 3,
@@ -21333,6 +21465,7 @@
           "submittedAt",
           "reviewedAt",
           "reviewNote",
+          "verifiedAt",
           "campaignCurrency",
           "organizationId",
           "organizationName",
@@ -21364,6 +21497,129 @@
         "required": [
           "url",
           "expiresAt"
+        ],
+        "additionalProperties": false
+      },
+      "AdminPaymentsController_verify_Body": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "AdminPaymentsController_verify_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "campaignId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "campaignName": {
+            "type": "string"
+          },
+          "brandName": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "feeAmount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "feeRateBp": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "receiptKey": {
+            "type": "string"
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "campaignStatus": {
+            "type": "string"
+          },
+          "submittedAt": {},
+          "reviewedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewNote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verifiedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "campaignId",
+          "campaignName",
+          "brandName",
+          "amount",
+          "budget",
+          "feeAmount",
+          "currency",
+          "feeRateBp",
+          "receiptKey",
+          "reference",
+          "status",
+          "campaignStatus",
+          "submittedAt",
+          "reviewedAt",
+          "reviewNote",
+          "verifiedAt"
         ],
         "additionalProperties": false
       },
@@ -21464,6 +21720,14 @@
               "string",
               "null"
             ]
+          },
+          "verifiedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -21482,7 +21746,8 @@
           "campaignStatus",
           "submittedAt",
           "reviewedAt",
-          "reviewNote"
+          "reviewNote",
+          "verifiedAt"
         ],
         "additionalProperties": false
       },
@@ -21583,6 +21848,14 @@
               "string",
               "null"
             ]
+          },
+          "verifiedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -21601,7 +21874,8 @@
           "campaignStatus",
           "submittedAt",
           "reviewedAt",
-          "reviewNote"
+          "reviewNote",
+          "verifiedAt"
         ],
         "additionalProperties": false
       },
@@ -21611,9 +21885,11 @@
           "status": {
             "type": "string",
             "enum": [
-              "AWAITING_APPROVAL",
-              "AWAITING_PAYMENT",
               "DRAFT",
+              "AWAITING_APPROVAL",
+              "COLLECTING_RESPONSES",
+              "AWAITING_PAYMENT",
+              "PAID_AWAITING_VERIFICATION",
               "ACTIVE",
               "PAUSED",
               "COMPLETED",
@@ -21652,6 +21928,9 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
+          "campaignStatus": {
+            "type": "string"
+          },
           "currency": {
             "type": "string"
           },
@@ -21670,6 +21949,56 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "linesTotal": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "invitationId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "influencerId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "displayName": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "basis": {
+                  "type": "string",
+                  "enum": [
+                    "OFFER_ACCEPTED",
+                    "COUNTER_APPROVED"
+                  ]
+                },
+                "invitationStatus": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "invitationId",
+                "influencerId",
+                "displayName",
+                "amount",
+                "basis",
+                "invitationStatus"
+              ],
+              "additionalProperties": false
+            }
+          },
           "budget": {
             "anyOf": [
               {
@@ -21681,15 +22010,114 @@
                 "type": "null"
               }
             ]
+          },
+          "feeRateBp": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "feeRateSource": {
+            "type": "string",
+            "enum": [
+              "country",
+              "global",
+              "unset",
+              "stored"
+            ]
+          },
+          "feeAmount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "vatRateBp": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "vatAmount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "totalDue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "payment",
+              "provisional"
+            ]
+          },
+          "paymentId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "campaignId",
+          "campaignStatus",
           "currency",
           "agreedInvitations",
           "pendingInvitations",
           "influencerCost",
-          "budget"
+          "linesTotal",
+          "lines",
+          "budget",
+          "feeRateBp",
+          "feeRateSource",
+          "feeAmount",
+          "vatRateBp",
+          "vatAmount",
+          "totalDue",
+          "source",
+          "paymentId"
         ],
         "additionalProperties": false
       },

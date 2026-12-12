@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, gte, ilike, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -324,6 +324,7 @@ export class BrandsService {
     const patch: Record<string, unknown> = { ...input, updatedAt: new Date() };
     if (input.countryCode) {
       const country = await this.requireCampaignCountry(this.db, input.countryCode);
+      await this.assertCountryMoveKeepsCampaignsWhole(ctx, branchId, country.code);
       patch.countryCode = country.code;
       patch.currency = country.currency;
     }
@@ -334,6 +335,53 @@ export class BrandsService {
       .returning();
     if (!row) throw new NotFoundException();
     return row;
+  }
+
+  /**
+   * A branch cannot move to another country and drag a campaign's pricing with it.
+   *
+   * A campaign is priced in the country its branches name, and creation refuses a selection that spans
+   * two. That refusal is worth nothing if the same thing can be done afterwards by editing one branch, so
+   * the edit path checks it too: a draft campaign would end up spanning two countries, and a campaign that
+   * has already been priced and paid against would silently change which country's fee and VAT it was
+   * charged - history rewritten by an edit on a different screen.
+   */
+  private async assertCountryMoveKeepsCampaignsWhole(ctx: BrandContext, branchId: string, countryCode: string) {
+    const attached = await this.db
+      .select({ campaignId: schema.campaignBranches.campaignId, status: schema.campaigns.status })
+      .from(schema.campaignBranches)
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.campaignBranches.campaignId))
+      .where(eq(schema.campaignBranches.branchId, branchId));
+    if (attached.length === 0) return;
+    const others = await this.db
+      .select({ campaignId: schema.campaignBranches.campaignId, countryCode: schema.branches.countryCode })
+      .from(schema.campaignBranches)
+      .innerJoin(schema.branches, eq(schema.branches.id, schema.campaignBranches.branchId))
+      .where(
+        and(
+          inArray(
+            schema.campaignBranches.campaignId,
+            attached.map((row) => row.campaignId),
+          ),
+          ne(schema.campaignBranches.branchId, branchId),
+        ),
+      );
+    const priced = attached.filter((row) => row.status !== 'DRAFT' && row.status !== 'CANCELED');
+    if (priced.length > 0) {
+      throw new ConflictException({
+        code: 'BRANCH_ON_PRICED_CAMPAIGN',
+        message: 'This branch is on a campaign that has already been priced, so it cannot move to another country',
+        campaignIds: priced.map((row) => row.campaignId),
+      });
+    }
+    const clash = others.filter((row) => row.countryCode && row.countryCode !== countryCode);
+    if (clash.length > 0) {
+      throw new ConflictException({
+        code: 'BRANCH_MOVE_SPLITS_CAMPAIGN',
+        message: 'Moving this branch would leave its campaign in two countries, which a campaign cannot be priced in',
+        campaignIds: [...new Set(clash.map((row) => row.campaignId))],
+      });
+    }
   }
 
   /** What the branch page loads before it can edit anything. */

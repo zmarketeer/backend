@@ -3,8 +3,12 @@ import { pgEnum } from 'drizzle-orm/pg-core';
 export const userRole = pgEnum('user_role', ['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'INFLUENCER', 'PLATFORM_ADMIN']);
 export const platformKey = pgEnum('platform_key', ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK']);
 // A campaign waits for approval after the brand submits it, then for the transfer that pays for it.
+// The campaign's own path. The brand submits and the invitations go out at that moment; answers arrive
+// while the campaign is COLLECTING_RESPONSES; the cost settles into AWAITING_PAYMENT; paying puts the
+// receipt in front of the platform as PAID_AWAITING_VERIFICATION, which is deliberately not running
+// because the reviewer has to confirm the transfer landed; the single approval starts it.
 export const campaignStatus = pgEnum('campaign_status', [
-  'DRAFT', 'AWAITING_APPROVAL', 'AWAITING_PAYMENT', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELED',
+  'DRAFT', 'AWAITING_APPROVAL', 'COLLECTING_RESPONSES', 'AWAITING_PAYMENT', 'PAID_AWAITING_VERIFICATION', 'ACTIVE', 'PAUSED', 'COMPLETED', 'CANCELED',
 ]);
 // The agreement axis: what the two sides agreed. PENDING until the influencer accepts a review that
 // carries no price (ACCEPTED) or names a price (PRICED), then COMPLETED once the brand approves that
