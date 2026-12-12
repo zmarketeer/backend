@@ -204,10 +204,16 @@ const day = () => new Date().toISOString().slice(0, 10);
 export async function assertInfluencersInvitables(
   db: Db,
   influencerIds: string[],
+  campaignCountryCode?: string | null,
 ): Promise<void> {
   if (influencerIds.length === 0) return;
   const found = await db
-    .select({ id: schema.influencers.id, approvalStatus: schema.influencers.approvalStatus, isVisible: schema.influencers.isVisible })
+    .select({
+      id: schema.influencers.id,
+      approvalStatus: schema.influencers.approvalStatus,
+      isVisible: schema.influencers.isVisible,
+      countryCode: schema.influencers.countryCode,
+    })
     .from(schema.influencers)
     .where(inArray(schema.influencers.id, influencerIds));
   const known = new Map(found.map((row) => [row.id, row]));
@@ -230,6 +236,36 @@ export async function assertInfluencersInvitables(
       influencerIds: unavailable,
     });
   }
+  // A campaign is priced, paid and reported in one country, so an influencer who works in another one is
+  // wrong for it in a way that only surfaces at the settlement. An influencer with no country on file is
+  // not refused here: unknown is not the same as wrong, and refusing her would be this check inventing a
+  // fact. The portal scopes its list by country too, but a client that does not filter must not be able
+  // to build a campaign whose money and reach belong to two countries.
+  if (campaignCountryCode) {
+    const wrongCountry = influencerIds.filter((id) => {
+      const row = known.get(id);
+      return !!row?.countryCode && row.countryCode !== campaignCountryCode;
+    });
+    if (wrongCountry.length > 0) {
+      throw new BadRequestException({
+        code: 'INFLUENCERS_WRONG_COUNTRY',
+        message: `These influencers do not work in this campaign's country (${campaignCountryCode}): ${wrongCountry.join(', ')}`,
+        influencerIds: wrongCountry,
+        countryCode: campaignCountryCode,
+      });
+    }
+  }
+}
+
+/** The one country a campaign's branches name, or null when they name none. */
+export async function campaignCountryCode(db: Db, campaignId: string): Promise<string | null> {
+  const rows = await db
+    .select({ countryCode: schema.branches.countryCode })
+    .from(schema.campaignBranches)
+    .innerJoin(schema.branches, eq(schema.branches.id, schema.campaignBranches.branchId))
+    .where(eq(schema.campaignBranches.campaignId, campaignId));
+  const codes = [...new Set(rows.map((row) => row.countryCode).filter((code): code is string => !!code))];
+  return codes.length === 1 ? codes[0] : null;
 }
 
 @Injectable()
@@ -815,7 +851,7 @@ export class CampaignsService {
 
     const influencerIds = [...new Set(input.invitees.map((row) => row.influencerId))];
     if (influencerIds.length > 0) {
-      await assertInfluencersInvitables(this.db, influencerIds);
+      await assertInfluencersInvitables(this.db, influencerIds, await campaignCountryCode(this.db, campaignId));
     }
 
     const single = campaignBranches.length === 1 ? campaignBranches[0].id : null;
@@ -949,7 +985,7 @@ export class CampaignsService {
         });
       }
     } else {
-      await assertInfluencersInvitables(this.db, targets);
+      await assertInfluencersInvitables(this.db, targets, await campaignCountryCode(this.db, campaignId));
     }
 
     // The invitation's branch comes from the campaign's own branches. Taking the brand's first
