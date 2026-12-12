@@ -133,13 +133,15 @@ describe('submitting a receipt', () => {
     expect(res.status).toBe(400);
   });
 
-  it('stores the amount and the applied rate, and moves the campaign to awaiting payment', async () => {
+  it('stores the amount and the applied rate, and puts the campaign in front of the admin', async () => {
     await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
     const id = await awaitingPayment('Paid campaign');
     const res = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/one.pdf', reference: 'TRX-991' });
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ amount: 55000, currency: 'EGP', feeRateBp: 1000, status: 'SUBMITTED', reference: 'TRX-991' });
-    expect(await campaignStatus(id)).toBe('AWAITING_PAYMENT');
+    // The receipt is what puts the campaign in front of the admin: it does not wait for a payment step
+    // after approval, because the money is already in when the admin reads it.
+    expect(await campaignStatus(id)).toBe('AWAITING_APPROVAL');
 
     const summary = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
     expect(summary.body.payment).toMatchObject({ amount: 55000, status: 'SUBMITTED' });
@@ -158,14 +160,17 @@ describe('submitting a receipt', () => {
     expect(row.amount).toBe(55000);
   });
 
-  it('refuses a receipt for a campaign that is still a draft', async () => {
+  it('takes a receipt from a draft and submits it for approval, because the transfer comes first', async () => {
     await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
       .send({ name: 'Draft receipt', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 20000, landingUrl: 'https://example.com/landing' });
     const res = await request(ctx.http()).post(`/v1/brand/campaigns/${created.body.id}/payment`).set(brand()).send({ receiptKey: 'receipts/three.pdf' });
-    expect(res.status).toBe(409);
+    // The transfer comes before the review, so a draft can pay: the receipt is what puts the campaign
+    // in front of the admin, and the campaign does not wait for a payment step afterwards.
+    expect(res.status).toBe(201);
+    expect(await campaignStatus(created.body.id)).toBe('AWAITING_APPROVAL');
   });
 });
 
@@ -201,7 +206,7 @@ describe('reviewing a receipt', () => {
       id: paymentId,
       campaignId,
       status: 'SUBMITTED',
-      campaignStatus: 'AWAITING_PAYMENT',
+      campaignStatus: 'AWAITING_APPROVAL',
       currency: expect.stringMatching(/^[A-Z]{3}$/),
       campaignCurrency: expect.stringMatching(/^[A-Z]{3}$/),
       amount: expect.any(Number),
@@ -222,11 +227,22 @@ describe('reviewing a receipt', () => {
     expect(notAnId.status).toBe(400);
   });
 
-  it('activates the campaign on approval, in the same write', async () => {
+  it('lands the campaign in ready on approval, not live', async () => {
     const { campaignId, paymentId } = await submitted('Approved');
     const res = await request(ctx.http()).post(`/v1/admin/payments/${paymentId}/approve`).set(admin()).send({ note: 'وصل التحويل' });
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ status: 'APPROVED', reviewNote: 'وصل التحويل' });
+    // Approved and paid for is READY: going live is the brand's own act, not a side effect of approval.
+    expect(await campaignStatus(campaignId)).toBe('READY');
+  });
+
+  it('still activates a campaign that was submitted under the old order', async () => {
+    const { campaignId, paymentId } = await submitted('Legacy');
+    // A campaign that reached AWAITING_PAYMENT before the reversal: approval came first, the transfer
+    // after, and approving the money is the only thing that could take it live.
+    await ctx.db.update(schema.campaigns).set({ status: 'AWAITING_PAYMENT' }).where(eq(schema.campaigns.id, campaignId));
+    const res = await request(ctx.http()).post(`/v1/admin/payments/${paymentId}/approve`).set(admin()).send({ note: 'وصل التحويل' });
+    expect(res.status).toBe(201);
     expect(await campaignStatus(campaignId)).toBe('ACTIVE');
   });
 
@@ -257,7 +273,7 @@ describe('reviewing a receipt', () => {
     const queue = await request(ctx.http()).get('/v1/admin/payments?status=SUBMITTED').set(admin());
     const row = queue.body.items.find((r: { id: string }) => r.id === paymentId);
     // 50,000 budget plus a 10% fee is the 55,000 the brand transferred.
-    expect(row).toMatchObject({ amount: 55000, budget: 50000, feeAmount: 5000, feeRateBp: 1000, campaignStatus: 'AWAITING_PAYMENT' });
+    expect(row).toMatchObject({ amount: 55000, budget: 50000, feeAmount: 5000, feeRateBp: 1000, campaignStatus: 'AWAITING_APPROVAL' });
     expect(row.campaignId).toBe(campaignId);
   });
 
@@ -326,7 +342,8 @@ describe('deciding a submitted campaign', () => {
     await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'AWAITING_APPROVAL' });
     const approved = await request(ctx.http()).post(`/v1/admin/campaigns/${id}/approve`).set(admin()).send({});
     expect(approved.status).toBe(201);
-    expect(approved.body.status).toBe('AWAITING_PAYMENT');
+    // Approval lands in READY: approved and paid for, waiting for the brand to press start.
+    expect(approved.body.status).toBe('READY');
 
     const [row] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, id));
     expect(row.decisionReason).toBeNull();
@@ -393,5 +410,40 @@ describe('the console reads a campaign\'s payment', () => {
     expect(res.body.payment.submittedAt).toBeTruthy();
     // The console links to the receipt with the payment id, so the id has to be the one it can use.
     expect(res.body.payment.id).toBe(submitted.body.id);
+  });
+});
+
+describe('a rejected payment stays readable', () => {
+  it('keeps the amount, the fee, the reference, the receipt and the note after a rejection', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: BANK });
+    const id = await awaitingPayment('حملة مرفوضة', 30000);
+    const submitted = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${id}/payment`)
+      .set(brand())
+      .send({ receiptKey: 'receipts/rejected.pdf', reference: 'TRX-REJ' });
+    expect(submitted.status).toBe(201);
+
+    const rejected = await request(ctx.http())
+      .post(`/v1/admin/payments/${submitted.body.id}/reject`)
+      .set(admin())
+      .send({ note: 'المبلغ ناقص' });
+    expect(rejected.status).toBe(201);
+
+    // Money moves outside the platform on a rejection, so the record is what the person contacting the
+    // brand works from. It has to survive the rejection and be readable from the campaign, not only
+    // from the payments queue.
+    const res = await request(ctx.http()).get(`/v1/admin/campaigns/${id}/payment`).set(admin());
+    expect(res.status).toBe(200);
+    expect(res.body.payment).toMatchObject({
+      id: submitted.body.id,
+      status: 'REJECTED',
+      amount: 33000,
+      feeAmount: 3000,
+      reference: 'TRX-REJ',
+      receiptKey: 'receipts/rejected.pdf',
+      reviewNote: 'المبلغ ناقص',
+    });
+    expect(res.body.payment.submittedAt).toBeTruthy();
+    expect(res.body.payment.reviewedAt).toBeTruthy();
   });
 });

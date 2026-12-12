@@ -274,3 +274,14 @@ entry. The brand is contacted directly about the money. What the platform owes t
 record: amount, fee, reference, receipt key, submitted and reviewed times and the note stay readable
 after rejection, including through `GET /v1/admin/campaigns/:id/payment`, not only through the payments
 queue.
+
+**Where this landed in code (12 December)**
+- `READY` in the enum and migration 0053; `AWAITING_APPROVAL -> READY`, `READY -> ACTIVE`, with
+  `AWAITING_PAYMENT` kept only for campaigns submitted under the old order.
+- `submit()` accepts a receipt from a draft or a campaign awaiting approval and puts the campaign in
+  front of the admin; it no longer moves it into a payment wait.
+- `reviewSubmission(APPROVED)` lands in `READY`. The payment queue's own approval lands in `READY` too,
+  except for a legacy `AWAITING_PAYMENT` campaign, which it still takes live as it always did.
+- `POST /v1/brand/campaigns/:id/start` is the brand's act: `READY -> ACTIVE` and the queued selection
+  becomes invitations in the same transaction, reusing `releaseQueuedInvitees`.
+- A rejected payment keeps every field and is readable from `GET /v1/admin/campaigns/:id/payment`.

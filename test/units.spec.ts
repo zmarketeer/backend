@@ -73,9 +73,16 @@ describe('state machines', () => {
     expect(() => assertCampaignTransition('DRAFT', 'AWAITING_APPROVAL')).not.toThrow();
   });
 
-  it('only activates a campaign through approval and payment', () => {
+  it('goes from approval to ready, and only the brand start takes it live', () => {
     expect(() => assertCampaignTransition('AWAITING_APPROVAL', 'ACTIVE')).toThrow(ConflictException);
-    expect(() => assertCampaignTransition('AWAITING_APPROVAL', 'AWAITING_PAYMENT')).not.toThrow();
+    // Approval lands in READY, not in a payment wait: the money arrived with the submission.
+    expect(() => assertCampaignTransition('AWAITING_APPROVAL', 'READY')).not.toThrow();
+    expect(() => assertCampaignTransition('AWAITING_APPROVAL', 'AWAITING_PAYMENT')).toThrow(ConflictException);
+    // READY goes live or is cancelled, and nothing else: a ready campaign is not paused, it is started.
+    expect(() => assertCampaignTransition('READY', 'ACTIVE')).not.toThrow();
+    expect(() => assertCampaignTransition('READY', 'PAUSED')).toThrow(ConflictException);
+    expect(() => assertCampaignTransition('READY', 'DRAFT')).toThrow(ConflictException);
+    // The legacy state still goes live for the campaigns submitted under the old order.
     expect(() => assertCampaignTransition('AWAITING_PAYMENT', 'ACTIVE')).not.toThrow();
     expect(() => assertCampaignTransition('AWAITING_PAYMENT', 'PAUSED')).toThrow(ConflictException);
     expect(() => assertCampaignTransition('PAUSED', 'AWAITING_PAYMENT')).toThrow(ConflictException);

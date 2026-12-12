@@ -977,6 +977,49 @@ describe('campaign wizard fields', () => {
   });
 });
 
+describe('the brand starts an approved campaign', () => {
+  const ready = async (id: string) => {
+    // A campaign reaches READY through the admin's approval; this test sets the state directly so it
+    // tests the start action itself, and the approval landing in READY is asserted in payments.spec.
+    await ctx.db.update(schema.campaigns).set({ status: 'READY' }).where(eq(schema.campaigns.id, id));
+  };
+
+  it('turns the queued selection into invitations, in one write', async () => {
+    const created = await createCampaign({ branchIds: [seed.branchIds[0]] });
+    expect(created.status).toBe(201);
+    const [influencerId] = (
+      await ctx.db.select({ id: schema.influencers.id }).from(schema.influencers).where(eq(schema.influencers.isVisible, true)).limit(1)
+    ).map((row) => row.id);
+    await request(ctx.http())
+      .put(`/v1/brand/campaigns/${created.body.id}/invitees`)
+      .set(brand())
+      .send({ invitees: [{ influencerId }] });
+    await ready(created.body.id);
+
+    const started = await request(ctx.http()).post(`/v1/brand/campaigns/${created.body.id}/start`).set(brand()).send({});
+    expect(started.status).toBe(201);
+    expect(started.body.status).toBe('ACTIVE');
+    // The queue becomes real invitations here, which is the whole point of the brand pressing start.
+    const invitations = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.campaignId, created.body.id));
+    expect(invitations).toHaveLength(1);
+    expect(invitations[0].influencerId).toBe(influencerId);
+    // And the queue it came from is empty: one row per influencer, in one place or the other.
+    const queued = await ctx.db.select().from(schema.campaignInvitees).where(eq(schema.campaignInvitees.campaignId, created.body.id));
+    expect(queued).toHaveLength(0);
+  });
+
+  it('refuses to start a campaign the platform has not approved', async () => {
+    const created = await createCampaign({ branchIds: [seed.branchIds[0]] });
+    const refused = await request(ctx.http()).post(`/v1/brand/campaigns/${created.body.id}/start`).set(brand()).send({});
+    expect(refused.status).toBe(409);
+    expect(JSON.stringify(refused.body)).toContain('ready');
+    // Nothing was released and nothing went live.
+    expect((await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.campaignId, created.body.id)))).toHaveLength(0);
+    const [row] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, created.body.id));
+    expect(row.status).toBe('DRAFT');
+  });
+});
+
 describe('the queue a draft carries', () => {
   const visibleInfluencers = async (count: number) =>
     (await ctx.db.select({ id: schema.influencers.id }).from(schema.influencers).where(eq(schema.influencers.isVisible, true)).limit(count)).map((row) => row.id);

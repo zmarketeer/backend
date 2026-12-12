@@ -616,8 +616,15 @@ export class CampaignsService {
       // The queue becomes invitations here, in the same transaction: a campaign cannot be live with a
       // selection it never sent, and a release cannot happen for a campaign that stayed ready.
       const released = await releaseQueuedInvitees(tx as unknown as Db, campaignId);
+      // A brand-scope audit row must name the organization it belongs to, so the brand can read its own
+      // trail: the row is what the client sees when it asks who started the campaign and when.
+      const [organization] = await tx
+        .select({ organizationId: schema.brands.organizationId })
+        .from(schema.brands)
+        .where(eq(schema.brands.id, campaign.brandId));
       await recordAudit(tx as unknown as Db, {
         scope: 'BRAND',
+        organizationId: organization?.organizationId ?? null,
         actorUserId: userId,
         action: 'CAMPAIGN_STATUS_CHANGED',
         subjectKind: 'CAMPAIGN',

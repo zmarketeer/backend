@@ -358,7 +358,12 @@ export class PaymentsService {
       if (payment.status !== 'SUBMITTED') throw new ConflictException('This payment was already reviewed');
       const [campaign] = await tx.select().from(schema.campaigns).where(eq(schema.campaigns.id, payment.campaignId));
       if (!campaign) throw new NotFoundException('Campaign not found');
-      const next: CampaignStatusValue = decision === 'APPROVED' ? 'ACTIVE' : 'DRAFT';
+      // Approving the money approves the campaign with it: the receipt travelled with the submission, so
+      // there is nothing left to wait for except the brand's own start. A campaign still in
+      // AWAITING_PAYMENT was submitted under the old order, where approval came first, and it goes live
+      // here as it always did.
+      const legacy = campaign.status === 'AWAITING_PAYMENT';
+      const next: CampaignStatusValue = decision === 'APPROVED' ? (legacy ? 'ACTIVE' : 'READY') : 'DRAFT';
       assertCampaignTransition(campaign.status as CampaignStatusValue, next);
       const [updated] = await tx
         .update(schema.campaignPayments)
