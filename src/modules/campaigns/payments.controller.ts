@@ -29,7 +29,7 @@ const paymentSummarySchema = z.object({
       id: z.string().uuid(),
       amount: z.number().int(),
       currency: z.string().length(3),
-      feeRateBp: z.number().int(),
+      feeRateBp: z.number().int().nullable(),
       status: z.string(),
       reference: z.string().nullable(),
       submittedAt: z.coerce.date(),

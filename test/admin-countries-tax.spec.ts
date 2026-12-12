@@ -112,3 +112,19 @@ describe('a country platform fee and VAT switch', () => {
     expect(tooBig.status).toBe(400);
   });
 });
+
+describe('a country gift fee', () => {
+  it('reads as null and sets per country, so a gift campaign is never free by accident', async () => {
+    const before = await request(ctx.http()).get('/v1/admin/countries').set(admin());
+    expect(before.body.find((row: { code: string }) => row.code === 'EG').giftFeeAmount).toBeNull();
+
+    const patched = await request(ctx.http()).patch('/v1/admin/countries/EG').set(admin()).send({ giftFeeAmount: 25000 });
+    expect(patched.status).toBe(200);
+    expect(patched.body.giftFeeAmount).toBe(25000);
+
+    const list = await request(ctx.http()).get('/v1/admin/countries').set(admin());
+    expect(list.body.find((row: { code: string }) => row.code === 'EG').giftFeeAmount).toBe(25000);
+    // Per country, not one platform number.
+    expect(list.body.find((row: { code: string }) => row.code === 'SA').giftFeeAmount).toBeNull();
+  });
+});

@@ -14220,6 +14220,18 @@
                 "type": "null"
               }
             ]
+          },
+          "giftFeeAmount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -14230,7 +14242,8 @@
           "campaignsEnabled",
           "taxRateBp",
           "vatEnabled",
-          "feeRateBp"
+          "feeRateBp",
+          "giftFeeAmount"
         ],
         "additionalProperties": false
       },
@@ -14274,6 +14287,18 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 10000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "giftFeeAmount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
               },
               {
                 "type": "null"
@@ -14331,6 +14356,18 @@
                 "type": "null"
               }
             ]
+          },
+          "giftFeeAmount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -14341,7 +14378,8 @@
           "campaignsEnabled",
           "taxRateBp",
           "vatEnabled",
-          "feeRateBp"
+          "feeRateBp",
+          "giftFeeAmount"
         ],
         "additionalProperties": false
       },
@@ -19125,6 +19163,13 @@
             "minimum": 1,
             "maximum": 9007199254740991
           },
+          "compensation": {
+            "type": "string",
+            "enum": [
+              "CASH",
+              "GIFT"
+            ]
+          },
           "gift": {
             "type": "object",
             "properties": {
@@ -20950,9 +20995,16 @@
                     "maxLength": 3
                   },
                   "feeRateBp": {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "status": {
                     "type": "string"

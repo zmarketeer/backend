@@ -17,6 +17,7 @@ export type CountryRateRow = {
   feeRateBp: number | null;
   taxRateBp: number | null;
   vatEnabled: boolean;
+  giftFeeAmount?: number | null;
 };
 
 export type ResolvedRates = {
@@ -25,6 +26,8 @@ export type ResolvedRates = {
   /** Where the fee came from, so a screen can say it and a report can prove it. */
   feeRateSource: 'country' | 'global' | 'unset';
   vatRateBp: number | null;
+  /** The fixed fee a gift campaign charges per participating influencer, null when the country has none. */
+  giftFeeAmount: number | null;
 };
 
 export function resolveRates(country: CountryRateRow | null, globalFeeRateBp: number | null): ResolvedRates {
@@ -32,7 +35,13 @@ export function resolveRates(country: CountryRateRow | null, globalFeeRateBp: nu
   const feeRateSource: ResolvedRates['feeRateSource'] =
     country?.feeRateBp != null ? 'country' : globalFeeRateBp != null ? 'global' : 'unset';
   const vatRateBp = country?.vatEnabled ? (country.taxRateBp ?? null) : null;
-  return { countryCode: country?.countryCode ?? null, feeRateBp, feeRateSource, vatRateBp };
+  return {
+    countryCode: country?.countryCode ?? null,
+    feeRateBp,
+    feeRateSource,
+    vatRateBp,
+    giftFeeAmount: country?.giftFeeAmount ?? null,
+  };
 }
 
 /**

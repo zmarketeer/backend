@@ -7,7 +7,7 @@ import { COUNTRY_TIMEZONE, endOfDayOn, startOfDayOn, zonedVisitSlot, asHHMM } fr
 import { closedVisitDayNames, deriveVisitWindows, hasOpenVisitHours } from '../brands/visit-windows.js';
 import { withLate } from './lateness.js';
 import { DB, schema, type Db } from '../../db/db.js';
-import { campaignPaymentModel, campaignStatus, campaignTypeKey } from '../../db/schema/enums.js';
+import { campaignCompensation, campaignPaymentModel, campaignStatus, campaignTypeKey } from '../../db/schema/enums.js';
 import { CountriesService } from '../countries/countries.service.js';
 import { bandForFollowers, influencerCardColumns } from '../influencers/influencers.service.js';
 import {
@@ -117,6 +117,12 @@ export const createCampaignSchema = z
      */
     paymentModel: z.enum(campaignPaymentModel.enumValues).nullable().optional(),
     amountPerInfluencer: z.number().int().min(1).optional(),
+    /**
+     * Cash or gift. Absent means cash, which is what every campaign before this column was. A gift campaign
+     * offers no amount at all: its invitations carry a null offer, and the platform's revenue is a fixed fee
+     * per participating influencer.
+     */
+    compensation: z.enum(campaignCompensation.enumValues).optional(),
     gift: campaignGiftInputSchema.optional(),
   })
   .refine((v) => v.startsOn <= v.endsOn, { message: 'endsOn must be on or after startsOn' })
@@ -133,6 +139,19 @@ export const createCampaignSchema = z
     }
     if (v.paymentModel === 'CAMPAIGN_TOTAL' && v.amountPerInfluencer !== undefined) {
       ctx.addIssue({ code: 'custom', path: ['amountPerInfluencer'], message: 'A campaign budget has no fixed amount per influencer' });
+    }
+    // A gift campaign pays in gifts and offers no amount, so a per-influencer amount or a budget would be
+    // money the campaign does not have. It is still per influencer: that is what the fixed fee multiplies.
+    if (v.compensation === 'GIFT') {
+      if (v.paymentModel !== undefined && v.paymentModel !== 'PER_INFLUENCER') {
+        ctx.addIssue({ code: 'custom', path: ['paymentModel'], message: 'A gift campaign pays per influencer, not a campaign total' });
+      }
+      if (v.amountPerInfluencer !== undefined) {
+        ctx.addIssue({ code: 'custom', path: ['amountPerInfluencer'], message: 'A gift campaign offers no amount: the gift is the value' });
+      }
+      if (v.budget !== undefined) {
+        ctx.addIssue({ code: 'custom', path: ['budget'], message: 'A gift campaign has no budget' });
+      }
     }
   });
 
@@ -229,8 +248,15 @@ export class CampaignsService {
     // A caller that names no payment model still has to mean something: a budget means the campaign pays
     // a total, and no budget means it offers no money. Every row that existed before the column was
     // backfilled to CAMPAIGN_TOTAL for the same reason.
+    const compensation = input.compensation ?? 'CASH';
     const paymentModel =
-      input.paymentModel === undefined ? (input.budget === undefined ? null : 'CAMPAIGN_TOTAL') : input.paymentModel;
+      compensation === 'GIFT'
+        ? 'PER_INFLUENCER'
+        : input.paymentModel === undefined
+          ? input.budget === undefined
+            ? null
+            : 'CAMPAIGN_TOTAL'
+          : input.paymentModel;
     const created = await this.db.transaction(async (tx) => {
       const [campaign] = await tx
         .insert(schema.campaigns)
@@ -244,6 +270,7 @@ export class CampaignsService {
           budget: input.budget,
           currency,
           paymentModel,
+          compensation,
           amountPerInfluencer: paymentModel === 'PER_INFLUENCER' ? input.amountPerInfluencer : null,
         })
         .returning();
@@ -570,6 +597,25 @@ export class CampaignsService {
         from: { budget: row.budget, feePaid: row.feePaid },
         to: { released: row.released, unusedBudget: row.unusedBudget, feeDifference: row.feeDifference, currency: row.currency },
         metadata: { settled: row.settled, feeOnSettled: row.feeOnSettled, feeRateBp: row.feeRateBp, accruedAtClose: row.accruedAtClose, paymentId: row.paymentId, closedPath },
+      });
+      return;
+    }
+    if (result.kind === 'GIFT_PAYMENT') {
+      await recordAudit(tx, {
+        scope: 'PLATFORM',
+        actorUserId: null,
+        actorKind: 'SYSTEM',
+        action: 'CAMPAIGN_RELEASE_SKIPPED',
+        subjectKind: 'CAMPAIGN',
+        subjectId: campaignId,
+        from: {},
+        to: {
+          code: 'PAYMENT_IS_A_GIFT',
+          message:
+            'No release row was written: this campaign was paid as a gift, so there is no budget to split into budget and fee. Nothing was released.',
+          paymentId: result.paymentId,
+        },
+        metadata: { closedPath },
       });
       return;
     }
@@ -1165,6 +1211,10 @@ export class CampaignsService {
   async proposePrice(invitationId: string, net: number) {
     const [invitation] = await this.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
     if (!invitation) throw new NotFoundException('Invitation not found');
+    // A counter-offer is a different number than the one offered, so there has to be an offer to differ
+    // from. Without this an invitation that carries no amount at all could acquire a cash price nobody
+    // offered - on a gift campaign, and equally on a budget campaign that never set a budget.
+    await this.assertCounterOfferIsMeaningful(invitation.campaignId, invitation.offerNet);
     assertAgreementTransition(invitation.status as never, 'PRICED');
     const [updated] = await this.db
       .update(schema.invitations)
@@ -1180,6 +1230,32 @@ export class CampaignsService {
    * agreement. The invitation is reached through the campaign, so a brand cannot approve an
    * invitation that belongs to someone else.
    */
+  /**
+   * The two conditions that make a counter-offer meaningful.
+   *
+   * The campaign must pay money at all, and the invitation must carry an amount to differ from. Both are
+   * checked at the point of proposing and again at the point of approving, because a route that trusts the
+   * earlier gate is one route away from a cash amount nobody offered.
+   */
+  private async assertCounterOfferIsMeaningful(campaignId: string, offerNet: number | null) {
+    const [campaign] = await this.db
+      .select({ compensation: schema.campaigns.compensation })
+      .from(schema.campaigns)
+      .where(eq(schema.campaigns.id, campaignId));
+    if (campaign?.compensation === 'GIFT') {
+      throw new ConflictException({
+        code: 'GIFT_CAMPAIGN_HAS_NO_PRICE',
+        message: 'This campaign pays in gifts, so there is no amount to counter-offer',
+      });
+    }
+    if (offerNet === null) {
+      throw new ConflictException({
+        code: 'NO_OFFER_TO_COUNTER',
+        message: 'This invitation carries no amount, so there is nothing to counter-offer',
+      });
+    }
+  }
+
   async approvePrice(ctx: BrandContext, campaignId: string, invitationId: string, actorUserId: string | null = null) {
     const [campaign] = await this.db
       .select()
@@ -1194,6 +1270,9 @@ export class CampaignsService {
     // Approving is only meaningful against a number someone proposed. PENDING can reach COMPLETED by
     // the influencer accepting the offer, but a brand cannot complete an agreement by itself.
     if (invitation.status !== 'PRICED') throw new ConflictException('This invitation carries no proposed price to approve');
+    // Checked again here rather than trusted from the propose step: an approval is what creates the amount,
+    // so this is the last gate before money exists.
+    await this.assertCounterOfferIsMeaningful(campaignId, invitation.offerNet);
     const updated = await this.db.transaction(async (tx) => {
       const [row] = await tx
         .update(schema.invitations)

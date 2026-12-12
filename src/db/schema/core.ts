@@ -3,7 +3,7 @@ import {
   boolean, check, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { auditActorKind, auditScope, brandMemberEventAction, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus } from './enums.js';
+import { auditActorKind, auditScope, brandMemberEventAction, campaignCompensation, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -25,6 +25,10 @@ export const countries = pgTable('countries', {
   // to prevent. VAT has a rate above and a switch here, because a country with a rate and VAT off is a
   // real state and a zero rate would say something different.
   feeRateBp: integer('fee_rate_bp'),
+  // The fixed fee a gift campaign charges per participating influencer, in the country's own currency and
+  // minor units. Null means the country has not set one, and a gift campaign there refuses to price rather
+  // than charging zero - the same rule as the fee percentage having no default.
+  giftFeeAmount: integer('gift_fee_amount'),
   vatEnabled: boolean('vat_enabled').notNull().default(false),
 });
 
@@ -328,6 +332,9 @@ export const campaigns = pgTable('campaigns', {
   // How this campaign pays money; null when it offers none (a gift-only campaign is a real choice in
   // the design). Existing rows were all budget-based, so the migration backfills them to CAMPAIGN_TOTAL.
   paymentModel: campaignPaymentModel('payment_model'),
+  // Cash or gift. A gift campaign offers no amount at all - its invitations carry a null offer, which is
+  // different from an offer of zero - and the platform charges a fixed fee per participating influencer.
+  compensation: campaignCompensation('compensation').notNull().default('CASH'),
   // The per-influencer amount, in the campaign's currency. Null unless the model is PER_INFLUENCER.
   amountPerInfluencer: integer('amount_per_influencer'),
   createdAt: createdAt(),
@@ -459,7 +466,7 @@ export const campaignPayments = pgTable('campaign_payments', {
   currency: varchar('currency', { length: 3 }).notNull(),
   // The rate applied when this receipt was submitted, in basis points (1000 = 10%). Stored, never
   // recomputed: changing the setting later must not rewrite what a brand was already quoted.
-  feeRateBp: integer('fee_rate_bp').notNull(),
+  feeRateBp: integer('fee_rate_bp'),
   // The three figures the total is made of. The influencer cost is the sum of the agreed prices over the
   // invitations that reached an agreement; the service fee is the platform's rate on that cost, never on
   // the brief's budget; VAT is null until the platform settles what VAT is, which is not the same as a

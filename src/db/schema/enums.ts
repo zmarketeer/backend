@@ -59,6 +59,9 @@ export const campaignTypeKey = pgEnum('campaign_type_key', [
 // with no money component at all stores null here: the design lets money and a gift be chosen
 // independently, so "no money" is a real state and not the absence of a decision.
 export const campaignPaymentModel = pgEnum('campaign_payment_model', ['PER_INFLUENCER', 'CAMPAIGN_TOTAL']);
+// Whether the campaign pays money at all. Separate from `payment_model`, which says how a budget is
+// expressed: a gift campaign is still per influencer, so the two questions are not the same one.
+export const campaignCompensation = pgEnum('campaign_compensation', ['CASH', 'GIFT']);
 export const licenseStatus = pgEnum('license_status', ['NONE', 'PENDING', 'VERIFIED', 'REJECTED', 'EXPIRED']);
 // Whether an influencer profile has been approved by the platform. An influencer signs herself up,
 // so the profile starts PENDING and no advertiser sees her until an operator approves it. The column

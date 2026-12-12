@@ -673,3 +673,66 @@ describe('the summary and the record', () => {
     expect(paid.body.feeRateBp).toBe(500);
   });
 });
+
+describe('a gift campaign', () => {
+  const setGift = (amount: number | null, vat = { taxRateBp: 1400 as number | null, vatEnabled: true }) =>
+    ctx.db
+      .update(schema.countries)
+      .set({ giftFeeAmount: amount, taxRateBp: vat.taxRateBp, vatEnabled: vat.vatEnabled })
+      .where(eq(schema.countries.code, 'EG'));
+
+  async function giftCampaign(name: string, participants = 2) {
+    const created = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(brand())
+      .send({ name, startsOn: dayFrom(1), endsOn: dayFrom(21), compensation: 'GIFT', landingUrl: 'https://example.com/landing' });
+    expect(created.status).toBe(201);
+    const id = created.body.id as string;
+    await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'COLLECTING_RESPONSES' });
+    const influencers = await ctx.db.select({ id: schema.influencers.id }).from(schema.influencers).where(eq(schema.influencers.isVisible, true)).limit(participants);
+    // Gift invitations carry no amount at all: the gift is the value, and there is nothing to accept a
+    // price on.
+    await ctx.db.insert(schema.invitations).values(influencers.map((row) => ({ campaignId: id, influencerId: row.id, status: 'COMPLETED' as const, offerNet: null })));
+    return id;
+  }
+
+  it('charges the fixed fee per participating influencer, with VAT on the fee alone', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    await setGift(25000);
+    const id = await giftCampaign('حملة هدايا', 2);
+    const paid = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/gift.pdf' });
+    expect(paid.status).toBe(201);
+    // Two participants at 25,000 each, and 14% VAT on that fee: the influencer cost is genuinely zero.
+    expect(paid.body).toMatchObject({ influencerCost: 0, serviceFee: 50000, vatAmount: 7000, amount: 57000, feeRateBp: null });
+  });
+
+  it('refuses to price when the country has no gift fee, rather than making the campaign free', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    await setGift(null);
+    const id = await giftCampaign('حملة هدايا بلا سعر', 1);
+    const res = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/gift2.pdf' });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('GIFT_FEE_NOT_SET');
+  });
+
+  it('does not fire the cash refusal on a campaign whose influencers agreed to join without a price', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    await setGift(10000);
+    const id = await giftCampaign('حملة هدايا تالتة', 1);
+    const res = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/gift3.pdf' });
+    expect(res.status).toBe(201);
+    expect(res.body.amount).toBe(11400);
+  });
+
+  it('closes a counter-offer on a gift invitation, because there is no amount to differ from', async () => {
+    await setGift(10000);
+    const id = await giftCampaign('حملة هدايا رابعة', 1);
+    const [invitation] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.campaignId, id));
+    const res = await request(ctx.http()).post(`/v1/influencer/invitations/${invitation.id}/propose-price`).set({ Authorization: `Bearer ${seed.influencerToken}` }).send({ net: 5000 });
+    // Not hers to propose on is also a refusal; what matters is that no cash amount is created.
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    const [after] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitation.id));
+    expect(after.proposedNet).toBeNull();
+    expect(after.status).toBe('COMPLETED');
+  });
+});
