@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, getTableColumns, gte, ilike, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, gte, ilike, inArray, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { randomToken, readableCode } from '../../common/crypto.js';
@@ -190,6 +190,83 @@ export const inviteSchema = z.object({
 });
 
 const day = () => new Date().toISOString().slice(0, 10);
+
+/**
+ * Split the two mistakes that used to share one sentence.
+ *
+ * "Some influencers are unknown or hidden" was the same refusal for an id that names nobody and for a
+ * person who exists but is not available to this brand. They are different answers: the first is a caller
+ * holding a wrong id - which happens easily, because `/v1/auth/me` returns the *user* id while an invitee
+ * list wants the *influencer* row id, and both are uuids for the same person - and the second is a
+ * permission answer the caller can do nothing about. Naming the offending ids means whoever reads the 400
+ * sees immediately that the uuid they hold is not a person.
+ */
+export async function assertInfluencersInvitables(
+  db: Db,
+  influencerIds: string[],
+  campaignCountryCode?: string | null,
+): Promise<void> {
+  if (influencerIds.length === 0) return;
+  const found = await db
+    .select({
+      id: schema.influencers.id,
+      approvalStatus: schema.influencers.approvalStatus,
+      isVisible: schema.influencers.isVisible,
+      countryCode: schema.influencers.countryCode,
+    })
+    .from(schema.influencers)
+    .where(inArray(schema.influencers.id, influencerIds));
+  const known = new Map(found.map((row) => [row.id, row]));
+  const unknown = influencerIds.filter((id) => !known.has(id));
+  if (unknown.length > 0) {
+    throw new BadRequestException({
+      code: 'INFLUENCERS_UNKNOWN',
+      message: `These ids do not belong to an influencer: ${unknown.join(', ')}. An influencer id is not a user id; take it from the influencer list, not from /v1/auth/me`,
+      influencerIds: unknown,
+    });
+  }
+  const unavailable = influencerIds.filter((id) => {
+    const row = known.get(id);
+    return !row || row.approvalStatus !== 'APPROVED' || !row.isVisible;
+  });
+  if (unavailable.length > 0) {
+    throw new BadRequestException({
+      code: 'INFLUENCERS_NOT_AVAILABLE',
+      message: `These influencers exist but are not available to invite: ${unavailable.join(', ')}`,
+      influencerIds: unavailable,
+    });
+  }
+  // A campaign is priced, paid and reported in one country, so an influencer who works in another one is
+  // wrong for it in a way that only surfaces at the settlement. An influencer with no country on file is
+  // not refused here: unknown is not the same as wrong, and refusing her would be this check inventing a
+  // fact. The portal scopes its list by country too, but a client that does not filter must not be able
+  // to build a campaign whose money and reach belong to two countries.
+  if (campaignCountryCode) {
+    const wrongCountry = influencerIds.filter((id) => {
+      const row = known.get(id);
+      return !!row?.countryCode && row.countryCode !== campaignCountryCode;
+    });
+    if (wrongCountry.length > 0) {
+      throw new BadRequestException({
+        code: 'INFLUENCERS_WRONG_COUNTRY',
+        message: `These influencers do not work in this campaign's country (${campaignCountryCode}): ${wrongCountry.join(', ')}`,
+        influencerIds: wrongCountry,
+        countryCode: campaignCountryCode,
+      });
+    }
+  }
+}
+
+/** The one country a campaign's branches name, or null when they name none. */
+export async function campaignCountryCode(db: Db, campaignId: string): Promise<string | null> {
+  const rows = await db
+    .select({ countryCode: schema.branches.countryCode })
+    .from(schema.campaignBranches)
+    .innerJoin(schema.branches, eq(schema.branches.id, schema.campaignBranches.branchId))
+    .where(eq(schema.campaignBranches.campaignId, campaignId));
+  const codes = [...new Set(rows.map((row) => row.countryCode).filter((code): code is string => !!code))];
+  return codes.length === 1 ? codes[0] : null;
+}
 
 @Injectable()
 export class CampaignsService {
@@ -774,11 +851,7 @@ export class CampaignsService {
 
     const influencerIds = [...new Set(input.invitees.map((row) => row.influencerId))];
     if (influencerIds.length > 0) {
-      const eligible = await this.db
-        .select({ id: schema.influencers.id })
-        .from(schema.influencers)
-        .where(and(inArray(schema.influencers.id, influencerIds), eq(schema.influencers.approvalStatus, 'APPROVED'), eq(schema.influencers.isVisible, true)));
-      if (eligible.length !== influencerIds.length) throw new BadRequestException('Some influencers are unknown or hidden');
+      await assertInfluencersInvitables(this.db, influencerIds, await campaignCountryCode(this.db, campaignId));
     }
 
     const single = campaignBranches.length === 1 ? campaignBranches[0].id : null;
@@ -871,7 +944,7 @@ export class CampaignsService {
     // what happened without re-deriving it.
     let targets = input.influencerIds ?? [];
     let fromGroup: { id: string; name: string; resolved: number; invited: number; skipped: number } | null = null;
-    const skippedMembers: Array<{ influencerId: string; reason: 'ALREADY_INVITED' | 'NOT_AVAILABLE' }> = [];
+    const skippedMembers: Array<{ influencerId: string; reason: 'ALREADY_INVITED' | 'NOT_AVAILABLE' | 'WRONG_COUNTRY' }> = [];
     if (input.groupId) {
       const [group] = await this.db
         .select({ id: schema.influencerGroups.id, name: schema.influencerGroups.name })
@@ -900,7 +973,24 @@ export class CampaignsService {
       for (const id of resolved) {
         if (!usable.has(id)) skippedMembers.push({ influencerId: id, reason: 'NOT_AVAILABLE' });
       }
-      targets = resolved.filter((id) => usable.has(id));
+      // A group is not a country: its members are whoever the brand collected, and the campaign's country
+      // is what the money and the rates are in. Members who work elsewhere are reported, not invited.
+      const groupCountry = await campaignCountryCode(this.db, campaignId);
+      const groupMembers = resolved.filter((id) => usable.has(id));
+      const abroad = groupCountry
+        ? new Set(
+            (
+              await this.db
+                .select({ id: schema.influencers.id })
+                .from(schema.influencers)
+                .where(and(inArray(schema.influencers.id, groupMembers), ne(schema.influencers.countryCode, groupCountry)))
+            ).map((row) => row.id),
+          )
+        : new Set<string>();
+      for (const id of groupMembers) {
+        if (abroad.has(id)) skippedMembers.push({ influencerId: id, reason: 'WRONG_COUNTRY' });
+      }
+      targets = groupMembers.filter((id) => !abroad.has(id));
       fromGroup = { id: group.id, name: group.name, resolved: resolved.length, invited: 0, skipped: 0 };
       // Nothing to invite is its own answer: writing nothing and reporting zeros would look like a
       // group that quietly did nothing.
@@ -912,13 +1002,7 @@ export class CampaignsService {
         });
       }
     } else {
-      const eligible = await this.db
-        .select({ id: schema.influencers.id })
-        .from(schema.influencers)
-        .where(and(inArray(schema.influencers.id, targets), eq(schema.influencers.approvalStatus, 'APPROVED'), eq(schema.influencers.isVisible, true)));
-      if (eligible.length !== targets.length) {
-        throw new BadRequestException('Some influencers are unknown or hidden');
-      }
+      await assertInfluencersInvitables(this.db, targets, await campaignCountryCode(this.db, campaignId));
     }
 
     // The invitation's branch comes from the campaign's own branches. Taking the brand's first

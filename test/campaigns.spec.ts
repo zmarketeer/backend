@@ -1,3 +1,4 @@
+import { beforeEach } from 'vitest';
 import request from 'supertest';
 import { eq } from 'drizzle-orm';
 import { createTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
@@ -19,6 +20,13 @@ beforeAll(async () => {
 }, 120000);
 afterAll(async () => {
   await ctx.close();
+});
+
+beforeEach(async () => {
+  // The seed carries influencers from more than one country, and a campaign is priced and paid in one.
+  // Most of this file is about other rules, so everyone starts in the brand's own country and the two
+  // tests that are about countries move whoever they need.
+  await ctx.db.update(schema.influencers).set({ countryCode: 'EG' }).where(eq(schema.influencers.isVisible, true));
 });
 
 const createCampaign = (overrides: Record<string, unknown> = {}) =>
@@ -1222,5 +1230,92 @@ describe('launching a campaign whose start day has already begun', () => {
       .send({ status: 'ACTIVE' });
     expect(launched.status).toBe(201);
     expect(launched.body.status).toBe('ACTIVE');
+  });
+});
+
+describe('an influencer id that cannot be invited', () => {
+  it('says unknown for an id that names nobody, and names the id', async () => {
+    const created = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(brand())
+      .send({ name: 'حملة معرّف غلط', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+    expect(created.status).toBe(201);
+    const ghost = 'fdfd5f03-5eef-409f-881b-f303ed9cb93a';
+    const res = await request(ctx.http())
+      .put(`/v1/brand/campaigns/${created.body.id}/invitees`)
+      .set(brand())
+      .send({ invitees: [{ influencerId: ghost }] });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('INFLUENCERS_UNKNOWN');
+    expect(res.body.message).toContain(ghost);
+  });
+
+  it('says not available for a person who exists but is hidden, which is a different answer', async () => {
+    const created = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(brand())
+      .send({ name: 'حملة معرّف مخفي', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+    expect(created.status).toBe(201);
+    // Hidden on purpose: the seed has no hidden influencer, and this test is about the answer a hidden
+    // one gets rather than about how it got that way.
+    const [visible] = await ctx.db
+      .select({ id: schema.influencers.id })
+      .from(schema.influencers)
+      .where(eq(schema.influencers.isVisible, true))
+      .limit(1);
+    await ctx.db.update(schema.influencers).set({ isVisible: false }).where(eq(schema.influencers.id, visible.id));
+    const hidden = visible;
+    const res = await request(ctx.http())
+      .put(`/v1/brand/campaigns/${created.body.id}/invitees`)
+      .set(brand())
+      .send({ invitees: [{ influencerId: hidden.id }] });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('INFLUENCERS_NOT_AVAILABLE');
+    expect(res.body.message).toContain(hidden.id);
+  });
+});
+
+describe('an influencer who works in another country', () => {
+  it('is refused on a campaign in a country she does not work in', async () => {
+    const created = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(brand())
+      .send({ name: 'حملة بلد تاني', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+    expect(created.status).toBe(201);
+    // Someone who works in another country: the seed is Egyptian, so she is moved for this test.
+    const [abroad] = await ctx.db
+      .select({ id: schema.influencers.id })
+      .from(schema.influencers)
+      .where(eq(schema.influencers.isVisible, true))
+      .limit(1);
+    await ctx.db.update(schema.influencers).set({ countryCode: 'SA' }).where(eq(schema.influencers.id, abroad.id));
+
+    const res = await request(ctx.http())
+      .put(`/v1/brand/campaigns/${created.body.id}/invitees`)
+      .set(brand())
+      .send({ invitees: [{ influencerId: abroad.id, branchId: seed.branchIds[0] }] });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('INFLUENCERS_WRONG_COUNTRY');
+    expect(res.body.countryCode).toBe('EG');
+    expect(res.body.message).toContain(abroad.id);
+  });
+
+  it('is not refused when her country is unknown, because unknown is not wrong', async () => {
+    const created = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(brand())
+      .send({ name: 'حملة بلا بلد', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+    expect(created.status).toBe(201);
+    const [person] = await ctx.db
+      .select({ id: schema.influencers.id })
+      .from(schema.influencers)
+      .where(eq(schema.influencers.isVisible, true))
+      .limit(1);
+    await ctx.db.update(schema.influencers).set({ countryCode: null }).where(eq(schema.influencers.id, person.id));
+    const res = await request(ctx.http())
+      .put(`/v1/brand/campaigns/${created.body.id}/invitees`)
+      .set(brand())
+      .send({ invitees: [{ influencerId: person.id, branchId: seed.branchIds[0] }] });
+    expect(res.status).toBe(200);
   });
 });
