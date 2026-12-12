@@ -102,28 +102,16 @@ export class SettlementsService {
         currency: schema.campaigns.currency,
         budget: schema.campaigns.budget,
         paymentModel: schema.campaigns.paymentModel,
-        amountPerInfluencer: schema.campaigns.amountPerInfluencer,
       })
       .from(schema.campaigns)
       .where(eq(schema.campaigns.id, invitation.campaignId));
     if (!campaign) throw new ConflictException('Campaign not found');
 
-    // A fixed amount per influencer is not a campaign total, and reading it as one refused every
-    // agreement: `budget` is null on those campaigns by design, so the ceiling came out as zero and the
-    // first acceptance was refused as "remaining budget is 0". The ceiling is the per-influencer amount
-    // for that model, and the campaign budget for a campaign total.
-    if (campaign.paymentModel === 'PER_INFLUENCER') {
-      const ceiling = campaign.amountPerInfluencer ?? 0;
-      if (agreed.amount > ceiling) {
-        throw new ConflictException({
-          code: 'SETTLEMENT_EXCEEDS_PER_INFLUENCER',
-          message: `This campaign pays ${ceiling} ${campaign.currency} per influencer and this agreement is ${agreed.amount} ${campaign.currency}`,
-          remaining: ceiling,
-          amount: agreed.amount,
-          currency: campaign.currency,
-        });
-      }
-    }
+    // A fixed amount per influencer is not a ceiling and not a campaign total: it is the influencer's own
+    // posted rate for that kind of work, and the two sides may agree a higher or a lower number on this
+    // campaign. So nothing is compared against it here. The guard on the money is the brand approving the
+    // counter and the brand seeing the total before paying - not a check at accrual, which runs after both
+    // of them have already agreed.
 
     const [live] = await tx
       .select({ total: sql<number>`coalesce(sum(${schema.settlements.amount}), 0)::int` })

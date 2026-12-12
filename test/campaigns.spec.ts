@@ -891,48 +891,54 @@ describe('campaign payment model', () => {
     return rows.map((row) => row.id);
   };
 
-  it('accepts an agreement on a fixed-amount campaign, which has no budget to check against', async () => {
-    // A fixed-amount campaign is forbidden a budget, so a check that reads the budget sees zero and
-    // refuses every agreement. That is the deadlock the admin lane hit: accept answered
-    // SETTLEMENT_EXCEEDS_BUDGET with remaining 0 on a campaign that pays 2500 per influencer.
-    const created = await createCampaign({ name: 'Fixed amount accept', budget: undefined, paymentModel: 'PER_INFLUENCER', amountPerInfluencer: 2500 });
-    expect(created.status).toBe(201);
-    const id = created.body.id as string;
-    await activateAsPlatform(id);
-    const invited = await request(ctx.http())
-      .post(`/v1/brand/campaigns/${id}/invitations`)
+  it('takes an agreement on a fixed-amount campaign at the posted rate, above it, and below it', async () => {
+    // The per-influencer amount is the influencer's own posted rate, not a ceiling: the two sides may agree
+    // a higher or a lower number on a campaign. Nothing is compared against the rate at accrual, and a
+    // campaign that has no budget is not refused for having no budget - which is what the admin lane hit
+    // when accept answered SETTLEMENT_EXCEEDS_BUDGET with remaining 0 on a 2500 campaign.
+    const atRate = await createCampaign({ name: 'Fixed amount at rate', budget: undefined, paymentModel: 'PER_INFLUENCER', amountPerInfluencer: 2500 });
+    const atRateId = atRate.body.id as string;
+    await activateAsPlatform(atRateId);
+    const atRateInvite = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${atRateId}/invitations`)
       .set(brand())
       .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0] });
-    expect(invited.status).toBe(201);
-    expect(invited.body.invitations[0].offerNet).toBe(2500);
-
-    const accepted = await request(ctx.http()).post(`/v1/influencer/invitations/${invited.body.invitations[0].id}/accept`).set(influencer());
+    expect(atRateInvite.body.invitations[0].offerNet).toBe(2500);
+    const accepted = await request(ctx.http()).post(`/v1/influencer/invitations/${atRateInvite.body.invitations[0].id}/accept`).set(influencer());
     expect(accepted.status).toBe(201);
+    const [settledAtRate] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.invitationId, atRateInvite.body.invitations[0].id));
+    expect(settledAtRate.amount).toBe(2500);
 
-    const [settled] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.invitationId, invited.body.invitations[0].id));
-    expect(settled.amount).toBe(2500);
+    // Above the posted rate: she asks for more, the brand agrees, and the higher number is what accrues.
+    const above = await createCampaign({ name: 'Fixed amount above', budget: undefined, paymentModel: 'PER_INFLUENCER', amountPerInfluencer: 1500 });
+    const aboveId = above.body.id as string;
+    await activateAsPlatform(aboveId);
+    const aboveInvite = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${aboveId}/invitations`)
+      .set(brand())
+      .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0] });
+    const aboveInvitationId = aboveInvite.body.invitations[0].id as string;
+    expect((await request(ctx.http()).post(`/v1/influencer/invitations/${aboveInvitationId}/propose-price`).set(influencer()).send({ net: 4000 })).status).toBe(201);
+    expect((await request(ctx.http()).post(`/v1/brand/campaigns/${aboveId}/invitations/${aboveInvitationId}/approve-price`).set(brand())).status).toBe(201);
+    const [settledAbove] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.invitationId, aboveInvitationId));
+    expect(settledAbove.amount).toBe(4000);
+
+    // Below the posted rate: the lower agreed number is the one that accrues.
+    const below = await createCampaign({ name: 'Fixed amount below', budget: undefined, paymentModel: 'PER_INFLUENCER', amountPerInfluencer: 3000 });
+    const belowId = below.body.id as string;
+    await activateAsPlatform(belowId);
+    const belowInvite = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${belowId}/invitations`)
+      .set(brand())
+      .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0] });
+    const belowInvitationId = belowInvite.body.invitations[0].id as string;
+    expect((await request(ctx.http()).post(`/v1/influencer/invitations/${belowInvitationId}/propose-price`).set(influencer()).send({ net: 1000 })).status).toBe(201);
+    expect((await request(ctx.http()).post(`/v1/brand/campaigns/${belowId}/invitations/${belowInvitationId}/approve-price`).set(brand())).status).toBe(201);
+    const [settledBelow] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.invitationId, belowInvitationId));
+    expect(settledBelow.amount).toBe(1000);
   });
 
-  it('refuses an agreement above the per-influencer amount, and keeps the budget ceiling for a campaign total', async () => {
-    const fixed = await createCampaign({ name: 'Fixed amount ceiling', budget: undefined, paymentModel: 'PER_INFLUENCER', amountPerInfluencer: 1500 });
-    const fixedId = fixed.body.id as string;
-    await activateAsPlatform(fixedId);
-    const fixedInvite = await request(ctx.http())
-      .post(`/v1/brand/campaigns/${fixedId}/invitations`)
-      .set(brand())
-      .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0] });
-    const fixedInvitationId = fixedInvite.body.invitations[0].id as string;
-    // A counter above the fixed amount is refused where the brand would agree it, which is the moment
-    // the money is decided. Before this change nothing stopped the approval and the agreement then died
-    // at acceptance with a budget message about a campaign that has no budget.
-    const proposed = await request(ctx.http()).post(`/v1/influencer/invitations/${fixedInvitationId}/propose-price`).set(influencer()).send({ net: 4000 });
-    expect(proposed.status).toBe(201);
-    const approved = await request(ctx.http()).post(`/v1/brand/campaigns/${fixedId}/invitations/${fixedInvitationId}/approve-price`).set(brand());
-    expect(approved.status).toBe(409);
-    expect(approved.body.code).toBe('SETTLEMENT_EXCEEDS_PER_INFLUENCER');
-    expect(approved.body.remaining).toBe(1500);
-    expect(approved.body.amount).toBe(4000);
-
+  it('still refuses an agreement above a campaign total', async () => {
     const total = await createCampaign({ name: 'Total ceiling', budget: 2000, paymentModel: 'CAMPAIGN_TOTAL' });
     const totalId = total.body.id as string;
     await activateAsPlatform(totalId);
