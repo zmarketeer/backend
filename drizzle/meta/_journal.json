@@ -358,6 +358,13 @@
       "when": 1797130800000,
       "tag": "0050_organization_commercial",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1797141600000,
+      "tag": "0053_campaign_ready_state",
+      "breakpoints": true
     }
   ]
 }

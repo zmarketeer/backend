@@ -135,6 +135,16 @@ export class CampaignsController {
     summary: "One campaign's settlement ledger: the rows and the totals above them",
     response: settlementLedgerSchema,
   })
+  @ZodApi({
+    summary: 'Start an approved, paid campaign: the queued selection becomes invitations',
+    response: z.object({ id: z.string().uuid(), status: z.string() }).passthrough(),
+  })
+  @Post(':id/start')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  start(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.campaigns.start(req.brand, id, req.user?.id ?? null);
+  }
+
   @Get(':id/settlements')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   settlements(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {

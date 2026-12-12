@@ -120,12 +120,14 @@ export class PaymentsService {
     if (amounts.totalDue === null) throw new BadRequestException('The payment amount is not configured yet');
 
     const payment = await this.db.transaction(async (tx) => {
-      // A brand may transfer while its campaign waits for approval and after the platform has taken
-      // it: both mean money is outstanding. The old check demanded a transition into
-      // AWAITING_PAYMENT, which refused the very state the payment page lists.
-      if (!['AWAITING_APPROVAL', 'AWAITING_PAYMENT'].includes(campaign.status)) {
+      // The brand transfers before the review, so a receipt is accepted while the campaign is a draft
+      // or already waiting for approval - a resubmission after a rejection is the second case. The
+      // campaign stays where it is: submitting the receipt is what puts it in front of the admin, and
+      // the review is the admin's act, not a side effect of a file arriving.
+      if (!['DRAFT', 'AWAITING_APPROVAL', 'AWAITING_PAYMENT'].includes(campaign.status)) {
         throw new ConflictException('This campaign is not waiting for a payment');
       }
+      const nextStatus = campaign.status === 'AWAITING_PAYMENT' ? 'AWAITING_PAYMENT' : 'AWAITING_APPROVAL';
       const [payment] = await tx
         .insert(schema.campaignPayments)
         .values({
@@ -141,7 +143,7 @@ export class PaymentsService {
         .returning();
       await tx
         .update(schema.campaigns)
-        .set({ status: 'AWAITING_PAYMENT', updatedAt: new Date() })
+        .set({ status: nextStatus, updatedAt: new Date() })
         .where(eq(schema.campaigns.id, campaignId));
       // The brand's own act, so it is written under the brand's organization and readable by it: the
       // money path starts here, and "who said they had paid, when, and for how much" is the first
@@ -158,7 +160,7 @@ export class PaymentsService {
         subjectKind: 'CAMPAIGN_PAYMENT',
         subjectId: payment.id,
         from: { campaignStatus: campaign.status },
-        to: { campaignStatus: 'AWAITING_PAYMENT', paymentStatus: payment.status },
+        to: { campaignStatus: nextStatus, paymentStatus: payment.status },
         metadata: { campaignId, amount: payment.amount, currency: payment.currency, reference: payment.reference },
       });
       return payment;
@@ -181,7 +183,9 @@ export class PaymentsService {
     return this.db.transaction(async (tx) => {
       const [campaign] = await tx.select().from(schema.campaigns).where(eq(schema.campaigns.id, campaignId));
       if (!campaign) throw new NotFoundException('Campaign not found');
-      const next: CampaignStatusValue = decision === 'APPROVED' ? 'AWAITING_PAYMENT' : 'DRAFT';
+      // Approval lands in READY, not in a payment wait: the money is already in, because the receipt
+      // travels with the submission. READY is the brand's cue to press start.
+      const next: CampaignStatusValue = decision === 'APPROVED' ? 'READY' : 'DRAFT';
       assertCampaignTransition(campaign.status as CampaignStatusValue, next);
       // The note the reviewer typed is the brand's only account of why its campaign came back, so it
       // is written with the decision rather than accepted and dropped. An approval clears whatever a

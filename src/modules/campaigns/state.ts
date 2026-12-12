@@ -3,6 +3,7 @@ import { ConflictException } from '@nestjs/common';
 export type CampaignStatusValue =
   | 'DRAFT'
   | 'AWAITING_APPROVAL'
+  | 'READY'
   | 'AWAITING_PAYMENT'
   | 'ACTIVE'
   | 'PAUSED'
@@ -26,9 +27,14 @@ export const CAMPAIGN_TRANSITIONS: Record<CampaignStatusValue, CampaignStatusVal
   // what paying buys. The table mirrors what the service actually allows, so nobody reads it and
   // believes a shortcut exists.
   DRAFT: ['AWAITING_APPROVAL', 'CANCELED'],
-  // Approval is the brand's decision over submitted requests; payment is what follows it.
-  AWAITING_APPROVAL: ['AWAITING_PAYMENT', 'DRAFT', 'CANCELED'],
-  // An admin approving the receipt is the only way a paid campaign goes live.
+  // The brand submits with its transfer receipt attached, so the money is already in when the admin
+  // reads it. Approval lands in READY, and a rejection comes back to the draft with a reason.
+  AWAITING_APPROVAL: ['READY', 'DRAFT', 'CANCELED'],
+  // Approved and paid for, waiting for the brand to press start. Going live is the brand's act, and it
+  // is the moment the queued selection becomes invitations.
+  READY: ['ACTIVE', 'CANCELED'],
+  // Legacy: campaigns submitted under the old order, where approval came first and the transfer after.
+  // They still go live when their receipt is approved, and nothing new enters this state.
   AWAITING_PAYMENT: ['ACTIVE', 'DRAFT', 'CANCELED'],
   ACTIVE: ['PAUSED', 'COMPLETED', 'CANCELED'],
   PAUSED: ['ACTIVE', 'CANCELED'],

@@ -230,3 +230,47 @@
 - Null, not a 404 and not an empty list: a 404 is also what a wrong campaign id returns, so "not paid"
   and "no such campaign" would look the same. A missing campaign is still a 404.
 - The console links to the receipt with the payment id, which the detail already carries.
+
+## The campaign lifecycle, as settled on 12 December
+This is the spec, not a plan. It was described three times in conversation; it lives here now.
+
+**States, in order**
+`DRAFT` -> `AWAITING_APPROVAL` -> `READY` -> `ACTIVE` -> (`PAUSED`) -> `COMPLETED`, with `CANCELED` off the
+side at any step before completion. `AWAITING_PAYMENT` remains in the enum for campaigns submitted under
+the old order (approval first, transfer after); nothing new enters it.
+
+**What moves a campaign, and who acts**
+- The brand (owner or brand manager) creates it: `DRAFT`.
+- The brand fills the brief, chooses the influencers from discovery, transfers the amount shown, and
+  uploads the receipt image. Submitting that is what moves it to `AWAITING_APPROVAL`: the money is
+  already in when the admin reads it, so there is no payment wait after approval.
+- A platform admin does the financial and technical review and approves it, which moves it to `READY`
+  (جاهز), or rejects it with a reason, which returns it to `DRAFT` with that reason stored on the campaign
+  and shown to the brand. The note is required at runtime, not only in the form.
+- The brand presses «ابدأ الحملة» from `READY`. That is the only way a brand puts a campaign live, and it
+  is the moment the queued selection becomes real invitations - one transaction, so a campaign cannot be
+  live with a selection it never sent.
+- The platform can pause, complete or cancel; a brand can pause and resume a live campaign.
+
+**What the brand pays, and when**
+Before the review, not after it. The amount is shown on the payment page with the bank account, the
+brand transfers it, and the receipt is uploaded through the existing presigned path (the row stores the
+key, never the file). The figure today is `computePayment(campaign.budget, feeRateBp)`: the brief's
+budget plus the platform fee, stored on the payment row as `amount`, `budget` and `feeRateBp` so the
+admin review shows exactly what was charged. **OPEN:** Ahmed has been asked whether the brand pays
+selection-count times a per-influencer price with or without a fee, and whether the budget survives as a
+ceiling. Until he answers, the arithmetic does not change.
+
+**Invitations**
+Created by the start action, from `campaign_invitees` (the selection the brand saved while the campaign
+was a draft), never by the brand pressing invite on a live campaign as the primary path. The selection is
+capped at 100, the same ceiling the invitation endpoint enforces, and it is readable in every state so a
+brand can review it before submitting.
+
+**Rejection, and the money**
+A rejection carries a reason the brand reads on its own campaign. Financial transactions happen outside
+the platform: no amounts move inside the system on a rejection, no refund row, no wallet or settlement
+entry. The brand is contacted directly about the money. What the platform owes that conversation is the
+record: amount, fee, reference, receipt key, submitted and reviewed times and the note stay readable
+after rejection, including through `GET /v1/admin/campaigns/:id/payment`, not only through the payments
+queue.

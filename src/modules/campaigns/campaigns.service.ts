@@ -584,6 +584,53 @@ export class CampaignsService {
     }
   }
 
+  /**
+   * The brand presses start on a campaign that is approved and paid for.
+   *
+   * This is the same release the platform's own activation runs - the queued selection becomes real
+   * invitations inside the same transaction as the status change - with the brand as the actor and
+   * READY as the state it must come from. Nothing new is written here: the difference is who may call
+   * it and from where.
+   */
+  async start(ctx: BrandContext, campaignId: string, userId: string | null = null) {
+    const [campaign] = await this.db
+      .select()
+      .from(schema.campaigns)
+      .where(and(eq(schema.campaigns.id, campaignId), eq(schema.campaigns.brandId, ctx.brandId)));
+    if (!campaign) throw new NotFoundException('Campaign not found');
+    if (campaign.status !== 'READY') {
+      throw new ConflictException(
+        campaign.status === 'ACTIVE'
+          ? 'This campaign is already live'
+          : 'A campaign starts from ready, once the platform has approved it and its transfer is in',
+      );
+    }
+    assertCampaignTransition(campaign.status as CampaignStatusValue, 'ACTIVE');
+    await this.assertStartNotPassed(campaign);
+    const { updated, derivedVisitWindows } = await this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(schema.campaigns)
+        .set({ status: 'ACTIVE', updatedAt: new Date() })
+        .where(eq(schema.campaigns.id, campaignId))
+        .returning();
+      // The queue becomes invitations here, in the same transaction: a campaign cannot be live with a
+      // selection it never sent, and a release cannot happen for a campaign that stayed ready.
+      const released = await releaseQueuedInvitees(tx as unknown as Db, campaignId);
+      await recordAudit(tx as unknown as Db, {
+        scope: 'BRAND',
+        actorUserId: userId,
+        action: 'CAMPAIGN_STATUS_CHANGED',
+        subjectKind: 'CAMPAIGN',
+        subjectId: campaignId,
+        from: { status: campaign.status },
+        to: { status: 'ACTIVE' },
+        metadata: { brandId: campaign.brandId, by: 'BRAND' },
+      });
+      return { updated: row, derivedVisitWindows: released.derivedVisitWindows };
+    });
+    return { ...updated, derivedVisitWindows };
+  }
+
   /** The platform's own way to move a campaign, used where a brand is not allowed to. */
   async adminTransition(id: string, to: CampaignStatusValue) {
     const [campaign] = await this.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, id));
