@@ -191,6 +191,47 @@ export const inviteSchema = z.object({
 
 const day = () => new Date().toISOString().slice(0, 10);
 
+/**
+ * Split the two mistakes that used to share one sentence.
+ *
+ * "Some influencers are unknown or hidden" was the same refusal for an id that names nobody and for a
+ * person who exists but is not available to this brand. They are different answers: the first is a caller
+ * holding a wrong id - which happens easily, because `/v1/auth/me` returns the *user* id while an invitee
+ * list wants the *influencer* row id, and both are uuids for the same person - and the second is a
+ * permission answer the caller can do nothing about. Naming the offending ids means whoever reads the 400
+ * sees immediately that the uuid they hold is not a person.
+ */
+export async function assertInfluencersInvitables(
+  db: Db,
+  influencerIds: string[],
+): Promise<void> {
+  if (influencerIds.length === 0) return;
+  const found = await db
+    .select({ id: schema.influencers.id, approvalStatus: schema.influencers.approvalStatus, isVisible: schema.influencers.isVisible })
+    .from(schema.influencers)
+    .where(inArray(schema.influencers.id, influencerIds));
+  const known = new Map(found.map((row) => [row.id, row]));
+  const unknown = influencerIds.filter((id) => !known.has(id));
+  if (unknown.length > 0) {
+    throw new BadRequestException({
+      code: 'INFLUENCERS_UNKNOWN',
+      message: `These ids do not belong to an influencer: ${unknown.join(', ')}. An influencer id is not a user id; take it from the influencer list, not from /v1/auth/me`,
+      influencerIds: unknown,
+    });
+  }
+  const unavailable = influencerIds.filter((id) => {
+    const row = known.get(id);
+    return !row || row.approvalStatus !== 'APPROVED' || !row.isVisible;
+  });
+  if (unavailable.length > 0) {
+    throw new BadRequestException({
+      code: 'INFLUENCERS_NOT_AVAILABLE',
+      message: `These influencers exist but are not available to invite: ${unavailable.join(', ')}`,
+      influencerIds: unavailable,
+    });
+  }
+}
+
 @Injectable()
 export class CampaignsService {
   constructor(
@@ -774,11 +815,7 @@ export class CampaignsService {
 
     const influencerIds = [...new Set(input.invitees.map((row) => row.influencerId))];
     if (influencerIds.length > 0) {
-      const eligible = await this.db
-        .select({ id: schema.influencers.id })
-        .from(schema.influencers)
-        .where(and(inArray(schema.influencers.id, influencerIds), eq(schema.influencers.approvalStatus, 'APPROVED'), eq(schema.influencers.isVisible, true)));
-      if (eligible.length !== influencerIds.length) throw new BadRequestException('Some influencers are unknown or hidden');
+      await assertInfluencersInvitables(this.db, influencerIds);
     }
 
     const single = campaignBranches.length === 1 ? campaignBranches[0].id : null;
@@ -912,13 +949,7 @@ export class CampaignsService {
         });
       }
     } else {
-      const eligible = await this.db
-        .select({ id: schema.influencers.id })
-        .from(schema.influencers)
-        .where(and(inArray(schema.influencers.id, targets), eq(schema.influencers.approvalStatus, 'APPROVED'), eq(schema.influencers.isVisible, true)));
-      if (eligible.length !== targets.length) {
-        throw new BadRequestException('Some influencers are unknown or hidden');
-      }
+      await assertInfluencersInvitables(this.db, targets);
     }
 
     // The invitation's branch comes from the campaign's own branches. Taking the brand's first

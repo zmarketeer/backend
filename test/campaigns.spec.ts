@@ -1224,3 +1224,45 @@ describe('launching a campaign whose start day has already begun', () => {
     expect(launched.body.status).toBe('ACTIVE');
   });
 });
+
+describe('an influencer id that cannot be invited', () => {
+  it('says unknown for an id that names nobody, and names the id', async () => {
+    const created = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(brand())
+      .send({ name: 'حملة معرّف غلط', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+    expect(created.status).toBe(201);
+    const ghost = 'fdfd5f03-5eef-409f-881b-f303ed9cb93a';
+    const res = await request(ctx.http())
+      .put(`/v1/brand/campaigns/${created.body.id}/invitees`)
+      .set(brand())
+      .send({ invitees: [{ influencerId: ghost }] });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('INFLUENCERS_UNKNOWN');
+    expect(res.body.message).toContain(ghost);
+  });
+
+  it('says not available for a person who exists but is hidden, which is a different answer', async () => {
+    const created = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(brand())
+      .send({ name: 'حملة معرّف مخفي', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+    expect(created.status).toBe(201);
+    // Hidden on purpose: the seed has no hidden influencer, and this test is about the answer a hidden
+    // one gets rather than about how it got that way.
+    const [visible] = await ctx.db
+      .select({ id: schema.influencers.id })
+      .from(schema.influencers)
+      .where(eq(schema.influencers.isVisible, true))
+      .limit(1);
+    await ctx.db.update(schema.influencers).set({ isVisible: false }).where(eq(schema.influencers.id, visible.id));
+    const hidden = visible;
+    const res = await request(ctx.http())
+      .put(`/v1/brand/campaigns/${created.body.id}/invitees`)
+      .set(brand())
+      .send({ invitees: [{ influencerId: hidden.id }] });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('INFLUENCERS_NOT_AVAILABLE');
+    expect(res.body.message).toContain(hidden.id);
+  });
+});
