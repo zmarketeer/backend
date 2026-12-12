@@ -282,6 +282,7 @@ const settingsSchema = z.object({
   urls: z.unknown(),
   visits: z.unknown(),
   notifications: z.unknown(),
+  otp: z.unknown(),
   followerBands: z.unknown(),
   industries: z.unknown(),
 });

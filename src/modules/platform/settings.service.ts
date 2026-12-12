@@ -98,6 +98,22 @@ export const settingsSchemas = {
     maxUploadMb: z.number().int().min(1).max(MAX_UPLOAD_MB_CEILING),
     chatAttachmentMaxMb: z.number().int().min(1).max(MAX_UPLOAD_MB_CEILING),
   }),
+  // The login code: how it is delivered, and how it behaves. The channel order is the user's (WhatsApp, then
+  // email, then SMS) and lives in the dispatcher, not here; what is here is which channels the console has
+  // switched on. A channel that is on but has no credentials in this deployment still cannot send, and the
+  // dispatcher refuses rather than falling back - so the console can be wrong about a channel being
+  // available, but the platform never claims a code was sent when it was not.
+  otp: z.object({
+    codeLength: z.number().int().min(4).max(8),
+    lifetimeMinutes: z.number().int().min(1).max(60),
+    maxAttempts: z.number().int().min(1).max(20),
+    resendWaitSeconds: z.number().int().min(0).max(3600),
+    channels: z.object({
+      whatsapp: z.object({ enabled: z.boolean() }),
+      email: z.object({ enabled: z.boolean() }),
+      sms: z.object({ enabled: z.boolean() }),
+    }),
+  }),
 } as const;
 
 export type SettingKey = keyof typeof settingsSchemas;
@@ -134,6 +150,16 @@ export const DEFAULT_SETTINGS = {
   urls: { webApp: 'https://app.oktomart.com', mobileApp: 'https://mobile.oktomart.com', adminApp: 'https://admin.oktomart.com' },
   notifications: { retentionDays: 90, newest: 100 },
   visits: { noShowGraceHours: 0 },
+  // Email is the only channel that can send today; the other two are off until a provider or a linked
+  // number exists. Switching email off would leave nothing that can deliver a code, which the settings
+  // write refuses.
+  otp: {
+    codeLength: 4,
+    lifetimeMinutes: 10,
+    maxAttempts: 5,
+    resendWaitSeconds: 60,
+    channels: { whatsapp: { enabled: false }, email: { enabled: true }, sms: { enabled: false } },
+  },
   followerBands: [
     { name: 'NANO', labelAr: 'نانو', minFollowers: 1000, maxFollowers: 10000, sortOrder: 0 },
     { name: 'MICRO', labelAr: 'مايكرو', minFollowers: 10000, maxFollowers: 100000, sortOrder: 1 },
