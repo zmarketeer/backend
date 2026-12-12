@@ -4252,6 +4252,68 @@
         }
       }
     },
+    "/v1/influencer/me/rates": {
+      "get": {
+        "operationId": "InfluencerMeController_rates",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerMeController_rates_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "influencer"
+        ],
+        "summary": "Her own prices, one per post type, in her country's currency"
+      },
+      "put": {
+        "operationId": "InfluencerMeController_setRates",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerMeController_setRates_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "influencer"
+        ],
+        "summary": "Save her price for a post type, in her country's currency",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InfluencerMeController_setRates_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/influencer/me/accounts": {
       "get": {
         "operationId": "InfluencerMeController_accounts",
@@ -18385,6 +18447,123 @@
           "createdAt",
           "updatedAt",
           "accounts"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerMeController_rates_Response": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "rates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "amountNet": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "type",
+                "amountNet"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "currency",
+          "rates"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerMeController_setRates_Body": {
+        "type": "object",
+        "properties": {
+          "rates": {
+            "minItems": 1,
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "BRANCH_VISIT",
+                    "DELIVERY_REVIEW",
+                    "POST_SHARE",
+                    "POST_PUBLISH"
+                  ]
+                },
+                "amountNet": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 10000000
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "type",
+                "amountNet"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "rates"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerMeController_setRates_Response": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "rates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "amountNet": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "type",
+                "amountNet"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "currency",
+          "rates"
         ],
         "additionalProperties": false
       },
