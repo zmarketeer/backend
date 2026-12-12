@@ -353,6 +353,7 @@
       "breakpoints": true
     },
     {
+<<<<<<< HEAD
       "idx": 50,
       "version": "7",
       "when": 1797130800000,
@@ -360,6 +361,8 @@
       "breakpoints": true
     },
     {
+=======
+>>>>>>> 34f963d (collectors: the social module is registered, grants get a table, and a daily sweep writes the readings)
       "idx": 51,
       "version": "7",
       "when": 1797134400000,

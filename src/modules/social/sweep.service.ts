@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import { DB, type Db } from '../../db/db.js';
+import { DB, schema, type Db } from '../../db/db.js';
 import { AccountCollectorService } from './account-collector.service.js';
 import type { AccountGrant, SocialPlatform } from './platform.js';
 
