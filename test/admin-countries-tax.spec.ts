@@ -72,3 +72,43 @@ describe('a country tax rate', () => {
     expect(asBrand.status).toBe(403);
   });
 });
+
+/**
+ * The platform fee and the VAT switch sit on the same country row. The fee has a fallback (the global
+ * `billing.feeRateBp`) and VAT has a switch, and the console has to be able to tell "no rate of its own"
+ * apart from "a rate of zero": the first falls back, the second would price the fee at nothing.
+ */
+describe('a country platform fee and VAT switch', () => {
+  it('reads the fee as null and VAT as off before anyone sets them', async () => {
+    const list = await request(ctx.http()).get('/v1/admin/countries').set(admin());
+    const eg = list.body.find((row: { code: string }) => row.code === 'EG');
+    expect(eg.feeRateBp).toBeNull();
+    expect(eg.vatEnabled).toBe(false);
+  });
+
+  it('sets a country fee and a VAT switch, and reads them back', async () => {
+    const patched = await request(ctx.http()).patch('/v1/admin/countries/SA').set(admin()).send({ feeRateBp: 500, vatEnabled: true, taxRateBp: 1500 });
+    expect(patched.status).toBe(200);
+    expect(patched.body.feeRateBp).toBe(500);
+    expect(patched.body.vatEnabled).toBe(true);
+
+    const list = await request(ctx.http()).get('/v1/admin/countries').set(admin());
+    const sa = list.body.find((row: { code: string }) => row.code === 'SA');
+    expect(sa.feeRateBp).toBe(500);
+    expect(sa.vatEnabled).toBe(true);
+    // And the other country is untouched: a fee is per country, not one number for the platform.
+    expect(list.body.find((row: { code: string }) => row.code === 'EG').feeRateBp).toBeNull();
+  });
+
+  it('turns VAT off while keeping the rate, so the rate is not lost when the switch flips', async () => {
+    const off = await request(ctx.http()).patch('/v1/admin/countries/SA').set(admin()).send({ vatEnabled: false });
+    expect(off.status).toBe(200);
+    expect(off.body.vatEnabled).toBe(false);
+    expect(off.body.taxRateBp).toBe(1500);
+  });
+
+  it('refuses a fee that is not a percentage', async () => {
+    const tooBig = await request(ctx.http()).patch('/v1/admin/countries/EG').set(admin()).send({ feeRateBp: 10001 });
+    expect(tooBig.status).toBe(400);
+  });
+});
