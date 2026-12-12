@@ -8,6 +8,7 @@ import { loadConfig } from '../../config.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { BrandsService } from '../brands/brands.service.js';
 import { MailService } from '../../mail/mail.service.js';
+import { appUrl } from '../platform/app-urls.js';
 import { SettingsService } from '../platform/settings.service.js';
 
 export const signupSchema = z.object({
@@ -317,11 +318,12 @@ export class AuthService {
    * mail is by definition locked out already, so the link is the only way back in. The role is read
    * only to tell the three apart; it is not a guess about where someone works.
    */
-  private resetLinkBase(user: { role: string }): string {
-    const cfg = loadConfig();
-    if (user.role === 'INFLUENCER') return cfg.MOBILE_APP_URL;
-    if (user.role === 'PLATFORM_ADMIN') return cfg.ADMIN_APP_URL;
-    return cfg.WEB_APP_URL;
+  private async resetLinkBase(user: { role: string }): Promise<string> {
+    // The host in a mail is a product figure now, read from the setting at the moment the mail is
+    // written, with the env var winning when it is set (app-urls.ts).
+    if (user.role === 'INFLUENCER') return appUrl(this.settings, 'mobile');
+    if (user.role === 'PLATFORM_ADMIN') return appUrl(this.settings, 'admin');
+    return appUrl(this.settings, 'web');
   }
 
   /**
@@ -343,7 +345,7 @@ export class AuthService {
       tokenHash: sha256(raw),
       expiresAt: new Date(Date.now() + passwordResetMinutes * 60 * 1000),
     });
-    const link = `${this.resetLinkBase(user)}/reset-password?token=${raw}`;
+    const link = `${await this.resetLinkBase(user)}/reset-password?token=${raw}`;
     await this.mail.send({
       to: user.email,
       subject: 'إعادة تعيين كلمة المرور',

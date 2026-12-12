@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { and, count, desc, eq, gte, ilike, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
+import { SettingsService } from '../platform/settings.service.js';
 import { PushService } from '../push/push.service.js';
 
 export type NotificationRow = typeof schema.notifications.$inferInsert;
@@ -14,6 +15,11 @@ export type Executor = Db | DbTx;
  * the two are never merged: the notification centre is a stream and the admin's سجل النشاط (Audit)
  * is the record. The admin journal showing 90 days does not mean the audit trail forgets, they are
  * different tables with different promises.
+ */
+/**
+ * What the stream keeps when nothing else says: the shipped defaults, and the fallback for a service
+ * built by hand (the worker) that has no settings reader behind it. The live numbers are the
+ * `notifications` setting, read per call.
  */
 export const NOTIFICATION_RETENTION = { days: 90, newest: 100 } as const;
 
@@ -41,7 +47,19 @@ export class NotificationsService {
     // Optional because the worker builds this service by hand and a test wants the journal without
     // a push path behind it. A deployment with no FCM credentials has the same shape.
     @Optional() @Inject(PushService) private readonly push?: PushService,
+    // Optional for the same reason push is: the worker builds this by hand and only writes rows.
+    @Optional() @Inject(SettingsService) private readonly settings?: SettingsService,
   ) {}
+
+  /**
+   * The window the stream keeps, read at the moment it is needed. A service without a settings reader
+   * falls back to the shipped defaults rather than to a number invented here.
+   */
+  private async retention(): Promise<{ days: number; newest: number }> {
+    if (!this.settings) return NOTIFICATION_RETENTION;
+    const { retentionDays, newest } = await this.settings.get('notifications');
+    return { days: retentionDays, newest };
+  }
 
   /**
    * Write one row per recipient, inside the transaction that commits the event. Never call this in a
@@ -87,7 +105,8 @@ export class NotificationsService {
    */
   async list(userId: string, q: NotificationListQuery = {}) {
     const n = schema.notifications;
-    const floor = new Date(Date.now() - NOTIFICATION_RETENTION.days * 86_400_000);
+    const retention = await this.retention();
+    const floor = new Date(Date.now() - retention.days * 86_400_000);
     const where = [eq(n.userId, userId), gte(n.createdAt, q.from ?? floor)];
     if (q.to) where.push(lte(n.createdAt, q.to));
     if (q.categories?.length) where.push(inArray(n.category, q.categories));
@@ -108,12 +127,9 @@ export class NotificationsService {
     // The kept window is the ceiling on paging: past it the journal has promised to forget, so a page
     // beyond the window is empty rather than a second promise about older rows.
     const page = Math.max(1, Math.floor(q.page ?? 1));
-    const pageSize = Math.min(
-      Math.max(1, Math.floor(q.pageSize ?? NOTIFICATION_RETENTION.newest)),
-      NOTIFICATION_RETENTION.newest,
-    );
+    const pageSize = Math.min(Math.max(1, Math.floor(q.pageSize ?? retention.newest)), retention.newest);
     const offset = (page - 1) * pageSize;
-    const limit = Math.max(0, Math.min(pageSize, NOTIFICATION_RETENTION.newest - offset));
+    const limit = Math.max(0, Math.min(pageSize, retention.newest - offset));
 
     const rows = await this.db
       .select()

@@ -13841,6 +13841,8 @@
           "wallet": {},
           "auth": {},
           "uploads": {},
+          "urls": {},
+          "notifications": {},
           "followerBands": {},
           "industries": {}
         },
@@ -13855,6 +13857,8 @@
           "wallet",
           "auth",
           "uploads",
+          "urls",
+          "notifications",
           "followerBands",
           "industries"
         ],
@@ -13899,6 +13903,8 @@
           "wallet": {},
           "auth": {},
           "uploads": {},
+          "urls": {},
+          "notifications": {},
           "followerBands": {},
           "industries": {}
         },
@@ -13913,6 +13919,8 @@
           "wallet",
           "auth",
           "uploads",
+          "urls",
+          "notifications",
           "followerBands",
           "industries"
         ],

@@ -77,6 +77,19 @@ export const settingsSchemas = {
   // The ceilings on one uploaded file, in megabytes. Two numbers rather than one because they bound
   // two different things: a document that passes through the API, and an attachment a phone sends
   // straight to storage. Both are policies an operator should be able to move without a deploy.
+  // The three surfaces' addresses. A mail links into one of them, so the host in a message is a
+  // product figure, not a deploy constant. The env var still wins when it is set, which is the way
+  // back in if a stored value is wrong: a console that cannot reach itself cannot fix itself.
+  urls: z.object({
+    webApp: z.string().url(),
+    mobileApp: z.string().url(),
+    adminApp: z.string().url(),
+  }),
+  // What the notification stream keeps: how far back it reads, and how many rows one page returns.
+  notifications: z.object({
+    retentionDays: z.number().int().min(1).max(3650),
+    newest: z.number().int().min(1).max(1000),
+  }),
   uploads: z.object({
     maxUploadMb: z.number().int().min(1).max(MAX_UPLOAD_MB_CEILING),
     chatAttachmentMaxMb: z.number().int().min(1).max(MAX_UPLOAD_MB_CEILING),
@@ -114,6 +127,8 @@ export const DEFAULT_SETTINGS = {
   wallet: { minimumWithdrawal: 500 },
   auth: { passwordResetMinutes: 30 },
   uploads: { maxUploadMb: 25, chatAttachmentMaxMb: 50 },
+  urls: { webApp: 'https://app.oktomart.com', mobileApp: 'https://mobile.oktomart.com', adminApp: 'https://admin.oktomart.com' },
+  notifications: { retentionDays: 90, newest: 100 },
   followerBands: [
     { name: 'NANO', labelAr: 'نانو', minFollowers: 1000, maxFollowers: 10000, sortOrder: 0 },
     { name: 'MICRO', labelAr: 'مايكرو', minFollowers: 10000, maxFollowers: 100000, sortOrder: 1 },
