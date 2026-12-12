@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, getTableColumns, gte, ilike, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, gte, ilike, inArray, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { randomToken, readableCode } from '../../common/crypto.js';
@@ -944,7 +944,7 @@ export class CampaignsService {
     // what happened without re-deriving it.
     let targets = input.influencerIds ?? [];
     let fromGroup: { id: string; name: string; resolved: number; invited: number; skipped: number } | null = null;
-    const skippedMembers: Array<{ influencerId: string; reason: 'ALREADY_INVITED' | 'NOT_AVAILABLE' }> = [];
+    const skippedMembers: Array<{ influencerId: string; reason: 'ALREADY_INVITED' | 'NOT_AVAILABLE' | 'WRONG_COUNTRY' }> = [];
     if (input.groupId) {
       const [group] = await this.db
         .select({ id: schema.influencerGroups.id, name: schema.influencerGroups.name })
@@ -973,7 +973,24 @@ export class CampaignsService {
       for (const id of resolved) {
         if (!usable.has(id)) skippedMembers.push({ influencerId: id, reason: 'NOT_AVAILABLE' });
       }
-      targets = resolved.filter((id) => usable.has(id));
+      // A group is not a country: its members are whoever the brand collected, and the campaign's country
+      // is what the money and the rates are in. Members who work elsewhere are reported, not invited.
+      const groupCountry = await campaignCountryCode(this.db, campaignId);
+      const groupMembers = resolved.filter((id) => usable.has(id));
+      const abroad = groupCountry
+        ? new Set(
+            (
+              await this.db
+                .select({ id: schema.influencers.id })
+                .from(schema.influencers)
+                .where(and(inArray(schema.influencers.id, groupMembers), ne(schema.influencers.countryCode, groupCountry)))
+            ).map((row) => row.id),
+          )
+        : new Set<string>();
+      for (const id of groupMembers) {
+        if (abroad.has(id)) skippedMembers.push({ influencerId: id, reason: 'WRONG_COUNTRY' });
+      }
+      targets = groupMembers.filter((id) => !abroad.has(id));
       fromGroup = { id: group.id, name: group.name, resolved: resolved.length, invited: 0, skipped: 0 };
       // Nothing to invite is its own answer: writing nothing and reporting zeros would look like a
       // group that quietly did nothing.
