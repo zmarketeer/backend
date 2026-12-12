@@ -316,6 +316,33 @@ export class PaymentsService {
     };
   }
 
+  /**
+   * The payment for one campaign, for the console's campaign page, or a null that says "not paid".
+   *
+   * Null rather than an empty list, and null rather than a 404: a 404 is also what a wrong campaign id
+   * returns, so the caller could not tell "this campaign has not been paid" from "this campaign does
+   * not exist". The campaign is looked up first, so a missing campaign is still a 404 and a campaign
+   * with no payment is a 200 that says so in one word.
+   */
+  async forCampaign(campaignId: string) {
+    const [campaign] = await this.db
+      .select({ id: schema.campaigns.id, status: schema.campaigns.status })
+      .from(schema.campaigns)
+      .where(eq(schema.campaigns.id, campaignId));
+    if (!campaign) throw new NotFoundException('Campaign not found');
+    const [latest] = await this.db
+      .select({ id: schema.campaignPayments.id })
+      .from(schema.campaignPayments)
+      .where(eq(schema.campaignPayments.campaignId, campaignId))
+      .orderBy(desc(schema.campaignPayments.submittedAt))
+      .limit(1);
+    return {
+      campaignId,
+      campaignStatus: campaign.status,
+      payment: latest ? await this.detail(latest.id) : null,
+    };
+  }
+
   /** Approval is the only path from a paid campaign to an active one, and it is one transaction. */
   async review(paymentId: string, adminUserId: string, decision: 'APPROVED' | 'REJECTED', note?: string) {
     const decided = await this.db.transaction(async (tx) => {

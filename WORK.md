@@ -222,3 +222,11 @@
   pushed and never selected, and a PR proved a build for the architecture that never runs.
 - Both are now `linux/arm64`. Measured before the change: main 845cc6d's image job took 19m00s for two
   platforms against 2m43s for one on the same runner with the same cache.
+
+## The console can read a campaign's payment
+- `GET /v1/admin/campaigns/:id/payment` answers `{ campaignId, campaignStatus, payment }`, where payment is
+  the existing detail shape (amount, feeAmount, currency, reference, receiptKey, status, submittedAt,
+  reviewedAt, and who submitted and reviewed it) or null.
+- Null, not a 404 and not an empty list: a 404 is also what a wrong campaign id returns, so "not paid"
+  and "no such campaign" would look the same. A missing campaign is still a 404.
+- The console links to the receipt with the payment id, which the detail already carries.

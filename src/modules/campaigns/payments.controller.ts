@@ -111,6 +111,30 @@ export class AdminCampaignReviewController {
   }
 
   @ZodApi({
+    summary: "The campaign's payment, or a null payment that says it has not been paid",
+    response: z.object({
+      campaignId: z.string().uuid(),
+      campaignStatus: z.string(),
+      payment: paymentRowSchema
+        .extend({
+          feeAmount: z.number().int().nullable(),
+          budget: z.number().int().nullable(),
+          campaignCurrency: z.string(),
+          campaignName: z.string(),
+          brandName: z.string(),
+          organizationName: z.string(),
+          submittedBy: z.object({ id: z.string().uuid(), name: z.string().nullable() }),
+          reviewedBy: z.object({ id: z.string().uuid(), name: z.string().nullable() }).nullable(),
+        })
+        .nullable(),
+    }),
+  })
+  @Get(':id/payment')
+  payment(@Param('id', ParseUUIDPipe) id: string) {
+    return this.payments.forCampaign(id);
+  }
+
+  @ZodApi({
     summary: 'Accept a submitted campaign into awaiting payment',
     body: z.object({ note: z.string().max(1000).optional() }),
     response: z.object({ id: z.string().uuid(), status: z.string(), reviewedBy: z.string().uuid(), decisionReason: z.string().nullable() }),
