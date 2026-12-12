@@ -323,3 +323,16 @@ total          = influencerCost + serviceFee + vatAmount
   on the application side explains that combination. The recovery is on the host - start Colima, then the
   stopped Coolify containers - and Ahmed has since configured Colima to start at boot; that is configured
   but not yet proven, and the first real reboot is the test.
+
+## An influencer suspended mid-campaign: an assumption, not an answer
+- Whether an influencer suspended while campaigns are running keeps accruing dues has never been answered. The
+  code takes the conservative reading, and this is recorded as a stated assumption Ahmed can overturn rather than
+  as a decision:
+  - Nothing accrues while she is suspended: an agreement completed during a suspension writes no settlement row.
+  - Dues run from reactivation forward. Agreements completed during the suspension are not back-accrued, because
+    there is no suspension history to date a period from, and a back-accrual would have to guess which part of a
+    period she was suspended in.
+  - Rows accrued before the suspension are left exactly as they are: a suspension stops new dues, it does not erase
+    money already owed.
+- If the wanted rule is back-accrual, it needs a suspension history table first - a period with a start and an end
+  per person - and that table does not exist.

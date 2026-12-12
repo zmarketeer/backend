@@ -33,6 +33,28 @@ export class AuthController {
     return this.auth.login(body.email, body.password);
   }
 
+  @ZodApi({
+    summary: 'Ask for a login code; the answer is the same whether or not the address has an account',
+    body: z.object({ email: z.string().email() }),
+    response: z.object({ accepted: z.boolean(), channel: z.string().nullable(), expiresInMinutes: z.number().int() }),
+    status: 202,
+  })
+  @Public() @Post('login-code') @HttpCode(202)
+  requestLoginCode(@Body(new ZodPipe(z.object({ email: z.string().email() }))) body: { email: string }) {
+    return this.auth.requestLoginCode(body.email);
+  }
+
+  @ZodApi({
+    summary: 'Exchange a login code for an access and refresh token',
+    body: z.object({ email: z.string().email(), code: z.string().min(4).max(8) }),
+    response: tokenPairSchema,
+    status: 200,
+  })
+  @Public() @Post('login-code/verify') @HttpCode(200)
+  verifyLoginCode(@Body(new ZodPipe(z.object({ email: z.string().email(), code: z.string().min(4).max(8) }))) body: { email: string; code: string }) {
+    return this.auth.verifyLoginCode(body.email, body.code);
+  }
+
   @ZodApi({ summary: 'Exchange a refresh token for a new token pair', body: refreshSchema, response: tokenPairSchema, status: 200 })
   @Public() @Post('refresh') @HttpCode(200)
   refresh(@Body(new ZodPipe(refreshSchema)) body: any) {

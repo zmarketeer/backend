@@ -1,7 +1,8 @@
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { randomInt } from 'node:crypto';
 import { randomToken, sha256 } from '../../common/crypto.js';
 import { hashPassword, verifyPassword } from '../../common/password.js';
 import { loadConfig } from '../../config.js';
@@ -10,6 +11,8 @@ import { BrandsService } from '../brands/brands.service.js';
 import { MailService } from '../../mail/mail.service.js';
 import { appUrl } from '../platform/app-urls.js';
 import { SettingsService } from '../platform/settings.service.js';
+import { deliverOtp, describeAttempts, OtpUndeliverableError } from './otp/channels.js';
+import { EmailOtpSender, SmsOtpSender, WhatsAppOtpSender } from './otp/senders.js';
 
 export const signupSchema = z.object({
   email: z.string().email(),
@@ -419,6 +422,107 @@ export class AuthService {
    * connection it should write through, so a caller inside a transaction mints the refresh token in
    * that same transaction instead of on a second connection that cannot see it.
    */
+  /**
+   * Ask for a login code.
+   *
+   * The answer is the same whether or not the address has an account, so the route cannot be used to
+   * find out who is registered - the same rule the password-reset route follows. What differs is
+   * invisible: a real account gets a code, an unknown address gets nothing.
+   */
+  async requestLoginCode(email: string) {
+    const settings = await this.settings.get('otp');
+    const [user] = await this.db
+      .select({ id: schema.users.id, email: schema.users.email, isActive: schema.users.isActive })
+      .from(schema.users)
+      .where(sql`lower(${schema.users.email}) = lower(${email})`);
+
+    // The wait between requests is on the row rather than in memory, so a restart cannot hand somebody a
+    // fresh budget of codes.
+    if (user) {
+      const [recent] = await this.db
+        .select({ createdAt: schema.loginCodes.createdAt })
+        .from(schema.loginCodes)
+        .where(and(eq(schema.loginCodes.userId, user.id), isNull(schema.loginCodes.consumedAt)))
+        .orderBy(sql`${schema.loginCodes.createdAt} desc`)
+        .limit(1);
+      if (recent) {
+        const waitedSeconds = Math.floor((Date.now() - recent.createdAt.getTime()) / 1000);
+        if (waitedSeconds < settings.resendWaitSeconds) {
+          throw new ConflictException({
+            code: 'OTP_RESEND_TOO_SOON',
+            message: `A code was just sent. Wait ${settings.resendWaitSeconds - waitedSeconds} seconds before asking for another.`,
+            retryAfterSeconds: settings.resendWaitSeconds - waitedSeconds,
+          });
+        }
+      }
+    }
+
+    if (!user || !user.isActive) return { accepted: true, channel: null, expiresInMinutes: settings.lifetimeMinutes };
+
+    const code = String(randomInt(0, 10 ** settings.codeLength)).padStart(settings.codeLength, '0');
+    const expiresAt = new Date(Date.now() + settings.lifetimeMinutes * 60_000);
+    // The hash carries the user id, so a code hash from one account can never match another's.
+    const codeHash = sha256(`${user.id}:${code}`);
+
+    const senders = [new WhatsAppOtpSender(null), new EmailOtpSender(this.mail), new SmsOtpSender(null)];
+    let delivered;
+    try {
+      delivered = await deliverOtp(senders, settings.channels, { email: user.email, phone: null }, code, settings.lifetimeMinutes);
+    } catch (err) {
+      // Nothing was sent, so nothing is recorded: a row with no delivery behind it would let the next
+      // request think a code is in flight when nobody ever received one.
+      if (err instanceof OtpUndeliverableError) {
+        throw new ConflictException({ code: 'OTP_CHANNEL_NOT_CONNECTED', message: err.message, attempts: err.attempts });
+      }
+      throw err;
+    }
+
+    await this.db.insert(schema.loginCodes).values({ userId: user.id, codeHash, channel: delivered.channel, expiresAt });
+    // Written for every request, not only failures: the case worth reading later is the one that
+    // "worked" by falling through a channel that could not send.
+    new Logger('Auth').log(`login code for ${user.id} by ${delivered.channel}: ${describeAttempts(delivered.attempts)}`);
+    return { accepted: true, channel: delivered.channel, expiresInMinutes: settings.lifetimeMinutes };
+  }
+
+  /**
+   * Exchange a code for tokens.
+   *
+   * The code is single-use and has a budget of guesses. A wrong guess spends one and says how many are
+   * left; running out closes the code rather than leaving it open for the next attempt to keep trying.
+   */
+  async verifyLoginCode(email: string, code: string) {
+    const settings = await this.settings.get('otp');
+    const [user] = await this.db
+      .select({ id: schema.users.id, role: schema.users.role, isActive: schema.users.isActive })
+      .from(schema.users)
+      .where(sql`lower(${schema.users.email}) = lower(${email})`);
+    if (!user || !user.isActive) throw new UnauthorizedException('Invalid code');
+
+    const [row] = await this.db
+      .select()
+      .from(schema.loginCodes)
+      .where(and(eq(schema.loginCodes.userId, user.id), isNull(schema.loginCodes.consumedAt)))
+      .orderBy(sql`${schema.loginCodes.createdAt} desc`)
+      .limit(1);
+    if (!row || row.expiresAt.getTime() < Date.now()) {
+      throw new UnauthorizedException({ code: 'OTP_EXPIRED', message: 'That code has expired. Ask for a new one.' });
+    }
+    if (row.attempts >= settings.maxAttempts) {
+      throw new UnauthorizedException({ code: 'OTP_TOO_MANY_ATTEMPTS', message: 'Too many wrong guesses. Ask for a new code.' });
+    }
+
+    const matches = row.codeHash === sha256(`${user.id}:${code}`);
+    if (!matches) {
+      const attempts = row.attempts + 1;
+      await this.db.update(schema.loginCodes).set({ attempts }).where(eq(schema.loginCodes.id, row.id));
+      const left = Math.max(0, settings.maxAttempts - attempts);
+      throw new UnauthorizedException({ code: 'OTP_WRONG', message: `That code is not right. ${left} ${left === 1 ? 'try' : 'tries'} left.`, attemptsLeft: left });
+    }
+
+    await this.db.update(schema.loginCodes).set({ consumedAt: new Date(), attempts: row.attempts + 1 }).where(eq(schema.loginCodes.id, row.id));
+    return this.issueTokens(user.id, user.role);
+  }
+
   async issueTokens(userId: string, role: string, db: Db = this.db) {
     // The epoch the token is issued under travels inside it: the guard compares it with the row on
     // every request, which is what makes a password change end the tokens issued before it.
