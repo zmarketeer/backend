@@ -110,6 +110,21 @@ const countryPatch = z.object({
 // silently ignored.
 const organizationActiveSchema = z.object({ isActive: z.boolean() });
 
+/**
+ * The organization fields an operator maintains: the sign-in switch, the client's own registration
+ * number, and the staff account that looks after them. Every field optional so a save that touches one
+ * does not have to restate the others, and at least one required so an empty body is refused.
+ */
+const organizationPatchSchema = z
+  .object({
+    isActive: z.boolean().optional(),
+    // Free text: the shape of a registration number is the country's business, and a format invented
+    // here would refuse a real one. Empty string clears it.
+    commercialRegister: z.string().trim().max(80).nullable().optional(),
+    accountManagerUserId: z.string().uuid().nullable().optional(),
+  })
+  .refine((body) => Object.keys(body).length > 0, 'Nothing to update');
+
 const organizationRow = z.object({
   id: z.string().uuid(),
   name: z.string(),
@@ -148,7 +163,10 @@ const adminCampaignRow = z.object({
   id: z.string().uuid(),
   name: z.string(),
   status: z.string(),
-  budget: z.number(),
+  // A campaign can exist with no budget: the column is nullable and the console says «لا ميزانية محددة».
+  // Declaring it required made the console print its failed-read wording over a campaign that simply
+  // has no budget, which reads as a broken read rather than an absent figure.
+  budget: z.number().nullable(),
   currency: z.string().length(3),
   startsOn: z.string(),
   endsOn: z.string(),
@@ -397,9 +415,9 @@ export class AdminController {
   updateOrganization(
     @Req() req: any,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body(new ZodPipe(organizationActiveSchema)) body: z.infer<typeof organizationActiveSchema>,
+    @Body(new ZodPipe(organizationPatchSchema)) body: z.infer<typeof organizationPatchSchema>,
   ) {
-    return this.admin.updateOrganizationActive(id, body.isActive, req.user.id);
+    return this.admin.updateOrganization(id, body, req.user.id);
   }
 
   @ZodApi({
@@ -568,7 +586,7 @@ export class AdminController {
   }
 
   @ZodApi({
-    summary: "One organization: its registration date, its owner, and its counts",
+    summary: "One organization: its registration date, its owner, its counts, and what it has spent",
     response: z.object({
       id: z.string().uuid(),
       name: z.string(),
@@ -579,6 +597,23 @@ export class AdminController {
       brandCount: z.number().int(),
       branchCount: z.number().int(),
       campaignCount: z.number().int(),
+      /** Stored on the organization. Null means nobody has entered it, not that it does not exist. */
+      commercialRegister: z.string().nullable(),
+      /** The staff account that looks after this client. Null means nobody is assigned. */
+      accountManager: z.object({ id: z.string().uuid(), name: z.string(), email: z.string() }).nullable(),
+      /**
+       * What the client has been charged, one row per currency. Never one number: the platform takes
+       * money in a campaign's own currency and has no exchange rate, so a single total would be a sum
+       * of different things.
+       */
+      totalSpend: z.array(z.object({ currency: z.string().length(3), amount: z.number().int(), paid: z.number().int() })),
+      /**
+       * Follower growth around campaigns, from the snapshot a campaign takes before it runs and the
+       * one it takes after. Null until a campaign has both readings.
+       */
+      brandGrowth: z
+        .object({ campaigns: z.number().int(), beforeAvg: z.number().int(), afterAvg: z.number().int(), deltaAvg: z.number().int() })
+        .nullable(),
     }),
   })
   @Get('organizations/:id')

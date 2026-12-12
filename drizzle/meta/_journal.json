@@ -351,6 +351,13 @@
       "when": 1797127200000,
       "tag": "0049_withdrawal_destination_without_provider",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797130800000,
+      "tag": "0050_organization_commercial",
+      "breakpoints": true
     }
   ]
 }

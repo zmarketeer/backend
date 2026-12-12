@@ -698,7 +698,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "One organization: its registration date, its owner, and its counts"
+        "summary": "One organization: its registration date, its owner, its counts, and what it has spent"
       }
     },
     "/v1/admin/staff/{id}": {
@@ -10886,6 +10886,109 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "commercialRegister": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accountManager": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "email": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "email"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "totalSpend": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "currency": {
+                  "type": "string",
+                  "minLength": 3,
+                  "maxLength": 3
+                },
+                "amount": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "paid": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "currency",
+                "amount",
+                "paid"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "brandGrowth": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "campaigns": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "beforeAvg": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "afterAvg": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "deltaAvg": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "campaigns",
+                  "beforeAvg",
+                  "afterAvg",
+                  "deltaAvg"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -10896,7 +10999,11 @@
           "owner",
           "brandCount",
           "branchCount",
-          "campaignCount"
+          "campaignCount",
+          "commercialRegister",
+          "accountManager",
+          "totalSpend",
+          "brandGrowth"
         ],
         "additionalProperties": false
       },
@@ -12880,7 +12987,10 @@
                   "type": "string"
                 },
                 "budget": {
-                  "type": "number"
+                  "type": [
+                    "number",
+                    "null"
+                  ]
                 },
                 "currency": {
                   "type": "string",
