@@ -121,8 +121,10 @@ export class AdminCampaignReviewController {
   }
 
   @ZodApi({
-    summary: 'Send a submitted campaign back to draft',
-    body: z.object({ note: z.string().max(1000).optional() }),
+    summary: 'Send a submitted campaign back to draft, with the reason the brand will read',
+    // Required, and the route's pipe enforces it: this line said optional, which told a client the
+    // opposite of what the server does.
+    body: z.object({ note: z.string().min(1).max(1000) }),
     response: z.object({ id: z.string().uuid(), status: z.string(), reviewedBy: z.string().uuid(), decisionReason: z.string().nullable() }),
   })
   @Post(':id/reject')

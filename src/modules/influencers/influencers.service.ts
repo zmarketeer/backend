@@ -79,7 +79,12 @@ export function resolveAvatar(accounts: { platform: string; avatarUrl: string | 
   return [...accounts].sort((a, b) => rank(a.platform) - rank(b.platform)).find((account) => account.avatarUrl)?.avatarUrl ?? null;
 }
 
-const publicColumns = {
+/**
+ * The card projection every screen that draws an influencer uses: her name, where she is, how big her
+ * largest channel is, her band, her categories and her picture. Exported because the campaign's
+ * selection read draws the same card, and a second projection would be a second version of it.
+ */
+export const influencerCardColumns = {
   id: schema.influencers.id,
   displayName: schema.influencers.displayName,
   countryCode: schema.influencers.countryCode,
@@ -107,6 +112,22 @@ const publicColumns = {
   avatarUrl: sql<string | null>`(select a.avatar_url from influencer_accounts a where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED' and a.avatar_url is not null order by ${avatarRank} limit 1)`.as('avatar_url'),
 };
 
+export type FollowerBand = { name: string; labelAr: string; minFollowers: number; maxFollowers: number | null };
+
+/**
+ * Which configured band a follower count falls in, or null when it falls in none. A count outside every
+ * band is null rather than the nearest band: the nearest band would be a guess about a person's size.
+ * Shared so a card drawn on the campaign screen carries the same band as the same card in discovery.
+ */
+export function bandForFollowers(
+  bands: readonly { name: string; labelAr: string; minFollowers: number; maxFollowers: number | null }[],
+  followers: number | null,
+): FollowerBand | null {
+  if (followers === null) return null;
+  const match = bands.find((band) => followers >= band.minFollowers && (band.maxFollowers === null || followers < band.maxFollowers));
+  return match ? { name: match.name, labelAr: match.labelAr, minFollowers: match.minFollowers, maxFollowers: match.maxFollowers } : null;
+}
+
 @Injectable()
 export class InfluencersService {
   constructor(
@@ -120,9 +141,7 @@ export class InfluencersService {
    */
   async followerBand(followers: number | null) {
     if (followers === null) return null;
-    const bands = await this.settings.get('followerBands');
-    const match = bands.find((band) => followers >= band.minFollowers && (band.maxFollowers === null || followers < band.maxFollowers));
-    return match ? { name: match.name, labelAr: match.labelAr, minFollowers: match.minFollowers, maxFollowers: match.maxFollowers } : null;
+    return bandForFollowers(await this.settings.get('followerBands'), followers);
   }
 
   /**
@@ -219,7 +238,7 @@ export class InfluencersService {
 
     const [rows, [{ count }]] = await Promise.all([
       this.db
-        .select(publicColumns)
+        .select(influencerCardColumns)
         .from(schema.influencers)
         .where(where)
         // The sort key alone ties (equal credibility, followers or engagement), so the id settles it.
