@@ -2366,7 +2366,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Every country with its campaign toggle"
+        "summary": "Every country with its campaign toggle and the fee that actually applies"
       }
     },
     "/v1/admin/countries/{code}": {
@@ -14477,6 +14477,32 @@
               }
             ]
           },
+          "effectiveFeeRateBp": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "feeRateSource": {
+            "type": "string",
+            "enum": [
+              "country",
+              "global",
+              "unset"
+            ]
+          },
+          "feeRateWarning": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "giftFeeAmount": {
             "anyOf": [
               {
@@ -14499,6 +14525,9 @@
           "taxRateBp",
           "vatEnabled",
           "feeRateBp",
+          "effectiveFeeRateBp",
+          "feeRateSource",
+          "feeRateWarning",
           "giftFeeAmount"
         ],
         "additionalProperties": false
@@ -14613,6 +14642,32 @@
               }
             ]
           },
+          "effectiveFeeRateBp": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "feeRateSource": {
+            "type": "string",
+            "enum": [
+              "country",
+              "global",
+              "unset"
+            ]
+          },
+          "feeRateWarning": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "giftFeeAmount": {
             "anyOf": [
               {
@@ -14635,6 +14690,9 @@
           "taxRateBp",
           "vatEnabled",
           "feeRateBp",
+          "effectiveFeeRateBp",
+          "feeRateSource",
+          "feeRateWarning",
           "giftFeeAmount"
         ],
         "additionalProperties": false
