@@ -1092,26 +1092,50 @@ export class CampaignsService {
       }
     }
 
-    // A campaign that pays a fixed amount per influencer prefills every invitation with it, so the
-    // offer the influencer sees is the number the brand chose at creation rather than an empty field
-    // the brand has to retype per invite. An explicit offer still wins: pricing one influencer
-    // differently is the caller's decision, and overwriting it would be this default deciding a
-    // number a person typed.
-    const offerNet =
-      input.offerNet ??
-      (campaign.paymentModel === 'PER_INFLUENCER' ? campaign.amountPerInfluencer : null);
+    // What each invitation offers. Her posted rate for this campaign's post type in this campaign's
+    // currency comes first, because that number is hers: she set it in her profile, and a campaign pays
+    // what its invitations offered rather than checking her against a brand ceiling at accrual. The
+    // campaign's own per-influencer amount stays as the fallback for someone who has not priced this
+    // type in this currency, and an explicit offer from the caller still wins over both, because
+    // pricing one influencer differently is a person's decision and not a default's.
+    const campaignPostTypes = await this.db
+      .select({ type: schema.campaignTypes.type })
+      .from(schema.campaignTypes)
+      .where(eq(schema.campaignTypes.campaignId, campaignId));
+    // A campaign that asks for several kinds of work has no single rate to prefill from, so it prefills
+    // nothing from the profile: picking one of her rates would be a guess wearing a default's clothes.
+    const rateType = campaignPostTypes.length === 1 ? campaignPostTypes[0].type : null;
+    const postedRate = async (influencerId: string): Promise<number | null> => {
+      if (!rateType) return null;
+      const [rate] = await this.db
+        .select({ amountNet: schema.influencerRates.amountNet })
+        .from(schema.influencerRates)
+        .where(
+          and(
+            eq(schema.influencerRates.influencerId, influencerId),
+            eq(schema.influencerRates.type, rateType),
+            eq(schema.influencerRates.currency, campaign.currency),
+          ),
+        );
+      return rate?.amountNet ?? null;
+    };
+    const rows = await Promise.all(
+      targets.map(async (influencerId) => ({
+        campaignId,
+        influencerId,
+        branchId: invitationBranchId,
+        offerNet:
+          input.offerNet ??
+          (campaign.paymentModel === 'PER_INFLUENCER'
+            ? ((await postedRate(influencerId)) ?? campaign.amountPerInfluencer)
+            : null),
+        expiresAt,
+      })),
+    );
 
     const inserted = await this.db
       .insert(schema.invitations)
-      .values(
-        targets.map((influencerId) => ({
-          campaignId,
-          influencerId,
-          branchId: invitationBranchId,
-          offerNet,
-          expiresAt,
-        })),
-      )
+      .values(rows)
       .onConflictDoNothing()
       .returning();
     if (inserted.length > 0) await this.mailInvitations(campaign.name, inserted);

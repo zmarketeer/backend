@@ -316,6 +316,19 @@ export class InfluencersService {
       .where(ctx ? and(eq(schema.influencers.id, id), discoverable) : eq(schema.influencers.id, id));
     if (!influencer) throw new NotFoundException('Influencer not found');
 
+    // What she asks for her work, one row per post type per currency. The brand reads this to know what
+    // an invitation to her would offer; it is not a ceiling anything is checked against.
+    const rates = await this.db
+      .select({
+        type: schema.influencerRates.type,
+        currency: schema.influencerRates.currency,
+        amountNet: schema.influencerRates.amountNet,
+      })
+      .from(schema.influencerRates)
+      .where(eq(schema.influencerRates.influencerId, id))
+      .orderBy(asc(schema.influencerRates.type), asc(schema.influencerRates.currency));
+
+
     const accounts = await this.db
       .select()
       .from(schema.influencerAccounts)
@@ -380,6 +393,9 @@ export class InfluencersService {
       workedWithBrandCampaigns: worked.count,
       followerBand: await this.followerBand(largest),
       advertiserRating: await this.advertiserRating(id),
+      // Her posted rates, as rows rather than one number: the shape is the superset, and a screen that
+      // shows one number is a screen that filters this list by the currency it is working in.
+      rates,
     };
   }
 

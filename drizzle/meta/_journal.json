@@ -407,6 +407,13 @@
       "when": 1797156000000,
       "tag": "0057_login_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1797159600000,
+      "tag": "0058_influencer_rates",
+      "breakpoints": true
     }
   ]
 }
