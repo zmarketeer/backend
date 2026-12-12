@@ -96,10 +96,34 @@ export class SettlementsService {
     if (account && account.isActive === false) return null;
 
     const [campaign] = await tx
-      .select({ id: schema.campaigns.id, brandId: schema.campaigns.brandId, currency: schema.campaigns.currency, budget: schema.campaigns.budget })
+      .select({
+        id: schema.campaigns.id,
+        brandId: schema.campaigns.brandId,
+        currency: schema.campaigns.currency,
+        budget: schema.campaigns.budget,
+        paymentModel: schema.campaigns.paymentModel,
+        amountPerInfluencer: schema.campaigns.amountPerInfluencer,
+      })
       .from(schema.campaigns)
       .where(eq(schema.campaigns.id, invitation.campaignId));
     if (!campaign) throw new ConflictException('Campaign not found');
+
+    // A fixed amount per influencer is not a campaign total, and reading it as one refused every
+    // agreement: `budget` is null on those campaigns by design, so the ceiling came out as zero and the
+    // first acceptance was refused as "remaining budget is 0". The ceiling is the per-influencer amount
+    // for that model, and the campaign budget for a campaign total.
+    if (campaign.paymentModel === 'PER_INFLUENCER') {
+      const ceiling = campaign.amountPerInfluencer ?? 0;
+      if (agreed.amount > ceiling) {
+        throw new ConflictException({
+          code: 'SETTLEMENT_EXCEEDS_PER_INFLUENCER',
+          message: `This campaign pays ${ceiling} ${campaign.currency} per influencer and this agreement is ${agreed.amount} ${campaign.currency}`,
+          remaining: ceiling,
+          amount: agreed.amount,
+          currency: campaign.currency,
+        });
+      }
+    }
 
     const [live] = await tx
       .select({ total: sql<number>`coalesce(sum(${schema.settlements.amount}), 0)::int` })
@@ -110,7 +134,7 @@ export class SettlementsService {
     const committed = live?.total ?? 0;
     const budget = campaign.budget ?? 0;
     const remaining = budget - committed;
-    if (agreed.amount > remaining) {
+    if (campaign.paymentModel !== 'PER_INFLUENCER' && agreed.amount > remaining) {
       throw new ConflictException({
         code: 'SETTLEMENT_EXCEEDS_BUDGET',
         message: `The campaign's remaining budget is ${remaining} ${campaign.currency} and this agreement is ${agreed.amount} ${campaign.currency}`,
