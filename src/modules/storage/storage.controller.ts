@@ -1,9 +1,8 @@
-import { BadRequestException, Body, Controller, Get, Post, Query, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Post, Query, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
-import { ZodPipe } from '../../common/zod.js';
 import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
 import { StorageService, UPLOAD_BODY_CEILING_BYTES } from './storage.service.js';
 
@@ -15,11 +14,6 @@ const presignedSchema = z.object({
 });
 
 const downloadSchema = presignedSchema.extend({ public: z.boolean() });
-
-const uploadSchema = z.object({
-  fileName: z.string().min(1),
-  contentType: z.enum(['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'video/mp4', 'video/quicktime']),
-});
 
 @ApiTags('brand')
 @ApiBearerAuth()
