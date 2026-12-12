@@ -264,3 +264,11 @@ total          = influencerCost + serviceFee + vatAmount
 - الأرقام الثلاثة بتتخزن على صف الدفعة مع `fee_rate_bp` و`vat_rate_bp`، فتغيير سعر دولة بعدين مبيغيّرش
   اللي اتحسب للبراند.
 - `vatBase()` هي الدالة الوحيدة اللي فيها القاعدة، فأي تغيير فيها بيغيّر الحساب كله من مكان واحد.
+
+## The console can read a campaign's payment
+- `GET /v1/admin/campaigns/:id/payment` answers `{ campaignId, campaignStatus, payment }`, where payment is
+  the existing detail shape (amount, feeAmount, currency, reference, receiptKey, status, submittedAt,
+  reviewedAt, and who submitted and reviewed it) or null.
+- Null, not a 404 and not an empty list: a 404 is also what a wrong campaign id returns, so "not paid"
+  and "no such campaign" would look the same. A missing campaign is still a 404.
+- The console links to the receipt with the payment id, which the detail already carries.
