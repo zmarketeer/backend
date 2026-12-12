@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { and, eq } from 'drizzle-orm';
 import { createTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
@@ -787,5 +788,54 @@ describe('the gift cost read', () => {
     expect(res.body.compensation).toBe('GIFT');
     expect(res.body.source).toBe('payment');
     expect(res.body.totalDue).toBe(10000);
+  });
+});
+
+describe('the console reads a campaign\'s payment', () => {
+  beforeEach(async () => {
+    // The fee asserted below is the global rate. An earlier block leaves a country rate on EG, and a
+    // country rate wins over the global one, so the fallback has to be made explicit here.
+    await ctx.db
+      .update(schema.countries)
+      .set({ feeRateBp: null, taxRateBp: null, vatEnabled: false })
+      .where(eq(schema.countries.code, 'EG'));
+  });
+
+  it('answers not-paid with a null payment, and a missing campaign with 404', async () => {
+    const id = await awaitingPayment('حملة بلا تحويل');
+    const notPaid = await request(ctx.http()).get(`/v1/admin/campaigns/${id}/payment`).set(admin());
+    expect(notPaid.status).toBe(200);
+    // A null is the answer, not an empty list and not a 404: a 404 is also what a wrong campaign id
+    // returns, and the console could not tell "not paid" from "no such campaign".
+    expect(notPaid.body.payment).toBeNull();
+    expect(notPaid.body.campaignId).toBe(id);
+    expect(notPaid.body.campaignStatus).toBe('AWAITING_APPROVAL');
+
+    const missing = await request(ctx.http()).get(`/v1/admin/campaigns/${randomUUID()}/payment`).set(admin());
+    expect(missing.status).toBe(404);
+  });
+
+  it('answers the receipt the brand submitted, with the fee the arithmetic produced', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: BANK });
+    const id = await awaitingPayment('حملة بتحويل', 40000);
+    const submitted = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${id}/payment`)
+      .set(brand())
+      .send({ receiptKey: 'receipts/admin-read.pdf', reference: 'TRX-9' });
+    expect(submitted.status).toBe(201);
+
+    const res = await request(ctx.http()).get(`/v1/admin/campaigns/${id}/payment`).set(admin());
+    expect(res.status).toBe(200);
+    expect(res.body.payment).toMatchObject({
+      id: submitted.body.id,
+      amount: 44000,
+      feeAmount: 4000,
+      reference: 'TRX-9',
+      receiptKey: 'receipts/admin-read.pdf',
+      status: 'SUBMITTED',
+    });
+    expect(res.body.payment.submittedAt).toBeTruthy();
+    // The console links to the receipt with the payment id, so the id has to be the one it can use.
+    expect(res.body.payment.id).toBe(submitted.body.id);
   });
 });
