@@ -234,3 +234,15 @@
   selection it could not send.
 - The reject route's OpenAPI line said the note was optional while its pipe requires it. The line is
   fixed, not the schema: the runtime was already right.
+## What a campaign costs, and what the payment record holds
+- The money is the agreed price of every invitation that reached an agreement - an approved counter-offer
+  wins, otherwise the campaign's offer, the settlement book's own rule reused rather than restated.
+- The service fee is the platform's `billing.feeRateBp` **on that agreed cost**, never on the brief's
+  budget: charging a percentage of a plan would bill for money nobody agreed to. `computeCost()` is the
+  one place that arithmetic lives, and the payment row stores the three figures separately -
+  `influencer_cost`, `service_fee`, `vat_amount` - with `amount` as the total transferred.
+- VAT is a column and a line in the breakdown, and its rate is **not decided**: it is null on every row
+  until the platform settles what VAT is. A zero would read as a rate of nothing, which is a different
+  claim from "not applied yet".
+- A payment is refused while no influencer has agreed a price, in a sentence that says so: there is
+  nothing to pay until the cost is real.

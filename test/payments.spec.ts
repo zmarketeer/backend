@@ -37,6 +37,11 @@ async function awaitingPayment(name: string, budget = 50000) {
   const id = created.body.id as string;
   const moved = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'AWAITING_APPROVAL' });
   expect(moved.status).toBe(201);
+  // The cost is what the influencers agreed, not the brief's budget, so a campaign that is ready to pay
+  // has one agreed invitation behind it. Its offer is the budget these tests pass in, which keeps the
+  // arithmetic they assert the same shape it always was.
+  const [influencer] = await ctx.db.select({ id: schema.influencers.id }).from(schema.influencers).where(eq(schema.influencers.isVisible, true)).limit(1);
+  await ctx.db.insert(schema.invitations).values({ campaignId: id, influencerId: influencer.id, status: 'COMPLETED', offerNet: budget });
   return id;
 }
 
@@ -352,5 +357,44 @@ describe('the admin campaign list', () => {
     expect(list.status).toBe(200);
     const row = (list.body.items as { id: string; decisionReason: string | null }[]).find((item) => item.id === id);
     expect(row?.decisionReason).toBe('الفيديو المطلوب غير محدد');
+  });
+});
+
+describe('the cost a brand pays for', () => {
+  it('is the agreed prices plus the fee on that cost, never the brief budget', async () => {
+    const created = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(brand())
+      .send({ name: 'حملة تكلفة', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 900000, landingUrl: 'https://example.com/landing' });
+    const id = created.body.id as string;
+    const influencers = await ctx.db.select({ id: schema.influencers.id }).from(schema.influencers).where(eq(schema.influencers.isVisible, true)).limit(3);
+    await ctx.db.insert(schema.invitations).values([
+      { campaignId: id, influencerId: influencers[0].id, status: 'COMPLETED', offerNet: 8000 },
+      { campaignId: id, influencerId: influencers[1].id, status: 'COMPLETED', offerNet: 8000, proposedNet: 9500, priceApprovedAt: new Date() },
+      { campaignId: id, influencerId: influencers[2].id, status: 'PENDING', offerNet: 8000 },
+    ]);
+    await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'AWAITING_APPROVAL' });
+
+    const cost = await request(ctx.http()).get(`/v1/admin/campaigns/${id}/cost`).set(admin());
+    expect(cost.status).toBe(200);
+    // 8,000 accepted plus 9,500 approved. The waiting invitation is not an amount owed.
+    expect(cost.body).toMatchObject({ agreedInvitations: 2, pendingInvitations: 1, influencerCost: 17500, budget: 900000 });
+
+    await billing().set('billing', { feeRateBp: 1000, bank: BANK });
+    const paid = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/cost.pdf' });
+    expect(paid.status).toBe(201);
+    // 17,500 of agreed cost, 1,750 of fee on that cost - not 90,000 of budget - and no VAT yet.
+    expect(paid.body).toMatchObject({ influencerCost: 17500, serviceFee: 1750, vatAmount: null, amount: 19250 });
+  });
+
+  it('refuses a payment before anyone has agreed a price', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: BANK });
+    const created = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(brand())
+      .send({ name: 'حملة بلا اتفاق', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+    const refused = await request(ctx.http()).post(`/v1/brand/campaigns/${created.body.id}/payment`).set(brand()).send({ receiptKey: 'receipts/none.pdf' });
+    expect(refused.status).toBe(409);
+    expect(JSON.stringify(refused.body)).toContain('nothing to pay');
   });
 });

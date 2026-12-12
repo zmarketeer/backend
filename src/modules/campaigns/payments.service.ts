@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { releaseQueuedInvitees } from './campaigns.service.js';
+import { agreedAmount, type AgreedAmount } from './settlements.service.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -34,6 +35,28 @@ export interface PaymentAmounts {
  * The one place the fee arithmetic lives. A null rate means the platform has not configured a fee
  * yet, and every caller must say so rather than show a total a fee will later change.
  */
+/**
+ * What a campaign costs: the agreed price of its influencers, the platform's fee on that cost, and VAT.
+ *
+ * The fee is a percentage of the influencer cost and never of the brief's budget - the budget is what a
+ * brand planned before anyone answered, and charging a percentage of a plan would bill for money nobody
+ * agreed to. VAT is a separate figure and null when it has not been settled: a zero would read as a rate
+ * of nothing, which is a different claim from "not applied yet".
+ */
+export function computeCost(input: { influencerCost: number; feeRateBp: number | null; vatAmount: number | null }): {
+  influencerCost: number;
+  serviceFee: number | null;
+  vatAmount: number | null;
+  totalDue: number | null;
+} {
+  if (input.feeRateBp === null) {
+    return { influencerCost: input.influencerCost, serviceFee: null, vatAmount: input.vatAmount, totalDue: null };
+  }
+  const serviceFee = Math.round((input.influencerCost * input.feeRateBp) / 10_000);
+  const totalDue = input.influencerCost + serviceFee + (input.vatAmount ?? 0);
+  return { influencerCost: input.influencerCost, serviceFee, vatAmount: input.vatAmount, totalDue };
+}
+
 export function computePayment(budget: number, feeRateBp: number | null): PaymentAmounts {
   if (feeRateBp === null) return { budget, currency: '', feeRateBp: null, feeAmount: null, totalDue: null };
   const feeAmount = Math.round((budget * feeRateBp) / 10_000);
@@ -62,6 +85,40 @@ export class PaymentsService {
       .where(and(eq(schema.campaigns.id, campaignId), eq(schema.campaigns.brandId, brand.brandId)));
     if (!row) throw new NotFoundException('Campaign not found');
     return row;
+  }
+
+  /**
+   * The influencer cost of a campaign: the agreed price of every invitation that reached an agreement,
+   * added up. The rule is the settlement book's own - an approved counter-offer is the price, otherwise
+   * the campaign's offer - reused rather than restated, so the two cannot disagree.
+   */
+  async influencerCost(campaignId: string) {
+    const [campaign] = await this.db
+      .select({ id: schema.campaigns.id, currency: schema.campaigns.currency, budget: schema.campaigns.budget })
+      .from(schema.campaigns)
+      .where(eq(schema.campaigns.id, campaignId));
+    if (!campaign) throw new NotFoundException('Campaign not found');
+    const rows = await this.db
+      .select({
+        offerNet: schema.invitations.offerNet,
+        proposedNet: schema.invitations.proposedNet,
+        priceApprovedAt: schema.invitations.priceApprovedAt,
+        status: schema.invitations.status,
+      })
+      .from(schema.invitations)
+      .where(eq(schema.invitations.campaignId, campaignId));
+    const agreed = rows
+      .filter((row) => row.status === 'COMPLETED')
+      .map((row) => agreedAmount(row))
+      .filter((amount): amount is AgreedAmount => amount !== null);
+    return {
+      campaignId,
+      currency: campaign.currency,
+      agreedInvitations: agreed.length,
+      pendingInvitations: rows.filter((row) => ['PENDING', 'PRICED', 'ACCEPTED'].includes(row.status)).length,
+      influencerCost: agreed.reduce((total, amount) => total + amount.amount, 0),
+      budget: campaign.budget,
+    };
   }
 
   /** What a brand owes for a campaign, plus where to transfer it, in one read. */
@@ -113,10 +170,14 @@ export class PaymentsService {
     if (rate === null) throw new BadRequestException('The payment amount is not configured yet');
     const billing = await this.settings.get('billing');
     if (!billing.bank.iban) throw new BadRequestException('The transfer account is not configured yet');
-    // The same value the arithmetic uses, stored with the row: the fee included is `amount - budget` by
-    // construction, so the release row never reconstructs it from the rate.
-    const budget = campaign.budget ?? 0;
-    const amounts = computePayment(budget, rate);
+    // The cost is the agreed prices of the invitations, not the brief's budget: the brand pays for what
+    // its influencers agreed to. The three figures are stored with the row, so the brand and the admin
+    // read the same breakdown and a later change to the fee rate cannot rewrite what was charged.
+    const cost = await this.influencerCost(campaignId);
+    if (cost.influencerCost === 0) {
+      throw new ConflictException('No influencer has agreed a price on this campaign, so there is nothing to pay');
+    }
+    const amounts = computeCost({ influencerCost: cost.influencerCost, feeRateBp: rate, vatAmount: null });
     if (amounts.totalDue === null) throw new BadRequestException('The payment amount is not configured yet');
 
     const payment = await this.db.transaction(async (tx) => {
@@ -131,9 +192,12 @@ export class PaymentsService {
         .values({
           campaignId,
           amount: amounts.totalDue as number,
-          budget,
+          budget: campaign.budget ?? 0,
           currency: campaign.currency,
           feeRateBp: rate,
+          influencerCost: amounts.influencerCost,
+          serviceFee: amounts.serviceFee,
+          vatAmount: amounts.vatAmount,
           receiptKey: body.receiptKey,
           reference: body.reference ?? null,
           submittedByUserId: userId,
