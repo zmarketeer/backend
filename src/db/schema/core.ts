@@ -276,6 +276,26 @@ export const influencerGroupMembers = pgTable(
   (table) => [uniqueIndex('influencer_group_members_group_influencer').on(table.groupId, table.influencerId)],
 );
 
+// What an influencer asks for her work, one row per post type per currency. It is her number, not a
+// brand's ceiling: nothing is checked against it at accrual, and a campaign pays what its invitations
+// offered. The currency column is what makes this a superset rather than a guess: if she prices in one
+// currency only, that is one row per type and the screen shows one number; if she prices in several,
+// each campaign reads the row in its own currency and no conversion is ever done.
+export const influencerRates = pgTable('influencer_rates', {
+  id: id(),
+  influencerId: uuid('influencer_id').notNull().references(() => influencers.id, { onDelete: 'cascade' }),
+  type: campaignTypeKey('type').notNull(),
+  currency: varchar('currency', { length: 3 }).notNull(),
+  /** Whole units of the currency, like every other amount the platform stores. */
+  amountNet: integer('amount_net').notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  // One price per type per currency: a second row for the same three would be two answers to one question.
+  uniqueIndex('influencer_rates_uq').on(t.influencerId, t.type, t.currency),
+  index('influencer_rates_influencer_idx').on(t.influencerId),
+]);
+
 export const influencerAccounts = pgTable('influencer_accounts', {
   id: id(),
   influencerId: uuid('influencer_id').notNull().references(() => influencers.id, { onDelete: 'cascade' }),
