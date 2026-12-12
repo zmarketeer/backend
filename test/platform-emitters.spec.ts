@@ -138,6 +138,15 @@ describe("the platform's own decisions reach its journal", () => {
     expect(created.status).toBe(201);
     const campaignId = created.body.id as string;
     await request(ctx.http()).post(`/v1/brand/campaigns/${campaignId}/status`).set(brand()).send({ status: 'AWAITING_APPROVAL' });
+    // The cost is what the influencers agreed, so a campaign with nothing agreed has nothing to pay and
+    // the receipt is refused. This spec is about the journal rows a payment writes, so it pays for a real
+    // agreement rather than an empty campaign.
+    const [influencer] = await ctx.db
+      .select({ id: schema.influencers.id })
+      .from(schema.influencers)
+      .where(eq(schema.influencers.isVisible, true))
+      .limit(1);
+    await ctx.db.insert(schema.invitations).values({ campaignId, influencerId: influencer.id, status: 'COMPLETED', offerNet: 50000 });
 
     const submitted = await request(ctx.http())
       .post(`/v1/brand/campaigns/${campaignId}/payment`)
