@@ -341,6 +341,46 @@ export class PaymentsService {
   }
 
   /** What a brand owes for a campaign, plus where to transfer it, in one read. */
+  /**
+   * What this campaign costs, computed once, for both the screen and the payment row.
+   *
+   * The brand's summary and the receipt it submits must be the same arithmetic or the brand transfers one
+   * number and the platform records another - the worst defect this path can carry. So this is the only
+   * place the total is built, and `summary()` and `submit()` both read it.
+   */
+  private async priceCampaign(campaign: { id: string; budget: number | null; currency: string }) {
+    const rates = await this.campaignRates(campaign.id);
+    const cost = await this.influencerCost(campaign.id);
+    if (rates.feeRateBp === null) {
+      return {
+        influencerCost: cost.influencerCost,
+        feeRateBp: null as number | null,
+        feeRateSource: rates.feeRateSource,
+        feeAmount: null,
+        vatRateBp: rates.vatRateBp,
+        vatAmount: null,
+        totalDue: null,
+        budget: campaign.budget,
+        currency: campaign.currency,
+      };
+    }
+    // The fee first, because VAT's base is a named function of the cost and that fee (see `vatBase`).
+    const feeOnly = computeCost({ influencerCost: cost.influencerCost, feeRateBp: rates.feeRateBp, vatAmount: null });
+    const vatAmount = vatAmountFor(vatBase({ influencerCost: cost.influencerCost, serviceFee: feeOnly.serviceFee }), rates.vatRateBp);
+    const amounts = computeCost({ influencerCost: cost.influencerCost, feeRateBp: rates.feeRateBp, vatAmount });
+    return {
+      influencerCost: amounts.influencerCost,
+      feeRateBp: rates.feeRateBp,
+      feeRateSource: rates.feeRateSource,
+      feeAmount: amounts.serviceFee,
+      vatRateBp: rates.vatRateBp,
+      vatAmount: amounts.vatAmount,
+      totalDue: amounts.totalDue,
+      budget: campaign.budget,
+      currency: campaign.currency,
+    };
+  }
+
   async summary(campaignId: string, brand: BrandContext) {
     const campaign = await this.campaign(campaignId, brand);
     const billing = await this.settings.get('billing');
@@ -350,21 +390,35 @@ export class PaymentsService {
       .where(eq(schema.campaignPayments.campaignId, campaignId))
       .orderBy(desc(schema.campaignPayments.submittedAt))
       .limit(1);
-    // A receipt already submitted was quoted at the rate stored on it. Reading today's rate here
-    // would move the breakdown under a number the brand has already paid against.
-    const rate = latest ? latest.feeRateBp : await this.feeRateBp();
-    const amounts = computePayment(campaign.budget ?? 0, rate);
+    // The same computation the payment row is written with, so the number on the screen is the number
+    // recorded. Once a receipt exists, the screen quotes the figures stored on it - what the brand was
+    // actually charged - and not today's rates.
+    const priced = latest
+      ? {
+          influencerCost: latest.influencerCost ?? 0,
+          feeRateBp: latest.feeRateBp,
+          feeRateSource: 'stored' as const,
+          feeAmount: latest.serviceFee,
+          vatRateBp: latest.vatRateBp,
+          vatAmount: latest.vatAmount,
+          totalDue: latest.amount,
+        }
+      : await this.priceCampaign(campaign);
     const bankConfigured = Boolean(billing.bank.bankName && billing.bank.accountName && billing.bank.iban);
     return {
       campaignId,
       state: campaign.status as CampaignStatusValue,
       currency: campaign.currency,
       budget: campaign.budget ?? 0,
-      feeRateBp: amounts.feeRateBp,
-      feeAmount: amounts.feeAmount,
-      totalDue: amounts.totalDue,
+      influencerCost: priced.influencerCost,
+      feeRateBp: priced.feeRateBp,
+      feeRateSource: priced.feeRateSource,
+      feeAmount: priced.feeAmount,
+      vatRateBp: priced.vatRateBp,
+      vatAmount: priced.vatAmount,
+      totalDue: priced.totalDue,
       // A brand must never be shown an amount to transfer that a fee will later change.
-      payable: amounts.totalDue !== null && bankConfigured,
+      payable: priced.totalDue !== null && bankConfigured,
       bank: bankConfigured ? billing.bank : null,
       payment: latest
         ? {
@@ -385,11 +439,8 @@ export class PaymentsService {
   /** A brand submits its transfer receipt. The amount comes from the server's arithmetic. */
   async submit(campaignId: string, brand: BrandContext, userId: string, body: z.infer<typeof submitReceiptSchema>) {
     const campaign = await this.campaign(campaignId, brand);
-    // The fee and VAT come from the country this campaign's branches name, not from the global setting
-    // alone: the global rate is only the fallback for a country that has none.
-    const rates = await this.campaignRates(campaignId);
-    const rate = rates.feeRateBp;
-    if (rate === null) throw new BadRequestException('The payment amount is not configured yet');
+    // One computation, the same one the brand's summary shows: the fee and VAT come from the country this
+    // campaign's branches name, with the global rate only as the fallback.
     const billing = await this.settings.get('billing');
     if (!billing.bank.iban) throw new BadRequestException('The transfer account is not configured yet');
     // The cost is the agreed prices of the invitations, not the brief's budget: the brand pays for what
@@ -410,13 +461,8 @@ export class PaymentsService {
     if (cost.influencerCost === 0) {
       throw new ConflictException('No influencer has agreed a price on this campaign, so there is nothing to pay');
     }
-    // The fee first, because VAT's base is a named function of the cost and that fee (see `vatBase`).
-    const feeOnly = computeCost({ influencerCost: cost.influencerCost, feeRateBp: rate, vatAmount: null });
-    const vatAmount = vatAmountFor(
-      vatBase({ influencerCost: cost.influencerCost, serviceFee: feeOnly.serviceFee }),
-      rates.vatRateBp,
-    );
-    const amounts = computeCost({ influencerCost: cost.influencerCost, feeRateBp: rate, vatAmount });
+    // The same figures the summary showed the brand, because it is the same function.
+    const amounts = await this.priceCampaign(campaign);
     if (amounts.totalDue === null) throw new BadRequestException('The payment amount is not configured yet');
 
     const payment = await this.db.transaction(async (tx) => {
@@ -435,11 +481,11 @@ export class PaymentsService {
           amount: amounts.totalDue as number,
           budget: campaign.budget ?? 0,
           currency: campaign.currency,
-          feeRateBp: rate,
+          feeRateBp: amounts.feeRateBp,
           influencerCost: amounts.influencerCost,
-          serviceFee: amounts.serviceFee,
+          serviceFee: amounts.feeAmount,
           vatAmount: amounts.vatAmount,
-          vatRateBp: rates.vatRateBp,
+          vatRateBp: amounts.vatRateBp,
           receiptKey: body.receiptKey,
           reference: body.reference ?? null,
           submittedByUserId: userId,

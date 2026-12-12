@@ -633,3 +633,43 @@ describe('the pay action opening early', () => {
     expect(paid.body).toMatchObject({ influencerCost: 10000, serviceFee: 1000, amount: 11000 });
   });
 });
+
+describe('the summary and the record', () => {
+  it('show and store the same total, VAT included', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    await ctx.db
+      .update(schema.countries)
+      .set({ feeRateBp: null, taxRateBp: 1400, vatEnabled: true })
+      .where(eq(schema.countries.code, 'EG'));
+    const id = await awaitingPayment('Same number twice', 50000);
+
+    const summary = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+    expect(summary.status).toBe(200);
+    // 50,000 cost, 5,000 fee, VAT on both at 14%: the screen must carry every line the record does.
+    expect(summary.body).toMatchObject({ influencerCost: 50000, feeAmount: 5000, vatAmount: 7700, totalDue: 62700 });
+
+    const paid = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/same.pdf' });
+    expect(paid.status).toBe(201);
+    expect(paid.body.amount).toBe(summary.body.totalDue);
+    const [row] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.campaignId, id));
+    expect(row.amount).toBe(summary.body.totalDue);
+    expect(row.influencerCost).toBe(summary.body.influencerCost);
+    expect(row.serviceFee).toBe(summary.body.feeAmount);
+    expect(row.vatAmount).toBe(summary.body.vatAmount);
+  });
+
+  it('agrees even when a country overrides the global fee rate', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    await ctx.db
+      .update(schema.countries)
+      .set({ feeRateBp: 500, taxRateBp: 1500, vatEnabled: true })
+      .where(eq(schema.countries.code, 'EG'));
+    const id = await awaitingPayment('Country override agrees', 10000);
+    const summary = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+    expect(summary.body).toMatchObject({ feeRateBp: 500, feeRateSource: 'country', feeAmount: 500, vatAmount: 1575, totalDue: 12075 });
+    const paid = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/override.pdf' });
+    expect(paid.status).toBe(201);
+    expect(paid.body.amount).toBe(12075);
+    expect(paid.body.feeRateBp).toBe(500);
+  });
+});
