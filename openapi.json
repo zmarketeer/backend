@@ -21949,6 +21949,56 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "linesTotal": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "invitationId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "influencerId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "displayName": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "basis": {
+                  "type": "string",
+                  "enum": [
+                    "OFFER_ACCEPTED",
+                    "COUNTER_APPROVED"
+                  ]
+                },
+                "invitationStatus": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "invitationId",
+                "influencerId",
+                "displayName",
+                "amount",
+                "basis",
+                "invitationStatus"
+              ],
+              "additionalProperties": false
+            }
+          },
           "budget": {
             "anyOf": [
               {
@@ -22057,6 +22107,8 @@
           "agreedInvitations",
           "pendingInvitations",
           "influencerCost",
+          "linesTotal",
+          "lines",
           "budget",
           "feeRateBp",
           "feeRateSource",

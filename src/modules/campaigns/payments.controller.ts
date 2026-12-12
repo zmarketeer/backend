@@ -121,6 +121,22 @@ export class AdminCampaignReviewController {
       agreedInvitations: z.number().int(),
       pendingInvitations: z.number().int(),
       influencerCost: z.number().int(),
+      // The same total, summed from the lines below in the same pass, so the console can compare two
+      // numbers the API produced instead of adding anything up in the browser.
+      linesTotal: z.number().int(),
+      // Who the cost is made of: exactly the invitations that reached an agreement, which is the set the
+      // total sums - not everyone invited and not everyone who accepted. A decline changes neither.
+      lines: z.array(
+        z.object({
+          invitationId: z.string().uuid(),
+          influencerId: z.string().uuid(),
+          displayName: z.string(),
+          amount: z.number().int(),
+          // A code, never a sentence: the console owns the Arabic words for it.
+          basis: z.enum(['OFFER_ACCEPTED', 'COUNTER_APPROVED']),
+          invitationStatus: z.string(),
+        }),
+      ),
       budget: z.number().int().nullable(),
       // Every figure below is computed on the server. The console draws them; it never adds or rounds
       // them, because two implementations of one total is how a reviewer approves a number that was

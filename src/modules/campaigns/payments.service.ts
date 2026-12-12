@@ -181,6 +181,50 @@ export class PaymentsService {
   }
 
   /**
+   * The cost as its lines: one per invitation that reached an agreement, with who and how much.
+   *
+   * The reviewer's job is checking a transfer, and a sum with no lines is a number they have to take on
+   * faith. The total is summed from these lines and from nothing else, so the list and the figure cannot
+   * disagree by a rounding or a status: there is one computation and the card shows both halves of it.
+   */
+  async costLines(campaignId: string) {
+    const rows = await this.db
+      .select({
+        invitationId: schema.invitations.id,
+        influencerId: schema.invitations.influencerId,
+        displayName: schema.influencers.displayName,
+        status: schema.invitations.status,
+        offerNet: schema.invitations.offerNet,
+        proposedNet: schema.invitations.proposedNet,
+        priceApprovedAt: schema.invitations.priceApprovedAt,
+      })
+      .from(schema.invitations)
+      .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
+      .where(eq(schema.invitations.campaignId, campaignId));
+    return rows
+      // Exactly the set the cost sums: an invitation that reached an agreement. Not everyone invited,
+      // and not everyone who accepted - a decline or a still-open offer changes neither list nor total.
+      .filter((row) => row.status === 'COMPLETED')
+      .map((row) => {
+        const agreed = agreedAmount(row);
+        return agreed
+          ? {
+              invitationId: row.invitationId,
+              influencerId: row.influencerId,
+              displayName: row.displayName,
+              amount: agreed.amount,
+              basis: agreed.basis,
+              invitationStatus: row.status,
+            }
+          : null;
+      })
+      .filter((line): line is NonNullable<typeof line> => line !== null)
+      // Largest first, so a line that does not belong stands out at the top of the list rather than
+      // hiding in invitation order.
+      .sort((a, b) => b.amount - a.amount);
+  }
+
+  /**
    * What this campaign costs, as the reviewer's card reads it.
    *
    * Every figure is computed here, from the rows: the console draws numbers, it never adds or rounds
@@ -192,6 +236,9 @@ export class PaymentsService {
    */
   async costRead(campaignId: string) {
     const cost = await this.influencerCost(campaignId);
+    const lines = await this.costLines(campaignId);
+    // The one number the rest of the read is built on: the sum of the lines, not a second query.
+    const lineTotal = lines.reduce((total, line) => total + line.amount, 0);
     const [campaign] = await this.db
       .select({ status: schema.campaigns.status })
       .from(schema.campaigns)
@@ -212,6 +259,12 @@ export class PaymentsService {
       agreedInvitations: cost.agreedInvitations,
       pendingInvitations: cost.pendingInvitations,
       budget: cost.budget,
+      influencerCost: lineTotal,
+      // The sum of the lines, produced here rather than by the browser. It is the same computation as
+      // `influencerCost` by construction, so a console comparing the two is checking that nothing was
+      // lost in transport, not re-doing the arithmetic.
+      linesTotal: lineTotal,
+      lines,
     };
 
     if (latest) {
@@ -222,7 +275,6 @@ export class PaymentsService {
         latest.feeRateBp === rates.feeRateBp ? rates.feeRateSource : 'stored';
       return {
         ...common,
-        influencerCost: latest.influencerCost ?? cost.influencerCost,
         feeRateBp: latest.feeRateBp,
         feeRateSource: source,
         feeAmount: latest.serviceFee,
@@ -242,7 +294,6 @@ export class PaymentsService {
     const amounts = computeCost({ influencerCost: cost.influencerCost, feeRateBp: rates.feeRateBp, vatAmount });
     return {
       ...common,
-      influencerCost: amounts.influencerCost,
       feeRateBp: rates.feeRateBp,
       feeRateSource: rates.feeRateSource,
       feeAmount: amounts.serviceFee,

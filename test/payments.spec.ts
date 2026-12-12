@@ -510,6 +510,60 @@ describe('the admin cost read', () => {
     });
   });
 
+  it('carries the lines the total is made of, and the total is their sum', async () => {
+    const id = await awaitingPayment('Cost read lines', 50000);
+    // A second agreement, a counter-offer the brand approved, so the list has both bases in it. Someone
+    // who is not already on the campaign: one invitation per influencer per campaign.
+    const onCampaign = await ctx.db
+      .select({ influencerId: schema.invitations.influencerId })
+      .from(schema.invitations)
+      .where(eq(schema.invitations.campaignId, id));
+    const taken = new Set(onCampaign.map((row) => row.influencerId));
+    const free = await ctx.db
+      .select({ id: schema.influencers.id })
+      .from(schema.influencers)
+      .where(eq(schema.influencers.isVisible, true));
+    const other = free.find((row) => !taken.has(row.id))!;
+    await ctx.db.insert(schema.invitations).values({
+      campaignId: id,
+      influencerId: other.id,
+      status: 'COMPLETED',
+      offerNet: 4000,
+      proposedNet: 6000,
+      priceApprovedAt: new Date(),
+    });
+    const res = await request(ctx.http()).get(`/v1/admin/campaigns/${id}/cost`).set(admin());
+    expect(res.status).toBe(200);
+    const lines = res.body.lines as { amount: number; basis: string; influencerId: string }[];
+    expect(lines).toHaveLength(2);
+    // Largest first, so a line that does not belong stands out at the top.
+    expect(lines[0].amount).toBe(50000);
+    expect(lines.map((l) => l.basis).sort()).toEqual(['COUNTER_APPROVED', 'OFFER_ACCEPTED']);
+    expect(lines.reduce((total, line) => total + line.amount, 0)).toBe(56000);
+    expect(res.body.influencerCost).toBe(56000);
+    expect(res.body.linesTotal).toBe(56000);
+    expect(res.body.agreedInvitations).toBe(2);
+  });
+
+  it('leaves a declined invitation out of the lines and the total alike', async () => {
+    const id = await awaitingPayment('Cost read declined', 50000);
+    const onCampaign = await ctx.db
+      .select({ influencerId: schema.invitations.influencerId })
+      .from(schema.invitations)
+      .where(eq(schema.invitations.campaignId, id));
+    const taken = new Set(onCampaign.map((row) => row.influencerId));
+    const free = await ctx.db
+      .select({ id: schema.influencers.id })
+      .from(schema.influencers)
+      .where(eq(schema.influencers.isVisible, true));
+    const third = free.find((row) => !taken.has(row.id))!;
+    await ctx.db.insert(schema.invitations).values({ campaignId: id, influencerId: third.id, status: 'DECLINED', offerNet: 9000 });
+    const res = await request(ctx.http()).get(`/v1/admin/campaigns/${id}/cost`).set(admin());
+    expect(res.body.lines).toHaveLength(1);
+    expect(res.body.influencerCost).toBe(50000);
+    expect(res.body.linesTotal).toBe(50000);
+  });
+
   it('is closed to a brand session', async () => {
     const id = await awaitingPayment('Cost read brand');
     const res = await request(ctx.http()).get(`/v1/admin/campaigns/${id}/cost`).set(brand());
