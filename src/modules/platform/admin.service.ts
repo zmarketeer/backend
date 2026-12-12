@@ -496,11 +496,47 @@ export class AdminService {
     const [org] = rows<Record<string, unknown>>(
       await this.db.execute(sql`
         select o.id, o.name, o.created_at as "createdAt", o.is_active as "isActive",
+          o.commercial_register as "commercialRegister",
           u.id as "ownerId", u.full_name as "ownerName", u.email as "ownerEmail",
+          am.id as "managerId", am.full_name as "managerName", am.email as "managerEmail",
           (select count(*)::int from brands b where b.organization_id = o.id) as "brandCount",
           (select count(*)::int from branches br join brands b on b.id = br.brand_id where b.organization_id = o.id) as "branchCount",
-          (select count(*)::int from campaigns c join brands b on b.id = c.brand_id where b.organization_id = o.id) as "campaignCount"
-        from organizations o join users u on u.id = o.owner_user_id
+          (select count(*)::int from campaigns c join brands b on b.id = c.brand_id where b.organization_id = o.id) as "campaignCount",
+          -- What this client has been charged, per currency. Never one number: the platform takes money
+          -- in a campaign's own currency and has no exchange rate, so a single total would be a sum of
+          -- different things. VOID rows are not spend, and a reversal is a negative row of its own.
+          coalesce((
+            select json_agg(json_build_object('currency', t.currency, 'amount', t.amount, 'paid', t.paid)
+              order by t.currency)
+            from (
+              select s.currency as currency, sum(s.amount)::int as amount, sum(s.paid_amount)::int as paid
+              from settlements s join brands b on b.id = s.brand_id
+              where b.organization_id = o.id and s.status <> 'VOID'
+              group by s.currency
+            ) t
+          ), '[]'::json) as "spend",
+          -- Brand growth around campaigns: the follower reading a campaign took before it started and
+          -- the one it took after, averaged across the campaigns that have both. Null when no campaign
+          -- has both readings, which is a state and not a zero.
+          (
+            select json_build_object(
+              'campaigns', count(*)::int,
+              'beforeAvg', round(avg(before.followers))::int,
+              'afterAvg', round(avg(after.followers))::int,
+              'deltaAvg', round(avg(after.followers - before.followers))::int
+            )
+            from brand_snapshots before
+            join brand_snapshots after
+              on after.campaign_id = before.campaign_id and after.kind = 'AFTER'
+            join campaigns c on c.id = before.campaign_id
+            join brands b on b.id = c.brand_id
+            where before.kind = 'BEFORE' and b.organization_id = o.id
+              and before.followers is not null and after.followers is not null
+            having count(*) > 0
+          ) as "growth"
+        from organizations o
+        join users u on u.id = o.owner_user_id
+        left join users am on am.id = o.account_manager_user_id
         where o.id = ${id}::uuid
       `),
     );
@@ -514,6 +550,19 @@ export class AdminService {
       brandCount: org.brandCount,
       branchCount: org.branchCount,
       campaignCount: org.campaignCount,
+      // Stored on the organization, null until someone fills it in: a registration number is the
+      // client's, and the platform does not invent one.
+      commercialRegister: (org.commercialRegister as string | null) ?? null,
+      // A staff account, not a typed name. Null means nobody is assigned yet.
+      accountManager:
+        org.managerId === null || org.managerId === undefined
+          ? null
+          : { id: org.managerId, name: org.managerName, email: org.managerEmail },
+      // Computed from settlement rows, per currency. Not stored, and deliberately not one total.
+      totalSpend: (org.spend as { currency: string; amount: number; paid: number }[]) ?? [],
+      // Computed from the brand snapshots a campaign took before and after it ran. Null until a
+      // campaign has both readings.
+      brandGrowth: (org.growth as { campaigns: number; beforeAvg: number; afterAvg: number; deltaAvg: number } | null) ?? null,
     };
   }
 
@@ -967,6 +1016,69 @@ export class AdminService {
    * login and on every request, and its campaigns, brands and branches keep whatever state they were
    * in. Saying more than that on a console screen would be a promise this write does not keep.
    */
+  /**
+   * The organization fields an operator maintains, in one write.
+   *
+   * The sign-in switch keeps its own audit action because it is the one with an effect on people; the
+   * registration number and the account manager are recorded as one update, with the values before and
+   * after, because "who changed the account manager" is the question this log gets asked.
+   */
+  async updateOrganization(
+    id: string,
+    patch: { isActive?: boolean; commercialRegister?: string | null; accountManagerUserId?: string | null },
+    actorUserId?: string,
+  ) {
+    if (patch.isActive !== undefined) await this.updateOrganizationActive(id, patch.isActive, actorUserId);
+
+    const fields: string[] = [];
+    const before = rows<Record<string, unknown>>(
+      await this.db.execute(sql`
+        select commercial_register as "commercialRegister", account_manager_user_id as "accountManagerUserId"
+        from organizations where id = ${id}::uuid
+      `),
+    )[0];
+    if (!before) throw new NotFoundException('Organization not found');
+
+    if (patch.commercialRegister !== undefined) {
+      const value = patch.commercialRegister === null || patch.commercialRegister === '' ? null : patch.commercialRegister;
+      await this.db.execute(sql`update organizations set commercial_register = ${value} where id = ${id}::uuid`);
+      fields.push('commercialRegister');
+    }
+    if (patch.accountManagerUserId !== undefined) {
+      // A manager has to be a real staff account: a dangling reference would draw an empty name on the
+      // screen and blame nobody. Null clears the assignment.
+      if (patch.accountManagerUserId !== null) {
+        const [manager] = rows<{ id: string }>(
+          await this.db.execute(sql`select id from users where id = ${patch.accountManagerUserId}::uuid`),
+        );
+        if (!manager) throw new BadRequestException('The account manager is not a known account');
+      }
+      await this.db.execute(sql`update organizations set account_manager_user_id = ${patch.accountManagerUserId} where id = ${id}::uuid`);
+      fields.push('accountManagerUserId');
+    }
+
+    if (fields.length > 0) {
+      const after = rows<Record<string, unknown>>(
+        await this.db.execute(sql`
+          select commercial_register as "commercialRegister", account_manager_user_id as "accountManagerUserId"
+          from organizations where id = ${id}::uuid
+        `),
+      )[0];
+      await recordAudit(this.db, {
+        scope: 'PLATFORM',
+        actorUserId: actorUserId ?? null,
+        actorKind: actorUserId ? 'USER' : 'SYSTEM',
+        action: 'ORGANIZATION_UPDATED',
+        subjectKind: 'ORGANIZATION',
+        subjectId: id,
+        from: before,
+        to: after,
+        metadata: { fields },
+      });
+    }
+    return this.organization(id);
+  }
+
   async updateOrganizationActive(id: string, isActive: boolean, actorUserId?: string) {
     const [before] = rows<{ id: string; isActive: boolean }>(
       await this.db.execute(sql`select id, is_active as "isActive" from organizations where id = ${id}::uuid`),
