@@ -675,7 +675,7 @@ export class PaymentsService {
       .from(schema.campaignPayments)
       .where(eq(schema.campaignPayments.id, id));
     if (!row) throw new NotFoundException('Payment not found');
-    const link = this.storage.download(row.receiptKey);
+    const link = await this.storage.download(row.receiptKey);
     return { url: link.url, expiresAt: typeof link.expiresAt === 'number' ? link.expiresAt : null };
   }
 

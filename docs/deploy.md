@@ -184,6 +184,7 @@ services:
       S3_ACCESS_KEY: ${S3_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_SECRET_KEY}
       S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+      S3_PRIVATE_DATA_BUCKET: ${S3_PRIVATE_DATA_BUCKET:-}
       CENTRIFUGO_API_URL: http://centrifugo:8000/api
       CENTRIFUGO_API_KEY: ${CENTRIFUGO_API_KEY}
       CENTRIFUGO_TOKEN_SECRET: ${CENTRIFUGO_TOKEN_SECRET}
@@ -316,6 +317,7 @@ The API base URL is **read at runtime**, not baked. Set `API_URL` on the service
 | `S3_ACCESS_KEY` | api, worker | R2 access key id | generated in R2 | — |
 | `S3_SECRET_KEY` | api, worker | R2 secret access key | generated in R2 | — |
 | `S3_FORCE_PATH_STYLE` | api, worker | bucket in the path, not the host; R2 needs `true` | keep `true` | `true` |
+| `S3_PRIVATE_DATA_BUCKET` | api, worker | second bucket for private data: receipts, coverage media, chat attachments. **Empty keeps every object in `S3_BUCKET`**; set, those writes go here and reads are signed against it | optional | `zmarketeer-private` |
 | `CENTRIFUGO_API_KEY` | api, worker, centrifugo | server-to-server API key, **same value on both sides** | generated | `openssl rand -hex 24` |
 | `CENTRIFUGO_TOKEN_SECRET` | api, worker, centrifugo | HMAC secret for client tokens, same value on both sides | generated | `openssl rand -hex 32` |
 | `CENTRIFUGO_API_URL` | api, worker | where the backend posts | must be `http://centrifugo:8000/api` | same |
@@ -332,7 +334,7 @@ Notes that matter:
 - `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` are optional in the code: if bucket or keys are empty the storage service returns `null` and uploads are simply unavailable. In production set all three, plus the endpoint.
 - Object storage is **external**: Cloudflare R2 over the S3 API. There is no storage container in the compose stack and no local default endpoint. Create the bucket in the R2 dashboard (or with `wrangler r2 bucket create <name>`) before the first upload.
 - Uploads go through the API: the browser posts the file to `POST /v1/brand/uploads/object` and the API writes the bytes to the bucket with its own credential, so no bucket CORS rule is needed. The presigned route (`POST /v1/brand/uploads/presign`) was removed once the portal moved; a file posted there answers 404.
-- Uploads are private data and are read one way: `GET /v1/brand/uploads/download?key=…` (and the admin receipt route) answer with a signed URL valid for 300 seconds, issued per request after the caller is checked against the key's own prefix. There is no public URL setting any more. **The bucket itself must have no public access** - no public custom domain, no `r2.dev` public host - because a public bucket serves the object at its path no matter what the API returns.
+- Uploads are private data and are read one way: `GET /v1/brand/uploads/download?key=…` (and the admin receipt route) answer with a signed URL valid for 300 seconds, issued per request after the caller is checked against the key's own prefix. There is no public URL setting any more. **Both buckets must have no public access** - no public custom domain, no `r2.dev` public host - because a public bucket serves the object at its path no matter what the API returns.
 - The API calls `app.enableCors()` with no allow-list, so it accepts any origin and no credentials. That is why the portals work with a token in a cookie on the Next server side and a bearer token in the browser.
 - `CENTRIFUGO_TOKEN_SECRET` is parsed by the config but not used by the current backend build (chat is Phase 1-out). Set it to keep the service consistent, and expect no chat traffic yet.
 

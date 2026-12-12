@@ -84,6 +84,78 @@ export class StorageService {
   }
 
   /**
+   * The private bucket, when this deployment has one.
+   *
+   * It exists because a bucket is public or it is not: a receipt, a coverage photo or a chat
+   * attachment in the same bucket as brand logos shares that bucket's public read, and no API-side
+   * check can change what the bucket answers at its own path. Separate the data, separate the
+   * exposure. Unset means the split is off and everything behaves as it did before it existed.
+   */
+  private privateCfg(): PresignConfig | null {
+    const base = this.cfg();
+    const bucket = loadConfig().S3_PRIVATE_DATA_BUCKET.trim();
+    if (!base || !bucket) return null;
+    return { ...base, bucket };
+  }
+
+  /**
+   * Where an upload of this kind is written.
+   *
+   * A public kind is something meant to be drawn for anyone - a brand logo, UI imagery - and it goes
+   * to the bucket as configured. Everything else is private data and goes to the private bucket, and
+   * an unrecognised kind is private: a public file that should have been private is the failure that
+   * cannot be undone.
+   */
+  private storeFor(kind: 'private' | 'public'): PresignConfig | null {
+    if (kind === 'public') return this.cfg();
+    return this.privateCfg() ?? this.cfg();
+  }
+
+  /** What the store holds at this key, as the store reports it. Null when it holds nothing. */
+  private async headObject(cfg: PresignConfig, key: string): Promise<{ bytes: number; contentType: string | null } | null> {
+    try {
+      const { url } = presignUrl(cfg, 'HEAD', key, 60);
+      const res = await fetch(url, { method: 'HEAD' });
+      if (!res.ok) return null;
+      const length = Number(res.headers.get('content-length') ?? '');
+      if (!Number.isFinite(length)) return null;
+      return { bytes: length, contentType: res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? null };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Which store holds this key, for a read.
+   *
+   * A key does not name its bucket, and receipts written before the split live in the old one, so a
+   * read asks the private bucket first and falls back to the default. One HEAD per read is the price
+   * of not needing a migration: an old receipt keeps opening, a new one opens from where it was put.
+   */
+  private async readStore(key: string): Promise<PresignConfig | null> {
+    const priv = this.privateCfg();
+    if (priv && (await this.headObject(priv, key))) return priv;
+    return this.cfg();
+  }
+
+  /** Presigned upload for coverage media. Keys are namespaced by brand and random suffix. */
+  upload(brandId: string, input: { fileName: string; contentType: string }) {
+    const cfg = this.cfg();
+    if (!cfg) {
+      if (!localDir()) throw new BadRequestException('Object storage is not configured');
+      if (!ALLOWED.includes(input.contentType)) throw new BadRequestException(`Unsupported content type: ${input.contentType}`);
+      const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
+      const key = `brands/${brandId}/coverage/${Date.now()}-${Math.random().toString(36).slice(2, 10)}-${safeName}`;
+      const expiresAt = Date.now() + 900_000;
+      return { url: localUploadUrl(key, expiresAt), key, method: 'PUT' as const, expiresAt };
+    }
+    if (!ALLOWED.includes(input.contentType)) throw new BadRequestException(`Unsupported content type: ${input.contentType}`);
+    const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
+    const key = `brands/${brandId}/coverage/${Date.now()}-${Math.random().toString(36).slice(2, 10)}-${safeName}`;
+    return presignUrl(cfg, 'PUT', key, 900);
+  }
+
+  /**
    * The bytes themselves, written by the server.
    *
    * The browser used to PUT straight at the bucket, which needs a CORS rule on the bucket and a
@@ -95,7 +167,7 @@ export class StorageService {
    * The size ceiling is the API's own now that the bytes pass through it, and it is checked before
    * the write rather than after.
    */
-  async putForBrand(brandId: string, input: { fileName: string; contentType: string; bytes: Buffer }) {
+  async putForBrand(brandId: string, input: { fileName: string; contentType: string; bytes: Buffer }, kind: 'private' | 'public' = 'private') {
     if (!ALLOWED.includes(input.contentType)) throw new BadRequestException(`Unsupported content type: ${input.contentType}`);
     if (!input.bytes.length) throw new BadRequestException('The file is empty');
     const { uploadBytes } = await uploadCeilings(this.settings);
@@ -106,7 +178,7 @@ export class StorageService {
     }
     const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
     const key = `brands/${brandId.toLowerCase()}/coverage/${Date.now()}-${Math.random().toString(36).slice(2, 10)}-${safeName}`;
-    const cfg = this.cfg();
+    const cfg = this.storeFor(kind);
     if (!cfg) {
       if (!localDir()) throw new BadRequestException('Object storage is not configured');
       await localWrite(key, input.bytes);
@@ -138,7 +210,7 @@ export class StorageService {
    * that names no brand at all is refused rather than trusted, because an object with no owner is an
    * object nobody can be shown to own.
    */
-  downloadForBrand(brandId: string, key: string) {
+  async downloadForBrand(brandId: string, key: string) {
     const owner = brandOfKey(key);
     if (!owner || owner !== brandId.toLowerCase()) throw new NotFoundException('No such object');
     return this.download(key);
@@ -153,8 +225,8 @@ export class StorageService {
    * data, so there is no public form of it: the caller is entitled to the key or it is not, and if it
    * is, it gets five minutes.
    */
-  download(key: string) {
-    const cfg = this.cfg();
+  async download(key: string) {
+    const cfg = await this.readStore(key);
     if (!cfg) {
       if (!localDir()) throw new BadRequestException('Object storage is not configured');
       const expiresAt = Date.now() + 300_000;
@@ -187,7 +259,7 @@ export class StorageService {
     }
     const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
     const key = `conversations/${conversationId.toLowerCase()}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}-${safeName}`;
-    const cfg = this.cfg();
+    const cfg = this.storeFor('private');
     if (!cfg) {
       if (!localDir()) throw new BadRequestException('Object storage is not configured');
       const expiresAt = Date.now() + 900_000;
@@ -202,7 +274,7 @@ export class StorageService {
    * cannot read its own store, which a sender must not be able to paper over.
    */
   async statObject(key: string): Promise<{ bytes: number; contentType: string | null } | null> {
-    const cfg = this.cfg();
+    const cfg = await this.readStore(key);
     if (!cfg) {
       if (!localDir()) return null;
       try {
@@ -232,10 +304,10 @@ export class StorageService {
    * to a private thread, and a public URL would outlive the conversation, the membership and the
    * message. So this door signs, every time, and never asks objectUrl for anything.
    */
-  downloadForConversation(conversationId: string, key: string) {
+  async downloadForConversation(conversationId: string, key: string) {
     const owner = conversationOfKey(key);
     if (!owner || owner !== conversationId.toLowerCase()) throw new NotFoundException('No such object');
-    const cfg = this.cfg();
+    const cfg = await this.readStore(key);
     if (!cfg) {
       if (!localDir()) throw new BadRequestException('Object storage is not configured');
       const expiresAt = Date.now() + 300_000;

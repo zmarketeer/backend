@@ -246,7 +246,7 @@ describe('the door that reads one attachment', () => {
     process.env.S3_SECRET_KEY = 'test-secret';
     process.env.S3_PUBLIC_BASE_URL = 'https://cdn.test.example';
     try {
-      const object = storage.downloadForConversation(id, `conversations/${id}/1700000000000-abc-proof.png`);
+      const object = await storage.downloadForConversation(id, `conversations/${id}/1700000000000-abc-proof.png`);
       expect(object.url).not.toContain('cdn.test.example');
       expect(object.url).toContain('X-Amz-Signature');
       expect(object.public).toBe(false);

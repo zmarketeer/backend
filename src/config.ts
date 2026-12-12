@@ -19,6 +19,10 @@ const schema = z.object({
   S3_ACCESS_KEY: z.string().default(''),
   S3_SECRET_KEY: z.string().default(''),
   S3_FORCE_PATH_STYLE: z.string().default('true'),
+  // A second bucket for files that belong to one brand or one conversation: receipts, coverage
+  // media, chat attachments. Empty keeps every object in S3_BUCKET, which is how it worked before
+  // this existed. Set, those writes go here and reads are signed against it.
+  S3_PRIVATE_DATA_BUCKET: z.string().default(''),
   // A filesystem driver for stacks with no object store: uploads land under this directory and are
   // served back by the API itself through signed URLs. Production uses S3; this exists so the
   // upload path can be run end to end locally instead of only typechecked.
