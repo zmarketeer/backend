@@ -29,7 +29,21 @@ const uploadSchema = z.object({
 export class StorageController {
   constructor(private readonly storage: StorageService) {}
 
-  @ZodApi({ summary: 'A presigned PUT for coverage media', body: uploadSchema, response: presignedSchema })
+  /**
+   * Deprecated for browser use: kept until the portal stops calling it.
+   *
+   * A presigned PUT is written from wherever the URL is used, so a browser needs a CORS rule on the
+   * bucket - a setting outside this repository, outside every test, and outside the console, whose
+   * failure appears only as an unexplained failed upload. `POST /v1/brand/uploads/object` needs none of
+   * that: the API holds the credential and writes the bytes, and its ceiling is a setting.
+   *
+   * Order of removal, so nothing breaks: the portal switches to `/object` first, then this route goes.
+   */
+  @ZodApi({
+    summary: 'Deprecated: a presigned PUT for coverage media, kept until the portal moves to /object',
+    body: uploadSchema,
+    response: presignedSchema,
+  })
   @Post('presign')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   presign(@Req() req: any, @Body(new ZodPipe(uploadSchema)) body: any) {
