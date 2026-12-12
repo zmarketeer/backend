@@ -23,7 +23,6 @@ import { NotificationsService, type Executor } from '../notifications/notificati
 import { appUrl } from '../platform/app-urls.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { MailService } from '../../mail/mail.service.js';
-import { loadConfig } from '../../config.js';
 import { recordAudit } from '../platform/audit.service.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
