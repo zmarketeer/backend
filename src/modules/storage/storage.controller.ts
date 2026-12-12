@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
-import { StorageService, UPLOAD_MAX_BYTES } from './storage.service.js';
+import { StorageService, UPLOAD_BODY_CEILING_BYTES } from './storage.service.js';
 
 const presignedSchema = z.object({
   url: z.string(),
@@ -50,7 +50,10 @@ export class StorageController {
   })
   @Post('object')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: UPLOAD_MAX_BYTES } }))
+    // The body guard is the schema's ceiling, not the current setting: multer's limit is fixed when the
+  // route is built, and a guard set to today's 25 MB would refuse a limit an operator raised to 40.
+  // The setting itself is enforced inside the service, with the sentence that names the current number.
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: UPLOAD_BODY_CEILING_BYTES } }))
   putObject(@Req() req: any, @UploadedFile() file: any) {
     if (!file?.buffer?.length) throw new BadRequestException('No file was sent in the "file" field');
     return this.storage.putForBrand(req.brand.brandId, {

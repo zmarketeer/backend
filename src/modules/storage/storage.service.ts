@@ -1,6 +1,7 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
 import { stat } from 'node:fs/promises';
 import { loadConfig } from '../../config.js';
+import { MAX_UPLOAD_MB_CEILING, SettingsService } from '../platform/settings.service.js';
 import { localDir, localDownloadUrl, localPath, localUploadUrl, localWrite } from './local-storage.js';
 import { objectUrl, presignUrl, type PresignConfig } from './presign.js';
 
@@ -23,15 +24,22 @@ export function brandOfKey(key: string): string | null {
  */
 export const CHAT_ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'video/mp4', 'video/quicktime'];
 
-/** The ceiling on one message's attachment. Enforced when the URL is minted and again when it is sent. */
-export const CHAT_MAX_BYTES = 50 * 1024 * 1024;
-
 /**
- * The ceiling on a file the server writes itself. It is smaller than a chat attachment on purpose: a
- * coverage receipt or a logo is a document, and bytes that pass through the API cost it memory for
- * the length of the request.
+ * The ceilings on one file, in bytes, read from the platform settings at the moment they are needed.
+ *
+ * They used to be two constants here, which meant the only way to move one was a deploy, and the
+ * refusal sentence quoted a number nobody could change. The settings key is `uploads`, and the numbers
+ * are read per call rather than cached, so a change in the console applies to the next upload.
  */
-export const UPLOAD_MAX_BYTES = 25 * 1024 * 1024;
+const MB = 1024 * 1024;
+
+export async function uploadCeilings(settings: SettingsService): Promise<{ uploadBytes: number; chatBytes: number }> {
+  const { maxUploadMb, chatAttachmentMaxMb } = await settings.get('uploads');
+  return { uploadBytes: maxUploadMb * MB, chatBytes: chatAttachmentMaxMb * MB };
+}
+
+/** The largest file the routes will even accept, whatever the setting says: the schema's own ceiling. */
+export const UPLOAD_BODY_CEILING_BYTES = MAX_UPLOAD_MB_CEILING * MB;
 
 /** The conversation a key belongs to: every chat key is `conversations/<conversationId>/<object>`. */
 const KEY_CONVERSATION = /^conversations\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\//i;
@@ -60,6 +68,8 @@ export function mimeFromName(name: string): string | null {
 
 @Injectable()
 export class StorageService {
+  constructor(private readonly settings: SettingsService) {}
+
   private cfg(): PresignConfig | null {
     const env = loadConfig();
     if (!env.S3_ENDPOINT || !env.S3_BUCKET || !env.S3_ACCESS_KEY || !env.S3_SECRET_KEY) return null;
@@ -106,8 +116,11 @@ export class StorageService {
   async putForBrand(brandId: string, input: { fileName: string; contentType: string; bytes: Buffer }) {
     if (!ALLOWED.includes(input.contentType)) throw new BadRequestException(`Unsupported content type: ${input.contentType}`);
     if (!input.bytes.length) throw new BadRequestException('The file is empty');
-    if (input.bytes.length > UPLOAD_MAX_BYTES) {
-      throw new BadRequestException(`Uploads are limited to ${Math.round(UPLOAD_MAX_BYTES / (1024 * 1024))} MB`);
+    const { uploadBytes } = await uploadCeilings(this.settings);
+    if (input.bytes.length > uploadBytes) {
+      // 413, not 400: the request was well formed and the file was simply too big, which is what the
+      // body guard used to answer before the ceiling became a setting.
+      throw new PayloadTooLargeException(`Uploads are limited to ${Math.round(uploadBytes / MB)} MB`);
     }
     const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
     const key = `brands/${brandId.toLowerCase()}/coverage/${Date.now()}-${Math.random().toString(36).slice(2, 10)}-${safeName}`;
@@ -172,11 +185,15 @@ export class StorageService {
    * are checked again when the message is sent, because a presigned PUT cannot stop a client from
    * sending more bytes or another type than it asked for.
    */
-  uploadForConversation(conversationId: string, input: { fileName: string; contentType: string; byteSize: number }) {
+  async uploadForConversation(conversationId: string, input: { fileName: string; contentType: string; byteSize: number }) {
     if (!CHAT_ALLOWED.includes(input.contentType)) throw new BadRequestException(`Unsupported content type: ${input.contentType}`);
     if (!Number.isFinite(input.byteSize) || input.byteSize <= 0) throw new BadRequestException('byteSize must be a positive number');
-    if (input.byteSize > CHAT_MAX_BYTES) {
-      throw new BadRequestException(`Attachments are limited to ${Math.round(CHAT_MAX_BYTES / (1024 * 1024))} MB`);
+    const { chatBytes } = await uploadCeilings(this.settings);
+    if (input.byteSize > chatBytes) {
+      // 400 here, not 413: this door refused an oversized attachment through its schema before the
+      // ceiling became a setting, and the two clients map that status. The brand upload keeps 413,
+      // which is what its body guard always answered.
+      throw new BadRequestException(`Attachments are limited to ${Math.round(chatBytes / MB)} MB`);
     }
     const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
     const key = `conversations/${conversationId.toLowerCase()}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}-${safeName}`;
@@ -184,9 +201,9 @@ export class StorageService {
     if (!cfg) {
       if (!localDir()) throw new BadRequestException('Object storage is not configured');
       const expiresAt = Date.now() + 900_000;
-      return { url: localUploadUrl(key, expiresAt), key, method: 'PUT' as const, expiresAt: new Date(expiresAt).toISOString(), maxBytes: CHAT_MAX_BYTES, allowedTypes: CHAT_ALLOWED };
+      return { url: localUploadUrl(key, expiresAt), key, method: 'PUT' as const, expiresAt: new Date(expiresAt).toISOString(), maxBytes: chatBytes, allowedTypes: CHAT_ALLOWED };
     }
-    return { ...presignUrl(cfg, 'PUT', key, 900), maxBytes: CHAT_MAX_BYTES, allowedTypes: CHAT_ALLOWED };
+    return { ...presignUrl(cfg, 'PUT', key, 900), maxBytes: chatBytes, allowedTypes: CHAT_ALLOWED };
   }
 
   /**

@@ -5,7 +5,8 @@ import type { Role } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { chatMessageRows } from '../notifications/emitters.js';
 import { NotificationsService, type Executor } from '../notifications/notifications.service.js';
-import { CHAT_ALLOWED, CHAT_MAX_BYTES, StorageService, mimeFromName } from '../storage/storage.service.js';
+import { SettingsService } from '../platform/settings.service.js';
+import { CHAT_ALLOWED, StorageService, mimeFromName, uploadCeilings, UPLOAD_BODY_CEILING_BYTES } from '../storage/storage.service.js';
 import { ChatRealtimeService, conversationChannel, userChannel } from './chat.realtime.js';
 
 /**
@@ -171,7 +172,9 @@ export const presignAttachmentSchema = z.object({
   fileName: z.string().trim().min(1).max(200),
   contentType: z.enum([...CHAT_ALLOWED] as [string, ...string[]]),
   /** Checked here so the caller learns the limit before uploading, and again when the message is sent. */
-  byteSize: z.coerce.number().int().min(1).max(CHAT_MAX_BYTES),
+  // The schema refuses the absurd; the setting decides the real ceiling at the moment of the upload,
+  // so raising it in the console does not need a deploy and this bound never has to move with it.
+  byteSize: z.coerce.number().int().min(1).max(UPLOAD_BODY_CEILING_BYTES),
 });
 
 /** Where to put one message's attachment, and the limits it will be held to when it is sent. */
@@ -215,6 +218,7 @@ export class ChatService {
     private readonly notifications: NotificationsService,
     private readonly realtime: ChatRealtimeService,
     private readonly storage: StorageService,
+    private readonly settings: SettingsService,
   ) {}
 
   // ---------------------------------------------------------------------------------------------
@@ -736,8 +740,9 @@ export class ChatService {
     }
     const stored = await this.storage.statObject(claimed.key);
     if (!stored || stored.bytes <= 0) throw new BadRequestException('That attachment was not uploaded');
-    if (stored.bytes > CHAT_MAX_BYTES) {
-      throw new BadRequestException(`Attachments are limited to ${Math.round(CHAT_MAX_BYTES / (1024 * 1024))} MB`);
+    const { chatBytes } = await uploadCeilings(this.settings);
+    if (stored.bytes > chatBytes) {
+      throw new BadRequestException(`Attachments are limited to ${Math.round(chatBytes / (1024 * 1024))} MB`);
     }
     const mime = stored.contentType ?? mimeFromName(claimed.name);
     if (!mime || !CHAT_ALLOWED.includes(mime)) throw new BadRequestException('That file type is not allowed');

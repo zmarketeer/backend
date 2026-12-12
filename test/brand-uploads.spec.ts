@@ -4,7 +4,8 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { localPath } from '../src/modules/storage/local-storage.js';
-import { UPLOAD_MAX_BYTES } from '../src/modules/storage/storage.service.js';
+import { DEFAULT_SETTINGS } from '../src/modules/platform/settings.service.js';
+import { schema } from '../src/db/db.js';
 import { createTestApp, seededContext, type TestCtx } from './helpers.js';
 
 /**
@@ -83,9 +84,34 @@ describe('POST /v1/brand/uploads/object', () => {
     expect(res.status).toBe(400);
   });
 
-  it('refuses a file over the ceiling', async () => {
-    const res = await upload(ownerToken, brandId, Buffer.alloc(UPLOAD_MAX_BYTES + 1));
+  it('refuses a file over the ceiling, and the ceiling is the setting', async () => {
+    const ceiling = DEFAULT_SETTINGS.uploads.maxUploadMb * 1024 * 1024;
+    const res = await upload(ownerToken, brandId, Buffer.alloc(ceiling + 1));
     expect(res.status).toBe(413);
+  });
+
+  /**
+   * The ceiling is a setting, so it has to be read when the file arrives. This is the case that would
+   * pass on the old constant and fail on a cached read: the setting is lowered, and the very next
+   * upload is refused at the new number with the new number in the sentence.
+   */
+  it('reads the ceiling from the setting, not from a constant', async () => {
+    const setUploads = (maxUploadMb: number, chatAttachmentMaxMb = DEFAULT_SETTINGS.uploads.chatAttachmentMaxMb) =>
+      ctx.db
+        .insert(schema.platformSettings)
+        .values({ key: 'uploads', value: { maxUploadMb, chatAttachmentMaxMb } })
+        .onConflictDoUpdate({ target: schema.platformSettings.key, set: { value: { maxUploadMb, chatAttachmentMaxMb } } });
+    await setUploads(2);
+    const tooBig = await upload(ownerToken, brandId, Buffer.alloc(3 * 1024 * 1024));
+    expect(tooBig.status).toBe(413);
+    expect(tooBig.body.message).toContain('2 MB');
+
+    // And it moves the other way: a file over the old 25 MB is accepted once the setting allows it.
+    await setUploads(30);
+    const big = await upload(ownerToken, brandId, Buffer.alloc(26 * 1024 * 1024));
+    expect(big.status).toBe(201);
+
+    await setUploads(DEFAULT_SETTINGS.uploads.maxUploadMb);
   });
 
   it('refuses a caller with no brand role', async () => {
