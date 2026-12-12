@@ -8,6 +8,7 @@ import {
   type OtpRecipient,
   type OtpSender,
 } from '../src/modules/auth/otp/channels.js';
+import { settingsSchemas } from '../src/modules/platform/settings.service.js';
 
 /**
  * The login code's channel choice. The rules that matter are the unhappy ones: a channel that is on but
@@ -89,6 +90,22 @@ describe('switching channels off', () => {
     // lock everyone out of the app, including whoever would turn it back on.
     const next: OtpChannelSettings = { whatsapp: { enabled: true }, email: { enabled: false }, sms: { enabled: true } };
     expect(() => assertChannelSwitchAllowed(next, { whatsapp: false, email: true, sms: false })).toThrow(/last channel/);
+  });
+
+  it('refuses the settings write itself when every channel would be off', () => {
+    // The console's save goes through this schema, so the refusal has to live there too: the guard above
+    // knows which channels have credentials, the schema only knows what was typed, and a save that turns
+    // all three off is wrong either way.
+    const allOff = {
+      codeLength: 4,
+      lifetimeMinutes: 10,
+      maxAttempts: 5,
+      resendWaitSeconds: 60,
+      channels: { whatsapp: { enabled: false }, email: { enabled: false }, sms: { enabled: false } },
+    };
+    expect(settingsSchemas.otp.safeParse(allOff).success).toBe(false);
+    const oneOn = { ...allOff, channels: { ...allOff.channels, sms: { enabled: true } } };
+    expect(settingsSchemas.otp.safeParse(oneOn).success).toBe(true);
   });
 
   it('allows a switch that leaves a connected channel on', () => {

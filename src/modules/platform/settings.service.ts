@@ -103,17 +103,26 @@ export const settingsSchemas = {
   // switched on. A channel that is on but has no credentials in this deployment still cannot send, and the
   // dispatcher refuses rather than falling back - so the console can be wrong about a channel being
   // available, but the platform never claims a code was sent when it was not.
-  otp: z.object({
-    codeLength: z.number().int().min(4).max(8),
-    lifetimeMinutes: z.number().int().min(1).max(60),
-    maxAttempts: z.number().int().min(1).max(20),
-    resendWaitSeconds: z.number().int().min(0).max(3600),
-    channels: z.object({
-      whatsapp: z.object({ enabled: z.boolean() }),
-      email: z.object({ enabled: z.boolean() }),
-      sms: z.object({ enabled: z.boolean() }),
+  otp: z
+    .object({
+      codeLength: z.number().int().min(4).max(8),
+      lifetimeMinutes: z.number().int().min(1).max(60),
+      maxAttempts: z.number().int().min(1).max(20),
+      resendWaitSeconds: z.number().int().min(0).max(3600),
+      channels: z.object({
+        whatsapp: z.object({ enabled: z.boolean() }),
+        email: z.object({ enabled: z.boolean() }),
+        sms: z.object({ enabled: z.boolean() }),
+      }),
+    })
+    // Switching every channel off locks everyone out, including the admin who would switch one back on,
+    // so the write itself is refused. A channel left on without credentials in this deployment is a
+    // different matter: it passes here and the dispatcher refuses at send time, which is why the console
+    // can be wrong about availability but the platform never claims a code went out when it did not.
+    .refine((otp) => otp.channels.whatsapp.enabled || otp.channels.email.enabled || otp.channels.sms.enabled, {
+      message: 'At least one channel has to stay on, or nobody could sign in to switch one back on.',
+      path: ['channels'],
     }),
-  }),
 } as const;
 
 export type SettingKey = keyof typeof settingsSchemas;
