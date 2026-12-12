@@ -313,6 +313,27 @@ export const metricSnapshots = pgTable('metric_snapshots', {
   avgComments: integer('avg_comments'),
 }, (t) => [uniqueIndex('metric_snapshots_uq').on(t.accountId, t.day)]);
 
+/**
+ * What one provider key has spent in one window: a row per key per hour and per month.
+ *
+ * The row is the quota. A window that has rolled over is simply a row nobody has written to yet, so
+ * there is no counter to reset and no job that must run for the ceiling to be right.
+ */
+export const socialKeyUsage = pgTable('social_key_usage', {
+  keyId: text('key_id').notNull(),
+  window: text('window').notNull(),
+  windowStart: timestamp('window_start', { withTimezone: true }).notNull(),
+  used: integer('used').notNull().default(0),
+}, (t) => [primaryKey({ columns: [t.keyId, t.window, t.windowStart] })]);
+
+/** A key the provider refused with a 429, and the moment it may be used again. */
+export const socialKeyCooldowns = pgTable('social_key_cooldowns', {
+  keyId: text('key_id').primaryKey(),
+  until: timestamp('until', { withTimezone: true }).notNull(),
+  reason: text('reason'),
+  setAt: createdAt(),
+});
+
 export const campaigns = pgTable('campaigns', {
   id: id(),
   brandId: uuid('brand_id').notNull().references(() => brands.id, { onDelete: 'cascade' }),

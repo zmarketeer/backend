@@ -367,6 +367,13 @@
       "breakpoints": true
     },
     {
+      "idx": 52,
+      "version": "7",
+      "when": 1797138000000,
+      "tag": "0052_social_key_pool",
+      "breakpoints": true
+    },
+    {
       "idx": 53,
       "version": "7",
       "when": 1797141600000,
