@@ -984,7 +984,7 @@ export class AdminService {
       await this.db.execute(sql`
         select c.id, c.name, c.status, c.decision_reason as "decisionReason",
           c.starts_on as "startsOn", c.ends_on as "endsOn", c.currency, c.budget, c.brief,
-          c.landing_url as "landingUrl", c.payment_model as "paymentModel",
+          c.landing_url as "landingUrl", c.payment_model as "paymentModel", c.compensation,
           c.amount_per_influencer as "amountPerInfluencer", c.created_at as "createdAt",
           b.name as "brandName", o.name as "organizationName",
           (select count(*)::int from invitations i where i.campaign_id = c.id) as "invitationCount",

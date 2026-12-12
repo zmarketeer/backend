@@ -736,3 +736,56 @@ describe('a gift campaign', () => {
     expect(after.status).toBe('COMPLETED');
   });
 });
+
+describe('the gift cost read', () => {
+  it('validates on the way out and says it is a gift, with lines that explain the fee', async () => {
+    await ctx.db
+      .update(schema.countries)
+      .set({ giftFeeAmount: 25000, taxRateBp: 1400, vatEnabled: true })
+      .where(eq(schema.countries.code, 'EG'));
+    const created = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(brand())
+      .send({ name: 'حملة هدايا للقراءة', startsOn: dayFrom(1), endsOn: dayFrom(21), compensation: 'GIFT', landingUrl: 'https://example.com/landing' });
+    expect(created.status).toBe(201);
+    const id = created.body.id as string;
+    const influencers = await ctx.db.select({ id: schema.influencers.id }).from(schema.influencers).where(eq(schema.influencers.isVisible, true)).limit(2);
+    await ctx.db.insert(schema.invitations).values(influencers.map((row) => ({ campaignId: id, influencerId: row.id, status: 'COMPLETED' as const, offerNet: null })));
+
+    const res = await request(ctx.http()).get(`/v1/admin/campaigns/${id}/cost`).set(admin());
+    // The response schema is the thing that broke here: a GIFT line that the wire shape did not admit.
+    expect(res.status).toBe(200);
+    expect(res.body.compensation).toBe('GIFT');
+    expect(res.body.influencerCost).toBe(0);
+    expect(res.body.giftParticipants).toBe(2);
+    expect(res.body.feeAmount).toBe(50000);
+    expect(res.body.vatAmount).toBe(7000);
+    expect(res.body.totalDue).toBe(57000);
+    expect(res.body.lines).toHaveLength(2);
+    expect(res.body.lines.every((line: { basis: string; amount: number }) => line.basis === 'GIFT' && line.amount === 0)).toBe(true);
+  });
+
+  it('keeps the mode on the read once a receipt exists, so it is never inferred from a zero cost', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    await ctx.db
+      .update(schema.countries)
+      .set({ giftFeeAmount: 10000, taxRateBp: null, vatEnabled: false })
+      .where(eq(schema.countries.code, 'EG'));
+    const created = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(brand())
+      .send({ name: 'حملة هدايا مدفوعة', startsOn: dayFrom(1), endsOn: dayFrom(21), compensation: 'GIFT', landingUrl: 'https://example.com/landing' });
+    const id = created.body.id as string;
+    await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'COLLECTING_RESPONSES' });
+    const [one] = await ctx.db.select({ id: schema.influencers.id }).from(schema.influencers).where(eq(schema.influencers.isVisible, true)).limit(1);
+    await ctx.db.insert(schema.invitations).values({ campaignId: id, influencerId: one.id, status: 'COMPLETED' as const, offerNet: null });
+    const paid = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/gift-read.pdf' });
+    expect(paid.status).toBe(201);
+
+    const res = await request(ctx.http()).get(`/v1/admin/campaigns/${id}/cost`).set(admin());
+    expect(res.status).toBe(200);
+    expect(res.body.compensation).toBe('GIFT');
+    expect(res.body.source).toBe('payment');
+    expect(res.body.totalDue).toBe(10000);
+  });
+});

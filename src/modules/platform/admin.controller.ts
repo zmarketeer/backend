@@ -401,6 +401,9 @@ export class AdminController {
       brief: z.string().nullable(),
       landingUrl: z.string().nullable(),
       paymentModel: z.string().nullable(),
+      // Cash or gift, on the campaign row itself: a console that has to infer it from a zero cost is
+      // guessing on a money screen.
+      compensation: z.string(),
       amountPerInfluencer: z.number().int().nullable(),
       createdAt: z.coerce.date(),
       brandName: z.string(),

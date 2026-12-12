@@ -267,10 +267,11 @@ export class PaymentsService {
     // The one number the rest of the read is built on: the sum of the lines, not a second query.
     const lineTotal = lines.reduce((total, line) => total + line.amount, 0);
     const [campaign] = await this.db
-      .select({ status: schema.campaigns.status })
+      .select({ status: schema.campaigns.status, compensation: schema.campaigns.compensation })
       .from(schema.campaigns)
       .where(eq(schema.campaigns.id, campaignId));
     if (!campaign) throw new NotFoundException('Campaign not found');
+    const campaignCompensation = campaign.compensation;
     const rates = await this.campaignRates(campaignId);
     const [latest] = await this.db
       .select()
@@ -282,6 +283,9 @@ export class PaymentsService {
     const common = {
       campaignId,
       campaignStatus: campaign.status as CampaignStatusValue,
+      // On the read in both branches, so it is there whether the figures are a provisional quote or the
+      // ones stored on a receipt.
+      compensation: campaignCompensation,
       currency: cost.currency,
       agreedInvitations: cost.agreedInvitations,
       pendingInvitations: cost.pendingInvitations,
@@ -313,11 +317,7 @@ export class PaymentsService {
       };
     }
 
-    const [campaignComp] = await this.db
-      .select({ compensation: schema.campaigns.compensation })
-      .from(schema.campaigns)
-      .where(eq(schema.campaigns.id, campaignId));
-    if (campaignComp?.compensation === 'GIFT') {
+    if (campaignCompensation === 'GIFT') {
       // The gift fee, or nothing at all: a country with no amount set has no total to show, and the card
       // says so rather than drawing a zero.
       const gift =

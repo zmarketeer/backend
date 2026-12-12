@@ -9747,6 +9747,9 @@
               "null"
             ]
           },
+          "compensation": {
+            "type": "string"
+          },
           "amountPerInfluencer": {
             "anyOf": [
               {
@@ -9823,6 +9826,7 @@
           "brief",
           "landingUrl",
           "paymentModel",
+          "compensation",
           "amountPerInfluencer",
           "createdAt",
           "brandName",
@@ -21983,6 +21987,13 @@
           "campaignStatus": {
             "type": "string"
           },
+          "compensation": {
+            "type": "string",
+            "enum": [
+              "CASH",
+              "GIFT"
+            ]
+          },
           "currency": {
             "type": "string"
           },
@@ -22033,7 +22044,8 @@
                   "type": "string",
                   "enum": [
                     "OFFER_ACCEPTED",
-                    "COUNTER_APPROVED"
+                    "COUNTER_APPROVED",
+                    "GIFT"
                   ]
                 },
                 "invitationStatus": {
@@ -22155,6 +22167,7 @@
         "required": [
           "campaignId",
           "campaignStatus",
+          "compensation",
           "currency",
           "agreedInvitations",
           "pendingInvitations",
