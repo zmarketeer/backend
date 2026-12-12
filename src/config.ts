@@ -19,8 +19,6 @@ const schema = z.object({
   S3_ACCESS_KEY: z.string().default(''),
   S3_SECRET_KEY: z.string().default(''),
   S3_FORCE_PATH_STYLE: z.string().default('true'),
-  // Public object host (R2 custom domain or r2.dev). Empty means every read is a signed URL.
-  S3_PUBLIC_BASE_URL: z.string().default(''),
   // A filesystem driver for stacks with no object store: uploads land under this directory and are
   // served back by the API itself through signed URLs. Production uses S3; this exists so the
   // upload path can be run end to end locally instead of only typechecked.

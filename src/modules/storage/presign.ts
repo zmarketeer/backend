@@ -8,15 +8,6 @@ export interface PresignConfig {
   secretKey: string;
   /** R2 and most S3-compatible stores address the bucket in the path, not the host. */
   forcePathStyle?: boolean;
-  /** When set, objects are read straight from this host instead of a signed URL. */
-  publicBaseUrl?: string;
-}
-
-/** The object's public URL, or null when no public host is configured. */
-export function objectUrl(cfg: Pick<PresignConfig, 'publicBaseUrl'>, key: string): string | null {
-  const base = cfg.publicBaseUrl?.trim().replace(/\/+$/, '');
-  if (!base) return null;
-  return `${base}/${key.split('/').map(uriEncode).join('/')}`;
 }
 
 const sha256Hex = (value: string) => createHash('sha256').update(value).digest('hex');
