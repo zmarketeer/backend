@@ -61,10 +61,12 @@ const schema = z.object({
   SMTP_PASSWORD: z.string().default(''),
   // The envelope sender. A bare address is enough; a display name needs the "Name <addr>" form.
   SMTP_FROM: z.string().default('ZMarketeer <no-reply@oktomart.com>'),
-  // Where the two apps live, so a link in an email points at the surface the reader can actually use.
-  WEB_APP_URL: z.string().default('https://app.oktomart.com'),
-  MOBILE_APP_URL: z.string().default('https://mobile.oktomart.com'),
-  ADMIN_APP_URL: z.string().default('https://admin.oktomart.com'),
+  // The three app addresses are NOT here. They are the platform setting `urls`, read at the moment a
+  // link is written (see platform/app-urls.ts), because a host is a product figure a screen can change
+  // and a hardcoded default here would be a second answer to the same question. The environment
+  // variables WEB_APP_URL, MOBILE_APP_URL and ADMIN_APP_URL still exist as an override for the case
+  // where the stored value is wrong; app-urls.ts reads them from process.env directly and they have
+  // no default, so nothing in code restates a host.
   PUSH_IOS_ENABLED: z
     .string()
     .default('false')

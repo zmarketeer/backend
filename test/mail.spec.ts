@@ -169,18 +169,14 @@ describe('invitation email', () => {
 });
 
 describe('the address a mail links into', () => {
-  it('reads the surface host from the setting, and lets an env override win', async () => {
-    const setUrls = (mobileApp: string) =>
-      ctx.db
+  it('reads the surface host from the setting, which wins over the environment', async () => {
+    const setUrls = (mobileApp: string, adminApp = 'https://admin.oktomart.com') => {
+      const value = { webApp: 'https://app.oktomart.com', mobileApp, adminApp };
+      return ctx.db
         .insert(schema.platformSettings)
-        .values({
-          key: 'urls',
-          value: { webApp: 'https://app.oktomart.com', mobileApp, adminApp: 'https://admin.oktomart.com' },
-        })
-        .onConflictDoUpdate({
-          target: schema.platformSettings.key,
-          set: { value: { webApp: 'https://app.oktomart.com', mobileApp, adminApp: 'https://admin.oktomart.com' } },
-        });
+        .values({ key: 'urls', value })
+        .onConflictDoUpdate({ target: schema.platformSettings.key, set: { value } });
+    };
 
     // An influencer's reset link goes to the mobile surface, and the host comes from the setting at the
     // moment the mail is written: a deploy is not needed to move it.
@@ -198,16 +194,38 @@ describe('the address a mail links into', () => {
     await request(ctx.http()).post('/v1/auth/forgot-password').send({ email: 'owner1@zmarketeer.com' });
     expect(mail.sent[mail.sent.length - 1]!.text).toContain('https://app.oktomart.com/reset-password?token=');
 
-    // The override wins when it is set, which is the way back in if the stored value is wrong.
+    // What the console saved wins over the environment: a field an env var silently beats is not
+    // controllable from the console, and this host is a product figure a screen owns.
     const before = process.env.MOBILE_APP_URL;
     process.env.MOBILE_APP_URL = 'https://override.example.test/';
     try {
+      await request(ctx.http()).post('/v1/auth/forgot-password').send({ email: influencer!.email });
+      expect(mail.sent[mail.sent.length - 1]!.text).toContain('https://staging-mobile.example.test/reset-password?token=');
+
+      // With nothing saved, the variable seeds the value - it is a seed, not a veto.
+      await ctx.db.delete(schema.platformSettings).where(eq(schema.platformSettings.key, 'urls'));
       await request(ctx.http()).post('/v1/auth/forgot-password').send({ email: influencer!.email });
       expect(mail.sent[mail.sent.length - 1]!.text).toContain('https://override.example.test/reset-password?token=');
     } finally {
       if (before === undefined) delete process.env.MOBILE_APP_URL;
       else process.env.MOBILE_APP_URL = before;
     }
+
+    // And with neither saved nor seeded, the setting's own default answers, so a fresh database can
+    // still write a mail before anyone opens the settings screen.
+    await request(ctx.http()).post('/v1/auth/forgot-password').send({ email: influencer!.email });
+    expect(mail.sent[mail.sent.length - 1]!.text).toContain('https://mobile.oktomart.com/reset-password?token=');
+
+    // Every surface, not just the influencer's: the admin app is a stored value too, and a reset link to
+    // the wrong admin host is the one that looks fine until someone clicks it.
+    await setUrls('https://mobile.oktomart.com', 'https://admin-staging.example.test');
+    const [platformAdmin] = await ctx.db
+      .select({ email: schema.users.email })
+      .from(schema.users)
+      .where(eq(schema.users.role, 'PLATFORM_ADMIN'))
+      .limit(1);
+    await request(ctx.http()).post('/v1/auth/forgot-password').send({ email: platformAdmin!.email });
+    expect(mail.sent[mail.sent.length - 1]!.text).toContain('https://admin-staging.example.test/reset-password?token=');
 
     await setUrls('https://mobile.oktomart.com');
   });
