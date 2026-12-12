@@ -5513,6 +5513,43 @@
         }
       }
     },
+    "/v1/admin/campaigns/{id}/cost": {
+      "get": {
+        "operationId": "AdminCampaignReviewController_cost",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCampaignReviewController_cost_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "The campaign's influencer cost: the agreed price of every invitation that reached an agreement"
+      }
+    },
     "/v1/admin/campaigns/{id}/approve": {
       "post": {
         "operationId": "AdminCampaignReviewController_approve",
@@ -21607,6 +21644,55 @@
         ],
         "additionalProperties": {}
       },
+      "AdminCampaignReviewController_cost_Response": {
+        "type": "object",
+        "properties": {
+          "campaignId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "agreedInvitations": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "pendingInvitations": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "influencerCost": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "campaignId",
+          "currency",
+          "agreedInvitations",
+          "pendingInvitations",
+          "influencerCost",
+          "budget"
+        ],
+        "additionalProperties": false
+      },
       "AdminCampaignReviewController_approve_Body": {
         "type": "object",
         "properties": {
@@ -21657,10 +21743,10 @@
             "maxLength": 1000
           }
         },
-        "additionalProperties": false,
         "required": [
           "note"
-        ]
+        ],
+        "additionalProperties": false
       },
       "AdminCampaignReviewController_reject_Response": {
         "type": "object",

@@ -454,6 +454,13 @@ export const campaignPayments = pgTable('campaign_payments', {
   // The rate applied when this receipt was submitted, in basis points (1000 = 10%). Stored, never
   // recomputed: changing the setting later must not rewrite what a brand was already quoted.
   feeRateBp: integer('fee_rate_bp').notNull(),
+  // The three figures the total is made of. The influencer cost is the sum of the agreed prices over the
+  // invitations that reached an agreement; the service fee is the platform's rate on that cost, never on
+  // the brief's budget; VAT is null until the platform settles what VAT is, which is not the same as a
+  // rate of zero. Null on rows written before the columns existed.
+  influencerCost: integer('influencer_cost'),
+  serviceFee: integer('service_fee'),
+  vatAmount: integer('vat_amount'),
   receiptKey: text('receipt_key').notNull(),
   reference: text('reference'),
   status: paymentStatus('status').notNull().default('SUBMITTED'),

@@ -111,6 +111,22 @@ export class AdminCampaignReviewController {
   }
 
   @ZodApi({
+    summary: "The campaign's influencer cost: the agreed price of every invitation that reached an agreement",
+    response: z.object({
+      campaignId: z.string().uuid(),
+      currency: z.string(),
+      agreedInvitations: z.number().int(),
+      pendingInvitations: z.number().int(),
+      influencerCost: z.number().int(),
+      budget: z.number().int().nullable(),
+    }),
+  })
+  @Get(':id/cost')
+  cost(@Param('id', ParseUUIDPipe) id: string) {
+    return this.payments.influencerCost(id);
+  }
+
+  @ZodApi({
     summary: 'Accept a submitted campaign into awaiting payment',
     body: z.object({ note: z.string().max(1000).optional() }),
     response: z.object({ id: z.string().uuid(), status: z.string(), reviewedBy: z.string().uuid(), decisionReason: z.string().nullable() }),
