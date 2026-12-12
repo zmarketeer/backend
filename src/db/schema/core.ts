@@ -20,6 +20,12 @@ export const countries = pgTable('countries', {
   // country nobody has set a rate for is null, which a screen reads as "not set" rather than as zero.
   // Zero is a real rate a country can choose; the two must never look the same.
   taxRateBp: integer('tax_rate_bp'),
+  // The platform's fee for this country, in basis points. Null means "use the global rate", never zero:
+  // a campaign priced at a fee of nothing because nobody set one is the accident this fallback exists
+  // to prevent. VAT has a rate above and a switch here, because a country with a rate and VAT off is a
+  // real state and a zero rate would say something different.
+  feeRateBp: integer('fee_rate_bp'),
+  vatEnabled: boolean('vat_enabled').notNull().default(false),
 });
 
 export const users = pgTable('users', {
@@ -461,6 +467,9 @@ export const campaignPayments = pgTable('campaign_payments', {
   influencerCost: integer('influencer_cost'),
   serviceFee: integer('service_fee'),
   vatAmount: integer('vat_amount'),
+  // The VAT rate the amount was computed with, stored beside the fee rate for the same reason: history
+  // must not move when a country's rate does.
+  vatRateBp: integer('vat_rate_bp'),
   receiptKey: text('receipt_key').notNull(),
   reference: text('reference'),
   status: paymentStatus('status').notNull().default('SUBMITTED'),

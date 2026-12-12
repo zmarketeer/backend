@@ -1,3 +1,4 @@
+import { resolveRates, singleCountry, type ResolvedRates } from './rates.js';
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -71,6 +72,34 @@ export class PaymentsService {
     private readonly storage: StorageService,
     private readonly notifications: NotificationsService,
   ) {}
+
+  /**
+   * The fee and VAT rates for a campaign, resolved from the country its branches name.
+   *
+   * This is the one place a campaign's country becomes a rate. The country is the campaign's branches'
+   * country (see `rates.ts`), and the fee falls back to the global setting while VAT does not.
+   */
+  async campaignRates(campaignId: string): Promise<ResolvedRates> {
+    const codes = await this.db
+      .select({ countryCode: schema.branches.countryCode })
+      .from(schema.campaignBranches)
+      .innerJoin(schema.branches, eq(schema.branches.id, schema.campaignBranches.branchId))
+      .where(eq(schema.campaignBranches.campaignId, campaignId));
+    const countryCode = singleCountry(codes.map((r) => r.countryCode));
+    const [country] = countryCode
+      ? await this.db
+          .select({
+            countryCode: schema.countries.code,
+            feeRateBp: schema.countries.feeRateBp,
+            taxRateBp: schema.countries.taxRateBp,
+            vatEnabled: schema.countries.vatEnabled,
+          })
+          .from(schema.countries)
+          .where(eq(schema.countries.code, countryCode))
+      : [];
+    const global = await this.settings.get('billing');
+    return resolveRates(country ?? null, global.feeRateBp);
+  }
 
   /** The fee rate, or null when the platform has not set one. */
   private async feeRateBp(): Promise<number | null> {
