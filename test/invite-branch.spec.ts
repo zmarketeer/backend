@@ -30,7 +30,7 @@ async function activeCampaign(branchIds: string[], name: string) {
   const activated = await request(ctx.http())
     .post(`/v1/admin/campaigns/${created.body.id}/status`)
     .set(platform())
-    .send({ status: 'ACTIVE' });
+    .send({ status: 'COLLECTING_RESPONSES' });
   expect(activated.status).toBe(201);
   return created.body.id as string;
 }

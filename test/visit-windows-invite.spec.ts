@@ -60,7 +60,7 @@ async function liveCampaign(name: string) {
     .send({ name, startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
   expect(created.status).toBe(201);
   const campaignId = created.body.id as string;
-  const published = await request(ctx.http()).post(`/v1/admin/campaigns/${campaignId}/status`).set(admin()).send({ status: 'ACTIVE' });
+  const published = await request(ctx.http()).post(`/v1/admin/campaigns/${campaignId}/status`).set(admin()).send({ status: 'COLLECTING_RESPONSES' });
   expect(published.status).toBe(201);
   return campaignId;
 }
