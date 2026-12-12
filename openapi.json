@@ -7397,52 +7397,6 @@
         "summary": "KPIs, daily series, funnel and leaderboard for one campaign"
       }
     },
-    "/v1/brand/uploads/presign": {
-      "post": {
-        "operationId": "StorageController_presign",
-        "parameters": [
-          {
-            "name": "X-Brand-Id",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StorageController_presign_Response"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "tags": [
-          "brand"
-        ],
-        "summary": "Deprecated: a presigned PUT for coverage media, kept until the portal moves to /object",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StorageController_presign_Body"
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/brand/uploads/object": {
       "post": {
         "operationId": "StorageController_putObject",
@@ -27451,57 +27405,6 @@
           "daily",
           "topInfluencers",
           "brandSnapshots"
-        ],
-        "additionalProperties": false
-      },
-      "StorageController_presign_Body": {
-        "type": "object",
-        "properties": {
-          "fileName": {
-            "type": "string",
-            "minLength": 1
-          },
-          "contentType": {
-            "type": "string",
-            "enum": [
-              "image/jpeg",
-              "image/png",
-              "image/webp",
-              "application/pdf",
-              "video/mp4",
-              "video/quicktime"
-            ]
-          }
-        },
-        "required": [
-          "fileName",
-          "contentType"
-        ],
-        "additionalProperties": false
-      },
-      "StorageController_presign_Response": {
-        "type": "object",
-        "properties": {
-          "url": {
-            "type": "string"
-          },
-          "key": {
-            "type": "string"
-          },
-          "method": {
-            "type": "string"
-          },
-          "expiresAt": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          }
-        },
-        "required": [
-          "url",
-          "key",
-          "method",
-          "expiresAt"
         ],
         "additionalProperties": false
       },
