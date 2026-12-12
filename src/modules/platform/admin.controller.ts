@@ -247,6 +247,7 @@ const settingsSchema = z.object({
   auth: z.unknown(),
   uploads: z.unknown(),
   urls: z.unknown(),
+  visits: z.unknown(),
   notifications: z.unknown(),
   followerBands: z.unknown(),
   industries: z.unknown(),

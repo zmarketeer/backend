@@ -47,6 +47,21 @@ describe('the no-show sweep', () => {
     expect((await read(id)).executionStatus).toBe('BOOKED');
   });
 
+  /**
+   * The grace period is a setting with a zero default, so the two things to prove are that zero
+   * reproduces the rule exactly and that a non-zero value actually holds the sweep back.
+   */
+  it('holds the sweep back for the grace period the platform sets, and not a moment longer', async () => {
+    // Yesterday's visit, so its day ended last night on the branch's clock.
+    const id = await booked('EG', instantInZone('EG', -1, 16, 30));
+    // Forty-eight hours of grace means yesterday's visit is not a no-show yet.
+    await sweepNoShows(ctx.db, new Date(), 48);
+    expect((await read(id)).executionStatus).toBe('BOOKED');
+    // With the shipped default of zero it is, which is the rule as it has always stood.
+    await sweepNoShows(ctx.db, new Date(), 0);
+    expect((await read(id)).executionStatus).toBe('NO_SHOW');
+  });
+
   it('never touches a visit that was checked in', async () => {
     const id = await booked('EG', instantInZone('EG', -2, 17, 0), 'CHECKED_IN');
     await sweepNoShows(ctx.db);

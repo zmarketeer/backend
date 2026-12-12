@@ -85,6 +85,10 @@ export const settingsSchemas = {
     mobileApp: z.string().url(),
     adminApp: z.string().url(),
   }),
+  // How long a booked visit may stay unsubmitted after its branch's day ends before it becomes a
+  // no-show. Zero reproduces the rule as it stands: the day ends, and the visit is a no-show from that
+  // moment. It exists so a grace period is a number rather than a deploy, not because one is wanted.
+  visits: z.object({ noShowGraceHours: z.number().int().min(0).max(720) }),
   // What the notification stream keeps: how far back it reads, and how many rows one page returns.
   notifications: z.object({
     retentionDays: z.number().int().min(1).max(3650),
@@ -129,6 +133,7 @@ export const DEFAULT_SETTINGS = {
   uploads: { maxUploadMb: 25, chatAttachmentMaxMb: 50 },
   urls: { webApp: 'https://app.oktomart.com', mobileApp: 'https://mobile.oktomart.com', adminApp: 'https://admin.oktomart.com' },
   notifications: { retentionDays: 90, newest: 100 },
+  visits: { noShowGraceHours: 0 },
   followerBands: [
     { name: 'NANO', labelAr: 'نانو', minFollowers: 1000, maxFollowers: 10000, sortOrder: 0 },
     { name: 'MICRO', labelAr: 'مايكرو', minFollowers: 10000, maxFollowers: 100000, sortOrder: 1 },
