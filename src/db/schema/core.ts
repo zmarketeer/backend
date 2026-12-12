@@ -70,6 +70,27 @@ export const passwordResetTokens = pgTable('password_reset_tokens', {
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('password_reset_tokens_hash_uq').on(t.tokenHash)]);
 
+// One login code a person asked for, and the state of that request.
+//
+// The code itself is never stored: `code_hash` is what a leaked database would reveal, and it reveals
+// nothing usable. `attempts` is on the row rather than in memory so a restart cannot reset somebody's
+// budget of guesses, and `consumed_at` is what makes a code single-use - the same discipline as a reset
+// token, on a much shorter clock.
+export const loginCodes = pgTable('login_codes', {
+  id: id(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  codeHash: text('code_hash').notNull(),
+  // Which channel carried it. Recorded so a failed login can say where the code was supposed to arrive.
+  channel: text('channel').notNull(),
+  attempts: integer('attempts').notNull().default(0),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  consumedAt: timestamp('consumed_at', { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [
+  index('login_codes_user_idx').on(t.userId),
+  index('login_codes_expiry_idx').on(t.expiresAt),
+]);
+
 export const organizations = pgTable('organizations', {
   id: id(),
   name: text('name').notNull(),
