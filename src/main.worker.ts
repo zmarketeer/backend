@@ -9,7 +9,14 @@ import * as schema from './db/schema/index.js';
 import { expireInvitations, runMetricsSnapshot, sweepNoShows } from './worker/handlers.js';
 import { SettingsService } from './modules/platform/settings.service.js';
 
-export const QUEUES = { metricsSnapshot: 'metrics-snapshot', invitationExpiry: 'invitation-expiry', noShowSweep: 'no-show-sweep' } as const;
+export const QUEUES = {
+  metricsSnapshot: 'metrics-snapshot',
+  invitationExpiry: 'invitation-expiry',
+  noShowSweep: 'no-show-sweep',
+  // The platform read: every account that has a grant, once a day. Named apart from the metric snapshot
+  // above, which is the platform's own counters and has nothing to do with a platform's numbers.
+  socialSweep: 'social-sweep',
+} as const;
 
 async function main() {
   const cfg = loadConfig();
@@ -33,6 +40,8 @@ async function main() {
     // Hourly, because the state changes at the branch's midnight and an hour of lateness in the
     // report is a booking the brand still believes in.
     [QUEUES.noShowSweep, 3600_000],
+    // Daily: a platform's numbers move by the day, and a read every hour would be traffic nobody reads.
+    [QUEUES.socialSweep, 24 * 3600_000],
   ] as const) {
     const queue = new Queue(name, { connection });
     await queue.upsertJobScheduler(name, { every }, { name, opts: { removeOnComplete: 100 } });

@@ -271,6 +271,27 @@ export const influencerAccounts = pgTable('influencer_accounts', {
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('influencer_accounts_uq').on(t.platform, t.handle)]);
 
+/**
+ * The grant an account's numbers are read with: the tokens an influencer's authorisation produced.
+ *
+ * Kept apart from influencer_accounts because it is a credential, not a fact about the account, and
+ * because a token has a lifetime the account row does not: the sweep can read an account whose grant
+ * expired last week and say so, which it could not if the token sat on the row it is describing.
+ * One grant per account: re-authorising replaces the tokens rather than adding a second row.
+ */
+export const socialGrants = pgTable('social_grants', {
+  id: id(),
+  accountId: uuid('account_id').notNull().references(() => influencerAccounts.id, { onDelete: 'cascade' }),
+  platform: platformKey('platform').notNull(),
+  externalAccountId: text('external_account_id').notNull(),
+  accessToken: text('access_token').notNull(),
+  refreshToken: text('refresh_token'),
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
+  scopes: jsonb('scopes').$type<string[]>().notNull().default([]),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [uniqueIndex('social_grants_account_uq').on(t.accountId)]);
+
 // One row per account per day; the profile chart reads the latest 15 days.
 export const metricSnapshots = pgTable('metric_snapshots', {
   id: id(),

@@ -1,8 +1,10 @@
 import { Module } from '@nestjs/common';
 import { AccountCollectorService } from './account-collector.service.js';
 import { YouTubeAdapter } from './adapters/youtube.adapter.js';
+import type { PlatformAdapter } from './platform.js';
 import { PostCollectorService } from './post-collector.service.js';
 import { PlatformRegistry, SOCIAL_ADAPTERS } from './registry.js';
+import { SocialSweepService } from './sweep.service.js';
 
 /**
  * Wiring for the social collectors.
@@ -11,14 +13,26 @@ import { PlatformRegistry, SOCIAL_ADAPTERS } from './registry.js';
  * the port, so adding Instagram later is one adapter file and one entry here, with no change to either
  * collector, no change to a controller, and no change to a screen that reads a capability.
  */
+/**
+ * Every adapter this build carries, in one list.
+ *
+ * The Nest module and the worker both build their adapters here, because the worker has no container
+ * to inject into. One list means the two cannot disagree about which platforms exist, and adding a
+ * platform is still one adapter file plus one line here.
+ */
+export function createAdapters(): PlatformAdapter[] {
+  return [new YouTubeAdapter()];
+}
+
 @Module({
   providers: [
     YouTubeAdapter,
-    { provide: SOCIAL_ADAPTERS, useFactory: (youtube: YouTubeAdapter) => [youtube], inject: [YouTubeAdapter] },
+    { provide: SOCIAL_ADAPTERS, useFactory: () => createAdapters() },
     PlatformRegistry,
     AccountCollectorService,
     PostCollectorService,
+    SocialSweepService,
   ],
-  exports: [PlatformRegistry, AccountCollectorService, PostCollectorService],
+  exports: [PlatformRegistry, AccountCollectorService, PostCollectorService, SocialSweepService],
 })
 export class SocialModule {}

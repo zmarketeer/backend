@@ -20,7 +20,23 @@ export class AccountCollectorService {
 
   async collect(grant: AccountGrant): Promise<AccountCollectResult> {
     const base = { platform: grant.platform, handle: grant.handle };
-    const adapter = this.registry.get(grant.platform);
+    // An adapter that throws is one account's failure, not the sweep's: the platform is named and the
+    // reason kept, exactly as a typed refusal would be.
+    let adapter;
+    try {
+      adapter = this.registry.get(grant.platform);
+    } catch (error) {
+      return {
+        ...base,
+        ok: false,
+        failure: {
+          ok: false,
+          code: 'UNSUPPORTED',
+          detail: error instanceof Error ? error.message : String(error),
+          retryable: false,
+        },
+      };
+    }
     if (!adapter.capabilities.accountMetrics) {
       return {
         ...base,
@@ -45,8 +61,16 @@ export class AccountCollectorService {
         },
       };
     }
-    const result = await adapter.fetchAccountMetrics(grant);
-    return result.ok ? { ...base, ok: true, reading: result.reading } : { ...base, ok: false, failure: result };
+    try {
+      const result = await adapter.fetchAccountMetrics(grant);
+      return result.ok ? { ...base, ok: true, reading: result.reading } : { ...base, ok: false, failure: result };
+    } catch (error) {
+      return {
+        ...base,
+        ok: false,
+        failure: { ok: false, code: 'PLATFORM_ERROR', detail: error instanceof Error ? error.message : String(error), retryable: true },
+      };
+    }
   }
 
   /**

@@ -353,10 +353,17 @@
       "breakpoints": true
     },
     {
+<<<<<<< HEAD
       "idx": 50,
       "version": "7",
       "when": 1797130800000,
       "tag": "0050_organization_commercial",
+=======
+      "idx": 51,
+      "version": "7",
+      "when": 1797134400000,
+      "tag": "0051_social_grants",
+>>>>>>> ae78e0f (collectors: the social module is registered, grants get a table, and a daily sweep writes the readings)
       "breakpoints": true
     }
   ]

@@ -40,6 +40,7 @@ import { AdminController } from './modules/platform/admin.controller.js';
 import { AdminService } from './modules/platform/admin.service.js';
 import { BuildIdentityMiddleware } from './common/build.middleware.js';
 import { SettingsService } from './modules/platform/settings.service.js';
+import { SocialModule } from './modules/social/social.module.js';
 import { IntegrationsService } from './modules/platform/integrations.service.js';
 import { AdminGuaranteeController } from './modules/platform/guarantee.controller.js';
 import { GuaranteeService } from './modules/platform/guarantee.service.js';
@@ -76,7 +77,11 @@ export class AppModule {
   static forRoot(db: Db): DynamicModule {
     return {
       module: AppModule,
-      imports: [DbModule.forRoot(db), JwtModule.register({ global: true, secret: loadConfig().JWT_SECRET })],
+      imports: [
+        // The collectors: the module was written and never registered, so nothing was read in
+        // production. Registering it is what makes the sweep reachable; the job that calls it is the
+        // worker's, and it runs only when a grant exists.
+        SocialModule,DbModule.forRoot(db), JwtModule.register({ global: true, secret: loadConfig().JWT_SECRET })],
       controllers: [
         HealthController,
         AuthController,
