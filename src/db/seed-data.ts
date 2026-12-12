@@ -514,6 +514,10 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       name: 'تجديد المنزل الشتوي',
       brand: 'Nile Home',
       status: 'ACTIVE',
+      // What the campaign asks for. The demo carried none until now, so every kind chip in the portal
+      // drew on an empty set: the field was returned and the mapping was right, the seed just never
+      // wrote a kind. These match the briefs beside them, from the enum and nothing invented.
+      types: ['POST_PUBLISH'],
       budget: 180000,
       brief: 'حملة تجديد المنزل الشتوية: ثلاث قطع أساسية من كل مجموعة، ومحتوى بصيغة ريل لكل مؤثر مع كود خصم خاص به.',
     },
@@ -521,6 +525,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       name: 'هدايا رمضان',
       brand: 'Qahwa House',
       status: 'COMPLETED',
+      types: ['POST_PUBLISH'],
       budget: 260000,
       brief: 'هدايا رمضان: تصوير صندوق الهدايا قبل الإفطار، ومنشور واحد وصورة ستوري مع وسم العلامة والفرع.',
     },
@@ -528,6 +533,8 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       name: 'إطلاق القهوة',
       brand: 'Qahwa House',
       status: 'DRAFT',
+      // Coverage of a launch day at one branch, so the branch is the mechanic, not a post.
+      types: ['BRANCH_VISIT'],
       budget: 90000,
       brief: 'إطلاق نكهة القهوة الجديدة في فرع العليا: تغطية يوم الإطلاق ومراجعة صادقة للمذاق.',
     },
@@ -539,6 +546,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       // starts, so a campaign that began in the past refuses every invite; this one starts a few days
       // after whenever the seed runs, relative to now and never a fixed date.
       startsInDays: 3,
+      types: ['POST_PUBLISH'],
       budget: 150000,
       brief: 'إطلاق سيروم الإشراق: فيديو تجربة أسبوعين مع قبل وبعد، وذكر أن النتيجة تختلف من شخص لآخر.',
     },
@@ -546,6 +554,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       name: 'افتتاح الفرع',
       brand: 'Glow Lab',
       status: 'PAUSED',
+      types: ['BRANCH_VISIT'],
       budget: 70000,
       brief: 'افتتاح الفرع الجديد: حضور يوم الافتتاح، تصوير المساحة، ودعوة المتابعين لزيارة الفرع.',
     },
@@ -553,6 +562,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       name: 'العودة للمدارس',
       brand: 'Nile Home',
       status: 'COMPLETED',
+      types: ['POST_PUBLISH'],
       budget: 120000,
       brief: 'العودة للمدارس: قائمة مستلزمات مختارة، ومحتوى مشترك مع أولياء الأمور.',
     },
@@ -564,6 +574,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       name: 'عرض نهاية العام',
       brand: 'Qahwa House',
       status: 'AWAITING_APPROVAL',
+      types: ['POST_PUBLISH'],
       budget: 110000,
       brief: 'عرض نهاية العام: صندوق هدايا مع كل طلب فوق حد معين، ومحتوى مشترك مع ثلاثة مؤثرين في كل مدينة.',
       ownRnd: 4177,
@@ -572,6 +583,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       name: 'حملة الربيع',
       brand: 'Glow Lab',
       status: 'DRAFT',
+      types: ['POST_PUBLISH'],
       budget: 60000,
       brief: 'حملة الربيع: قائمة الروتين الصباحي، ومنشور واحد لكل مؤثر مع كود خصم خاص به.',
       ownRnd: 5233,
@@ -633,6 +645,10 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       })
       .returning();
     await db.insert(schema.campaignBranches).values({ campaignId: campaign.id, branchId });
+    await db
+      .insert(schema.campaignTypes)
+      .values(plan.types.map((type) => ({ campaignId: campaign.id, type })))
+      .onConflictDoNothing();
     if (unbooked) cardStateCampaignIds.add(campaign.id);
 
     const inviteCount = Math.min(unbooked ? 20 : between(planRnd, 10, 18), influencers.length);
