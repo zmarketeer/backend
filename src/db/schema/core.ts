@@ -3,7 +3,7 @@ import {
   boolean, check, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { auditActorKind, auditScope, brandLedgerKind, brandMemberEventAction, campaignCompensation, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus } from './enums.js';
+import { auditActorKind, auditScope, brandLedgerKind, brandMemberEventAction, paymentFundingSource, campaignCompensation, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -578,6 +578,8 @@ export const campaignPayments = pgTable('campaign_payments', {
   receiptKey: text('receipt_key').notNull(),
   reference: text('reference'),
   status: paymentStatus('status').notNull().default('SUBMITTED'),
+  // Which door the money came through: a bank transfer the platform received, or the brand's own balance.
+  fundingSource: paymentFundingSource('funding_source').notNull().default('TRANSFER'),
   submittedByUserId: uuid('submitted_by_user_id').notNull().references(() => users.id),
   submittedAt: timestamp('submitted_at', { withTimezone: true }).notNull().defaultNow(),
   reviewedByUserId: uuid('reviewed_by_user_id').references(() => users.id),
