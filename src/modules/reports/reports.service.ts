@@ -1,14 +1,15 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { SettingsService } from '../platform/settings.service.js';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 
-/** How many leaderboard rows the report draws. The count beside it is not capped. */
-export const LEADERBOARD_LIMIT = 10;
+/** The default the settings schema carries for lists; the stored number is what the report draws. */
+export const LEADERBOARD_LIMIT = 20;
 
 @Injectable()
 export class ReportsService {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(@Inject(DB) private readonly db: Db, private readonly settings: SettingsService) {}
 
   /** Campaign report: KPIs, daily series, influencer leaderboard and before/after brand snapshots. */
   async campaign(ctx: BrandContext, campaignId: string) {
@@ -68,7 +69,7 @@ export class ReportsService {
       .where(eq(schema.invitations.campaignId, campaignId))
       .groupBy(schema.influencers.id, schema.influencers.displayName)
       .orderBy(desc(sql`count(${schema.coverages.id})`))
-      .limit(LEADERBOARD_LIMIT);
+      .limit((await this.settings.get('lists')).pageSize);
 
     // The leaderboard draws the top rows only, so it carries the campaign's own influencer count
     // beside them: a short list then reads as a short list rather than as the whole campaign.
@@ -91,7 +92,7 @@ export class ReportsService {
       },
       funnel,
       daily,
-      topInfluencers: { items: topInfluencers, total: leaderboardTotal, limit: LEADERBOARD_LIMIT },
+      topInfluencers: { items: topInfluencers, total: leaderboardTotal, limit: (await this.settings.get('lists')).pageSize },
       brandSnapshots: {
         before: snapshots.find((s) => s.kind === 'BEFORE') ?? null,
         after: snapshots.find((s) => s.kind === 'AFTER') ?? null,

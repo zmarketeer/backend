@@ -1,4 +1,5 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { SettingsService } from '../platform/settings.service.js';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { recordAudit } from '../platform/audit.service.js';
@@ -10,6 +11,7 @@ import { DB, schema, type Db } from '../../db/db.js';
  * number lives here, in one place, and travels to the app so it can say when she may ask again instead
  * of leaving her with a button that refuses.
  */
+/** The default lives in the settings schema now; this is the number a fresh deployment starts at. */
 export const VERIFICATION_COOLDOWN_DAYS = 7;
 
 export const verificationRequestSchema = z.object({
@@ -38,7 +40,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class VerificationService {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(@Inject(DB) private readonly db: Db, private readonly settings: SettingsService) {}
 
   /** Her profile, which the request hangs off. A user with no profile has nothing to verify. */
   private async profileOf(userId: string) {
@@ -61,21 +63,22 @@ export class VerificationService {
   }
 
   /** When the wait after a refusal ends, or null when there is no wait running. */
-  private cooldownEndsAt(latest: { status: string; decidedAt: Date | null } | null): Date | null {
+  private async cooldownEndsAt(latest: { status: string; decidedAt: Date | null } | null): Promise<Date | null> {
     if (!latest || latest.status !== 'REJECTED' || !latest.decidedAt) return null;
-    const ends = new Date(latest.decidedAt.getTime() + VERIFICATION_COOLDOWN_DAYS * DAY_MS);
+    const { verificationCooldownDays } = await this.settings.get('influencers');
+    const ends = new Date(latest.decidedAt.getTime() + verificationCooldownDays * DAY_MS);
     return ends.getTime() > Date.now() ? ends : null;
   }
 
   async mine(userId: string) {
     const profile = await this.profileOf(userId);
     const latest = await this.latestFor(profile.id);
-    const cooldownEndsAt = this.cooldownEndsAt(latest);
+    const cooldownEndsAt = await this.cooldownEndsAt(latest);
     return {
       isVerified: profile.isVerified,
       // True again after a refusal, once the wait has passed; never true while a request is open.
       canRequest: latest === null || (latest.status === 'REJECTED' && cooldownEndsAt === null),
-      cooldownDays: VERIFICATION_COOLDOWN_DAYS,
+      cooldownDays: (await this.settings.get('influencers')).verificationCooldownDays,
       cooldownEndsAt,
       request: latest
         ? {
@@ -96,13 +99,13 @@ export class VerificationService {
     if (latest?.status === 'PENDING') {
       throw new ConflictException({ code: 'VERIFICATION_REQUEST_OPEN', message: 'A verification request is already open' });
     }
-    const cooldownEndsAt = this.cooldownEndsAt(latest);
+    const cooldownEndsAt = await this.cooldownEndsAt(latest);
     if (cooldownEndsAt) {
       throw new ConflictException({
         code: 'VERIFICATION_COOLDOWN',
         message: 'A new request may be made after the wait that follows a refusal',
         cooldownEndsAt,
-        cooldownDays: VERIFICATION_COOLDOWN_DAYS,
+        cooldownDays: (await this.settings.get('influencers')).verificationCooldownDays,
       });
     }
     const [created] = await this.db

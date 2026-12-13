@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { SettingsService } from './settings.service.js';
 import { and, desc, eq, gte, lte, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 
@@ -66,15 +67,15 @@ export async function recordAudit(db: Db, entry: AuditEntry) {
   });
 }
 
-const DEFAULT_PAGE_SIZE = 50;
+
 
 @Injectable()
 export class AuditService {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(@Inject(DB) private readonly db: Db, private readonly settings: SettingsService) {}
 
   async list(query: AuditQuery, audience: { organizationId?: string }) {
     const page = query.page ?? 1;
-    const pageSize = query.pageSize ?? DEFAULT_PAGE_SIZE;
+    const pageSize = query.pageSize ?? (await this.settings.get('lists')).pageSize;
     const conditions: SQL[] = [];
     if (audience.organizationId) conditions.push(eq(schema.auditEvents.organizationId, audience.organizationId));
     if (query.scope) conditions.push(eq(schema.auditEvents.scope, query.scope));

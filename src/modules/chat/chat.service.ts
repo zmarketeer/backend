@@ -5,7 +5,7 @@ import type { Role } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { chatMessageRows } from '../notifications/emitters.js';
 import { NotificationsService, type Executor } from '../notifications/notifications.service.js';
-import { SettingsService } from '../platform/settings.service.js';
+import { CHAT_MESSAGE_CEILING, SettingsService } from '../platform/settings.service.js';
 import { CHAT_ALLOWED, StorageService, mimeFromName, uploadCeilings, UPLOAD_BODY_CEILING_BYTES } from '../storage/storage.service.js';
 import { ChatRealtimeService, conversationChannel, userChannel } from './chat.realtime.js';
 
@@ -32,8 +32,11 @@ export const MESSAGE_REF_KINDS = ['CAMPAIGN', 'INVITATION', 'COVERAGE'] as const
  */
 export const MESSAGE_VISIBILITIES = ['PUBLIC', 'INTERNAL'] as const;
 
-/** A sentence, not a document. The same ceiling a coverage comment has, for the same reason. */
-export const MESSAGE_MAX_LENGTH = 2000;
+/**
+ * The hard ceiling on one message. The stored setting is the number the send path enforces; this is the
+ * ceiling the schema refuses above, because a zod schema is built once and cannot read a stored value.
+ */
+export const MESSAGE_MAX_LENGTH = CHAT_MESSAGE_CEILING;
 
 /**
  * One attachment, named by the key the upload door minted. The name and the duration are the
@@ -346,6 +349,12 @@ export class ChatService {
   // ---------------------------------------------------------------------------------------------
 
   async send(viewer: ChatViewer, conversationId: string, input: z.infer<typeof sendMessageSchema>) {
+    // The schema's ceiling is the hard one; this is the number an operator set, checked before anything
+    // is read, and named in the refusal the way the upload ceiling names its own.
+    const { messageMaxLength } = await this.settings.get('chat');
+    if (input.body && input.body.length > messageMaxLength) {
+      throw new BadRequestException(`A message is limited to ${messageMaxLength} characters`);
+    }
     const { conversation, side, name } = await this.loadFor(viewer, conversationId);
     const visibility: Visibility = input.visibility ?? 'PUBLIC';
     // An internal note is the platform talking to itself about a thread, so only the platform writes

@@ -138,23 +138,6 @@ export class StorageService {
     return this.cfg();
   }
 
-  /** Presigned upload for coverage media. Keys are namespaced by brand and random suffix. */
-  upload(brandId: string, input: { fileName: string; contentType: string }) {
-    const cfg = this.cfg();
-    if (!cfg) {
-      if (!localDir()) throw new BadRequestException('Object storage is not configured');
-      if (!ALLOWED.includes(input.contentType)) throw new BadRequestException(`Unsupported content type: ${input.contentType}`);
-      const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
-      const key = `brands/${brandId}/coverage/${Date.now()}-${Math.random().toString(36).slice(2, 10)}-${safeName}`;
-      const expiresAt = Date.now() + 900_000;
-      return { url: localUploadUrl(key, expiresAt), key, method: 'PUT' as const, expiresAt };
-    }
-    if (!ALLOWED.includes(input.contentType)) throw new BadRequestException(`Unsupported content type: ${input.contentType}`);
-    const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
-    const key = `brands/${brandId}/coverage/${Date.now()}-${Math.random().toString(36).slice(2, 10)}-${safeName}`;
-    return presignUrl(cfg, 'PUT', key, 900);
-  }
-
   /**
    * The bytes themselves, written by the server.
    *
@@ -227,14 +210,15 @@ export class StorageService {
    */
   async download(key: string) {
     const cfg = await this.readStore(key);
+    const seconds = (await this.settings.get('storage')).downloadLinkSeconds;
     if (!cfg) {
       if (!localDir()) throw new BadRequestException('Object storage is not configured');
-      const expiresAt = Date.now() + 300_000;
+      const expiresAt = Date.now() + seconds * 1000;
       return { url: localDownloadUrl(key, expiresAt), key, method: 'GET' as const, expiresAt, public: false };
     }
     // The signed form carries its expiry as an ISO string; a caller checking whether a link is still
     // good wants a number, and the filesystem branch above already returns one.
-    const signed = presignUrl(cfg, 'GET', key, 300);
+    const signed = presignUrl(cfg, 'GET', key, seconds);
     return { ...signed, expiresAt: Date.parse(signed.expiresAt), public: false };
   }
 
@@ -260,12 +244,13 @@ export class StorageService {
     const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
     const key = `conversations/${conversationId.toLowerCase()}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}-${safeName}`;
     const cfg = this.storeFor('private');
+    const ticketSeconds = (await this.settings.get('storage')).uploadTicketSeconds;
     if (!cfg) {
       if (!localDir()) throw new BadRequestException('Object storage is not configured');
-      const expiresAt = Date.now() + 900_000;
+      const expiresAt = Date.now() + ticketSeconds * 1000;
       return { url: localUploadUrl(key, expiresAt), key, method: 'PUT' as const, expiresAt: new Date(expiresAt).toISOString(), maxBytes: chatBytes, allowedTypes: CHAT_ALLOWED };
     }
-    return { ...presignUrl(cfg, 'PUT', key, 900), maxBytes: chatBytes, allowedTypes: CHAT_ALLOWED };
+    return { ...presignUrl(cfg, 'PUT', key, ticketSeconds), maxBytes: chatBytes, allowedTypes: CHAT_ALLOWED };
   }
 
   /**
@@ -308,14 +293,15 @@ export class StorageService {
     const owner = conversationOfKey(key);
     if (!owner || owner !== conversationId.toLowerCase()) throw new NotFoundException('No such object');
     const cfg = await this.readStore(key);
+    const seconds = (await this.settings.get('storage')).downloadLinkSeconds;
     if (!cfg) {
       if (!localDir()) throw new BadRequestException('Object storage is not configured');
-      const expiresAt = Date.now() + 300_000;
+      const expiresAt = Date.now() + seconds * 1000;
       return { url: localDownloadUrl(key, expiresAt), key, method: 'GET' as const, expiresAt: new Date(expiresAt).toISOString(), public: false };
     }
     // The signed form carries its expiry as an ISO string; a caller checking whether a link is still
     // good wants a number, and the filesystem branch above already returns one.
-    const signed = presignUrl(cfg, 'GET', key, 300);
+    const signed = presignUrl(cfg, 'GET', key, seconds);
     return { ...signed, expiresAt: Date.parse(signed.expiresAt), public: false };
   }
 }

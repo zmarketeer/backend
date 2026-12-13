@@ -28,7 +28,7 @@ import { recordAudit } from '../platform/audit.service.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
-/** How many campaigns the list screen draws at once. The count beside it is not capped. */
+/** The default the settings schema carries for lists; the stored number is what the screen gets. */
 export const CAMPAIGN_PAGE_SIZE = 20;
 
 /**
@@ -80,7 +80,7 @@ export const campaignStatusFilter = z.enum(campaignStatus.enumValues);
 
 export const campaignSearchSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce.number().int().min(1).max(50).default(CAMPAIGN_PAGE_SIZE),
+  pageSize: z.coerce.number().int().min(1).max(50).optional(),
   status: campaignStatusFilter.optional(),
   /** A name search. */
   q: z.string().trim().max(120).optional(),
@@ -401,6 +401,7 @@ export class CampaignsService {
    * summary want and the list screen does not: a list that draws a page must say how many there are.
    */
   async search(ctx: BrandContext, input: z.infer<typeof campaignSearchSchema>) {
+    const pageSize = input.pageSize ?? (await this.settings.get('lists')).pageSize;
     const parts = [eq(schema.campaigns.brandId, ctx.brandId)];
     if (input.status) parts.push(eq(schema.campaigns.status, input.status));
     if (input.q) parts.push(ilike(schema.campaigns.name, `%${input.q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`));
@@ -418,11 +419,11 @@ export class CampaignsService {
         .groupBy(schema.campaigns.id)
         // Total order so a page boundary cannot repeat or skip a campaign created in the same instant.
         .orderBy(desc(schema.campaigns.createdAt), desc(schema.campaigns.id))
-        .limit(input.pageSize)
-        .offset((input.page - 1) * input.pageSize),
+        .limit(pageSize)
+        .offset((input.page - 1) * pageSize),
       this.db.select({ count: sql<number>`count(*)::int` }).from(schema.campaigns).where(where),
     ]);
-    return { items, total: count, limit: input.pageSize, page: input.page };
+    return { items, total: count, limit: pageSize, page: input.page };
   }
 
   /**
