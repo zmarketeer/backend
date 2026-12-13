@@ -2,6 +2,7 @@ import { and, eq, ne } from 'drizzle-orm';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { schema } from '../src/db/db.js';
+import { endOfDayOn } from '../src/common/local-day.js';
 import { createTestApp, dayFrom, seededContext, type TestCtx } from './helpers.js';
 
 /**
@@ -722,7 +723,12 @@ describe('what a ledger row says about its own hold', () => {
 
   it('uses the hours in force at the campaign’s end, not the ones in force now', async () => {
     // A longer period that took effect after the older campaign ended: it can only reach the newer line.
-    await ctx.db.insert(schema.guaranteePeriods).values({ hours: 120, effectiveFrom: new Date(Date.now() - 50 * HOUR) });
+    // Pinned to a day boundary rather than to an offset from now. A campaign ends at the end of its day in
+    // Cairo, so "50 hours ago" drifts across those ends as the clock passes midnight: at 00:26 Cairo on
+    // 2026-12-14 it had slipped in front of the older campaign's end, both lines took the 120 hours, and this
+    // test failed on main with 48h where it expected 96h. The end of the day before yesterday sits strictly
+    // between the two campaign ends at every hour of the day, which is the only thing the test is about.
+    await ctx.db.insert(schema.guaranteePeriods).values({ hours: 120, effectiveFrom: endOfDayOn('EG', dayFrom(-2)) });
     const old = await campaign({ brandPaid: true, endsIn: -3 });
     const recent = await campaign({ brandPaid: true, endsIn: -1 });
     const oldLine = await ledgerRow(old, { amount: 3000 });
