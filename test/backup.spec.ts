@@ -1,5 +1,17 @@
+import { EventEmitter } from 'node:events';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import { backupKey, expiredKeys, RETENTION_DAYS } from '../src/scripts/backup-lib.js';
+import {
+  backupKey,
+  dumpDatabase,
+  expiredKeys,
+  RETENTION_DAYS,
+  type DumpChild,
+  type SpawnDump,
+} from '../src/scripts/backup-lib.js';
 import { presignDelete, presignList, presignUrl } from '../src/modules/storage/presign.js';
 
 /**
@@ -73,4 +85,66 @@ describe('the signed requests', () => {
     // The signature covers the method, so the same key signs differently for a delete than for a put.
     expect(del.url).not.toBe(put.url);
   });
+});
+
+/**
+ * The dump itself, with pg_dump stood in for.
+ *
+ * This is the defect that made the job lie: pg_dump refuses a newer server and closes its pipes immediately,
+ * the program attached its exit listener after the pipeline had already finished, waited for an event that
+ * had already happened, wrote nothing and exited 0. Without the fix the first test below does not fail - it
+ * never finishes.
+ */
+describe('the dump', () => {
+  const fakePgDump = (code: number | null, bytes: string, stderrText = ''): SpawnDump => {
+    return (command: string, args: string[]) => {
+      expect(command).toBe('pg_dump');
+      expect(args).toContain('--format=custom');
+      const child = new EventEmitter() as EventEmitter & { stdout: PassThrough; stderr: PassThrough };
+      child.stdout = new PassThrough();
+      child.stderr = new PassThrough();
+      setImmediate(() => {
+        if (stderrText) child.stderr.write(stderrText);
+        child.stdout.end(bytes);
+        child.stderr.end();
+        child.emit('close', code);
+      });
+      return child as unknown as DumpChild;
+    };
+  };
+
+  const scratch = async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'backup-spec-'));
+    return { dir, target: join(dir, 'dump.gz'), done: () => rm(dir, { recursive: true, force: true }) };
+  };
+
+  it('fails the run when pg_dump refuses the server, even though it closes before anything is read', async () => {
+    const { target, done } = await scratch();
+    try {
+      await expect(
+        dumpDatabase({
+          databaseUrl: 'postgres://user:pw@db:5432/app',
+          target,
+          spawn: fakePgDump(1, '', 'pg_dump: error: aborting because of server version mismatch'),
+        }),
+      ).rejects.toThrow(/pg_dump exited 1: pg_dump: error: aborting because of server version mismatch/);
+    } finally {
+      await done();
+    }
+  }, 10_000);
+
+  it('answers the bytes it wrote when the dump succeeds', async () => {
+    const { target, done } = await scratch();
+    try {
+      const bytes = await dumpDatabase({
+        databaseUrl: 'postgres://user:pw@db:5432/app',
+        target,
+        spawn: fakePgDump(0, 'a dump'),
+      });
+      expect(bytes).toBeGreaterThan(0);
+      expect((await readFile(target)).length).toBe(bytes);
+    } finally {
+      await done();
+    }
+  }, 10_000);
 });
