@@ -188,6 +188,17 @@ describe('seeded influencer identity', () => {
       expect(list, `${row.displayName} is ${row.gender} but "${first}" is not in that list`).toContain(first);
     }
   }, 120000);
+
+  it('never gives two influencers the same name, so a leaderboard cannot read as one person listed twice', async () => {
+    // The pools are small enough to collide, and a brand reading her report sees names, not ids: two
+    // people called the same thing look like one row written twice and the count looks wrong beside it.
+    await seedDemo(ctx.db, { reset: true });
+    const rows = await ctx.db.select({ displayName: schema.influencers.displayName }).from(schema.influencers);
+    const seen = new Map<string, number>();
+    for (const row of rows) seen.set(row.displayName, (seen.get(row.displayName) ?? 0) + 1);
+    const duplicated = [...seen].filter(([, count]) => count > 1).map(([name, count]) => `${name} x${count}`);
+    expect(duplicated, `the seed wrote the same name more than once: ${duplicated.join(', ')}`).toEqual([]);
+  }, 120000);
 });
 
 describe('seeded workspace states', () => {

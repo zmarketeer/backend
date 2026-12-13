@@ -410,6 +410,27 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     });
   }
 
+  // Two people can draw the same name from these pools, and the brand's leaderboard then reads as one
+  // person listed twice - the row is right, the demo name is not. A taken name is resolved inside the
+  // same pools without a draw, because this generator is a single stream: one extra draw reshuffles
+  // every profile, campaign and invitation after it, and a seed whose output moves is a seed nobody
+  // can compare against. The first name stays inside the gender's list, so a profile never reads as
+  // the other gender.
+  const takenNames = new Set<string>();
+  const uniqueName = (gender: 'FEMALE' | 'MALE', first: string, last: string): string => {
+    const firstPool = gender === 'FEMALE' ? FIRST_NAMES_FEMALE : FIRST_NAMES_MALE;
+    for (const firstCandidate of [first, ...firstPool.filter((name) => name !== first)]) {
+      for (const lastCandidate of [last, ...LAST_NAMES.filter((name) => name !== last)]) {
+        const name = `${firstCandidate} ${lastCandidate}`;
+        if (takenNames.has(name)) continue;
+        takenNames.add(name);
+        return name;
+      }
+    }
+    // Every pairing for that gender is taken, which only happens far past the demo's size.
+    return `${first} ${last}`;
+  };
+
   // Influencers: varied country, gender, category mix, platform mix, performance and licensing.
   const influencerValues = Array.from({ length: influencerCount }, () => {
     const country = rnd() < 0.62 ? 'EG' : 'SA';
@@ -422,8 +443,11 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     const categories = [...new Set(Array.from({ length: categoryCount }, () => pick(rnd, CATEGORIES)))];
     const licenseRoll = rnd();
     const gender = (rnd() < 0.55 ? 'FEMALE' : 'MALE') as 'FEMALE' | 'MALE';
+    // The same two draws, in the same order, as the name this line used to compose inline.
+    const firstDrawn = pick(rnd, gender === 'FEMALE' ? FIRST_NAMES_FEMALE : FIRST_NAMES_MALE);
+    const lastDrawn = pick(rnd, LAST_NAMES);
     return {
-      displayName: `${pick(rnd, gender === 'FEMALE' ? FIRST_NAMES_FEMALE : FIRST_NAMES_MALE)} ${pick(rnd, LAST_NAMES)}`,
+      displayName: uniqueName(gender, firstDrawn, lastDrawn),
       countryCode: country,
       city,
       gender,
