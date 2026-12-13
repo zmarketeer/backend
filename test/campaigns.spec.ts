@@ -835,7 +835,8 @@ describe('invitation, check-in and coverage flow', () => {
     expect(res.body.funnel.some((f: any) => f.status === 'CONTENT_APPROVED')).toBe(true);
     expect(res.body.topInfluencers.items.length).toBeGreaterThan(0);
     // The list is the top rows, so it says how many it drew and how many the campaign has.
-    expect(res.body.topInfluencers.limit).toBe(10);
+    // The leaderboard draws the shared list page size now (20), not a constant of its own.
+    expect(res.body.topInfluencers.limit).toBe(20);
     expect(res.body.topInfluencers.total).toBeGreaterThanOrEqual(res.body.topInfluencers.items.length);
     expect(res.body.brandSnapshots).toHaveProperty('before');
   });

@@ -19,11 +19,10 @@ import type {
 } from './wallet.schema.js';
 
 /** How many requests one wallet screen draws at once. The count is a screen's, not a record's. */
-export const WALLET_HISTORY_LIMIT = 100;
-export const WITHDRAWAL_QUEUE_LIMIT = 200;
+/** The defaults live in the settings schema; these names stay so the call sites read the same. */
 
 /** How many saved destinations the withdraw screen offers. A screen's count, not a record's. */
-export const SAVED_DESTINATIONS_LIMIT = 10;
+
 
 /** The year a line was agreed in, on the platform's own clock. */
 const invoiceYear = (at: Date) =>
@@ -259,6 +258,7 @@ export class WalletService {
 
   /** Her own requests, newest first, every state: a request that was refused is still her record of it. */
   async history(userId: string) {
+    const limits = await this.settings.get('wallet');
     const me = await this.influencers.requireByUserId(userId);
     return this.db
       .select({
@@ -278,7 +278,7 @@ export class WalletService {
       .from(schema.withdrawals)
       .where(eq(schema.withdrawals.influencerId, me.id))
       .orderBy(desc(schema.withdrawals.requestedAt))
-      .limit(WALLET_HISTORY_LIMIT);
+      .limit(limits.historyLimit);
   }
 
   /**
@@ -367,6 +367,7 @@ export class WalletService {
    * stored on an invoice of its own, so the document and the ledger cannot disagree.
    */
   async invoices(userId: string) {
+    const limits = await this.settings.get('wallet');
     const me = await this.influencers.requireByUserId(userId);
     const rows = await this.db
       .select({
@@ -385,7 +386,7 @@ export class WalletService {
       .innerJoin(schema.brands, eq(schema.brands.id, schema.settlements.brandId))
       .where(and(eq(schema.settlements.influencerId, me.id), inArray(schema.settlements.status, ['PAYABLE', 'PAID'])))
       .orderBy(desc(schema.settlements.agreedAt))
-      .limit(WALLET_HISTORY_LIMIT);
+      .limit(limits.historyLimit);
     const tax = await this.taxByCampaign([...new Set(rows.map((row) => row.campaignId))]);
     return {
       items: rows.map((row) => ({
@@ -456,6 +457,7 @@ export class WalletService {
    * a number with an invented exchange rate behind it.
    */
   async transactions(userId: string) {
+    const limits = await this.settings.get('wallet');
     const me = await this.influencers.requireByUserId(userId);
     const deposits = await this.db
       .select({
@@ -472,7 +474,7 @@ export class WalletService {
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.settlements.campaignId))
       .where(and(eq(schema.settlements.influencerId, me.id), inArray(schema.settlements.status, ['PAYABLE', 'PAID'])))
       .orderBy(desc(schema.settlements.agreedAt))
-      .limit(WALLET_HISTORY_LIMIT);
+      .limit(limits.historyLimit);
     const requests = await this.db
       .select({
         id: schema.withdrawals.id,
@@ -484,7 +486,7 @@ export class WalletService {
       .from(schema.withdrawals)
       .where(eq(schema.withdrawals.influencerId, me.id))
       .orderBy(desc(schema.withdrawals.requestedAt))
-      .limit(WALLET_HISTORY_LIMIT);
+      .limit(limits.historyLimit);
 
     // The same instants the wallet's `held` figure is built from, so a row can say when its own money
     // leaves the hold and the log cannot disagree with the balance above it.
@@ -523,7 +525,7 @@ export class WalletService {
         withdrawalId: row.id,
       })),
     ].sort((a, b) => b.at.getTime() - a.at.getTime());
-    return { items: rows.slice(0, WALLET_HISTORY_LIMIT) };
+    return { items: rows.slice(0, limits.historyLimit) };
   }
 
   /**
@@ -537,6 +539,7 @@ export class WalletService {
    * not work: offering either again would invite the same mistake.
    */
   async destinations(userId: string) {
+    const limits = await this.settings.get('wallet');
     const me = await this.influencers.requireByUserId(userId);
     const rows = await this.db
       .select({
@@ -563,13 +566,14 @@ export class WalletService {
         display: maskedDestination(row),
         lastUsedAt: row.requestedAt,
       });
-      if (items.length === SAVED_DESTINATIONS_LIMIT) break;
+      if (items.length === limits.savedDestinations) break;
     }
     return { items };
   }
 
   /** The console's queue: every request in one state, with the destination in front of the decider. */
   async queue(status?: (typeof schema.withdrawalStatus.enumValues)[number]) {
+    const limits = await this.settings.get('wallet');
     const where = status ? eq(schema.withdrawals.status, status) : undefined;
     const rows = await this.db
       .select({
@@ -593,7 +597,7 @@ export class WalletService {
       .innerJoin(schema.influencers, eq(schema.influencers.id, schema.withdrawals.influencerId))
       .where(where)
       .orderBy(asc(schema.withdrawals.requestedAt))
-      .limit(WITHDRAWAL_QUEUE_LIMIT);
+      .limit(limits.queueLimit);
     // The list stops at the cap so the screen stays a screen; the count does not, so the number beside
     // it is how many requests are in that state rather than how many rows were drawn.
     const [{ count }] = await this.db.select({ count: sql<number>`count(*)::int` }).from(schema.withdrawals).where(where);
@@ -610,7 +614,7 @@ export class WalletService {
         decidedByName: row.decidedByUserId ? (nameOf.get(row.decidedByUserId) ?? null) : null,
       })),
       total: count,
-      limit: WITHDRAWAL_QUEUE_LIMIT,
+      limit: limits.queueLimit,
     };
   }
 

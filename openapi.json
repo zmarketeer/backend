@@ -14245,6 +14245,11 @@
           "wallet": {},
           "auth": {},
           "uploads": {},
+          "storage": {},
+          "lists": {},
+          "influencers": {},
+          "team": {},
+          "chat": {},
           "urls": {},
           "visits": {},
           "notifications": {},
@@ -14263,6 +14268,11 @@
           "wallet",
           "auth",
           "uploads",
+          "storage",
+          "lists",
+          "influencers",
+          "team",
+          "chat",
           "urls",
           "visits",
           "notifications",
@@ -14311,6 +14321,11 @@
           "wallet": {},
           "auth": {},
           "uploads": {},
+          "storage": {},
+          "lists": {},
+          "influencers": {},
+          "team": {},
+          "chat": {},
           "urls": {},
           "visits": {},
           "notifications": {},
@@ -14329,6 +14344,11 @@
           "wallet",
           "auth",
           "uploads",
+          "storage",
+          "lists",
+          "influencers",
+          "team",
+          "chat",
           "urls",
           "visits",
           "notifications",
@@ -28216,7 +28236,7 @@
         "properties": {
           "body": {
             "type": "string",
-            "maxLength": 2000
+            "maxLength": 10000
           },
           "attachment": {
             "type": "object",
@@ -29269,7 +29289,7 @@
         "properties": {
           "body": {
             "type": "string",
-            "maxLength": 2000
+            "maxLength": 10000
           },
           "attachment": {
             "type": "object",
@@ -30156,7 +30176,7 @@
         "properties": {
           "body": {
             "type": "string",
-            "maxLength": 2000
+            "maxLength": 10000
           },
           "attachment": {
             "type": "object",

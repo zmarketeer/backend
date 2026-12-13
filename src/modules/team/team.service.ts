@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { SettingsService } from '../platform/settings.service.js';
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext, Role } from '../../common/auth.types.js';
@@ -22,8 +23,6 @@ export const updateMemberSchema = z.object({
   role: z.enum(['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF']),
   branchIds: z.array(z.string().uuid()).default([]),
 });
-
-const INVITE_TTL_DAYS = 7;
 
 export const inviteStatuses = ['pending', 'accepted', 'all'] as const;
 export type InviteStatus = (typeof inviteStatuses)[number];
@@ -51,6 +50,7 @@ export class TeamService {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly auth: AuthService,
+    private readonly settings: SettingsService,
   ) {}
 
   /**
@@ -121,7 +121,7 @@ export class TeamService {
         role: input.role as Role,
         branchIds: input.branchIds,
         tokenHash: sha256(token),
-        expiresAt: new Date(Date.now() + INVITE_TTL_DAYS * 86_400_000),
+        expiresAt: new Date(Date.now() + (await this.settings.get('team')).inviteTtlDays * 86_400_000),
       })
       .returning();
     // Membership starts here: who was invited, by whom, to which role and which branches.

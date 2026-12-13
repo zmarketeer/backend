@@ -14,6 +14,18 @@ import { CATEGORIES, CONTENT_PROFILES, DISCOVERY_SORTS, GENDERS, PLATFORMS, matr
  */
 export const MAX_UPLOAD_MB_CEILING = 500;
 
+/**
+ * The hard ceiling on one chat message, whatever the setting says.
+ *
+ * The zod schema for a message is built once, when the module loads, so it cannot read a stored number.
+ * It refuses anything above this, and the send path refuses above the setting with a sentence that names
+ * the current number - the same shape the upload ceiling already uses.
+ */
+export const CHAT_MESSAGE_CEILING = 10_000;
+
+/** The wallet's three page-and-policy numbers, in one place so the schema default and the seed agree. */
+const WALLET_LIMITS = { historyLimit: 100, queueLimit: 200, savedDestinations: 10 };
+
 export const tierSchema = z.object({
   // Eight characters, the same ceiling the admin patch enforces on an influencer's tier. Two limits for
   // one field meant the console's form was the only thing refusing a name the settings endpoint took.
@@ -69,7 +81,16 @@ export const settingsSchemas = {
   // The floor on a withdrawal request, in the platform's own unit, editable in the console so it can
   // move without a deploy. One number rather than one per currency: the platform pays in the campaign's
   // currency and has one policy, and a per-currency table would be a promise nobody asked for.
-  wallet: z.object({ minimumWithdrawal: z.number().int().min(0) }),
+  wallet: z.object({
+    minimumWithdrawal: z.number().int().min(0),
+    // How far back her ledger is read, how far back the console's withdrawal queue is read, and how many
+    // payout destinations she may keep. Three page-and-policy numbers that used to be constants.
+    // Defaulted rather than required: a wallet row stored before these existed must still parse, or the
+    // wallet would 500 on the deploy that added them.
+    historyLimit: z.number().int().min(1).max(1000).default(WALLET_LIMITS.historyLimit),
+    queueLimit: z.number().int().min(1).max(1000).default(WALLET_LIMITS.queueLimit),
+    savedDestinations: z.number().int().min(1).max(50).default(WALLET_LIMITS.savedDestinations),
+  }),
   // How long a password-reset link lives, in minutes. A password sitting in a mailbox: shorter is
   // safer, longer is friendlier, and which one the platform wants is a policy call rather than a
   // constant in the file. The mail, the link's expiry and the sentence on two screens all read it.
@@ -94,6 +115,25 @@ export const settingsSchemas = {
     retentionDays: z.number().int().min(1).max(3650),
     newest: z.number().int().min(1).max(1000),
   }),
+  // How long a link the API signs stays good, and how long an upload ticket does. Both are security
+  // controls as much as convenience: the ceiling is an hour, so a person can shorten them freely and
+  // lengthen them only to something defensible - a link that outlives a review session is a link that
+  // gets pasted into a chat.
+  storage: z.object({
+    downloadLinkSeconds: z.number().int().min(30).max(3600).default(300),
+    uploadTicketSeconds: z.number().int().min(60).max(3600).default(900),
+  }),
+  // One page size for the lists that have no reason to disagree: the campaign list, the audit log and
+  // the report leaderboard all draw the same kind of screen. Discovery keeps its own because it is a
+  // browse surface with a filter bar, not a table.
+  lists: z.object({ pageSize: z.number().int().min(5).max(100).default(20) }),
+  // How long an influencer waits before she may ask for verification again after a rejection.
+  influencers: z.object({ verificationCooldownDays: z.number().int().min(0).max(365).default(7) }),
+  // How long an invitation to a teammate stays good.
+  team: z.object({ inviteTtlDays: z.number().int().min(1).max(30).default(7) }),
+  // The longest message a chat may carry. The schema's ceiling is the hard one; this is the number the
+  // send path enforces and names in its refusal.
+  chat: z.object({ messageMaxLength: z.number().int().min(1).max(CHAT_MESSAGE_CEILING).default(2000) }),
   uploads: z.object({
     maxUploadMb: z.number().int().min(1).max(MAX_UPLOAD_MB_CEILING),
     chatAttachmentMaxMb: z.number().int().min(1).max(MAX_UPLOAD_MB_CEILING),
@@ -153,7 +193,12 @@ export const DEFAULT_SETTINGS = {
   invitations: { defaultValidityHours: 48 },
   // The figure Ahmed suggested at 01:18 on 11 December, and the admin's to change: a withdrawal below
   // it is refused by the API in a sentence that names the current number.
-  wallet: { minimumWithdrawal: 500 },
+  wallet: { minimumWithdrawal: 500, ...WALLET_LIMITS },
+  storage: { downloadLinkSeconds: 300, uploadTicketSeconds: 900 },
+  lists: { pageSize: 20 },
+  influencers: { verificationCooldownDays: 7 },
+  team: { inviteTtlDays: 7 },
+  chat: { messageMaxLength: 2000 },
   auth: { passwordResetMinutes: 30 },
   uploads: { maxUploadMb: 25, chatAttachmentMaxMb: 50 },
   urls: { webApp: 'https://app.oktomart.com', mobileApp: 'https://mobile.oktomart.com', adminApp: 'https://admin.oktomart.com' },
