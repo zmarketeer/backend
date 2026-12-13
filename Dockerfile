@@ -27,6 +27,11 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lo
 
 # One image runs either entrypoint: `node dist/main.api.js` or `node dist/main.worker.js`.
 FROM node:22-bookworm-slim AS runtime
+# pg_dump for the nightly backup: the image is the only place that holds the database URL and the object
+# store credentials at the same time, so the dump is taken here rather than inside the database container.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends postgresql-client \
+ && rm -rf /var/lib/apt/lists/*
 # The commit the image was built from, so the running process can say which code it is. The build
 # passes it; an image built without it answers "unknown" rather than inventing a sha.
 ARG BUILD_COMMIT=unknown
