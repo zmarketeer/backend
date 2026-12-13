@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import { backupKey, expiredKeys, RETENTION_DAYS } from '../src/scripts/backup.js';
+import { presignDelete, presignList, presignUrl } from '../src/modules/storage/presign.js';
+
+/**
+ * The nightly backup's rules, without a database or a bucket.
+ *
+ * The two things that decide whether the job is honest are what it writes and what it deletes, so both are
+ * pure functions and both are tested here: a key that cannot collide, and a retention rule that deletes by
+ * the object's own last-modified date rather than by whatever the name looks like.
+ */
+const store = {
+  endpoint: 'https://account.r2.cloudflarestorage.com',
+  region: 'auto',
+  bucket: 'oktomart',
+  accessKey: 'AK',
+  secretKey: 'SK',
+  forcePathStyle: true,
+};
+
+describe('the backup key', () => {
+  it('carries the date and the time under one prefix, so two runs in a day cannot overwrite each other', () => {
+    const first = backupKey(new Date('2026-12-14T01:00:00.000Z'));
+    const second = backupKey(new Date('2026-12-14T13:00:00.000Z'));
+    expect(first).toBe('db-backups/2026-12-14T01-00-00-000Z.dump.gz');
+    expect(second).not.toBe(first);
+    expect(first.startsWith('db-backups/')).toBe(true);
+  });
+});
+
+describe('retention', () => {
+  const listing = (entries: { key: string; at: string }[]) =>
+    ['<?xml version="1.0"?><ListBucketResult>', ...entries.map((e) => `<Contents><Key>${e.key}</Key><LastModified>${e.at}</LastModified><Size>1</Size></Contents>`), '</ListBucketResult>'].join('');
+
+  it('deletes what is past the window and keeps what is inside it', () => {
+    const now = new Date('2026-12-14T01:00:00Z');
+    const cutoff = new Date(now.getTime() - RETENTION_DAYS * 86_400_000);
+    const xml = listing([
+      { key: 'db-backups/2026-11-01T01-00-00-000Z.dump.gz', at: '2026-11-01T01:00:00.000Z' },
+      { key: 'db-backups/2026-12-10T01-00-00-000Z.dump.gz', at: '2026-12-10T01:00:00.000Z' },
+    ]);
+    expect(expiredKeys(xml, cutoff)).toEqual(['db-backups/2026-11-01T01-00-00-000Z.dump.gz']);
+  });
+
+  it('leaves anything that is not a backup alone, and deletes nothing when the window is not reached', () => {
+    const cutoff = new Date('2026-12-01T00:00:00Z');
+    const xml = listing([
+      { key: 'brands/abc/coverage/1-receipt.png', at: '2020-01-01T00:00:00.000Z' },
+      { key: 'db-backups/2026-12-13T01-00-00-000Z.dump.gz', at: '2026-12-13T01:00:00.000Z' },
+    ]);
+    expect(expiredKeys(xml, cutoff)).toEqual([]);
+  });
+
+  it('is 14 days', () => {
+    expect(RETENTION_DAYS).toBe(14);
+  });
+});
+
+describe('the signed requests', () => {
+  it('signs a put, a list and a delete, each with its own method in the signature', () => {
+    const put = presignUrl(store, 'PUT', 'db-backups/x.dump.gz');
+    expect(put.url).toContain('X-Amz-Signature=');
+    expect(put.url).toContain('/oktomart/db-backups/x.dump.gz');
+
+    const list = presignList(store, 'db-backups/');
+    // A listing is a GET on the bucket itself, carrying list-type=2 and the prefix.
+    expect(list.url).toMatch(/\/oktomart\?/);
+    expect(list.url).toContain('list-type=2');
+    expect(list.url).toContain('prefix=db-backups%2F');
+
+    const del = presignDelete(store, 'db-backups/x.dump.gz');
+    expect(del.url).toContain('/oktomart/db-backups/x.dump.gz');
+    // The signature covers the method, so the same key signs differently for a delete than for a put.
+    expect(del.url).not.toBe(put.url);
+  });
+});
