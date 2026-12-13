@@ -33,14 +33,10 @@ permissions:
 
 jobs:
   quality:
-    name: Lint, typecheck, test
+    name: Lint and typecheck
     runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
     steps:
       - name: Refuse a non-ubuntu runner on a public repository
-        # A public repository plus a self-hosted runner lets any fork pull request run code on the host that
-        # also runs Coolify and the database. This step fails the job before any repository code runs when
-        # the repository is public and the resolved runner is not an ubuntu- label. It reads the same
-        # expression as runs-on, so it cannot disagree with the runner the job actually took.
         if: ${{ github.event.repository.private == false && !startsWith(vars.RUNS_ON || 'ubuntu-latest', 'ubuntu-') }}
         run: |
           echo "::error::This repository is public and the resolved runner is '${{ vars.RUNS_ON || 'ubuntu-latest' }}', which is not an ubuntu- runner. Set RUNS_ON to ubuntu-latest, or make the repository private again."
@@ -53,18 +49,37 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm test
-        # A hung suite must fail the run instead of holding the queue. On 2026-12-11 this step sat in
-        # "Run pnpm test" from 02:26 with no output at all, so the deploy job never started and the
-        # container kept serving the previous build while the run looked merely slow.
-        # The ceiling is 30, not 10: the suite is 101 spec files at roughly ten seconds each on a
-        # two-CPU runner, about seventeen minutes, and a ten-minute limit failed a run that was
-        # passing file after file. Thirty leaves room to finish and still ends a real hang.
+
+  test:
+    name: Test (shard ${{ matrix.shard }}/2)
+    runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
+    strategy:
+      # One shard failing must not hide the other's result: a shard is a slice of the same suite and
+      # both are worth reading.
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - name: Refuse a non-ubuntu runner on a public repository
+        if: ${{ github.event.repository.private == false && !startsWith(vars.RUNS_ON || 'ubuntu-latest', 'ubuntu-') }}
+        run: |
+          echo "::error::This repository is public and the resolved runner is '${{ vars.RUNS_ON || 'ubuntu-latest' }}', which is not an ubuntu- runner. Set RUNS_ON to ubuntu-latest, or make the repository private again."
+          exit 1
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v4
+        with: { standalone: true }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec vitest run --shard=${{ matrix.shard }}/2
+        # The suite is split across two jobs, so each shard carries half the files. The ceiling stays
+        # generous for the same reason it did when the suite was one job: a hung spec must end the
+        # run, not hold the queue, and a slow runner must still finish.
         timeout-minutes: 30
 
   image:
     name: Build multi-arch image
-    needs: quality
+    needs: [quality, test]
     runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
     outputs:
       digest: ${{ steps.build.outputs.digest }}
