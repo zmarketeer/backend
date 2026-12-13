@@ -128,3 +128,8 @@ export const auditActorKind = pgEnum('audit_actor_kind', ['USER', 'SYSTEM']);
 // (the signup gate). A REJECTED request must be readable as a refused verification, never as a refused
 // signup, so it carries its own state and its own reason.
 export const verificationRequestStatus = pgEnum('verification_request_status', ['PENDING', 'APPROVED', 'REJECTED']);
+// The brand's wallet has five kinds of movement and no balance column. A transfer in, a campaign paid for
+// out of the balance, the unspent part of a closed campaign coming back, a voided settlement coming back,
+// and support returning money to the brand's bank account. The direction is the kind, never a sign, so a
+// reader cannot mistake an out for an in.
+export const brandLedgerKind = pgEnum('brand_ledger_kind', ['TRANSFER_IN', 'SPEND', 'RELEASE', 'RETURN', 'REFUND']);

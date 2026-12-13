@@ -3,7 +3,7 @@ import {
   boolean, check, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { auditActorKind, auditScope, brandMemberEventAction, campaignCompensation, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus } from './enums.js';
+import { auditActorKind, auditScope, brandLedgerKind, brandMemberEventAction, campaignCompensation, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -655,6 +655,36 @@ export const withdrawals = pgTable('withdrawals', {
   updatedAt: updatedAt(),
 }, (t) => [index('withdrawals_influencer_idx').on(t.influencerId), index('withdrawals_status_idx').on(t.status)]);
 
+// The brand's wallet: one row per movement of a brand's money, and no balance column anywhere.
+//
+// The balance is the sum of these rows on every read, the same rule the influencer's wallet follows, so
+// the wallet cannot drift from the ledger behind it. A row is never edited after it is written: a
+// correction is another row pointing at the one it corrects, and the unique indexes in the migration make
+// the two moves that must happen once (a campaign's release, a settlement's return) impossible to repeat.
+export const brandLedgerEntries = pgTable('brand_ledger_entries', {
+  id: id(),
+  brandId: uuid('brand_id').notNull().references(() => brands.id, { onDelete: 'cascade' }),
+  currency: varchar('currency', { length: 3 }).notNull(),
+  kind: brandLedgerKind('kind').notNull(),
+  // Always positive. Which way the money moved is the kind, so nothing has to read a minus sign to know.
+  amount: integer('amount').notNull(),
+  campaignId: uuid('campaign_id').references(() => campaigns.id, { onDelete: 'cascade' }),
+  paymentId: uuid('payment_id').references(() => campaignPayments.id, { onDelete: 'set null' }),
+  settlementId: uuid('settlement_id').references(() => settlements.id, { onDelete: 'set null' }),
+  // Why it moved, in the words the brand reads on the wallet screen.
+  reason: text('reason').notNull(),
+  // The bank reference for a transfer in or a refund out: the proof that the money really moved.
+  externalRef: text('external_ref'),
+  actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+  occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+  reversalOfId: uuid('reversal_of_id'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index('brand_ledger_brand_idx').on(t.brandId),
+  index('brand_ledger_campaign_idx').on(t.campaignId),
+]);
+
 // What goes back to the brand when its campaign closes: the budget that was never committed, plus the
 // fee that was charged on money that never settled. One row per campaign, written in the transaction
 // that closes it, and never edited: the amounts are the arithmetic of that moment, stored.
@@ -678,6 +708,15 @@ export const campaignReleases = pgTable('campaign_releases', {
   accruedAtClose: integer('accrued_at_close').notNull().default(0),
   // Which close wrote it: a brand or the platform, closing as completed or canceling. Cancellation
   // releases too, and the row says which door it came through.
+  // VAT, which the release never carried: it is charged on cost plus fee, so the money a campaign never
+  // spent carries VAT that the brand does not owe either. `vatDifference` is what that leaves to give back.
+  vatRateBp: integer('vat_rate_bp'),
+  vatPaid: integer('vat_paid').notNull().default(0),
+  vatOnSettled: integer('vat_on_settled').notNull().default(0),
+  vatDifference: integer('vat_difference').notNull().default(0),
+  // What voided settlements on this campaign had already returned to the wallet before it closed, so the
+  // release nets it out instead of giving the same money back twice.
+  returned: integer('returned').notNull().default(0),
   closedPath: text('closed_path').notNull(),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('campaign_releases_campaign_uq').on(t.campaignId)]);

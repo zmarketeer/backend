@@ -435,6 +435,13 @@
       "when": 1797170400000,
       "tag": "0061_refresh_token_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1797174000000,
+      "tag": "0062_brand_ledger",
+      "breakpoints": true
     }
   ]
 }

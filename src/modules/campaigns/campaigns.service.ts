@@ -20,6 +20,7 @@ import {
 import { campaignStatusChangedRows, invitationAnsweredRows, priceApprovedRows, priceProposedRows } from '../notifications/emitters.js';
 import { ChatService } from '../chat/chat.service.js';
 import { SettlementsService } from './settlements.service.js';
+import { BrandLedgerService } from '../wallet/brand-ledger.service.js';
 import { NotificationsService, type Executor } from '../notifications/notifications.service.js';
 import { appUrl } from '../platform/app-urls.js';
 import { SettingsService } from '../platform/settings.service.js';
@@ -278,6 +279,7 @@ export class CampaignsService {
     private readonly settings: SettingsService,
     private readonly chat: ChatService,
     private readonly settlements: SettlementsService,
+    private readonly brandLedger: BrandLedgerService,
   ) {}
 
   /**
@@ -661,7 +663,10 @@ export class CampaignsService {
    * none (nothing was ever paid in, or the payment predates the stored budget).
    */
   private async recordRelease(tx: Db, campaignId: string, closedPath: 'BRAND_COMPLETED' | 'ADMIN_COMPLETED' | 'BRAND_CANCELED' | 'ADMIN_CANCELED') {
-    const result = await this.settlements.release(tx, campaignId, closedPath);
+    // What a voided settlement on this campaign already gave back, so the release does not hand the same
+    // money over twice.
+    const returned = await this.brandLedger.returnedForCampaign(tx as never, campaignId);
+    const result = await this.settlements.release(tx, campaignId, closedPath, returned);
     if (result.kind === 'ALREADY_RELEASED') return;
     if (result.kind === 'RELEASED') {
       const { row } = result;
@@ -674,8 +679,24 @@ export class CampaignsService {
         subjectId: campaignId,
         from: { budget: row.budget, feePaid: row.feePaid },
         to: { released: row.released, unusedBudget: row.unusedBudget, feeDifference: row.feeDifference, currency: row.currency },
-        metadata: { settled: row.settled, feeOnSettled: row.feeOnSettled, feeRateBp: row.feeRateBp, accruedAtClose: row.accruedAtClose, paymentId: row.paymentId, closedPath },
+        metadata: { settled: row.settled, feeOnSettled: row.feeOnSettled, feeRateBp: row.feeRateBp, accruedAtClose: row.accruedAtClose, paymentId: row.paymentId, closedPath, vatDifference: row.vatDifference, returned: row.returned },
       });
+      // The wallet learns about the money in the same transaction the campaign closes in. The amount is the
+      // release row's own `released`, so the wallet and the row that explains it can never disagree.
+      const [campaign] = await tx
+        .select({ brandId: schema.campaigns.brandId })
+        .from(schema.campaigns)
+        .where(eq(schema.campaigns.id, campaignId));
+      if (campaign) {
+        await this.brandLedger.creditRelease(tx as never, {
+          brandId: campaign.brandId,
+          currency: row.currency,
+          amount: row.released,
+          campaignId,
+          paymentId: row.paymentId,
+          reason: 'إغلاق الحملة: إرجاع ما لم يُصرف من ميزانيتها',
+        });
+      }
       return;
     }
     if (result.kind === 'GIFT_PAYMENT') {
