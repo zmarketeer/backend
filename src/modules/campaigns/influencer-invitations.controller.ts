@@ -489,6 +489,9 @@ export class InfluencerInvitationsController {
         // The register number the console records on the organization. Read raw because the column
         // arrived in migration 0050 and the drizzle table has not been widened for it.
         commercialRegister: sql<string | null>`organizations.commercial_register`,
+        about: sql<string | null>`organizations.about`,
+        website: sql<string | null>`organizations.website`,
+        isVerified: sql<boolean>`organizations.is_verified`,
       })
       .from(schema.invitations)
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
@@ -513,7 +516,7 @@ export class InfluencerInvitationsController {
     const owned = await this.ownedOrganization(me.id, id);
     const industries = await this.settings.get('industries');
 
-    const [allBranches, ratings, reviewRows, reviewCount, completedCampaigns] = await Promise.all([
+    const [allBranches, ratings, reviewRows, reviewCount, completedCampaigns, accounts] = await Promise.all([
       this.db
         .select({
           id: schema.branches.id,
@@ -556,6 +559,12 @@ export class InfluencerInvitationsController {
         .select({ count: sql<number>`count(*)::int` })
         .from(schema.campaigns)
         .where(and(eq(schema.campaigns.brandId, owned.brandId), eq(schema.campaigns.status, 'COMPLETED'))),
+      // The organization's own handles, not the influencer's and not a branch's.
+      this.db
+        .select({ platform: schema.organizationAccounts.platform, handle: schema.organizationAccounts.handle })
+        .from(schema.organizationAccounts)
+        .where(eq(schema.organizationAccounts.organizationId, owned.organizationId))
+        .orderBy(asc(schema.organizationAccounts.platform), asc(schema.organizationAccounts.handle)),
     ]);
 
     // The hours are the branch's own visit windows, in the branch's local clock: the times are stored as
@@ -583,12 +592,16 @@ export class InfluencerInvitationsController {
     return {
       id: owned.organizationId,
       name: owned.organizationName,
-      // Nothing on the platform verifies an organization today, so no badge is claimed.
-      verified: false,
+      // A badge only when a person set it in the console. Nothing infers it from a campaign, a payment
+      // or a rating, and the row keeps who set it and when.
+      verified: Boolean(owned.isVerified),
       sectorLabel: industries.find((i) => i.code === owned.brandIndustry)?.labelAr ?? null,
       city: campaignBranch?.city ?? null,
       country: campaignBranch?.countryCode ?? null,
-      about: null,
+      about: owned.about,
+      // The organization's own site, as the console stored it. Null means the client gave none, and the
+      // screen says so; nothing here builds a URL out of a name.
+      website: owned.website,
       rating: {
         average: average === null || average === undefined ? null : Math.round(Number(average) * 10) / 10,
         count: Number(ratings[0]?.count ?? 0),
@@ -602,8 +615,8 @@ export class InfluencerInvitationsController {
       // The console records the register number on the organization, so the screen can print it the
       // day somebody types it instead of saying "not available" over a field the platform holds.
       registry: owned.commercialRegister ? { status: 'RECORDED', label: owned.commercialRegister } : null,
-      website: null,
-      accounts: [],
+      // Where the organization itself publishes. Empty is none recorded, not an error.
+      accounts: accounts.map((a) => ({ platform: a.platform, handle: a.handle })),
       branches: allBranches
         .filter((b) => b.isActive)
         .map((b) => ({

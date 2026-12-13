@@ -86,3 +86,58 @@ describe('the organization read', () => {
     expect(cleared.body.accountManager).toBeNull();
   });
 });
+
+describe('the organization page the influencer reads', () => {
+  it('serves the words, the handles and the badge, and never a percentage it cannot stand behind', async () => {
+    const saved = await request(ctx.http())
+      .patch(`/v1/admin/organizations/${orgId}`)
+      .set(admin())
+      .send({
+        about: '  مجموعة تجزئة مصرية، سبعة فروع في القاهرة والجيزة.  ',
+        website: 'https://nile-retail.example/',
+        accounts: [
+          { platform: 'INSTAGRAM', handle: 'nileretail' },
+          { platform: 'TIKTOK', handle: 'nileretail' },
+        ],
+        verified: true,
+      });
+    expect(saved.status).toBe(200);
+    // Trimmed on the way in, and the whole list as it was drawn.
+    expect(saved.body.about).toBe('مجموعة تجزئة مصرية، سبعة فروع في القاهرة والجيزة.');
+    expect(saved.body.website).toBe('https://nile-retail.example/');
+    expect(saved.body.accounts).toEqual([
+      { platform: 'INSTAGRAM', handle: 'nileretail' },
+      { platform: 'TIKTOK', handle: 'nileretail' },
+    ]);
+    // The badge carries its author, recorded from the session and never sent by the console.
+    expect(saved.body.verified.isVerified).toBe(true);
+    expect(saved.body.verified.by).toBe('مدير المنصة');
+    expect(saved.body.verified.at).toBeTruthy();
+    // Null, present, and explained by the screen: there is no ledger to measure an on-time payment yet.
+    expect(saved.body.paymentCommitmentPct).toBeNull();
+
+    // A patch that names one field leaves the rest exactly as they were.
+    const partial = await request(ctx.http()).patch(`/v1/admin/organizations/${orgId}`).set(admin()).send({ about: 'نبذة محدثة' });
+    expect(partial.status).toBe(200);
+    expect(partial.body.about).toBe('نبذة محدثة');
+    expect(partial.body.website).toBe('https://nile-retail.example/');
+    expect(partial.body.accounts).toHaveLength(2);
+    expect(partial.body.verified.isVerified).toBe(true);
+
+    // Clearing the badge clears who and when with it: a badge with no author is not a claim to keep.
+    const unverified = await request(ctx.http()).patch(`/v1/admin/organizations/${orgId}`).set(admin()).send({ verified: false });
+    expect(unverified.status).toBe(200);
+    expect(unverified.body.verified).toEqual({ isVerified: false, at: null, by: null });
+  });
+
+  it('refuses a website that is not a URL and a handle list longer than the screen can draw', async () => {
+    const badSite = await request(ctx.http()).patch(`/v1/admin/organizations/${orgId}`).set(admin()).send({ website: 'nile-retail' });
+    expect(badSite.status).toBe(400);
+
+    const tooMany = await request(ctx.http())
+      .patch(`/v1/admin/organizations/${orgId}`)
+      .set(admin())
+      .send({ accounts: Array.from({ length: 13 }, (_, i) => ({ platform: 'X', handle: `h${i}` })) });
+    expect(tooMany.status).toBe(400);
+  });
+});

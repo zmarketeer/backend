@@ -11278,6 +11278,75 @@
               }
             ]
           },
+          "about": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "website": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "platform": {
+                  "type": "string"
+                },
+                "handle": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "platform",
+                "handle"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "verified": {
+            "type": "object",
+            "properties": {
+              "isVerified": {
+                "type": "boolean"
+              },
+              "at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "by": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "isVerified",
+              "at",
+              "by"
+            ],
+            "additionalProperties": false
+          },
+          "paymentCommitmentPct": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "totalSpend": {
             "type": "array",
             "items": {
@@ -11358,6 +11427,11 @@
           "campaignCount",
           "commercialRegister",
           "accountManager",
+          "about",
+          "website",
+          "accounts",
+          "verified",
+          "paymentCommitmentPct",
           "totalSpend",
           "brandGrowth"
         ],
