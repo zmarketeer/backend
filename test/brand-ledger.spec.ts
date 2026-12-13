@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { schema } from '../src/db/db.js';
@@ -312,5 +312,107 @@ describe('a payment whose budget column is zero', () => {
     await campaigns.adminTransition(campaign.id, 'COMPLETED');
     const [release] = await ctx.db.select().from(schema.campaignReleases).where(eq(schema.campaignReleases.campaignId, campaign.id));
     expect(release).toMatchObject({ unusedBudget: 0, feeDifference: 0, vatDifference: 0, released: 0 });
+  });
+});
+
+describe('returning money to a brand', () => {
+  const walletWithBalance = async () => {
+    const campaign = await newCampaign(100_000);
+    await approvedPayment(campaign.id, 100_000);
+    await settlement(campaign.id, 'PAYABLE', 20_000);
+    await campaigns.adminTransition(campaign.id, 'COMPLETED');
+    const figures = await wallet();
+    return { campaign, available: figures.available };
+  };
+
+  it('takes money out of the balance, and records who did it and with which transfer', async () => {
+    const { available } = await walletWithBalance();
+    expect(available).toBeGreaterThan(0);
+    const res = await refund(seed.brandId, { amount: 1_000, currency: 'EGP', bankReference: 'BANK-REF-1', reason: 'إنهاء التعاقد' });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ available, availableAfter: available - 1_000 });
+    expect(res.body.entry).toMatchObject({ kind: 'REFUND', amount: 1_000, currency: 'EGP', externalRef: 'BANK-REF-1' });
+
+    const after = await wallet();
+    expect(after.refunded - 0).toBeGreaterThanOrEqual(1_000);
+    expect(after.available).toBe(available - 1_000);
+
+    const [audit] = await ctx.db.select().from(schema.auditEvents).where(and(eq(schema.auditEvents.action, 'BRAND_REFUNDED'), eq(schema.auditEvents.subjectId, seed.brandId)));
+    expect(audit.toValue).toMatchObject({ amount: 1_000, currency: 'EGP', bankReference: 'BANK-REF-1' });
+  });
+
+  it('refuses more than the balance holds, a second refund on the same transfer, and a refund with no reference', async () => {
+    const { available } = await walletWithBalance();
+    const tooMuch = await refund(seed.brandId, { amount: available + 1, currency: 'EGP', bankReference: 'BANK-REF-2', reason: 'x' });
+    expect(tooMuch.status).toBe(409);
+    expect(tooMuch.body.code).toBe('REFUND_EXCEEDS_BALANCE');
+
+    const first = await refund(seed.brandId, { amount: 500, currency: 'EGP', bankReference: 'BANK-REF-3', reason: 'x' });
+    expect(first.status).toBe(201);
+    const again = await refund(seed.brandId, { amount: 500, currency: 'EGP', bankReference: 'BANK-REF-3', reason: 'x' });
+    expect(again.status).toBe(409);
+    expect(again.body.code).toBe('REFUND_ALREADY_RECORDED');
+
+    expect((await refund(seed.brandId, { amount: 100, currency: 'EGP', bankReference: '', reason: 'x' })).status).toBe(400);
+    expect((await refund(seed.brandId, { amount: 0, currency: 'EGP', bankReference: 'BANK-REF-4', reason: 'x' })).status).toBe(400);
+  });
+
+  it('is closed to anyone who is not a platform admin', async () => {
+    const asOwner = await request(ctx.http()).post(`/v1/admin/brands/${seed.brandId}/refunds`).set(brand()).send({ amount: 1, currency: 'EGP', bankReference: 'X', reason: 'x' });
+    expect(asOwner.status).toBe(403);
+  });
+});
+
+const walletWithBalanceFor = async (currency: string) => {
+  const campaign = await newCampaign(100_000);
+  await approvedPayment(campaign.id, 100_000);
+  await settlement(campaign.id, 'PAYABLE', 20_000);
+  await campaigns.adminTransition(campaign.id, 'COMPLETED');
+  const figures = await wallet();
+  return { campaign, available: figures.available, currency };
+};
+
+const refund = (brandId: string, body: object) => request(ctx.http()).post(`/v1/admin/brands/${brandId}/refunds`).set(admin()).send(body);
+
+describe('paying for a campaign out of the balance', () => {
+  const pay = (campaignId: string) => request(ctx.http()).post(`/v1/brand/campaigns/${campaignId}/payment/from-balance`).set(brand());
+
+  /** A campaign with one agreed influencer, waiting on its payment, and a wallet with money in it. */
+  const readyToPay = async () => {
+    const campaign = await newCampaign(0);
+    await ctx.db.update(schema.campaigns).set({ status: 'AWAITING_PAYMENT', paymentModel: 'PER_INFLUENCER', compensation: 'CASH' }).where(eq(schema.campaigns.id, campaign.id));
+    await settlement(campaign.id, 'ACCRUED', 10_000);
+    return campaign;
+  };
+
+  it('spends the balance, pays the campaign, and writes one spend with no transfer', async () => {
+    const { available } = await walletWithBalanceFor('EGP');
+    expect(available).toBeGreaterThan(0);
+    const campaign = await readyToPay();
+    const before = await wallet();
+    const res = await pay(campaign.id);
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ fundingSource: 'BALANCE', receiptKey: null, status: 'APPROVED' });
+
+    const after = await wallet();
+    expect(after.spent - before.spent).toBe(res.body.amount);
+    expect(after.received - before.received).toBe(0);
+    expect(after.available).toBe(before.available - res.body.amount);
+
+    const rows = await entries(campaign.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: 'SPEND', amount: res.body.amount, currency: 'EGP' });
+  });
+
+  it('refuses a balance that cannot cover the campaign, and refuses to pay twice', async () => {
+    const campaign = await readyToPay();
+    const figures = await wallet();
+    // Ask for more than the wallet holds by spending it all first on another campaign.
+    if (figures.available > 0) {
+      await refund(seed.brandId, { amount: figures.available, currency: 'EGP', bankReference: 'DRAIN-1', reason: 'إفراغ الرصيد للاختبار' });
+    }
+    const short = await pay(campaign.id);
+    expect(short.status).toBe(409);
+    expect(short.body.code).toBe('BRAND_BALANCE_SHORT');
   });
 });

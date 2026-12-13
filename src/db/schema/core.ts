@@ -575,7 +575,9 @@ export const campaignPayments = pgTable('campaign_payments', {
   // The VAT rate the amount was computed with, stored beside the fee rate for the same reason: history
   // must not move when a country's rate does.
   vatRateBp: integer('vat_rate_bp'),
-  receiptKey: text('receipt_key').notNull(),
+  // Null when the campaign was paid for out of the brand's balance: nothing was transferred, so there is no
+  // receipt to point at, and a made-up key would be a receipt nobody can open.
+  receiptKey: text('receipt_key'),
   reference: text('reference'),
   status: paymentStatus('status').notNull().default('SUBMITTED'),
   // Which door the money came through: a bank transfer the platform received, or the brand's own balance.

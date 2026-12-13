@@ -677,6 +677,9 @@ export class PaymentsService {
       .from(schema.campaignPayments)
       .where(eq(schema.campaignPayments.id, id));
     if (!row) throw new NotFoundException('Payment not found');
+    // A campaign paid for out of the balance has no receipt at all, and that is a fact to say rather than a
+    // link to nowhere.
+    if (!row.receiptKey) throw new ConflictException({ code: 'PAYMENT_HAS_NO_RECEIPT', message: 'This payment was made from the brand balance, so there is no receipt to open' });
     const link = await this.storage.download(row.receiptKey);
     return { url: link.url, expiresAt: typeof link.expiresAt === 'number' ? link.expiresAt : null };
   }
@@ -809,6 +812,99 @@ export class PaymentsService {
   }
 
   /** Approval is the only path from a paid campaign to an active one, and it is one transaction. */
+
+  /**
+   * Pay for a campaign out of the brand's own balance.
+   *
+   * The money is already with the platform, so there is no receipt and no bank verification to wait for:
+   * the balance is debited and the campaign is paid in one transaction, and the wallet records the spend
+   * with its own audit entry like every other movement. What it does not skip is the price: the total is the
+   * same computed total the transfer path charges, and a balance that cannot cover it is refused rather
+   * than part-paid.
+   */
+  async payFromBalance(campaignId: string, brand: BrandContext, userId: string) {
+    const [campaign] = await this.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, campaignId));
+    if (!campaign || campaign.brandId !== brand.brandId) throw new NotFoundException('Campaign not found');
+    const cost = await this.costRead(campaignId);
+    if (cost.source === 'payment') {
+      throw new ConflictException({ code: 'CAMPAIGN_ALREADY_PAID', message: 'This campaign already has a payment recorded against it', paymentId: cost.paymentId });
+    }
+    if (cost.totalDue === null) {
+      throw new ConflictException({
+        code: 'CAMPAIGN_HAS_NO_TOTAL',
+        message: 'This campaign has no total to charge yet: its fee or its VAT rate is not set for its country',
+      });
+    }
+    return this.db.transaction(async (tx) => {
+      // The brand row is the lock, so two payments made at the same moment cannot both read the same
+      // balance and both pass the check.
+      const [locked] = await tx.select({ id: schema.brands.id }).from(schema.brands).where(eq(schema.brands.id, brand.brandId)).for('update');
+      if (!locked) throw new NotFoundException('Brand not found');
+      const figures = await this.brandLedger.figures(tx as unknown as Db, brand.brandId);
+      const available = figures.find((figure) => figure.currency === cost.currency)?.available ?? 0;
+      if (cost.totalDue! > available) {
+        throw new ConflictException({
+          code: 'BRAND_BALANCE_SHORT',
+          message: `The brand's ${cost.currency} balance is ${available} and this campaign costs ${cost.totalDue}`,
+          available,
+          totalDue: cost.totalDue,
+          currency: cost.currency,
+        });
+      }
+      const next: CampaignStatusValue = 'ACTIVE';
+      assertCampaignTransition(campaign.status as CampaignStatusValue, next);
+      const [payment] = await tx
+        .insert(schema.campaignPayments)
+        .values({
+          campaignId,
+          amount: cost.totalDue!,
+          // The influencer cost is what the budget column means on this platform, and the release nets
+          // against it, so it is stored from the lines rather than left null.
+          budget: cost.influencerCost,
+          currency: cost.currency,
+          feeRateBp: cost.feeRateBp,
+          influencerCost: cost.influencerCost,
+          serviceFee: cost.feeAmount,
+          vatAmount: cost.vatAmount,
+          vatRateBp: cost.vatRateBp,
+          // No receipt: nothing was transferred. The row says so by carrying no key rather than a made-up one.
+          receiptKey: null,
+          fundingSource: 'BALANCE',
+          status: 'APPROVED',
+          submittedByUserId: userId,
+          verifiedByUserId: userId,
+          verifiedAt: new Date(),
+          reviewedByUserId: userId,
+          reviewedAt: new Date(),
+          reviewNote: null,
+        })
+        .returning();
+      // Money out of the balance, and the campaign paid for: one ledger row, no transfer row, because no
+      // money arrived from a bank for this one.
+      await this.brandLedger.debitSpend(tx as unknown as Db, {
+        brandId: brand.brandId,
+        currency: cost.currency,
+        amount: cost.totalDue!,
+        campaignId,
+        paymentId: payment.id,
+        reason: 'دفع حملة من رصيد البراند',
+      });
+      await tx.update(schema.campaigns).set({ status: next, updatedAt: new Date() }).where(eq(schema.campaigns.id, campaignId));
+      await recordAudit(tx as unknown as Db, {
+        scope: 'PLATFORM',
+        actorUserId: userId,
+        action: 'PAYMENT_APPROVED',
+        subjectKind: 'CAMPAIGN_PAYMENT',
+        subjectId: payment.id,
+        from: { campaignStatus: campaign.status, balanceAvailable: available },
+        to: { campaignStatus: next, amount: cost.totalDue, currency: cost.currency, fundingSource: 'BALANCE' },
+        metadata: { campaignId, paidFromBalance: true, balanceAfter: available - cost.totalDue! },
+      });
+      const derivedVisitWindows = (await releaseQueuedInvitees(tx as unknown as Db, campaignId)).derivedVisitWindows;
+      return { ...payment, derivedVisitWindows, balanceAfter: available - cost.totalDue! };
+    });
+  }
+
   async review(paymentId: string, adminUserId: string, decision: 'APPROVED' | 'REJECTED', note?: string) {
     const decided = await this.db.transaction(async (tx) => {
       const [payment] = await tx

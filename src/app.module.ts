@@ -17,6 +17,7 @@ import { AdminCampaignReviewController, AdminPaymentsController, BrandPaymentsCo
 import { InfluencerInvitationsController } from './modules/campaigns/influencer-invitations.controller.js';
 import { InfluencerWalletController } from './modules/wallet/wallet.controller.js';
 import { BrandWalletController } from './modules/wallet/brand-wallet.controller.js';
+import { AdminBrandWalletController } from './modules/wallet/admin-brand-wallet.controller.js';
 import { AdminWithdrawalsController } from './modules/wallet/admin-withdrawals.controller.js';
 import { WalletService } from './modules/wallet/wallet.service.js';
 import { BrandLedgerService } from './modules/wallet/brand-ledger.service.js';
@@ -108,6 +109,7 @@ export class AppModule {
         InfluencerInvitationsController,
         InfluencerWalletController,
         BrandWalletController,
+        AdminBrandWalletController,
         AdminWithdrawalsController,
         AdminGuaranteeController,
         NotificationsController,

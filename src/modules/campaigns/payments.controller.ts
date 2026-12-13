@@ -78,6 +78,19 @@ export class BrandPaymentsController {
     return this.payments.summary(id, req.brand);
   }
 
+  @ZodApi({
+    summary: 'Pay this campaign out of the brand balance instead of a bank transfer',
+    // The body carries nothing, and it says so rather than being absent: the total is computed from the
+    // campaign's agreed lines and the country's rates, never supplied by the caller.
+    body: z.object({}),
+    response: paymentRowSchema.partial(),
+  })
+  @Post(':id/payment/from-balance')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  payFromBalance(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.payments.payFromBalance(id, req.brand, req.user.id);
+  }
+
   @ZodApi({ summary: 'Submit a bank transfer receipt', body: submitReceiptSchema, response: paymentRowSchema.partial() })
   @Post(':id/payment')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
