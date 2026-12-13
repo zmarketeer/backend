@@ -310,17 +310,23 @@ export class SettlementsService {
     const settled = sum(settledRows);
     const accruedAtClose = sum(accruedRows);
     const vatPaid = payment.vatAmount ?? 0;
+    // What the brand was charged for influencer cost on this payment. The stored influencer cost is the
+    // answer and the stored budget is only the fallback for a payment written before that column existed:
+    // a payment whose budget column reads zero while it charged 2,500 of influencer cost is a real row on
+    // this platform, and netting against the budget there reported a campaign that spent nothing as having
+    // nothing to give back.
+    const costPaid = payment.influencerCost ?? payment.budget;
     // The fee the brand actually paid, never `amount - budget`: that subtraction folds VAT into the fee the
     // moment a payment carries any, which would report VAT as platform revenue and hand it back as a fee
     // difference. The stored service fee is the answer; the subtraction is only the fallback for a payment
     // written before that column existed.
-    const feePaid = payment.serviceFee ?? (payment.amount - payment.budget - vatPaid);
+    const feePaid = payment.serviceFee ?? (payment.amount - costPaid - vatPaid);
     // The fee and the VAT are taken per row and then summed, not worked out on the campaign total. A row is
     // the unit that can be voided, and a void has to give back exactly what that row carried, so the two
     // have to be the same arithmetic or a voided campaign and a closed one would disagree by the rounding.
     const feeOnSettled = settledRows.reduce((total, row) => total + rowFee(row.amount, payment.feeRateBp), 0);
     const vatOnSettled = settledRows.reduce((total, row) => total + rowVat(row.amount, payment.feeRateBp, payment.vatRateBp), 0);
-    const unusedBudget = Math.max(0, payment.budget - settled - accruedAtClose);
+    const unusedBudget = Math.max(0, costPaid - settled - accruedAtClose);
     const feeDifference = Math.max(0, feePaid - feeOnSettled);
     // VAT was charged on cost plus fee, so the money a campaign never spent carries VAT the brand does not
     // owe either. Leaving it out was wrong, and it was wrong in the platform's favour.

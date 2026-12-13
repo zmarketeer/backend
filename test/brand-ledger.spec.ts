@@ -273,3 +273,44 @@ describe('the opening balance for payments already approved', () => {
     expect(payment.id).toBeTruthy();
   });
 });
+
+describe('a payment whose budget column is zero', () => {
+  it('releases what the payment actually charged, not what its budget column says', async () => {
+    const before = await wallet();
+    const campaign = await newCampaign(0);
+    // The shape production actually holds: budget 0, influencer cost 2,500, fee 250, VAT 385, paid 3,135.
+    const [payment] = await ctx.db
+      .insert(schema.campaignPayments)
+      .values({
+        campaignId: campaign.id, amount: 3_135, budget: 0, currency: 'EGP', feeRateBp: 1000,
+        vatRateBp: 1400, vatAmount: 385, influencerCost: 2_500, serviceFee: 250,
+        receiptKey: 'k-zero', submittedByUserId: adminUserId, status: 'APPROVED',
+        reviewedByUserId: adminUserId, reviewedAt: new Date(),
+      })
+      .returning();
+
+    // Nothing was settled: the whole 3,135 is the brand's again.
+    await campaigns.adminTransition(campaign.id, 'COMPLETED');
+    const [release] = await ctx.db.select().from(schema.campaignReleases).where(eq(schema.campaignReleases.campaignId, campaign.id));
+    expect(release).toMatchObject({ unusedBudget: 2_500, feeDifference: 250, vatDifference: 385, released: 3_135 });
+    // The components add up to the credit, which is what makes the row explainable to a brand.
+    expect(release!.unusedBudget + release!.feeDifference + release!.vatDifference).toBe(release!.released);
+    const after = await wallet();
+    expect(after.released - before.released).toBe(3_135);
+    expect(payment.amount).toBe(3_135);
+  });
+
+  it('releases nothing extra when the payment was fully spent', async () => {
+    const campaign = await newCampaign(0);
+    await ctx.db.insert(schema.campaignPayments).values({
+      campaignId: campaign.id, amount: 3_135, budget: 0, currency: 'EGP', feeRateBp: 1000,
+      vatRateBp: 1400, vatAmount: 385, influencerCost: 2_500, serviceFee: 250,
+      receiptKey: 'k-zero2', submittedByUserId: adminUserId, status: 'APPROVED',
+      reviewedByUserId: adminUserId, reviewedAt: new Date(),
+    });
+    await settlement(campaign.id, 'PAYABLE', 2_500);
+    await campaigns.adminTransition(campaign.id, 'COMPLETED');
+    const [release] = await ctx.db.select().from(schema.campaignReleases).where(eq(schema.campaignReleases.campaignId, campaign.id));
+    expect(release).toMatchObject({ unusedBudget: 0, feeDifference: 0, vatDifference: 0, released: 0 });
+  });
+});
