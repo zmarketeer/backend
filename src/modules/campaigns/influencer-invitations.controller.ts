@@ -477,6 +477,9 @@ export class InfluencerInvitationsController {
         brandIndustry: schema.brands.industry,
         organizationId: schema.organizations.id,
         organizationName: schema.organizations.name,
+        // The register number the console records on the organization. Read raw because the column
+        // arrived in migration 0050 and the drizzle table has not been widened for it.
+        commercialRegister: sql<string | null>`organizations.commercial_register`,
       })
       .from(schema.invitations)
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
@@ -569,7 +572,9 @@ export class InfluencerInvitationsController {
         // numbers answer different questions and are never added or compared.
         completedCampaigns: Number(completedCampaigns[0]?.count ?? 0),
       },
-      registry: null,
+      // The console records the register number on the organization, so the screen can print it the
+      // day somebody types it instead of saying "not available" over a field the platform holds.
+      registry: owned.commercialRegister ? { status: 'RECORDED', label: owned.commercialRegister } : null,
       website: null,
       accounts: [],
       branches: allBranches

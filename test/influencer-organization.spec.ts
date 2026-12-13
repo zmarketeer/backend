@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { eq, ne } from 'drizzle-orm';
+import { eq, ne, sql } from 'drizzle-orm';
 import { createTestApp, seededContext, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 
@@ -58,6 +58,23 @@ describe('the organization behind a campaign', () => {
     expect(res.body.rating.paymentCommitmentPct).toBeNull();
     expect(res.body.branches[0].hours).toBeNull();
     expect(res.body.reviews).toMatchObject({ count: 0, items: [] });
+  });
+
+  it('serves the register number the console records, and says nothing when none is recorded', async () => {
+    // The column exists and the console writes it, so the screen must read it rather than print "not
+    // available" over a fact the platform holds. Empty stays null: nothing invented, no placeholder.
+    const [org] = await ctx.db.select({ id: schema.organizations.id }).from(schema.organizations).limit(1);
+    const setRegister = (value: string | null) =>
+      ctx.db.execute(sql`update organizations set commercial_register = ${value} where id = ${org!.id}::uuid`);
+
+    await setRegister('CR-40311');
+    const withRegister = await request(ctx.http()).get(`/v1/influencer/invitations/${invitationId}/organization`).set(auth());
+    expect(withRegister.status).toBe(200);
+    expect(withRegister.body.registry).toEqual({ status: 'RECORDED', label: 'CR-40311' });
+
+    await setRegister(null);
+    const without = await request(ctx.http()).get(`/v1/influencer/invitations/${invitationId}/organization`).set(auth());
+    expect(without.body.registry).toBeNull();
   });
 
   it('is not found for an invitation that belongs to somebody else', async () => {
