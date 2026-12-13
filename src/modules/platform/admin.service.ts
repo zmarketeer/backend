@@ -10,6 +10,7 @@ import { recordAudit } from './audit.service.js';
 import { influencerApprovalRows, influencerLicenceRows } from '../notifications/emitters.js';
 import { SettingsService } from './settings.service.js';
 import { SettlementsService } from '../campaigns/settlements.service.js';
+import { BrandLedgerService } from '../wallet/brand-ledger.service.js';
 import { ReportsService } from '../reports/reports.service.js';
 import { tierForBands } from '../influencers/tier.js';
 
@@ -137,6 +138,7 @@ export class AdminService {
     // keeps that a wiring detail instead of a provider that resolves to undefined at boot.
     @Inject(forwardRef(() => SettingsService)) private readonly settings: SettingsService,
     private readonly ledger: SettlementsService,
+    private readonly brandLedger: BrandLedgerService,
     private readonly reports: ReportsService,
   ) {}
 
@@ -214,6 +216,13 @@ export class AdminService {
           status: before.status,
         });
       }
+      // The money goes back to the brand's wallet now, not at the campaign's close: the row stopped being
+      // owed at this moment, and a wallet that only learns about it weeks later is a wallet that lies.
+      await this.brandLedger.creditReturn(tx as unknown as Db, {
+        settlementId,
+        reason: `إلغاء مستحق: ${input.reason}`,
+        actorUserId: adminUserId,
+      });
       await recordAudit(tx as unknown as Db, {
         scope: 'PLATFORM',
         actorUserId: adminUserId,

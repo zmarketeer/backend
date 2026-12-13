@@ -1,6 +1,7 @@
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
+import { rowFee, rowVat } from '../wallet/brand-ledger.service.js';
 
 /** A database handle, so every write here can join the transaction that moved the agreement. */
 type Handle = Db;
@@ -285,7 +286,7 @@ export class SettlementsService {
    * committed. Every number is read from the payment row, so editing the campaign's budget afterwards
    * moves nothing. A campaign with no approved payment has nothing to release and writes nothing.
    */
-  async release(tx: Handle, campaignId: string, closedPath: 'BRAND_COMPLETED' | 'ADMIN_COMPLETED' | 'BRAND_CANCELED' | 'ADMIN_CANCELED') {
+  async release(tx: Handle, campaignId: string, closedPath: 'BRAND_COMPLETED' | 'ADMIN_COMPLETED' | 'BRAND_CANCELED' | 'ADMIN_CANCELED', returned = 0) {
     const [payment] = await tx
       .select()
       .from(schema.campaignPayments)
@@ -303,13 +304,33 @@ export class SettlementsService {
       .select({ amount: schema.settlements.amount, status: schema.settlements.status })
       .from(schema.settlements)
       .where(and(eq(schema.settlements.campaignId, campaignId), isNull(schema.settlements.reversalOfId), inArray(schema.settlements.status, ['ACCRUED', 'PAYABLE', 'PAID'])));
-    const sum = (status: string[]) => rows.filter((row) => status.includes(row.status)).reduce((total, row) => total + row.amount, 0);
-    const settled = sum(['PAYABLE', 'PAID']);
-    const accruedAtClose = sum(['ACCRUED']);
-    const feePaid = payment.amount - payment.budget;
-    const feeOnSettled = Math.round((settled * payment.feeRateBp) / 10_000);
+    const sum = (list: { amount: number }[]) => list.reduce((total, row) => total + row.amount, 0);
+    const settledRows = rows.filter((row) => row.status === 'PAYABLE' || row.status === 'PAID');
+    const accruedRows = rows.filter((row) => row.status === 'ACCRUED');
+    const settled = sum(settledRows);
+    const accruedAtClose = sum(accruedRows);
+    const vatPaid = payment.vatAmount ?? 0;
+    // The fee the brand actually paid, never `amount - budget`: that subtraction folds VAT into the fee the
+    // moment a payment carries any, which would report VAT as platform revenue and hand it back as a fee
+    // difference. The stored service fee is the answer; the subtraction is only the fallback for a payment
+    // written before that column existed.
+    const feePaid = payment.serviceFee ?? (payment.amount - payment.budget - vatPaid);
+    // The fee and the VAT are taken per row and then summed, not worked out on the campaign total. A row is
+    // the unit that can be voided, and a void has to give back exactly what that row carried, so the two
+    // have to be the same arithmetic or a voided campaign and a closed one would disagree by the rounding.
+    const feeOnSettled = settledRows.reduce((total, row) => total + rowFee(row.amount, payment.feeRateBp), 0);
+    const vatOnSettled = settledRows.reduce((total, row) => total + rowVat(row.amount, payment.feeRateBp, payment.vatRateBp), 0);
     const unusedBudget = Math.max(0, payment.budget - settled - accruedAtClose);
     const feeDifference = Math.max(0, feePaid - feeOnSettled);
+    // VAT was charged on cost plus fee, so the money a campaign never spent carries VAT the brand does not
+    // owe either. Leaving it out was wrong, and it was wrong in the platform's favour.
+    const vatDifference = Math.max(0, vatPaid - vatOnSettled);
+    // The money the brand gets back is what it paid minus what this campaign actually consumed minus what a
+    // void already gave back. Written as that subtraction rather than as the three components added up,
+    // because the components are a picture of an untouched campaign: once a settlement is voided its fee and
+    // VAT have already been returned, and adding the components would hand that share over twice.
+    const charged = settled + feeOnSettled + vatOnSettled + accruedAtClose;
+    const released = Math.max(0, payment.amount - charged - returned);
     const [row] = await tx
       .insert(schema.campaignReleases)
       .values({
@@ -323,7 +344,12 @@ export class SettlementsService {
         feeOnSettled,
         unusedBudget,
         feeDifference,
-        released: unusedBudget + feeDifference,
+        vatRateBp: payment.vatRateBp,
+        vatPaid,
+        vatOnSettled,
+        vatDifference,
+        returned,
+        released,
         accruedAtClose,
         closedPath,
       })
