@@ -414,6 +414,13 @@
       "when": 1797159600000,
       "tag": "0058_influencer_rates",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797163200000,
+      "tag": "0059_invitation_clicks",
+      "breakpoints": true
     }
   ]
 }

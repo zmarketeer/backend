@@ -456,6 +456,10 @@ export const invitations = pgTable('invitations', {
   qrToken: text('qr_token'),
   checkedInAt: timestamp('checked_in_at', { withTimezone: true }),
   trackingCode: text('tracking_code'),
+  // How many times her tracking link was opened. Counted on the invitation rather than derived, because
+  // the campaign-day table keeps a campaign total and cannot say whose link it was. Starts at zero for
+  // invitations that existed before the column: their clicks live only in the campaign-day totals.
+  clicks: integer('clicks').notNull().default(0),
   expiresAt: timestamp('expires_at', { withTimezone: true }),
   couponCode: text('coupon_code'),
   // What the influencer asked for, in the campaign's currency. Null until he prices the offer.

@@ -38,6 +38,8 @@ const reportSchema = z.object({
         displayName: z.string(),
         approvedCoverages: z.number().int(),
         platforms: z.array(z.string()),
+        // How many times her tracking link was opened for this campaign.
+        clicks: z.number().int(),
       }),
     ),
     total: z.number().int(),

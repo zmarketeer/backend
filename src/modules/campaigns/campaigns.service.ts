@@ -1169,7 +1169,13 @@ export class CampaignsService {
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
       .where(eq(schema.invitations.trackingCode, code));
     if (!row) throw new NotFoundException('Unknown tracking code');
-    await this.bumpMetric(row.campaignId, { clicks: 1 });
+    // Two counters, one click: the campaign-day total the report's KPIs read, and the invitation's own
+    // count, which is what the design draws beside the code and beside her name. The increment is done
+    // in the database rather than read-then-write, so two opens at once cannot lose one.
+    await Promise.all([
+      this.bumpMetric(row.campaignId, { clicks: 1 }),
+      this.db.update(schema.invitations).set({ clicks: sql`${schema.invitations.clicks} + 1` }).where(eq(schema.invitations.id, row.invitationId)),
+    ]);
     return { campaignId: row.campaignId, landingUrl: row.landingUrl };
   }
 
