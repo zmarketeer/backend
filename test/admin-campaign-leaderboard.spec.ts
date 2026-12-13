@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
 import { createTestApp, seededContext, type TestCtx } from './helpers.js';
 
@@ -61,5 +61,48 @@ describe('GET /v1/admin/campaigns/:id', () => {
   it('refuses a caller with no platform role', async () => {
     const res = await request(ctx.http()).get(`/v1/admin/campaigns/${campaignId}`).set(brand());
     expect([401, 403]).toContain(res.status);
+  });
+
+  it('keeps one row per person when her coverages are on two platforms', async () => {
+    // The card is a list of people, not a list of influencer-platform pairs. Two approved coverages for
+    // the same person have to add up inside her row: her coverage count summed, her platforms collected
+    // into the one list, her clicks summed, and the campaign total still counting her once.
+    const [invitation] = await ctx.db
+      .select()
+      .from(schema.invitations)
+      .where(eq(schema.invitations.campaignId, campaignId))
+      .limit(1);
+    await ctx.db.insert(schema.coverages).values([
+      { invitationId: invitation!.id, platform: 'TIKTOK', format: 'POST', deliverableKey: 'leaderboard-tiktok', status: 'APPROVED' },
+      { invitationId: invitation!.id, platform: 'SNAPCHAT', format: 'POST', deliverableKey: 'leaderboard-snapchat', status: 'APPROVED' },
+    ]);
+    await ctx.db.update(schema.invitations).set({ clicks: 4 }).where(eq(schema.invitations.id, invitation!.id));
+
+    const res = await request(ctx.http()).get(`/v1/admin/campaigns/${campaignId}`).set(admin());
+    expect(res.status).toBe(200);
+    const block = res.body.topInfluencers as {
+      items: { influencerId: string; approvedCoverages: number; platforms: string[]; clicks: number }[];
+      total: number;
+    };
+    const mine = block.items.filter((row) => row.influencerId === invitation!.influencerId);
+    expect(mine, 'the same person is listed once, or she is not on the board at all').toHaveLength(1);
+
+    const [approved] = await ctx.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(schema.coverages)
+      .innerJoin(schema.invitations, eq(schema.coverages.invitationId, schema.invitations.id))
+      .where(
+        sql`${schema.invitations.influencerId} = ${invitation!.influencerId} and ${schema.invitations.campaignId} = ${campaignId} and ${schema.coverages.status} = 'APPROVED'`,
+      );
+    expect(mine[0]!.approvedCoverages).toBe(approved!.count);
+    expect(mine[0]!.approvedCoverages).toBeGreaterThanOrEqual(2);
+    expect(mine[0]!.platforms).toEqual(expect.arrayContaining(['TIKTOK', 'SNAPCHAT']));
+    expect(mine[0]!.clicks).toBe(4);
+
+    const [people] = await ctx.db
+      .select({ count: sql<number>`count(distinct ${schema.invitations.influencerId})::int` })
+      .from(schema.invitations)
+      .where(eq(schema.invitations.campaignId, campaignId));
+    expect(block.total, 'the total beside the card is the number of people, not the number of rows of work').toBe(people!.count);
   });
 });

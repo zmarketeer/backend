@@ -188,6 +188,30 @@ describe('seeded influencer identity', () => {
       expect(list, `${row.displayName} is ${row.gender} but "${first}" is not in that list`).toContain(first);
     }
   }, 120000);
+
+  it('keeps the two-people-one-name case and makes the pair readable instead of removing it', async () => {
+    // A real influencer list holds two people with the same name, and a demo that hides that reads as
+    // cleaner than the thing it is demonstrating. The pair has to stay and has to be tellable apart:
+    // the second person of a name carries a middle name, so no row is ambiguous and no name repeats.
+    await seedDemo(ctx.db, { reset: true });
+    const rows = await ctx.db.select({ displayName: schema.influencers.displayName }).from(schema.influencers);
+    const names = rows.map((row) => row.displayName.trim());
+    expect(new Set(names).size, 'two influencers read the same on screen, so one row looks like a duplicate').toBe(names.length);
+
+    const pairKey = (name: string) => {
+      const parts = name.split(' ');
+      return `${parts[0]} ${parts[parts.length - 1]}`;
+    };
+    const shared = [...names.reduce((acc, name) => acc.set(pairKey(name), (acc.get(pairKey(name)) ?? 0) + 1), new Map<string, number>())].filter(
+      ([, count]) => count > 1,
+    );
+    expect(shared.length, 'the seed shows no two people with the same name, so the demo list is cleaner than a real one').toBeGreaterThan(0);
+    for (const [key] of shared) {
+      const same = names.filter((name) => pairKey(name) === key);
+      const lengths = new Set(same.map((name) => name.split(' ').length));
+      expect(lengths.size, `${same.join(' / ')} share a first and last name with nothing to tell them apart`).toBeGreaterThan(1);
+    }
+  }, 120000);
 });
 
 describe('seeded workspace states', () => {

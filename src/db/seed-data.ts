@@ -410,6 +410,33 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     });
   }
 
+  // Two people can draw the same name from these pools, and a real influencer list does hold two people
+  // with the same name - so the seed keeps the collision and makes the two readable instead of removing
+  // it: the second person of a name carries a middle (father's) name, which is how a real list separates
+  // them. Resolved from the same pools without a draw, because this generator is a single stream: one
+  // extra draw reshuffles every profile, campaign and invitation after it, and a seed whose output moves
+  // is a seed nobody can compare against. The first name stays inside the gender's list, so a profile
+  // never reads as the other gender.
+  const takenNames = new Set<string>();
+  const nameHolders = new Map<string, number>();
+  const seededName = (gender: 'FEMALE' | 'MALE', first: string, last: string): string => {
+    const base = `${first} ${last}`;
+    const holders = nameHolders.get(base) ?? 0;
+    nameHolders.set(base, holders + 1);
+    if (holders === 0 && !takenNames.has(base)) {
+      takenNames.add(base);
+      return base;
+    }
+    // A middle name is a man's name in these families, so the pool is the male one whatever her gender.
+    for (const middle of FIRST_NAMES_MALE) {
+      const name = `${first} ${middle} ${last}`;
+      if (takenNames.has(name)) continue;
+      takenNames.add(name);
+      return name;
+    }
+    return base;
+  };
+
   // Influencers: varied country, gender, category mix, platform mix, performance and licensing.
   const influencerValues = Array.from({ length: influencerCount }, () => {
     const country = rnd() < 0.62 ? 'EG' : 'SA';
@@ -422,8 +449,11 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     const categories = [...new Set(Array.from({ length: categoryCount }, () => pick(rnd, CATEGORIES)))];
     const licenseRoll = rnd();
     const gender = (rnd() < 0.55 ? 'FEMALE' : 'MALE') as 'FEMALE' | 'MALE';
+    // The same two draws, in the same order, as the name this line used to compose inline.
+    const firstDrawn = pick(rnd, gender === 'FEMALE' ? FIRST_NAMES_FEMALE : FIRST_NAMES_MALE);
+    const lastDrawn = pick(rnd, LAST_NAMES);
     return {
-      displayName: `${pick(rnd, gender === 'FEMALE' ? FIRST_NAMES_FEMALE : FIRST_NAMES_MALE)} ${pick(rnd, LAST_NAMES)}`,
+      displayName: seededName(gender, firstDrawn, lastDrawn),
       countryCode: country,
       city,
       gender,

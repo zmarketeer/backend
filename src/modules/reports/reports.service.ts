@@ -97,8 +97,15 @@ export class ReportsService {
         platforms: sql<string[]>`array_remove(array_agg(distinct ${schema.coverages.platform}::text), null)`,
         // How many times her tracking link was opened for this campaign. Summed across her invitations,
         // because a campaign can carry more than one for her, and read from the invitation's own column
-        // rather than re-derived: the click is counted once, when it happens.
-        clicks: sql<number>`coalesce(sum(${schema.invitations.clicks}), 0)::int`,
+        // rather than re-derived: the click is counted once, when it happens. Read in a subquery rather
+        // than off the joined rows: the coverage join fans one row out per deliverable, so a sum over it
+        // would count the same click once per coverage she has.
+        clicks: sql<number>`(
+          select coalesce(sum(${sql.identifier('clicked')}.clicks), 0)::int
+          from ${schema.invitations} ${sql.identifier('clicked')}
+          where ${sql.identifier('clicked')}.campaign_id = ${campaignId}
+            and ${sql.identifier('clicked')}.influencer_id = ${schema.influencers.id}
+        )`,
       })
       .from(schema.invitations)
       .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
