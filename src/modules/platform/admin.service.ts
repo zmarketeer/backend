@@ -10,6 +10,7 @@ import { recordAudit } from './audit.service.js';
 import { influencerApprovalRows, influencerLicenceRows } from '../notifications/emitters.js';
 import { SettingsService } from './settings.service.js';
 import { SettlementsService } from '../campaigns/settlements.service.js';
+import { ReportsService } from '../reports/reports.service.js';
 import { tierForBands } from '../influencers/tier.js';
 
 /**
@@ -136,6 +137,7 @@ export class AdminService {
     // keeps that a wiring detail instead of a provider that resolves to undefined at boot.
     @Inject(forwardRef(() => SettingsService)) private readonly settings: SettingsService,
     private readonly ledger: SettlementsService,
+    private readonly reports: ReportsService,
   ) {}
 
   /** One campaign's settlement ledger for the platform view. A campaign that does not exist is a 404. */
@@ -1006,7 +1008,9 @@ export class AdminService {
         order by br.name, br.id
       `),
     );
-    return { ...withInstants(row as Record<string, unknown>, ['createdAt']), types, branches };
+    // The same ranking the brand report returns, from the same method: a console that drew its own
+    // version from the invitations list would be a second definition of the same answer.
+    return { ...withInstants(row as Record<string, unknown>, ['createdAt']), types, branches, topInfluencers: await this.reports.topInfluencers(id) };
   }
 
   /**

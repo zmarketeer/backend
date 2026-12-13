@@ -427,6 +427,20 @@ export class AdminController {
       pendingCoverages: z.number().int(),
       types: z.array(z.string()),
       branches: z.array(z.object({ id: z.string().uuid(), name: z.string(), city: z.string().nullable() })),
+      // The campaign's top influencers by approved coverage, with the campaign's own influencer count
+      // beside them: the same block the brand report returns, from the same query.
+      topInfluencers: z.object({
+        items: z.array(
+          z.object({
+            influencerId: z.string().uuid(),
+            displayName: z.string(),
+            approvedCoverages: z.number().int(),
+            platforms: z.array(z.string()),
+          }),
+        ),
+        total: z.number().int(),
+        limit: z.number().int(),
+      }),
     }),
   })
   @Get('campaigns/:id')
