@@ -416,7 +416,7 @@ export class AuthService {
       if (!user) throw invalid;
       // The scope is read before the token is minted in this transaction: the membership is not what the
       // reset changes, and a session that came back without its brand would land on nothing.
-      const scope = await this.defaultScope(user.id, user.role);
+      const scope = await this.defaultScope(user.id, user.role, tx as unknown as Db);
       const pair = await this.issueTokens(user.id, user.role, scope, tx);
       return { status: 'done' as const, ...pair };
     });
@@ -578,9 +578,15 @@ export class AuthService {
    * their next request in a brand they did not choose. An influencer and a platform admin are not
    * scoped to a brand at all, so they never get one.
    */
-  private async defaultScope(userId: string, role: string): Promise<{ brandId?: string | null; branchId?: string | null }> {
+  private async defaultScope(
+    userId: string,
+    role: string,
+    db: Db = this.db,
+  ): Promise<{ brandId?: string | null; branchId?: string | null }> {
     if (role === 'INFLUENCER' || role === 'PLATFORM_ADMIN') return {};
-    const memberships = await this.db
+    // The connection is passed in because the reset path reads this inside its own transaction, and a
+    // query on a second connection there would wait on the first one forever.
+    const memberships = await db
       .select({ id: schema.brandMembers.id, brandId: schema.brandMembers.brandId })
       .from(schema.brandMembers)
       .where(eq(schema.brandMembers.userId, userId));
@@ -589,7 +595,7 @@ export class AuthService {
     // A branch staff member works in one branch, so the branch is part of the scope; a brand-level
     // member works across the brand and carries no branch at all.
     if (role !== 'BRANCH_STAFF') return { brandId: membership.brandId };
-    const branches = await this.db
+    const branches = await db
       .select({ branchId: schema.brandMemberBranches.branchId })
       .from(schema.brandMemberBranches)
       .where(eq(schema.brandMemberBranches.memberId, membership.id));
