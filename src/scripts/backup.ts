@@ -14,34 +14,14 @@
  * Any failure exits non-zero and says which step failed. A backup that quietly did not happen is worse than
  * no backup, because it is believed.
  */
-import { spawn } from 'node:child_process';
-import { createWriteStream } from 'node:fs';
-import { readFile, stat, unlink } from 'node:fs/promises';
+import { readFile, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pipeline } from 'node:stream/promises';
-import { createGzip } from 'node:zlib';
 import { loadConfig } from '../config.js';
 import { presignDelete, presignList, presignUrl } from '../modules/storage/presign.js';
 
 export { BACKUP_PREFIX, RETENTION_DAYS, backupKey, expiredKeys } from './backup-lib.js';
-import { BACKUP_PREFIX, RETENTION_DAYS, backupKey, expiredKeys, log } from './backup-lib.js';
-
-async function dump(databaseUrl: string, target: string) {
-  const pgDump = spawn('pg_dump', ['--format=custom', '--no-owner', '--no-acl', `--dbname=${databaseUrl}`], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let stderr = '';
-  pgDump.stderr.on('data', (chunk) => {
-    stderr += String(chunk);
-  });
-  await pipeline(pgDump.stdout, createGzip(), createWriteStream(target));
-  const exit = await new Promise<number | null>((resolve) => pgDump.on('close', resolve));
-  if (exit !== 0) throw new Error(`pg_dump exited ${exit}: ${stderr.slice(0, 500)}`);
-  const { size } = await stat(target);
-  if (size === 0) throw new Error('pg_dump produced an empty file');
-  return size;
-}
+import { BACKUP_PREFIX, RETENTION_DAYS, backupKey, dumpDatabase, expiredKeys, log } from './backup-lib.js';
 
 async function put(url: string, file: string) {
   // The whole file in memory rather than a stream: a dump of this database is well under a megabyte, and a
@@ -83,7 +63,7 @@ async function main() {
     forcePathStyle: cfg.S3_FORCE_PATH_STYLE !== 'false',
   };
   try {
-    const bytes = await dump(cfg.DATABASE_URL, file);
+    const bytes = await dumpDatabase({ databaseUrl: cfg.DATABASE_URL, target: file });
     log('dumped', { key, bytes });
     await put(presignUrl(store, 'PUT', key, 900, now).url, file);
     log('uploaded', { key, bytes, bucket: store.bucket });
@@ -97,6 +77,9 @@ async function main() {
 // This file is a program, not a library: it always runs. The rules it follows are in backup-lib.ts, which is
 // what the tests import, so nothing here has to guess whether it was executed or imported.
 main().catch((error: Error) => {
-  log('failed', { message: error.message });
-  process.exit(1);
+  log('failed', { message: error?.message ?? String(error) });
+  // Not process.exit(1). With stdout on a pipe the line above can be lost when the process exits first, and
+  // that line is the only thing that makes a failed backup actionable. Setting the exit code lets the write
+  // land and still fails the run: a backup that fails has to say so, and has to be a failure to whoever ran it.
+  process.exitCode = 1;
 });

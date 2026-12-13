@@ -29,8 +29,19 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lo
 FROM node:22-bookworm-slim AS runtime
 # pg_dump for the nightly backup: the image is the only place that holds the database URL and the object
 # store credentials at the same time, so the dump is taken here rather than inside the database container.
+# The client's major version has to match the server's. Bookworm ships postgresql-client 15, the database is
+# 16.16, and a 15 client refuses a 16 server outright ("aborting because of server version mismatch") - which
+# is exactly what happened on 2026-12-13: the job ran, wrote nothing and reported success. PGDG carries the 16
+# client for bookworm, so the dump works against the server that exists.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends postgresql-client \
+ && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
+ && install -d /usr/share/postgresql-common/pgdg \
+ && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+      https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+ && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" \
+      > /etc/apt/sources.list.d/pgdg.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends postgresql-client-16 \
  && rm -rf /var/lib/apt/lists/*
 # The commit the image was built from, so the running process can say which code it is. The build
 # passes it; an image built without it answers "unknown" rather than inventing a sha.
