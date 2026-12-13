@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
 import type { Executor } from '../notifications/notifications.service.js';
 
