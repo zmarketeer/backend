@@ -410,25 +410,31 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     });
   }
 
-  // Two people can draw the same name from these pools, and the brand's leaderboard then reads as one
-  // person listed twice - the row is right, the demo name is not. A taken name is resolved inside the
-  // same pools without a draw, because this generator is a single stream: one extra draw reshuffles
-  // every profile, campaign and invitation after it, and a seed whose output moves is a seed nobody
-  // can compare against. The first name stays inside the gender's list, so a profile never reads as
-  // the other gender.
+  // Two people can draw the same name from these pools, and a real influencer list does hold two people
+  // with the same name - so the seed keeps the collision and makes the two readable instead of removing
+  // it: the second person of a name carries a middle (father's) name, which is how a real list separates
+  // them. Resolved from the same pools without a draw, because this generator is a single stream: one
+  // extra draw reshuffles every profile, campaign and invitation after it, and a seed whose output moves
+  // is a seed nobody can compare against. The first name stays inside the gender's list, so a profile
+  // never reads as the other gender.
   const takenNames = new Set<string>();
-  const uniqueName = (gender: 'FEMALE' | 'MALE', first: string, last: string): string => {
-    const firstPool = gender === 'FEMALE' ? FIRST_NAMES_FEMALE : FIRST_NAMES_MALE;
-    for (const firstCandidate of [first, ...firstPool.filter((name) => name !== first)]) {
-      for (const lastCandidate of [last, ...LAST_NAMES.filter((name) => name !== last)]) {
-        const name = `${firstCandidate} ${lastCandidate}`;
-        if (takenNames.has(name)) continue;
-        takenNames.add(name);
-        return name;
-      }
+  const nameHolders = new Map<string, number>();
+  const seededName = (gender: 'FEMALE' | 'MALE', first: string, last: string): string => {
+    const base = `${first} ${last}`;
+    const holders = nameHolders.get(base) ?? 0;
+    nameHolders.set(base, holders + 1);
+    if (holders === 0 && !takenNames.has(base)) {
+      takenNames.add(base);
+      return base;
     }
-    // Every pairing for that gender is taken, which only happens far past the demo's size.
-    return `${first} ${last}`;
+    // A middle name is a man's name in these families, so the pool is the male one whatever her gender.
+    for (const middle of FIRST_NAMES_MALE) {
+      const name = `${first} ${middle} ${last}`;
+      if (takenNames.has(name)) continue;
+      takenNames.add(name);
+      return name;
+    }
+    return base;
   };
 
   // Influencers: varied country, gender, category mix, platform mix, performance and licensing.
@@ -447,7 +453,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     const firstDrawn = pick(rnd, gender === 'FEMALE' ? FIRST_NAMES_FEMALE : FIRST_NAMES_MALE);
     const lastDrawn = pick(rnd, LAST_NAMES);
     return {
-      displayName: uniqueName(gender, firstDrawn, lastDrawn),
+      displayName: seededName(gender, firstDrawn, lastDrawn),
       countryCode: country,
       city,
       gender,
