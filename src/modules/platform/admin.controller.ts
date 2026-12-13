@@ -146,6 +146,50 @@ const organizationPatchSchema = z
   })
   .refine((body) => Object.keys(body).length > 0, 'Nothing to update');
 
+/**
+ * One organization as the console reads it: the same shape on the read and on the save.
+ */
+const organizationDetailSchema = z.object({
+      id: z.string().uuid(),
+      name: z.string(),
+      isActive: z.boolean(),
+      // The row's own created_at: the organization's registration date, not a derived one.
+      createdAt: z.coerce.date(),
+      owner: z.object({ id: z.string().uuid(), name: z.string(), email: z.string() }),
+      brandCount: z.number().int(),
+      branchCount: z.number().int(),
+      campaignCount: z.number().int(),
+      /** Stored on the organization. Null means nobody has entered it, not that it does not exist. */
+      commercialRegister: z.string().nullable(),
+      /** The staff account that looks after this client. Null means nobody is assigned. */
+      accountManager: z.object({ id: z.string().uuid(), name: z.string(), email: z.string() }).nullable(),
+      /** The organization's own words. Null until the client gives them. */
+      about: z.string().nullable(),
+      website: z.string().nullable(),
+      /** Where the organization itself publishes. Empty means none recorded. */
+      accounts: z.array(z.object({ platform: z.string(), handle: z.string() })),
+      /** Set by a person, with the trace of who and when. Never inferred from anything. */
+      verified: z.object({ isVerified: z.boolean(), at: z.string().nullable(), by: z.string().nullable() }),
+      /**
+       * Whether the client pays on time. Null until the settlement ledger exists to measure it: a
+       * percentage with no source behind it would be a number this platform cannot stand behind.
+       */
+      paymentCommitmentPct: z.number().int().nullable(),
+      /**
+       * What the client has been charged, one row per currency. Never one number: the platform takes
+       * money in a campaign's own currency and has no exchange rate, so a single total would be a sum
+       * of different things.
+       */
+      totalSpend: z.array(z.object({ currency: z.string().length(3), amount: z.number().int(), paid: z.number().int() })),
+      /**
+       * Follower growth around campaigns, from the snapshot a campaign takes before it runs and the
+       * one it takes after. Null until a campaign has both readings.
+       */
+      brandGrowth: z
+        .object({ campaigns: z.number().int(), beforeAvg: z.number().int(), afterAvg: z.number().int(), deltaAvg: z.number().int() })
+        .nullable(),
+    });
+
 const organizationRow = z.object({
   id: z.string().uuid(),
   name: z.string(),
@@ -483,9 +527,12 @@ export class AdminController {
   }
 
   @ZodApi({
-    summary: 'Suspend or restore an organization: whether its people can sign in, and nothing else',
-    body: organizationActiveSchema,
-    response: z.object({ id: z.string().uuid(), isActive: z.boolean() }),
+    summary: 'Update an organization: the sign-in switch, the register, the manager, its own words, its handles and the badge',
+    // The body the pipe actually validates, not the one field the switch uses: a spec that advertises
+    // only `isActive` on a route that takes six fields is the spec lying about its own endpoint.
+    body: organizationPatchSchema,
+    // The save answers with the row it wrote, in the same shape as the read.
+    response: organizationDetailSchema,
   })
   @Patch('organizations/:id')
   updateOrganization(
@@ -663,46 +710,7 @@ export class AdminController {
 
   @ZodApi({
     summary: "One organization: its registration date, its owner, its counts, and what it has spent",
-    response: z.object({
-      id: z.string().uuid(),
-      name: z.string(),
-      isActive: z.boolean(),
-      // The row's own created_at: the organization's registration date, not a derived one.
-      createdAt: z.coerce.date(),
-      owner: z.object({ id: z.string().uuid(), name: z.string(), email: z.string() }),
-      brandCount: z.number().int(),
-      branchCount: z.number().int(),
-      campaignCount: z.number().int(),
-      /** Stored on the organization. Null means nobody has entered it, not that it does not exist. */
-      commercialRegister: z.string().nullable(),
-      /** The staff account that looks after this client. Null means nobody is assigned. */
-      accountManager: z.object({ id: z.string().uuid(), name: z.string(), email: z.string() }).nullable(),
-      /** The organization's own words. Null until the client gives them. */
-      about: z.string().nullable(),
-      website: z.string().nullable(),
-      /** Where the organization itself publishes. Empty means none recorded. */
-      accounts: z.array(z.object({ platform: z.string(), handle: z.string() })),
-      /** Set by a person, with the trace of who and when. Never inferred from anything. */
-      verified: z.object({ isVerified: z.boolean(), at: z.string().nullable(), by: z.string().nullable() }),
-      /**
-       * Whether the client pays on time. Null until the settlement ledger exists to measure it: a
-       * percentage with no source behind it would be a number this platform cannot stand behind.
-       */
-      paymentCommitmentPct: z.number().int().nullable(),
-      /**
-       * What the client has been charged, one row per currency. Never one number: the platform takes
-       * money in a campaign's own currency and has no exchange rate, so a single total would be a sum
-       * of different things.
-       */
-      totalSpend: z.array(z.object({ currency: z.string().length(3), amount: z.number().int(), paid: z.number().int() })),
-      /**
-       * Follower growth around campaigns, from the snapshot a campaign takes before it runs and the
-       * one it takes after. Null until a campaign has both readings.
-       */
-      brandGrowth: z
-        .object({ campaigns: z.number().int(), beforeAvg: z.number().int(), afterAvg: z.number().int(), deltaAvg: z.number().int() })
-        .nullable(),
-    }),
+    response: organizationDetailSchema,
   })
   @Get('organizations/:id')
   organization(@Param('id', ParseUUIDPipe) id: string) {
