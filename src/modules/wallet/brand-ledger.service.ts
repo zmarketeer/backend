@@ -1,6 +1,7 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, desc, eq } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
+import { recordAudit } from '../platform/audit.service.js';
 import type { Executor } from '../notifications/notifications.service.js';
 
 /** How many entries one wallet screen draws at once. */
@@ -239,6 +240,70 @@ export class BrandLedgerService {
           .reduce((total, row) => total + SIGN[row.kind] * row.amount, 0)),
       }))
       .sort((a, b) => a.currency.localeCompare(b.currency));
+  }
+
+
+  /**
+   * Support returns money to the brand's bank account.
+   *
+   * This is the only door out of a brand's balance, and it is a person's decision, not a request the brand
+   * makes: a brand cannot withdraw, it can only spend on campaigns, and a brand that ends its contract asks
+   * support, who makes the transfer and records it here.
+   *
+   * Three guards, all in the same transaction as the decision:
+   * - it cannot take more than the wallet actually holds, read from the rows while the brand is locked, so
+   *   two admins pressing at the same moment cannot both pass the check;
+   * - the same transfer reference cannot be recorded twice, which is the database's job, not a check's;
+   * - the bank reference is required, because a refund with no transfer behind it is money leaving on
+   *   somebody's word.
+   */
+  async refund(brandId: string, adminUserId: string, input: { amount: number; currency: string; bankReference: string; reason: string }) {
+    const amount = Math.round(input.amount);
+    if (!Number.isFinite(amount) || amount <= 0) throw new BadRequestException('A refund has to be a positive amount');
+    if (!input.bankReference.trim()) throw new BadRequestException('A refund needs the bank reference of the transfer that was made');
+    return this.db.transaction(async (tx) => {
+      const [brand] = await tx.select({ id: schema.brands.id }).from(schema.brands).where(eq(schema.brands.id, brandId)).for('update');
+      if (!brand) throw new NotFoundException('Brand not found');
+      const figures = await this.figures(tx as Executor, brandId);
+      const wallet = figures.find((figure) => figure.currency === input.currency);
+      const available = wallet?.available ?? 0;
+      if (amount > available) {
+        throw new ConflictException({
+          code: 'REFUND_EXCEEDS_BALANCE',
+          message: `The brand's ${input.currency} balance is ${available} and this refund is ${amount}`,
+          available,
+          amount,
+          currency: input.currency,
+        });
+      }
+      const entry = await this.write(tx, {
+        brandId,
+        currency: input.currency,
+        kind: 'REFUND',
+        amount,
+        reason: input.reason,
+        externalRef: input.bankReference.trim(),
+        actorUserId: adminUserId,
+      });
+      if (!entry) {
+        throw new ConflictException({
+          code: 'REFUND_ALREADY_RECORDED',
+          message: 'A refund with this bank reference is already recorded against this brand',
+          bankReference: input.bankReference.trim(),
+        });
+      }
+      await recordAudit(tx, {
+        scope: 'PLATFORM',
+        actorUserId: adminUserId,
+        action: 'BRAND_REFUNDED',
+        subjectKind: 'BRAND',
+        subjectId: brandId,
+        from: { available },
+        to: { amount, currency: input.currency, bankReference: input.bankReference.trim() },
+        metadata: { reason: input.reason, entryId: entry.id, availableAfter: available - amount },
+      });
+      return { entry, available, availableAfter: available - amount };
+    });
   }
 
   /** The brand's wallet as the portal reads it: the figures per currency, never a single total. */
