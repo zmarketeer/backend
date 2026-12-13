@@ -123,9 +123,10 @@ export const settingsSchemas = {
     downloadLinkSeconds: z.number().int().min(30).max(3600).default(300),
     uploadTicketSeconds: z.number().int().min(60).max(3600).default(900),
   }),
-  // One page size for the lists that have no reason to disagree: the campaign list, the audit log and
-  // the report leaderboard all draw the same kind of screen. Discovery keeps its own because it is a
-  // browse surface with a filter bar, not a table.
+  // One page size for the two lists that actually render it: the campaign list and the audit log.
+  // Discovery keeps its own because it is a browse surface with a filter bar, not a table. The report
+  // endpoint reads this number for its top-influencer rows too, but nothing draws a leaderboard yet, so
+  // no hint may promise one.
   lists: z.object({ pageSize: z.number().int().min(5).max(100).default(20) }),
   // How long an influencer waits before she may ask for verification again after a rejection.
   influencers: z.object({ verificationCooldownDays: z.number().int().min(0).max(365).default(7) }),

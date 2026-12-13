@@ -281,18 +281,28 @@ const settingsSchema = z.object({
   matrix: z.unknown(),
   taxonomies: z.unknown(),
   tiers: z.unknown(),
-  features: z.unknown(),
+  features: z
+    .unknown()
+    .describe(
+      'Feature switches. chat is live. supportTicketSystem does nothing: there is no ticket endpoint behind it, so leaving it on promises a log that does not exist. supportContactUrl is the link the help screen offers instead.',
+    ),
   discovery: z.unknown(),
   billing: z.unknown(),
   invitations: z.unknown(),
   wallet: z.unknown(),
   auth: z.unknown(),
   uploads: z.unknown(),
-  storage: z.unknown(),
-  lists: z.unknown(),
-  influencers: z.unknown(),
-  team: z.unknown(),
-  chat: z.unknown(),
+  storage: z
+    .unknown()
+    .describe(
+      'How long a link the API signs stays good, and how long an upload ticket does. Both are capped at an hour: shorten freely, lengthen only to something defensible.',
+    ),
+  lists: z
+    .unknown()
+    .describe('One page size for the lists that draw it: the campaign list and the audit log. The report endpoint reads it for its top rows, but no screen renders a leaderboard yet.'),
+  influencers: z.unknown().describe('How long an influencer waits before she may ask for verification again after a rejection.'),
+  team: z.unknown().describe('How long an invitation to a teammate stays good.'),
+  chat: z.unknown().describe('The longest message a chat carries. The hard ceiling is 10,000 characters; this is the number the send path enforces and names in its refusal.'),
   urls: z.unknown(),
   visits: z.unknown(),
   notifications: z.unknown(),
