@@ -50,6 +50,9 @@ type Failure = { ok: false; code: FailureCode; detail: string; retryable: boolea
  */
 @Injectable()
 export class YouTubeAdapter implements PlatformAdapter {
+  readonly strategy = 'youtube-data-api';
+  // The platform's own API, so it answers before any scraper for the same platform would.
+  readonly priority = 100;
   readonly platform = 'YOUTUBE' as const;
 
   readonly capabilities: AdapterCapabilities = {

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { AdapterOrchestrator } from './orchestrator.js';
 import type { AccountGrant, AccountReading, PullFailure, SocialPlatform } from './platform.js';
 import { PlatformRegistry } from './registry.js';
 
@@ -9,68 +10,26 @@ export type AccountCollectResult =
 /**
  * Worker A: reads each influencer's own account numbers.
  *
- * It holds no per-platform knowledge. The platform arrives on the grant, the registry hands back the
- * adapter, and whatever the adapter says is passed through with the platform attached so the caller
- * can store a reason next to a row it could not fill. A platform that does not serve account metrics
- * is refused here, before any network call, on the strength of its declared capabilities.
+ * It holds no per-platform knowledge and no per-provider knowledge either: the platform arrives on the
+ * grant, the orchestrator walks that platform's providers in priority order, and whatever the chain
+ * decides is passed through with the platform attached so the caller can store a reason next to a row
+ * it could not fill. A platform that does not serve account metrics is refused before any network call,
+ * on the strength of its adapters' declared capabilities.
  */
 @Injectable()
 export class AccountCollectorService {
-  constructor(private readonly registry: PlatformRegistry) {}
+  constructor(private readonly orchestrator: AdapterOrchestrator, private readonly registry: PlatformRegistry) {}
 
   async collect(grant: AccountGrant): Promise<AccountCollectResult> {
     const base = { platform: grant.platform, handle: grant.handle };
-    // An adapter that throws is one account's failure, not the sweep's: the platform is named and the
-    // reason kept, exactly as a typed refusal would be.
-    let adapter;
-    try {
-      adapter = this.registry.get(grant.platform);
-    } catch (error) {
-      return {
-        ...base,
-        ok: false,
-        failure: {
-          ok: false,
-          code: 'UNSUPPORTED',
-          detail: error instanceof Error ? error.message : String(error),
-          retryable: false,
-        },
-      };
-    }
-    if (!adapter.capabilities.accountMetrics) {
-      return {
-        ...base,
-        ok: false,
-        failure: {
-          ok: false,
-          code: 'UNSUPPORTED',
-          detail: `${grant.platform} does not publish account metrics this product can read`,
-          retryable: false,
-        },
-      };
-    }
-    if (!adapter.isConfigured()) {
-      return {
-        ...base,
-        ok: false,
-        failure: {
-          ok: false,
-          code: 'NOT_CONFIGURED',
-          detail: `${grant.platform} is not configured on this deployment`,
-          retryable: false,
-        },
-      };
-    }
-    try {
-      const result = await adapter.fetchAccountMetrics(grant);
-      return result.ok ? { ...base, ok: true, reading: result.reading } : { ...base, ok: false, failure: result };
-    } catch (error) {
-      return {
-        ...base,
-        ok: false,
-        failure: { ok: false, code: 'PLATFORM_ERROR', detail: error instanceof Error ? error.message : String(error), retryable: true },
-      };
-    }
+    const outcome = await this.orchestrator.run<{ reading: AccountReading }>({
+      platform: grant.platform,
+      capability: 'accountMetrics',
+      op: (adapter) => adapter.fetchAccountMetrics(grant),
+    });
+    return outcome.ok
+      ? { ...base, ok: true, reading: outcome.value.reading }
+      : { ...base, ok: false, failure: outcome.failure };
   }
 
   /**

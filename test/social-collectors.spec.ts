@@ -12,6 +12,7 @@ import type {
   PullResult,
   SocialPlatform,
 } from '../src/modules/social/platform.js';
+import { AdapterOrchestrator } from '../src/modules/social/orchestrator.js';
 import { PlatformRegistry } from '../src/modules/social/registry.js';
 
 /**
@@ -34,6 +35,8 @@ const grantFor = (platform: SocialPlatform, handle = 'creator'): AccountGrant =>
 /** A platform registered only by this test: nothing in src/ knows it exists. */
 class StubAdapter implements PlatformAdapter {
   readonly platform: SocialPlatform;
+  readonly strategy: string;
+  readonly priority: number;
   readonly capabilities: AdapterCapabilities;
   readonly calls: string[] = [];
   postMetricsCalls = 0;
@@ -42,8 +45,12 @@ class StubAdapter implements PlatformAdapter {
     platform: SocialPlatform,
     capabilities: Partial<AdapterCapabilities> = {},
     private readonly failure?: { code: 'RATE_LIMITED'; detail: string },
+    strategy = `${platform.toLowerCase()}-stub`,
+    priority = 10,
   ) {
     this.platform = platform;
+    this.strategy = strategy;
+    this.priority = priority;
     this.capabilities = {
       accountMetrics: true,
       postMetrics: true,
@@ -90,13 +97,15 @@ class StubAdapter implements PlatformAdapter {
 }
 
 const registryOf = (...adapters: PlatformAdapter[]) => new PlatformRegistry(adapters);
+const accountsOf = (registry: PlatformRegistry) => new AccountCollectorService(new AdapterOrchestrator(registry), registry);
+const postsOf = (registry: PlatformRegistry) => new PostCollectorService(new AdapterOrchestrator(registry), registry);
 
 describe('platform registry', () => {
   it('serves every registered platform to both collectors without either collector naming it', async () => {
     const stub = new StubAdapter('TIKTOK');
     const registry = registryOf(new YouTubeAdapter(), stub);
-    const accounts = new AccountCollectorService(registry);
-    const posts = new PostCollectorService(registry);
+    const accounts = accountsOf(registry);
+    const posts = postsOf(registry);
 
     const account = await accounts.collect(grantFor('TIKTOK', 'creator_9_tiktok'));
     expect(account).toMatchObject({ platform: 'TIKTOK', ok: true, reading: { followers: 1200 } });
@@ -121,7 +130,7 @@ describe('platform registry', () => {
 describe('failure surfacing', () => {
   it('returns the platform reason next to the row instead of throwing, and never a zero', async () => {
     const stub = new StubAdapter('SNAPCHAT', {}, { code: 'RATE_LIMITED', detail: 'quota spent' });
-    const accounts = new AccountCollectorService(registryOf(stub));
+    const accounts = accountsOf(registryOf(stub));
 
     const result = await accounts.collect(grantFor('SNAPCHAT'));
     expect(result.ok).toBe(false);
@@ -131,7 +140,7 @@ describe('failure surfacing', () => {
 
   it('refuses a capability a platform does not claim, before calling it', async () => {
     const stub = new StubAdapter('INSTAGRAM', { postMetrics: false });
-    const posts = new PostCollectorService(registryOf(stub));
+    const posts = postsOf(registryOf(stub));
 
     const result = await posts.collect('https://example.test/INSTAGRAM/post-1', grantFor('INSTAGRAM'));
     expect(result).toMatchObject({ ok: false, failure: { code: 'UNSUPPORTED' } });
@@ -139,7 +148,7 @@ describe('failure surfacing', () => {
   });
 
   it('reports a URL no platform claims rather than filing it under the grant platform', async () => {
-    const posts = new PostCollectorService(registryOf(new YouTubeAdapter()));
+    const posts = postsOf(registryOf(new YouTubeAdapter()));
     const result = await posts.collect('https://www.tiktok.com/@a/video/1', grantFor('YOUTUBE'));
     expect(result).toMatchObject({ ok: false, externalId: null, failure: { code: 'UNSUPPORTED' } });
     expect(posts.fieldsFor('https://www.tiktok.com/@a/video/1')).toEqual([]);
@@ -148,7 +157,7 @@ describe('failure surfacing', () => {
   it('lets one bad grant fail without stopping the sweep', async () => {
     const bad = new StubAdapter('X', {}, { code: 'RATE_LIMITED', detail: 'quota spent' });
     const good = new StubAdapter('TIKTOK');
-    const accounts = new AccountCollectorService(registryOf(bad, good));
+    const accounts = accountsOf(registryOf(bad, good));
 
     const results = await accounts.collectAll([grantFor('X'), grantFor('TIKTOK')]);
     expect(results.map((r) => [r.platform, r.ok])).toEqual([
@@ -191,7 +200,7 @@ describe('youtube adapter', () => {
   it('says it is unconfigured instead of pretending, and asks for read-only scopes when it is', async () => {
     const youtube = new YouTubeAdapter();
     expect(youtube.isConfigured()).toBe(false);
-    const accounts = new AccountCollectorService(registryOf(youtube));
+    const accounts = accountsOf(registryOf(youtube));
     const result = await accounts.collect(grantFor('YOUTUBE'));
     expect(result).toMatchObject({ ok: false, failure: { code: 'NOT_CONFIGURED', retryable: false } });
 
@@ -214,7 +223,7 @@ describe('youtube adapter', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    const posts = new PostCollectorService(registryOf(new YouTubeAdapter()));
+    const posts = postsOf(registryOf(new YouTubeAdapter()));
     const result = await posts.collect('https://youtu.be/Iocnv89u3RM', grantFor('YOUTUBE'));
     expect(result).toMatchObject({
       platform: 'YOUTUBE',
@@ -229,14 +238,14 @@ describe('youtube adapter', () => {
     configure();
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ items: [] }), { status: 200 })));
 
-    const posts = new PostCollectorService(registryOf(new YouTubeAdapter()));
+    const posts = postsOf(registryOf(new YouTubeAdapter()));
     const result = await posts.collect('https://www.youtube.com/watch?v=Iocnv89u3RM', grantFor('YOUTUBE'));
     expect(result).toMatchObject({ ok: false, failure: { code: 'POST_NOT_FOUND', retryable: false } });
   });
 
   it('maps a revoked grant and an exhausted quota to distinct codes', async () => {
     configure();
-    const posts = new PostCollectorService(registryOf(new YouTubeAdapter()));
+    const posts = postsOf(registryOf(new YouTubeAdapter()));
 
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 401 })));
     expect(await posts.collect('https://youtu.be/abc', grantFor('YOUTUBE'))).toMatchObject({

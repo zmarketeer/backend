@@ -3,6 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import { createTestApp, seededContext, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { AccountCollectorService } from '../src/modules/social/account-collector.service.js';
+import { AdapterOrchestrator } from '../src/modules/social/orchestrator.js';
 import { PlatformRegistry } from '../src/modules/social/registry.js';
 import { SocialSweepService } from '../src/modules/social/sweep.service.js';
 import type { AdapterCapabilities, PlatformAdapter, PullResult, SocialPlatform } from '../src/modules/social/platform.js';
@@ -20,6 +21,8 @@ let accountId: string;
 /** A platform registered only by this test. */
 class SweepStub implements PlatformAdapter {
   readonly platform = 'TIKTOK' as SocialPlatform;
+  readonly strategy = 'sweep-stub';
+  readonly priority = 10;
   readonly capabilities: AdapterCapabilities = {
     accountMetrics: true,
     postMetrics: false,
@@ -53,8 +56,10 @@ class SweepStub implements PlatformAdapter {
   }
 }
 
-const sweep = (adapters: PlatformAdapter[]) =>
-  new SocialSweepService(ctx.db, new AccountCollectorService(new PlatformRegistry(adapters)));
+const sweep = (adapters: PlatformAdapter[]) => {
+  const registry = new PlatformRegistry(adapters);
+  return new SocialSweepService(ctx.db, new AccountCollectorService(new AdapterOrchestrator(registry), registry));
+};
 
 beforeAll(async () => {
   ctx = await createTestApp();

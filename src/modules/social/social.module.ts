@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AccountCollectorService } from './account-collector.service.js';
 import { ScrapingKeyPool } from './key-pool.js';
+import { AdapterOrchestrator } from './orchestrator.js';
 import { ScraperClient } from './scraper.client.js';
 import { YouTubeAdapter } from './adapters/youtube.adapter.js';
 import type { PlatformAdapter } from './platform.js';
@@ -31,12 +32,13 @@ export function createAdapters(): PlatformAdapter[] {
     YouTubeAdapter,
     { provide: SOCIAL_ADAPTERS, useFactory: () => createAdapters() },
     PlatformRegistry,
+    AdapterOrchestrator,
     ScrapingKeyPool,
     ScraperClient,
     AccountCollectorService,
     PostCollectorService,
     SocialSweepService,
   ],
-  exports: [PlatformRegistry, ScrapingKeyPool, ScraperClient, AccountCollectorService, PostCollectorService, SocialSweepService],
+  exports: [PlatformRegistry, AdapterOrchestrator, ScrapingKeyPool, ScraperClient, AccountCollectorService, PostCollectorService, SocialSweepService],
 })
 export class SocialModule {}
