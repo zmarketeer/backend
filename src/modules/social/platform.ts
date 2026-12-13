@@ -80,6 +80,14 @@ export type PullResult<T> = ({ ok: true } & T) | PullFailure;
  */
 export interface PlatformAdapter {
   readonly platform: SocialPlatform;
+  /** Which route this adapter takes to the platform's numbers. Two providers for one platform differ here. */
+  readonly strategy: AdapterStrategy;
+  /**
+   * Where this adapter sits in its platform's chain. Higher runs first: an official API outranks a
+   * scraper, and the orchestrator walks the rest in order. Ties are broken by strategy name so the
+   * order is a fact, not an accident of registration.
+   */
+  readonly priority: number;
   readonly capabilities: AdapterCapabilities;
   isConfigured(): boolean;
   authorizeUrl(input: { state: string; redirectUri: string }): string;
@@ -88,6 +96,42 @@ export interface PlatformAdapter {
   fetchAccountMetrics(grant: AccountGrant): Promise<PullResult<{ reading: AccountReading }>>;
   fetchPostMetrics(grant: AccountGrant, post: PostRef): Promise<PullResult<{ reading: PostReading }>>;
   parsePostUrl(url: string): PostRef | null;
+}
+
+/**
+ * How an adapter gets its numbers: the platform's own API, a scraper provider, a manual import. It is
+ * free text rather than a closed union on purpose - a new way of reading a platform is a name, not a
+ * change to this type - and it is what a refusal is reported against, so "which route failed" is a
+ * value and not a sentence somebody has to parse.
+ */
+export type AdapterStrategy = string;
+
+/**
+ * What a refusal means for the next provider in the chain.
+ *
+ * TRANSIENT: this provider could not answer now (quota, token, a bad minute). Another provider may.
+ * UNSUPPORTED: this provider will never answer for this platform or capability. Another may.
+ * GONE: the thing being read does not exist any more. No other provider can find it either, and
+ * asking a second one only spends quota to learn the same thing - so the chain stops dead.
+ */
+export type Refusal = 'TRANSIENT' | 'UNSUPPORTED' | 'GONE';
+
+/** Which of the three a typed pull failure is. The mapping lives here, next to the codes it maps. */
+export function refusalOf(failure: PullFailure): Refusal {
+  switch (failure.code) {
+    case 'POST_NOT_FOUND':
+    case 'NOT_AUTHORIZED':
+      // The post is not there, or the platform will not show it to this grant: both are answers about
+      // the thing itself, not about the moment, so a second provider is not asked.
+      return 'GONE';
+    case 'UNSUPPORTED':
+    case 'NOT_CONFIGURED':
+      return 'UNSUPPORTED';
+    case 'TOKEN_EXPIRED':
+    case 'RATE_LIMITED':
+    case 'PLATFORM_ERROR':
+      return 'TRANSIENT';
+  }
 }
 
 /** Raised when something asks for a platform no adapter serves. Named, never silently null. */
