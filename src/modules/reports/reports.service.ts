@@ -95,6 +95,10 @@ export class ReportsService {
         displayName: schema.influencers.displayName,
         approvedCoverages: sql<number>`count(${schema.coverages.id})::int`,
         platforms: sql<string[]>`array_remove(array_agg(distinct ${schema.coverages.platform}::text), null)`,
+        // How many times her tracking link was opened for this campaign. Summed across her invitations,
+        // because a campaign can carry more than one for her, and read from the invitation's own column
+        // rather than re-derived: the click is counted once, when it happens.
+        clicks: sql<number>`coalesce(sum(${schema.invitations.clicks}), 0)::int`,
       })
       .from(schema.invitations)
       .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))

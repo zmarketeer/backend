@@ -23205,6 +23205,11 @@
               "null"
             ]
           },
+          "clicks": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "campaignId": {
             "type": "string",
             "format": "uuid",
@@ -23275,6 +23280,7 @@
           "qrToken",
           "couponCode",
           "trackingCode",
+          "clicks",
           "campaignId",
           "campaignName",
           "campaignStatus",
@@ -23345,6 +23351,11 @@
               "string",
               "null"
             ]
+          },
+          "clicks": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           },
           "campaignId": {
             "type": "string",
@@ -23642,6 +23653,7 @@
           "expiresAt",
           "couponCode",
           "trackingCode",
+          "clicks",
           "campaignId",
           "campaignName",
           "campaignStatus",
@@ -23743,6 +23755,11 @@
               "null"
             ]
           },
+          "clicks": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "expiresAt": {
             "anyOf": [
               {},
@@ -23772,6 +23789,7 @@
           "qrToken",
           "checkedInAt",
           "trackingCode",
+          "clicks",
           "expiresAt",
           "couponCode",
           "createdAt",
@@ -23869,6 +23887,11 @@
               "null"
             ]
           },
+          "clicks": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "expiresAt": {
             "anyOf": [
               {},
@@ -23898,6 +23921,7 @@
           "qrToken",
           "checkedInAt",
           "trackingCode",
+          "clicks",
           "expiresAt",
           "couponCode",
           "createdAt",
@@ -23981,6 +24005,11 @@
               "null"
             ]
           },
+          "clicks": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "expiresAt": {
             "anyOf": [
               {},
@@ -24010,6 +24039,7 @@
           "qrToken",
           "checkedInAt",
           "trackingCode",
+          "clicks",
           "expiresAt",
           "couponCode",
           "createdAt",
@@ -24107,6 +24137,11 @@
               "null"
             ]
           },
+          "clicks": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "expiresAt": {
             "anyOf": [
               {},
@@ -24136,6 +24171,7 @@
           "qrToken",
           "checkedInAt",
           "trackingCode",
+          "clicks",
           "expiresAt",
           "couponCode",
           "createdAt",
@@ -27400,13 +27436,19 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "clicks": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
                     "influencerId",
                     "displayName",
                     "approvedCoverages",
-                    "platforms"
+                    "platforms",
+                    "clicks"
                   ],
                   "additionalProperties": false
                 }
