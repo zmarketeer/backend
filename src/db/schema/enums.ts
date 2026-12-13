@@ -133,3 +133,7 @@ export const verificationRequestStatus = pgEnum('verification_request_status', [
 // and support returning money to the brand's bank account. The direction is the kind, never a sign, so a
 // reader cannot mistake an out for an in.
 export const brandLedgerKind = pgEnum('brand_ledger_kind', ['TRANSFER_IN', 'SPEND', 'RELEASE', 'RETURN', 'REFUND']);
+// What paid for a campaign. A TRANSFER is money the platform received and approved; a BALANCE is the
+// brand's own wallet money, spent without a transfer. The wallet needs the difference: a transfer credits
+// the balance before it is spent, a balance payment does not credit anything.
+export const paymentFundingSource = pgEnum('payment_funding_source', ['TRANSFER', 'BALANCE']);

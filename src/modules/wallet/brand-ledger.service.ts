@@ -134,6 +134,24 @@ export class BrandLedgerService {
   }
 
   /**
+   * A campaign was paid for out of the brand's money: the transfer that funded it, or the balance it was
+   * bought with, is now committed to that campaign.
+   *
+   * Written beside the transfer in the same transaction, so the wallet never shows a brand's payment as
+   * spendable while the campaign it was made for is still open.
+   */
+  async debitSpend(tx: Handle, entry: {
+    brandId: string;
+    currency: string;
+    amount: number;
+    campaignId: string;
+    paymentId: string;
+    reason: string;
+  }) {
+    return this.write(tx, { ...entry, kind: 'SPEND' });
+  }
+
+  /**
    * A campaign closed and gives back what it never spent.
    *
    * The amount is the release row's own `released`, so the wallet and the row that explains it can never

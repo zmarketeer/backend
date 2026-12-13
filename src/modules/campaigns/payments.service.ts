@@ -9,6 +9,7 @@ import { DB, schema, type Db } from '../../db/db.js';
 import { agreedAmount, type AgreedAmount } from './settlements.service.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { StorageService } from '../storage/storage.service.js';
+import { BrandLedgerService } from '../wallet/brand-ledger.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { paymentReviewedRows, paymentSubmittedRows } from '../notifications/emitters.js';
 import { assertCampaignTransition, type CampaignStatusValue } from './state.js';
@@ -96,6 +97,7 @@ export class PaymentsService {
     private readonly settings: SettingsService,
     private readonly storage: StorageService,
     private readonly notifications: NotificationsService,
+    private readonly brandLedger: BrandLedgerService,
   ) {}
 
   /**
@@ -847,6 +849,29 @@ export class PaymentsService {
         to: { paymentStatus: decision, campaignStatus: next },
         metadata: { campaignId: payment.campaignId, amount: payment.amount, currency: payment.currency, note: note ?? null },
       });
+      if (decision === 'APPROVED') {
+        // The brand's money enters its wallet and leaves it again in the same breath: the transfer is what
+        // put it there, and this campaign is what it was for. Both rows, because a transfer alone would
+        // show the brand a balance it could spend while it is already spoken for.
+        await this.brandLedger.creditTransfer(tx as unknown as Db, {
+          brandId: campaign.brandId,
+          currency: payment.currency,
+          amount: payment.amount,
+          campaignId: payment.campaignId,
+          paymentId,
+          reason: 'تحويل بنكي معتمد لصالح الحملة',
+          externalRef: payment.reference,
+          actorUserId: adminUserId,
+        });
+        await this.brandLedger.debitSpend(tx as unknown as Db, {
+          brandId: campaign.brandId,
+          currency: payment.currency,
+          amount: payment.amount,
+          campaignId: payment.campaignId,
+          paymentId,
+          reason: 'دفع حملة من رصيد البراند',
+        });
+      }
       // Approval is the path that makes a paid campaign live, so it is also where the wizard's queued
       // selection becomes real invitations: the two happen in one transaction or neither happens.
       // Going live derives visit windows for any branch that has none, and refuses when a branch

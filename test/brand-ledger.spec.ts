@@ -1,8 +1,9 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { schema } from '../src/db/db.js';
 import { CampaignsService } from '../src/modules/campaigns/campaigns.service.js';
+import { PaymentsService } from '../src/modules/campaigns/payments.service.js';
 import { createTestApp, seededContext, type TestCtx } from './helpers.js';
 
 /**
@@ -200,5 +201,116 @@ describe('who may read it', () => {
     expect(none.status).toBe(400);
     const influencer = await request(ctx.http()).get('/v1/brand/wallet').set({ Authorization: `Bearer ${seed.influencerToken}`, 'X-Brand-Id': seed.brandId });
     expect(influencer.status).toBe(403);
+  });
+});
+
+describe('a payment the platform approves', () => {
+  it('puts the money in the wallet and spends it on the campaign in one transaction', async () => {
+    const before = await wallet();
+    const campaign = await newCampaign(50_000);
+    const [payment] = await ctx.db
+      .insert(schema.campaignPayments)
+      .values({
+        campaignId: campaign.id, amount: 55_000, budget: 50_000, currency: 'EGP', feeRateBp: 1000,
+        receiptKey: 'k-approve', submittedByUserId: adminUserId, status: 'SUBMITTED',
+        // The console verifies the transfer against the bank statement before it can approve, so the row
+        // arrives here already verified.
+        verifiedByUserId: adminUserId, verifiedAt: new Date(),
+      })
+      .returning();
+    // The campaign is waiting on this payment, which is the state an approval moves to ACTIVE.
+    await ctx.db.update(schema.campaigns).set({ status: 'PAID_AWAITING_VERIFICATION' }).where(eq(schema.campaigns.id, campaign.id));
+    const payments = ctx.app.get(PaymentsService);
+    await payments.review(payment.id, adminUserId, 'APPROVED');
+
+    const after = await wallet();
+    // Money in, money committed: the brand's balance does not grow by a payment it has already spent.
+    expect(after.received - before.received).toBe(55_000);
+    expect(after.spent - before.spent).toBe(55_000);
+    expect(after.available - before.available).toBe(0);
+
+    const rows = await entries(campaign.id);
+    expect(rows.map((row: { kind: string }) => row.kind).sort()).toEqual(['SPEND', 'TRANSFER_IN']);
+    expect(rows.every((row: { amount: number }) => row.amount === 55_000)).toBe(true);
+  });
+});
+
+describe('the opening balance for payments already approved', () => {
+  it('writes one transfer and one spend per payment, and writes nothing on a second run', async () => {
+    const campaign = await newCampaign(20_000);
+    const [payment] = await ctx.db
+      .insert(schema.campaignPayments)
+      .values({
+        campaignId: campaign.id, amount: 22_000, budget: 20_000, currency: 'EGP', feeRateBp: 1000,
+        receiptKey: 'k-open', submittedByUserId: adminUserId, status: 'APPROVED',
+        reviewedByUserId: adminUserId, reviewedAt: new Date('2026-12-10T09:00:00Z'),
+      })
+      .returning();
+    // The migration's own two statements, run here as they run on a database that already holds the row.
+    const backfill = async () => {
+      await ctx.db.execute(sql`
+        INSERT INTO brand_ledger_entries (brand_id, currency, kind, amount, campaign_id, payment_id, reason, occurred_at)
+        SELECT c.brand_id, p.currency, 'TRANSFER_IN', p.amount, p.campaign_id, p.id, 'opening', coalesce(p.reviewed_at, p.submitted_at)
+        FROM campaign_payments p JOIN campaigns c ON c.id = p.campaign_id WHERE p.status = 'APPROVED'
+        ON CONFLICT DO NOTHING`);
+      await ctx.db.execute(sql`
+        INSERT INTO brand_ledger_entries (brand_id, currency, kind, amount, campaign_id, payment_id, reason, occurred_at)
+        SELECT c.brand_id, p.currency, 'SPEND', p.amount, p.campaign_id, p.id, 'opening', coalesce(p.reviewed_at, p.submitted_at)
+        FROM campaign_payments p JOIN campaigns c ON c.id = p.campaign_id WHERE p.status = 'APPROVED'
+        ON CONFLICT DO NOTHING`);
+    };
+    await backfill();
+    const first = await entries(campaign.id);
+    await backfill();
+    const second = await entries(campaign.id);
+
+    expect(first).toHaveLength(2);
+    // A second run of the same migration is a no-op, not a second credit: the unique indexes decide it.
+    expect(second).toHaveLength(2);
+    expect(second.map((row: { kind: string }) => row.kind).sort()).toEqual(['SPEND', 'TRANSFER_IN']);
+    // The date is the payment's own approval time, not the moment the migration ran.
+    expect(new Date(second[0].occurredAt).toISOString()).toBe('2026-12-10T09:00:00.000Z');
+    expect(payment.id).toBeTruthy();
+  });
+});
+
+describe('a payment whose budget column is zero', () => {
+  it('releases what the payment actually charged, not what its budget column says', async () => {
+    const before = await wallet();
+    const campaign = await newCampaign(0);
+    // The shape production actually holds: budget 0, influencer cost 2,500, fee 250, VAT 385, paid 3,135.
+    const [payment] = await ctx.db
+      .insert(schema.campaignPayments)
+      .values({
+        campaignId: campaign.id, amount: 3_135, budget: 0, currency: 'EGP', feeRateBp: 1000,
+        vatRateBp: 1400, vatAmount: 385, influencerCost: 2_500, serviceFee: 250,
+        receiptKey: 'k-zero', submittedByUserId: adminUserId, status: 'APPROVED',
+        reviewedByUserId: adminUserId, reviewedAt: new Date(),
+      })
+      .returning();
+
+    // Nothing was settled: the whole 3,135 is the brand's again.
+    await campaigns.adminTransition(campaign.id, 'COMPLETED');
+    const [release] = await ctx.db.select().from(schema.campaignReleases).where(eq(schema.campaignReleases.campaignId, campaign.id));
+    expect(release).toMatchObject({ unusedBudget: 2_500, feeDifference: 250, vatDifference: 385, released: 3_135 });
+    // The components add up to the credit, which is what makes the row explainable to a brand.
+    expect(release!.unusedBudget + release!.feeDifference + release!.vatDifference).toBe(release!.released);
+    const after = await wallet();
+    expect(after.released - before.released).toBe(3_135);
+    expect(payment.amount).toBe(3_135);
+  });
+
+  it('releases nothing extra when the payment was fully spent', async () => {
+    const campaign = await newCampaign(0);
+    await ctx.db.insert(schema.campaignPayments).values({
+      campaignId: campaign.id, amount: 3_135, budget: 0, currency: 'EGP', feeRateBp: 1000,
+      vatRateBp: 1400, vatAmount: 385, influencerCost: 2_500, serviceFee: 250,
+      receiptKey: 'k-zero2', submittedByUserId: adminUserId, status: 'APPROVED',
+      reviewedByUserId: adminUserId, reviewedAt: new Date(),
+    });
+    await settlement(campaign.id, 'PAYABLE', 2_500);
+    await campaigns.adminTransition(campaign.id, 'COMPLETED');
+    const [release] = await ctx.db.select().from(schema.campaignReleases).where(eq(schema.campaignReleases.campaignId, campaign.id));
+    expect(release).toMatchObject({ unusedBudget: 0, feeDifference: 0, vatDifference: 0, released: 0 });
   });
 });
