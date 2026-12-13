@@ -52,6 +52,11 @@ export const refreshTokens = pgTable('refresh_tokens', {
   id: id(),
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   tokenHash: text('token_hash').notNull(),
+  // The scope this session is signed in under. The access token carries it as a claim, so the refresh
+  // has to hand the same pair back: a refreshed token without it would land on no brand at all. Null
+  // for an influencer or a platform admin, whose sessions are not scoped to a brand.
+  brandId: uuid('brand_id').references(() => brands.id, { onDelete: 'cascade' }),
+  branchId: uuid('branch_id').references(() => branches.id, { onDelete: 'cascade' }),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
   createdAt: createdAt(),
