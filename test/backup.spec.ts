@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backupKey, expiredKeys, RETENTION_DAYS } from '../src/scripts/backup.js';
+import { backupKey, expiredKeys, RETENTION_DAYS } from '../src/scripts/backup-lib.js';
 import { presignDelete, presignList, presignUrl } from '../src/modules/storage/presign.js';
 
 /**

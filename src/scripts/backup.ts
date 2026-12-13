@@ -24,32 +24,8 @@ import { createGzip } from 'node:zlib';
 import { loadConfig } from '../config.js';
 import { presignDelete, presignList, presignUrl } from '../modules/storage/presign.js';
 
-/** 14 days, decided by Main on 13 December 2026. */
-export const RETENTION_DAYS = 14;
-export const BACKUP_PREFIX = 'db-backups/';
-
-const log = (event: string, detail: Record<string, unknown> = {}) =>
-  console.log(JSON.stringify({ event, at: new Date().toISOString(), ...detail }));
-
-/** The key a dump for this moment is stored under. Date and time, so two runs in one day cannot collide. */
-export const backupKey = (at: Date) => `${BACKUP_PREFIX}${at.toISOString().replace(/[:.]/g, '-')}.dump.gz`;
-
-/**
- * Which keys in a listing are past the retention window.
- *
- * Kept as a pure function so the rule can be tested without a bucket: it reads the LastModified of each
- * object and compares it with a cutoff. Anything the listing returns that is not a backup key is left alone.
- */
-export function expiredKeys(xml: string, cutoff: Date, prefix = BACKUP_PREFIX): string[] {
-  const out: string[] = [];
-  for (const block of xml.split('<Contents>').slice(1)) {
-    const key = /<Key>([^<]+)<\/Key>/.exec(block)?.[1];
-    const lastModified = /<LastModified>([^<]+)<\/LastModified>/.exec(block)?.[1];
-    if (!key || !lastModified || !key.startsWith(prefix)) continue;
-    if (new Date(lastModified).getTime() < cutoff.getTime()) out.push(key);
-  }
-  return out;
-}
+export { BACKUP_PREFIX, RETENTION_DAYS, backupKey, expiredKeys } from './backup-lib.js';
+import { BACKUP_PREFIX, RETENTION_DAYS, backupKey, expiredKeys, log } from './backup-lib.js';
 
 async function dump(databaseUrl: string, target: string) {
   const pgDump = spawn('pg_dump', ['--format=custom', '--no-owner', '--no-acl', `--dbname=${databaseUrl}`], {
@@ -118,10 +94,9 @@ async function main() {
   }
 }
 
-// Only when run as a program: the tests import the pure pieces above without touching a database or a bucket.
-if (process.argv[1] && process.argv[1].endsWith('backup.js')) {
-  main().catch((error: Error) => {
-    log('failed', { message: error.message });
-    process.exit(1);
-  });
-}
+// This file is a program, not a library: it always runs. The rules it follows are in backup-lib.ts, which is
+// what the tests import, so nothing here has to guess whether it was executed or imported.
+main().catch((error: Error) => {
+  log('failed', { message: error.message });
+  process.exit(1);
+});
