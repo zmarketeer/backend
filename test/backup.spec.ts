@@ -6,11 +6,14 @@ import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import {
   backupKey,
+  COMPARED_TABLES,
   dumpDatabase,
   expiredKeys,
+  newestKey,
   RETENTION_DAYS,
   type DumpChild,
   type SpawnDump,
+  withDatabase,
 } from '../src/scripts/backup-lib.js';
 import { presignDelete, presignList, presignUrl } from '../src/modules/storage/presign.js';
 
@@ -147,4 +150,33 @@ describe('the dump', () => {
       await done();
     }
   }, 10_000);
+});
+
+describe('the rehearsal', () => {
+  const listing = (entries: { key: string; at: string }[]) =>
+    ['<ListBucketResult>', ...entries.map((e) => `<Contents><Key>${e.key}</Key><LastModified>${e.at}</LastModified></Contents>`), '</ListBucketResult>'].join('');
+
+  it('rehearses from the newest dump, because that is the one a restore tonight would use', () => {
+    const xml = listing([
+      { key: 'db-backups/2026-12-12T01-00-00-000Z.dump.gz', at: '2026-12-12T01:00:00.000Z' },
+      { key: 'db-backups/2026-12-13T01-00-00-000Z.dump.gz', at: '2026-12-13T01:00:00.000Z' },
+      { key: 'brands/abc/coverage/1-receipt.png', at: '2026-12-13T02:00:00.000Z' },
+    ]);
+    expect(newestKey(xml)).toBe('db-backups/2026-12-13T01-00-00-000Z.dump.gz');
+    expect(newestKey(listing([]))).toBeNull();
+  });
+
+  it('points the same connection string at the scratch database and leaves the rest of it alone', () => {
+    const parsed = new URL(withDatabase('postgres://user:pass@infra-postgres:5432/zmarketeer', 'rehearsal_1'));
+    expect(parsed.pathname).toBe('/rehearsal_1');
+    expect(parsed.host).toBe('infra-postgres:5432');
+    expect(parsed.username).toBe('user');
+  });
+
+  it('compares the tables that hold people, money and the record of what happened', () => {
+    expect(COMPARED_TABLES).toContain('settlements');
+    expect(COMPARED_TABLES).toContain('brand_ledger_entries');
+    expect(COMPARED_TABLES).toContain('campaign_payments');
+    expect(COMPARED_TABLES).toContain('audit_events');
+  });
 });
