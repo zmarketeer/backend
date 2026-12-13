@@ -181,7 +181,7 @@ export class AuthService {
       await tx.insert(schema.brandMembers).values({ userId: user.id, brandId: brand.id, role: 'ORG_OWNER' });
       return { user, brandId: brand.id };
     });
-    return { ...(await this.issueTokens(created.user.id, created.user.role)), brandId: created.brandId };
+    return { ...(await this.issueTokens(created.user.id, created.user.role, { brandId: created.brandId })), brandId: created.brandId };
   }
 
   /**
@@ -245,7 +245,7 @@ export class AuthService {
     // An organization that is switched off takes its people with it. Said as its own refusal, because
     // "wrong password" for a correct password is a person retyping it forever.
     if (await this.organizationSuspended(user.id)) throw new UnauthorizedException('حساب المنظمة موقوف. تواصل مع مسؤول المنصة.');
-    return this.issueTokens(user.id, user.role);
+    return this.issueTokens(user.id, user.role, await this.defaultScope(user.id, user.role));
   }
 
   /**
@@ -289,7 +289,9 @@ export class AuthService {
     const [user] = await this.db.select().from(schema.users).where(eq(schema.users.id, row.userId));
     if (!user || !user.isActive) throw new UnauthorizedException('Invalid refresh token');
     if (await this.organizationSuspended(user.id)) throw new UnauthorizedException('حساب المنظمة موقوف. تواصل مع مسؤول المنصة.');
-    return this.issueTokens(user.id, user.role);
+    // The same scope the session was signed in under: a refresh is not a chance to change brand, and a
+    // token that came back without the claim would land the next request on nothing.
+    return this.issueTokens(user.id, user.role, { brandId: row.brandId, branchId: row.branchId });
   }
 
   /**
@@ -310,7 +312,7 @@ export class AuthService {
       .update(schema.users)
       .set({ passwordHash: await hashPassword(newPassword), updatedAt: new Date() })
       .where(eq(schema.users.id, userId));
-    return this.issueTokens(userId, user.role);
+    return this.issueTokens(userId, user.role, await this.defaultScope(userId, user.role));
   }
 
   /**
@@ -412,7 +414,10 @@ export class AuthService {
         .where(eq(schema.users.id, row.userId))
         .returning({ id: schema.users.id, role: schema.users.role });
       if (!user) throw invalid;
-      const pair = await this.issueTokens(user.id, user.role, tx);
+      // The scope is read before the token is minted in this transaction: the membership is not what the
+      // reset changes, and a session that came back without its brand would land on nothing.
+      const scope = await this.defaultScope(user.id, user.role, tx as unknown as Db);
+      const pair = await this.issueTokens(user.id, user.role, scope, tx);
       return { status: 'done' as const, ...pair };
     });
   }
@@ -520,10 +525,23 @@ export class AuthService {
     }
 
     await this.db.update(schema.loginCodes).set({ consumedAt: new Date(), attempts: row.attempts + 1 }).where(eq(schema.loginCodes.id, row.id));
-    return this.issueTokens(user.id, user.role);
+    return this.issueTokens(user.id, user.role, await this.defaultScope(user.id, user.role));
   }
 
-  async issueTokens(userId: string, role: string, db: Db = this.db) {
+  /**
+   * A session, and the scope it belongs to.
+   *
+   * The access token names the brand the session is working in, and the branch when the person is a
+   * branch staff member: a brand-scoped request is then answered from the token rather than from the
+   * first brand somebody happens to find. The refresh row keeps the same pair, because a refresh that
+   * minted a token with no scope would land the next request on nothing.
+   */
+  async issueTokens(
+    userId: string,
+    role: string,
+    scope: { brandId?: string | null; branchId?: string | null } = {},
+    db: Db = this.db,
+  ) {
     // The epoch the token is issued under travels inside it: the guard compares it with the row on
     // every request, which is what makes a password change end the tokens issued before it.
     const [user] = await db
@@ -531,15 +549,56 @@ export class AuthService {
       .from(schema.users)
       .where(eq(schema.users.id, userId));
     const accessToken = await this.jwt.signAsync(
-      { sub: userId, role, ep: user?.sessionEpoch ?? 0 },
+      {
+        sub: userId,
+        role,
+        ep: user?.sessionEpoch ?? 0,
+        // Absent rather than null: a claim that is not there says this session has no brand, and a
+        // reader cannot mistake it for a brand whose id failed to load.
+        ...(scope.brandId ? { bid: scope.brandId } : {}),
+        ...(scope.branchId ? { br: scope.branchId } : {}),
+      },
       { expiresIn: this.cfg.JWT_ACCESS_TTL_SECONDS },
     );
     const refreshToken = randomToken();
     await db.insert(schema.refreshTokens).values({
       userId,
+      brandId: scope.brandId ?? null,
+      branchId: scope.branchId ?? null,
       tokenHash: sha256(refreshToken),
       expiresAt: new Date(Date.now() + this.cfg.JWT_REFRESH_TTL_SECONDS * 1000),
     });
     return { accessToken, refreshToken, expiresIn: this.cfg.JWT_ACCESS_TTL_SECONDS };
+  }
+
+  /**
+   * The scope a person signs in under without choosing: their only brand, when they have exactly one.
+   *
+   * A person in two brands gets no claim and picks one through the switch, because guessing would put
+   * their next request in a brand they did not choose. An influencer and a platform admin are not
+   * scoped to a brand at all, so they never get one.
+   */
+  private async defaultScope(
+    userId: string,
+    role: string,
+    db: Db = this.db,
+  ): Promise<{ brandId?: string | null; branchId?: string | null }> {
+    if (role === 'INFLUENCER' || role === 'PLATFORM_ADMIN') return {};
+    // The connection is passed in because the reset path reads this inside its own transaction, and a
+    // query on a second connection there would wait on the first one forever.
+    const memberships = await db
+      .select({ id: schema.brandMembers.id, brandId: schema.brandMembers.brandId })
+      .from(schema.brandMembers)
+      .where(eq(schema.brandMembers.userId, userId));
+    if (memberships.length !== 1) return {};
+    const [membership] = memberships;
+    // A branch staff member works in one branch, so the branch is part of the scope; a brand-level
+    // member works across the brand and carries no branch at all.
+    if (role !== 'BRANCH_STAFF') return { brandId: membership.brandId };
+    const branches = await db
+      .select({ branchId: schema.brandMemberBranches.branchId })
+      .from(schema.brandMemberBranches)
+      .where(eq(schema.brandMemberBranches.memberId, membership.id));
+    return { brandId: membership.brandId, branchId: branches.length === 1 ? branches[0].branchId : null };
   }
 }
