@@ -446,6 +446,7 @@ export class AdminController {
             displayName: z.string(),
             approvedCoverages: z.number().int(),
             platforms: z.array(z.string()),
+            clicks: z.number().int(),
           }),
         ),
         total: z.number().int(),
