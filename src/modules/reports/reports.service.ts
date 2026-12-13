@@ -56,27 +56,7 @@ export class ReportsService {
     }
     const funnel = [...stageCounts].map(([status, count]) => ({ status, count }));
 
-    const topInfluencers = await this.db
-      .select({
-        influencerId: schema.influencers.id,
-        displayName: schema.influencers.displayName,
-        approvedCoverages: sql<number>`count(${schema.coverages.id})::int`,
-        platforms: sql<string[]>`array_remove(array_agg(distinct ${schema.coverages.platform}::text), null)`,
-      })
-      .from(schema.invitations)
-      .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
-      .leftJoin(schema.coverages, and(eq(schema.coverages.invitationId, schema.invitations.id), eq(schema.coverages.status, 'APPROVED')))
-      .where(eq(schema.invitations.campaignId, campaignId))
-      .groupBy(schema.influencers.id, schema.influencers.displayName)
-      .orderBy(desc(sql`count(${schema.coverages.id})`))
-      .limit((await this.settings.get('lists')).pageSize);
-
-    // The leaderboard draws the top rows only, so it carries the campaign's own influencer count
-    // beside them: a short list then reads as a short list rather than as the whole campaign.
-    const [{ count: leaderboardTotal }] = await this.db
-      .select({ count: sql<number>`count(distinct ${schema.invitations.influencerId})::int` })
-      .from(schema.invitations)
-      .where(eq(schema.invitations.campaignId, campaignId));
+    const topInfluencers = await this.topInfluencers(campaignId);
 
     const snapshots = await this.db
       .select()
@@ -92,11 +72,41 @@ export class ReportsService {
       },
       funnel,
       daily,
-      topInfluencers: { items: topInfluencers, total: leaderboardTotal, limit: (await this.settings.get('lists')).pageSize },
+      topInfluencers,
       brandSnapshots: {
         before: snapshots.find((s) => s.kind === 'BEFORE') ?? null,
         after: snapshots.find((s) => s.kind === 'AFTER') ?? null,
       },
     };
+  }
+
+  /**
+   * The campaign's top influencers by approved coverage, with the campaign's own influencer count beside
+   * them so a short list reads as a short list rather than as the whole campaign.
+   *
+   * One method, because two routes return this ranking now - the brand report and the admin campaign
+   * detail - and two copies of the query would drift into two answers to the same question.
+   */
+  async topInfluencers(campaignId: string) {
+    const limit = (await this.settings.get('lists')).pageSize;
+    const items = await this.db
+      .select({
+        influencerId: schema.influencers.id,
+        displayName: schema.influencers.displayName,
+        approvedCoverages: sql<number>`count(${schema.coverages.id})::int`,
+        platforms: sql<string[]>`array_remove(array_agg(distinct ${schema.coverages.platform}::text), null)`,
+      })
+      .from(schema.invitations)
+      .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
+      .leftJoin(schema.coverages, and(eq(schema.coverages.invitationId, schema.invitations.id), eq(schema.coverages.status, 'APPROVED')))
+      .where(eq(schema.invitations.campaignId, campaignId))
+      .groupBy(schema.influencers.id, schema.influencers.displayName)
+      .orderBy(desc(sql`count(${schema.coverages.id})`))
+      .limit(limit);
+    const [{ count: total }] = await this.db
+      .select({ count: sql<number>`count(distinct ${schema.invitations.influencerId})::int` })
+      .from(schema.invitations)
+      .where(eq(schema.invitations.campaignId, campaignId));
+    return { items, total, limit };
   }
 }
