@@ -56,7 +56,8 @@ describe('the organization behind a campaign', () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ about: null, website: null, registry: null, accounts: [] });
     expect(res.body.rating.paymentCommitmentPct).toBeNull();
-    expect(res.body.branches[0].hours).toBeNull();
+    // Hours are a list of windows, and a branch the seed gave windows to lists them in its own clock.
+    expect(Array.isArray(res.body.branches[0].hours)).toBe(true);
     expect(res.body.reviews).toMatchObject({ count: 0, items: [] });
   });
 
@@ -75,6 +76,32 @@ describe('the organization behind a campaign', () => {
     await setRegister(null);
     const without = await request(ctx.http()).get(`/v1/influencer/invitations/${invitationId}/organization`).set(auth());
     expect(without.body.registry).toBeNull();
+  });
+
+  it('lists each visit window as a day and two clock times, in the branch\'s own time', async () => {
+    // The app lays this out and prints the Arabic day name, so the server sends the number and the
+    // times and nothing else: a sentence here would be a second place the wording lives.
+    const before = await request(ctx.http()).get(`/v1/influencer/invitations/${invitationId}/organization`).set(auth());
+    const target = (before.body.branches as { id: string; isCampaignBranch: boolean }[]).find((b) => b.isCampaignBranch)!;
+
+    await ctx.db.delete(schema.visitWindows).where(eq(schema.visitWindows.branchId, target.id));
+    const cleared = await request(ctx.http()).get(`/v1/influencer/invitations/${invitationId}/organization`).set(auth());
+    const emptied = (cleared.body.branches as { id: string; hours: unknown[] }[]).find((b) => b.id === target.id)!;
+    // No window is an empty list, never a blank line and never a guessed one.
+    expect(emptied.hours).toEqual([]);
+
+    await ctx.db.insert(schema.visitWindows).values([
+      { branchId: target.id, dayOfWeek: 1, startsAt: '10:00:00', endsAt: '13:30:00', maxVisitors: 4 },
+      { branchId: target.id, dayOfWeek: 4, startsAt: '09:15:00', endsAt: '12:00:00', maxVisitors: 4 },
+    ]);
+
+    const res = await request(ctx.http()).get(`/v1/influencer/invitations/${invitationId}/organization`).set(auth());
+    expect(res.status).toBe(200);
+    const listed = (res.body.branches as { id: string; hours: { day: number; from: string; to: string }[] }[]).find((b) => b.id === target.id)!;
+    expect(listed.hours).toEqual([
+      { day: 1, from: '10:00', to: '13:30' },
+      { day: 4, from: '09:15', to: '12:00' },
+    ]);
   });
 
   it('is not found for an invitation that belongs to somebody else', async () => {

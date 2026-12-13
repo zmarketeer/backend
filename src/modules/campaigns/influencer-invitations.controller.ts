@@ -71,11 +71,20 @@ const orgRatingSummarySchema = z.object({
   completedCampaigns: z.number().int(),
 });
 
+/**
+ * One window the branch opens for visits, as the app lays it out.
+ *
+ * A list rather than a sentence: the day name is Arabic and the app knows how to print it, so the
+ * server sends the day number and the two clock times and leaves the wording to the screen. Days
+ * with no window are absent, and an empty list is the branch having no hours to show.
+ */
+const orgBranchHourSchema = z.object({ day: z.number().int(), from: z.string(), to: z.string() });
+
 const orgBranchSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
   address: z.string().nullable(),
-  hours: z.string().nullable(),
+  hours: z.array(orgBranchHourSchema),
   isCampaignBranch: z.boolean(),
 });
 
@@ -549,6 +558,24 @@ export class InfluencerInvitationsController {
         .where(and(eq(schema.campaigns.brandId, owned.brandId), eq(schema.campaigns.status, 'COMPLETED'))),
     ]);
 
+    // The hours are the branch's own visit windows, in the branch's local clock: the times are stored as
+    // wall-clock times there, so nothing is converted and nothing is joined into a sentence.
+    const branchIds = allBranches.map((b) => b.id);
+    const windows = branchIds.length
+      ? await this.db
+          .select({
+            branchId: schema.visitWindows.branchId,
+            day: schema.visitWindows.dayOfWeek,
+            from: schema.visitWindows.startsAt,
+            to: schema.visitWindows.endsAt,
+          })
+          .from(schema.visitWindows)
+          .where(inArray(schema.visitWindows.branchId, branchIds))
+          .orderBy(asc(schema.visitWindows.dayOfWeek), asc(schema.visitWindows.startsAt))
+      : [];
+    const hoursFor = (branchId: string) =>
+      windows.filter((w) => w.branchId === branchId).map((w) => ({ day: w.day, from: asHHMM(w.from), to: asHHMM(w.to) }));
+
     // The campaign's own branch decides the place line; without one, the brand's default branch does.
     const campaignBranch = allBranches.find((b) => b.id === owned.branchId) ?? null;
     const average = ratings[0]?.average;
@@ -583,8 +610,7 @@ export class InfluencerInvitationsController {
           id: b.id,
           name: b.name,
           address: b.address,
-          // One line of opening hours has no designed format yet; the app says "غير متاح" until it does.
-          hours: null,
+          hours: hoursFor(b.id),
           isCampaignBranch: b.id === owned.branchId,
         })),
       reviews: {
