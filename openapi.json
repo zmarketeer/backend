@@ -24328,10 +24328,29 @@
                   ]
                 },
                 "hours": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "day": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "from": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "day",
+                      "from",
+                      "to"
+                    ],
+                    "additionalProperties": false
+                  }
                 },
                 "isCampaignBranch": {
                   "type": "boolean"
