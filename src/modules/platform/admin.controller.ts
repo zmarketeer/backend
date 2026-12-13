@@ -129,6 +129,20 @@ const organizationPatchSchema = z
     // here would refuse a real one. Empty string clears it.
     commercialRegister: z.string().trim().max(80).nullable().optional(),
     accountManagerUserId: z.string().uuid().nullable().optional(),
+    // The organization's own words, as the client gives them. A thousand characters is a paragraph a
+    // person reads on a profile, not a page: longer than that stops being a summary of the client.
+    about: z.string().trim().max(1000).nullable().optional(),
+    // A real URL or nothing. Empty string clears it, the same way the register does.
+    website: z.string().trim().url().max(300).nullable().optional(),
+    // The whole list, replaced in one save: the console draws the rows and saves what it drew, so a
+    // handle removed on screen is a handle removed here.
+    accounts: z
+      .array(z.object({ platform: z.enum(['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK']), handle: z.string().trim().min(1).max(80) }))
+      .max(12)
+      .optional(),
+    // A person's decision. True records who set it and when; false clears both, because a badge with no
+    // trace of its author is exactly the kind of claim this platform does not make.
+    verified: z.boolean().optional(),
   })
   .refine((body) => Object.keys(body).length > 0, 'Nothing to update');
 
@@ -663,6 +677,18 @@ export class AdminController {
       commercialRegister: z.string().nullable(),
       /** The staff account that looks after this client. Null means nobody is assigned. */
       accountManager: z.object({ id: z.string().uuid(), name: z.string(), email: z.string() }).nullable(),
+      /** The organization's own words. Null until the client gives them. */
+      about: z.string().nullable(),
+      website: z.string().nullable(),
+      /** Where the organization itself publishes. Empty means none recorded. */
+      accounts: z.array(z.object({ platform: z.string(), handle: z.string() })),
+      /** Set by a person, with the trace of who and when. Never inferred from anything. */
+      verified: z.object({ isVerified: z.boolean(), at: z.string().nullable(), by: z.string().nullable() }),
+      /**
+       * Whether the client pays on time. Null until the settlement ledger exists to measure it: a
+       * percentage with no source behind it would be a number this platform cannot stand behind.
+       */
+      paymentCommitmentPct: z.number().int().nullable(),
       /**
        * What the client has been charged, one row per currency. Never one number: the platform takes
        * money in a campaign's own currency and has no exchange rate, so a single total would be a sum

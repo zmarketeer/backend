@@ -56,6 +56,8 @@ describe('the organization behind a campaign', () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ about: null, website: null, registry: null, accounts: [] });
     expect(res.body.rating.paymentCommitmentPct).toBeNull();
+    // No badge until a person sets one, and the flag is a boolean rather than a missing field.
+    expect(res.body.verified).toBe(false);
     // Hours are a list of windows, and a branch the seed gave windows to lists them in its own clock.
     expect(Array.isArray(res.body.branches[0].hours)).toBe(true);
     expect(res.body.reviews).toMatchObject({ count: 0, items: [] });
@@ -102,6 +104,35 @@ describe('the organization behind a campaign', () => {
       { day: 1, from: '10:00', to: '13:30' },
       { day: 4, from: '09:15', to: '12:00' },
     ]);
+  });
+
+  it('carries the words, the handles and the badge the console recorded, and nothing it invented', async () => {
+    // The console writes these; the influencer's screen is where they are read. Nothing on this path
+    // infers a badge or a payment record: the badge comes from a person, the percentage from a ledger
+    // that does not exist yet.
+    const profile = await request(ctx.http()).get(`/v1/influencer/invitations/${invitationId}/organization`).set(auth());
+    const orgId = profile.body.id as string;
+    const admin = { Authorization: `Bearer ${seed.adminToken}` };
+    const saved = await request(ctx.http())
+      .patch(`/v1/admin/organizations/${orgId}`)
+      .set(admin)
+      .send({
+        about: 'مجموعة تجزئة مصرية.',
+        website: 'https://nile-retail.example/',
+        accounts: [{ platform: 'INSTAGRAM', handle: 'nileretail' }],
+        verified: true,
+      });
+    expect(saved.status).toBe(200);
+
+    const res = await request(ctx.http()).get(`/v1/influencer/invitations/${invitationId}/organization`).set(auth());
+    expect(res.status).toBe(200);
+    expect(res.body.about).toBe('مجموعة تجزئة مصرية.');
+    expect(res.body.website).toBe('https://nile-retail.example/');
+    expect(res.body.accounts).toEqual([{ platform: 'INSTAGRAM', handle: 'nileretail' }]);
+    expect(res.body.verified).toBe(true);
+    // Still null with a verified organization: the badge says a person checked the client, not that the
+    // client pays on time.
+    expect(res.body.rating.paymentCommitmentPct).toBeNull();
   });
 
   it('is not found for an invitation that belongs to somebody else', async () => {

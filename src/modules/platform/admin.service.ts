@@ -499,6 +499,13 @@ export class AdminService {
       await this.db.execute(sql`
         select o.id, o.name, o.created_at as "createdAt", o.is_active as "isActive",
           o.commercial_register as "commercialRegister",
+          o.about, o.website, o.is_verified as "isVerified",
+          o.verified_at as "verifiedAt", verifier.full_name as "verifiedByName",
+          o.payment_commitment_pct as "paymentCommitmentPct",
+          coalesce((
+            select json_agg(json_build_object('platform', a.platform, 'handle', a.handle) order by a.platform, a.handle)
+            from organization_accounts a where a.organization_id = o.id
+          ), '[]'::json) as "accounts",
           u.id as "ownerId", u.full_name as "ownerName", u.email as "ownerEmail",
           am.id as "managerId", am.full_name as "managerName", am.email as "managerEmail",
           (select count(*)::int from brands b where b.organization_id = o.id) as "brandCount",
@@ -539,6 +546,7 @@ export class AdminService {
         from organizations o
         join users u on u.id = o.owner_user_id
         left join users am on am.id = o.account_manager_user_id
+        left join users verifier on verifier.id = o.verified_by_user_id
         where o.id = ${id}::uuid
       `),
     );
@@ -555,6 +563,18 @@ export class AdminService {
       // Stored on the organization, null until someone fills it in: a registration number is the
       // client's, and the platform does not invent one.
       commercialRegister: (org.commercialRegister as string | null) ?? null,
+      about: (org.about as string | null) ?? null,
+      website: (org.website as string | null) ?? null,
+      accounts: (org.accounts as { platform: string; handle: string }[] | null) ?? [],
+      // The badge and its trace. `by` is a person's name, not a wire code, and both are null when
+      // nobody has verified the organization.
+      verified: {
+        isVerified: Boolean(org.isVerified),
+        at: (isoInstant(org.verifiedAt) as string | null) ?? null,
+        by: (org.verifiedByName as string | null) ?? null,
+      },
+      // Null by construction: no ledger records an on-time payment yet, and nothing here estimates it.
+      paymentCommitmentPct: (org.paymentCommitmentPct as number | null) ?? null,
       // A staff account, not a typed name. Null means nobody is assigned yet.
       accountManager:
         org.managerId === null || org.managerId === undefined
@@ -1029,19 +1049,68 @@ export class AdminService {
    */
   async updateOrganization(
     id: string,
-    patch: { isActive?: boolean; commercialRegister?: string | null; accountManagerUserId?: string | null },
+    patch: {
+      isActive?: boolean;
+      commercialRegister?: string | null;
+      accountManagerUserId?: string | null;
+      about?: string | null;
+      website?: string | null;
+      accounts?: { platform: string; handle: string }[];
+      verified?: boolean;
+    },
     actorUserId?: string,
   ) {
     if (patch.isActive !== undefined) await this.updateOrganizationActive(id, patch.isActive, actorUserId);
 
     const fields: string[] = [];
-    const before = rows<Record<string, unknown>>(
-      await this.db.execute(sql`
-        select commercial_register as "commercialRegister", account_manager_user_id as "accountManagerUserId"
-        from organizations where id = ${id}::uuid
-      `),
-    )[0];
+    const snapshot = sql`
+      select commercial_register as "commercialRegister", account_manager_user_id as "accountManagerUserId",
+        about, website, is_verified as "isVerified", payment_commitment_pct as "paymentCommitmentPct",
+        (select coalesce(json_agg(json_build_object('platform', a.platform, 'handle', a.handle) order by a.platform, a.handle), '[]'::json)
+           from organization_accounts a where a.organization_id = o.id) as accounts
+      from organizations o where o.id = ${id}::uuid
+    `;
+    const before = rows<Record<string, unknown>>(await this.db.execute(snapshot))[0];
     if (!before) throw new NotFoundException('Organization not found');
+
+    // The client's own words. Empty is null, never an empty string the screen would have to guess about.
+    for (const key of ['about', 'website'] as const) {
+      if (patch[key] === undefined) continue;
+      const value = patch[key] === null || patch[key] === '' ? null : patch[key];
+      await this.db.execute(sql`update organizations set ${sql.raw(`"${key}"`)} = ${value} where id = ${id}::uuid`);
+      fields.push(key);
+    }
+
+    if (patch.verified !== undefined) {
+      // Who and when travel with the badge, and clearing it clears both: a badge with no author is the
+      // one claim this platform will not make.
+      if (patch.verified) {
+        await this.db.execute(sql`
+          update organizations set is_verified = true, verified_at = now(), verified_by_user_id = ${actorUserId ?? null}::uuid
+          where id = ${id}::uuid
+        `);
+      } else {
+        await this.db.execute(sql`
+          update organizations set is_verified = false, verified_at = null, verified_by_user_id = null
+          where id = ${id}::uuid
+        `);
+      }
+      fields.push('verified');
+    }
+
+    if (patch.accounts !== undefined) {
+      // The list the console drew, written whole: a handle removed on the screen is a handle removed
+      // here, and a duplicate of the same handle on the same platform is the same account said twice.
+      await this.db.execute(sql`delete from organization_accounts where organization_id = ${id}::uuid`);
+      for (const account of patch.accounts) {
+        await this.db.execute(sql`
+          insert into organization_accounts (organization_id, platform, handle)
+          values (${id}::uuid, ${account.platform}::"platform_key", ${account.handle})
+          on conflict do nothing
+        `);
+      }
+      fields.push('accounts');
+    }
 
     if (patch.commercialRegister !== undefined) {
       const value = patch.commercialRegister === null || patch.commercialRegister === '' ? null : patch.commercialRegister;
@@ -1062,12 +1131,7 @@ export class AdminService {
     }
 
     if (fields.length > 0) {
-      const after = rows<Record<string, unknown>>(
-        await this.db.execute(sql`
-          select commercial_register as "commercialRegister", account_manager_user_id as "accountManagerUserId"
-          from organizations where id = ${id}::uuid
-        `),
-      )[0];
+      const after = rows<Record<string, unknown>>(await this.db.execute(snapshot))[0];
       await recordAudit(this.db, {
         scope: 'PLATFORM',
         actorUserId: actorUserId ?? null,

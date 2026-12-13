@@ -421,6 +421,13 @@
       "when": 1797163200000,
       "tag": "0059_invitation_clicks",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797166800000,
+      "tag": "0060_organization_profile",
+      "breakpoints": true
     }
   ]
 }

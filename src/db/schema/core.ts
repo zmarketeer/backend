@@ -98,8 +98,35 @@ export const organizations = pgTable('organizations', {
   // Whether this organization may sign in at all. Off refuses every account under it, at login and on
   // every request. It is deliberately not a campaign or brand switch: those keep their own state.
   isActive: boolean('is_active').notNull().default(true),
+  // The organization's own words on its page: what it does, and where it can be found. Empty means the
+  // client has not given them, and a screen says so rather than the API inventing a sentence.
+  about: text('about'),
+  website: text('website'),
+  // A person's decision, never a reading: an admin sets the badge in the console and the row records
+  // who set it and when, so a badge on an influencer's screen can always be traced to somebody.
+  isVerified: boolean('is_verified').notNull().default(false),
+  verifiedAt: timestamp('verified_at', { withTimezone: true }),
+  verifiedByUserId: uuid('verified_by_user_id').references(() => users.id),
+  // Nothing records whether a brand paid on time until the settlement ledger exists, so this stays null
+  // and the API answers null. It is a column waiting for a source, not a number to be estimated.
+  paymentCommitmentPct: integer('payment_commitment_pct'),
   createdAt: createdAt(),
 });
+
+/**
+ * An organization's own handles on the platforms, one row per account.
+ *
+ * Separate from influencer_accounts because it is a different party: those are a person's accounts, and
+ * these say where the organization itself publishes. A branch does not get its own: the organization is
+ * who the brand speaks for, and a branch-level handle nobody asked for would be a table with no reader.
+ */
+export const organizationAccounts = pgTable('organization_accounts', {
+  id: id(),
+  organizationId: uuid('organization_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+  platform: platformKey('platform').notNull(),
+  handle: text('handle').notNull(),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex('organization_accounts_uq').on(t.organizationId, t.platform, t.handle)]);
 
 export const brands = pgTable('brands', {
   id: id(),
