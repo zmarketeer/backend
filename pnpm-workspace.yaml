@@ -3,3 +3,9 @@ allowBuilds:
   esbuild: true
   msgpackr-extract: true
   '@scarf/scarf': false
+  # Baileys ships a postinstall that prepares its protobuf bindings. Ignored, the socket fails at
+  # import with a missing encoder, which looks like a code bug rather than an install policy.
+  '@whiskeysockets/baileys': true
+  protobufjs: true
+minimumReleaseAgeExclude:
+  - '@whiskeysockets/baileys@7.2.2'
