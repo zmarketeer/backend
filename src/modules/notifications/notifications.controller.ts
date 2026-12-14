@@ -15,7 +15,16 @@ const listSchema = z.object({
   pageSize: z.number().int(),
   total: z.number().int(),
   unread: z.number().int(),
-  counts: z.array(z.object({ category: z.string(), total: z.number().int(), unread: z.number().int() })),
+  /**
+   * Every number here is over the same scope as the list - period, search and category filter - and over
+   * all matching rows rather than the page. `byCategory` is what the chips draw, `unread` is the unread
+   * inside that same scope, and `total` is how many rows matched.
+   */
+  counts: z.object({
+    total: z.number().int(),
+    unread: z.number().int(),
+    byCategory: z.record(z.string(), z.number().int()),
+  }),
 });
 
 const listQuery = z.object({

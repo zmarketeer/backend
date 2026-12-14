@@ -99,14 +99,13 @@ describe('the notification centre feed', () => {
       .query({ page: 1, pageSize: 2, ...window })
       .set({ Authorization: `Bearer ${adminToken}` });
     expect(res.status).toBe(200);
-    expect(res.body.counts).toEqual(
-      expect.arrayContaining([
-        { category: 'campaigns', total: 2, unread: 2 },
-        { category: 'coverages', total: 1, unread: 1 },
-        { category: 'verification_licences', total: 1, unread: 1 },
-        { category: 'payments', total: 1, unread: 1 },
-      ]),
-    );
+    // One population: the chips, the unread figure and the total describe the same five rows, and the page
+    // size above does not change any of them.
+    expect(res.body.counts).toEqual({
+      total: 5,
+      unread: 5,
+      byCategory: { campaigns: 2, coverages: 1, verification_licences: 1, payments: 1 },
+    });
     expect(res.body.unread).toBe(5);
   });
 
@@ -147,8 +146,14 @@ describe('the notification centre feed', () => {
     expect(repeated.body.total).toBe(3);
     expect(repeated.body.rows).toHaveLength(2);
     expect(repeated.body.rows.every((row: { category: string }) => ['campaigns', 'coverages'].includes(row.category))).toBe(true);
-    // The counts still describe the whole window, so a chip next to this one does not go blank.
-    expect(repeated.body.counts).toEqual(expect.arrayContaining([{ category: 'payments', total: 1, unread: 1 }]));
+    // A chip next to the selected one keeps its number, and the selected chips add up to the rows the filter
+    // returns: the counts describe the feed, the rows obey the filter.
+    expect(repeated.body.counts).toEqual({
+      total: 5,
+      unread: 4,
+      byCategory: { campaigns: 2, coverages: 1, verification_licences: 1, payments: 1 },
+    });
+    expect(repeated.body.counts.byCategory.campaigns + repeated.body.counts.byCategory.coverages).toBe(repeated.body.total);
 
     // A comma list is the same filter.
     const listed = await request(ctx.http())

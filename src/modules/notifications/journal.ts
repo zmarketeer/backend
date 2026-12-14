@@ -67,8 +67,12 @@ export function toJournalRow(r: JournalRow) {
   return {
     id: r.id,
     category: r.category,
-    title: r.title,
-    body: renderBody(r.body, r.bodyParams),
+    // Rendered for the same reason the body is, and it was the one that leaked: the payment approval title
+    // reached the console as «اعتُمدت دفعة حملة {campaign}». A surface that renders the body and not the
+    // title draws the braces, so both are rendered here, with the subject names folded in so a placeholder
+    // whose value lives on the subject still resolves.
+    title: renderBody(r.title, { ...(r.subjectNames ?? {}), ...(r.bodyParams ?? {}) }),
+    body: renderBody(r.body, { ...(r.subjectNames ?? {}), ...(r.bodyParams ?? {}) }),
     bodyParams: r.bodyParams,
     subject: { entityType: r.subjectType, entityId: r.subjectId, names: r.subjectNames },
     actor: r.actorKind
