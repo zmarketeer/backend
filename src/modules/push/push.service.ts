@@ -227,7 +227,26 @@ export class PushService {
       });
     } catch (err) {
       // The delivery record is evidence, not the delivery itself: losing it must not lose the push.
+      // But a row that vanishes is the console telling an operator nothing was attempted, which is a
+      // different fact from "we could not write the record". So the failure is recorded as a row of
+      // its own, without the notification link that just failed, and the feed shows the attempt and
+      // its reason instead of an empty page.
       this.logger.error(`PUSH_DELIVERY_WRITE_FAILED device=${input.deviceId} :: ${(err as Error).message}`);
+      try {
+        await this.db.insert(schema.pushDeliveries).values({
+          notificationId: null,
+          userId: input.userId,
+          deviceId: input.deviceId,
+          platform: input.platform,
+          status: 'FAILED',
+          providerMessageId: input.providerMessageId ?? null,
+          errorCode: 'PUSH_RECORD_FAILED',
+          errorMessage: `The attempt could not be recorded against its notification: ${(err as Error).message}`.slice(0, 500),
+        });
+      } catch (again) {
+        // Both writes failed: the log line above is all that is left, and it is better than silence.
+        this.logger.error(`PUSH_DELIVERY_WRITE_FAILED_TWICE device=${input.deviceId} :: ${(again as Error).message}`);
+      }
     }
   }
 }

@@ -10,7 +10,7 @@ import { agreedAmount, type AgreedAmount } from './settlements.service.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { BrandLedgerService } from '../wallet/brand-ledger.service.js';
-import { NotificationsService } from '../notifications/notifications.service.js';
+import { NotificationsService, type StagedPush } from '../notifications/notifications.service.js';
 import { paymentReviewedRows, paymentSubmittedRows } from '../notifications/emitters.js';
 import { assertCampaignTransition, type CampaignStatusValue } from './state.js';
 import { recordAudit } from '../platform/audit.service.js';
@@ -638,7 +638,8 @@ export class PaymentsService {
     decision: 'APPROVED' | 'REJECTED',
     note?: string | null,
   ) {
-    return this.db.transaction(async (tx) => {
+    const staged: StagedPush[] = [];
+    const reviewed = await this.db.transaction(async (tx) => {
       const [campaign] = await tx.select().from(schema.campaigns).where(eq(schema.campaigns.id, campaignId));
       if (!campaign) throw new NotFoundException('Campaign not found');
       // Approving a campaign that was submitted under the old order sends its invitations, because that
@@ -653,7 +654,9 @@ export class PaymentsService {
         .set({ status: next, decisionReason: decision === 'REJECTED' ? (note ?? null) : null, updatedAt: new Date() })
         .where(eq(schema.campaigns.id, campaignId))
         .returning();
-      if (decision === 'APPROVED') await releaseQueuedInvitees(tx as unknown as Db, campaignId, this.notifications);
+      if (decision === 'APPROVED') {
+        staged.push(...(await releaseQueuedInvitees(tx as unknown as Db, campaignId, this.notifications)).staged);
+      }
       // The audit row is the platform's record of having said it, in the same transaction as the
       // decision, so a note cannot exist without the decision that carried it.
       await recordAudit(tx as unknown as Db, {
@@ -668,6 +671,8 @@ export class PaymentsService {
       });
       return { id: updated.id, status: updated.status, reviewedBy: adminUserId, decisionReason: updated.decisionReason };
     });
+    await this.notifications.push(staged);
+    return reviewed;
   }
 
   /** A link to the receipt itself, so an admin can look before deciding. */
@@ -835,7 +840,8 @@ export class PaymentsService {
         message: 'This campaign has no total to charge yet: its fee or its VAT rate is not set for its country',
       });
     }
-    return this.db.transaction(async (tx) => {
+    const staged: StagedPush[] = [];
+    const paid = await this.db.transaction(async (tx) => {
       // The brand row is the lock, so two payments made at the same moment cannot both read the same
       // balance and both pass the check.
       const [locked] = await tx.select({ id: schema.brands.id }).from(schema.brands).where(eq(schema.brands.id, brand.brandId)).for('update');
@@ -900,12 +906,16 @@ export class PaymentsService {
         to: { campaignStatus: next, amount: cost.totalDue, currency: cost.currency, fundingSource: 'BALANCE' },
         metadata: { campaignId, paidFromBalance: true, balanceAfter: available - cost.totalDue! },
       });
-      const derivedVisitWindows = (await releaseQueuedInvitees(tx as unknown as Db, campaignId, this.notifications)).derivedVisitWindows;
-      return { ...payment, derivedVisitWindows, balanceAfter: available - cost.totalDue! };
+      const released = await releaseQueuedInvitees(tx as unknown as Db, campaignId, this.notifications);
+      staged.push(...released.staged);
+      return { ...payment, derivedVisitWindows: released.derivedVisitWindows, balanceAfter: available - cost.totalDue! };
     });
+    await this.notifications.push(staged);
+    return paid;
   }
 
   async review(paymentId: string, adminUserId: string, decision: 'APPROVED' | 'REJECTED', note?: string) {
+    const staged: StagedPush[] = [];
     const decided = await this.db.transaction(async (tx) => {
       const [payment] = await tx
         .select()
@@ -973,10 +983,14 @@ export class PaymentsService {
       // Going live derives visit windows for any branch that has none, and refuses when a branch
       // prints visit hours it cannot turn into a window. Both happen inside this transaction, so a
       // campaign cannot end up live with a calendar nobody can book.
-      const derivedVisitWindows =
-        next === 'ACTIVE' ? (await releaseQueuedInvitees(tx as unknown as Db, payment.campaignId, this.notifications)).derivedVisitWindows : [];
-      return { ...updated, derivedVisitWindows };
+      const released =
+        next === 'ACTIVE' ? await releaseQueuedInvitees(tx as unknown as Db, payment.campaignId, this.notifications) : null;
+      if (released) staged.push(...released.staged);
+      return { ...updated, derivedVisitWindows: released?.derivedVisitWindows ?? [] };
     });
+    // Committed, so the invitations can be pushed; the review row itself is written outside a
+    // transaction and pushes itself.
+    await this.notifications.push(staged);
     await this.notifications.emit(this.db, await paymentReviewedRows(this.db, paymentId, decision, note ?? null));
     return decided;
   }

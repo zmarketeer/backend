@@ -5,6 +5,8 @@ import { SettingsService } from '../platform/settings.service.js';
 import { PushService } from '../push/push.service.js';
 
 export type NotificationRow = typeof schema.notifications.$inferInsert;
+/** A journal row that is written, with the id push needs to record its delivery against. */
+export type StagedPush = { notificationId: string; row: NotificationRow };
 type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
 /** Either the pool or the transaction that is committing the event the row is about. */
 export type Executor = Db | DbTx;
@@ -46,7 +48,7 @@ export class NotificationsService {
     @Inject(DB) private readonly db: Db,
     // Optional because the worker builds this service by hand and a test wants the journal without
     // a push path behind it. A deployment with no FCM credentials has the same shape.
-    @Optional() @Inject(PushService) private readonly push?: PushService,
+    @Optional() @Inject(PushService) private readonly pushService?: PushService,
     // Optional for the same reason push is: the worker builds this by hand and only writes rows.
     @Optional() @Inject(SettingsService) private readonly settings?: SettingsService,
   ) {}
@@ -74,13 +76,20 @@ export class NotificationsService {
   }
 
   /**
-   * The emitters' entry point. Best effort on purpose: the business event has already committed by
-   * the time a caller gets here, so a failed notification write must not turn a completed decline
-   * into a 500. A lost row is a gap somebody can see; a rolled-back invitation is a lie about what
-   * happened. The failure is logged rather than swallowed silently.
+   * Write the journal rows and hand back what push still owes.
+   *
+   * Best effort on purpose: the business event has already committed by the time a caller gets here,
+   * so a failed notification write must not turn a completed decline into a 500. A lost row is a gap
+   * somebody can see; a rolled-back invitation is a lie about what happened.
+   *
+   * Separate from `push` because a row written inside a transaction is invisible to the pool until
+   * that transaction commits. A push fired before the commit references a notification id no other
+   * connection can see, so its delivery row cannot be written, and a transaction that then rolls back
+   * has already buzzed a phone about something that never happened. Callers inside a transaction
+   * stage here and push after their commit; callers outside one use `emit`, which does both.
    */
-  async emit(exec: Executor, rows: NotificationRow[]) {
-    if (rows.length === 0) return;
+  async stage(exec: Executor, rows: NotificationRow[]): Promise<StagedPush[]> {
+    if (rows.length === 0) return [];
     let written: { id: string }[];
     try {
       written = await this.write(exec, rows);
@@ -89,14 +98,28 @@ export class NotificationsService {
       // instead of hunted for: this line is what a check watches when the deploy signal exists.
       const ids = rows.map((r) => `${r.subjectType}:${r.subjectId ?? '-'}->${r.userId}`).join(',');
       new Logger('notifications').error(`NOTIFICATION_WRITE_FAILED ${ids} :: ${(err as Error).message}`);
-      return;
+      return [];
     }
-    // The row is committed, so the lock-screen copy of the same event goes out here rather than in a
-    // second pass that could disagree with the journal. dispatch never throws: a push that failed is
-    // a delivery row, not a failed decline.
-    await this.push?.dispatch(
-      written.map((row, index) => ({ notificationId: row.id, row: rows[index] })).filter((pair) => pair.row),
-    );
+    return written.map((row, index) => ({ notificationId: row.id, row: rows[index] })).filter((pair) => pair.row);
+  }
+
+  /**
+   * The lock-screen copy of rows that are already committed, and only those.
+   *
+   * Called after the transaction commits, never inside it, for the two reasons in `stage`. dispatch
+   * never throws: a push that failed is a delivery row, not a failed decline.
+   */
+  async push(staged: StagedPush[]) {
+    if (staged.length === 0) return;
+    await this.pushService?.dispatch(staged);
+  }
+
+  /**
+   * Write and push in one call, for callers that are not inside a transaction. Inside one, stage and
+   * push after the commit instead: see `stage`.
+   */
+  async emit(exec: Executor, rows: NotificationRow[]) {
+    await this.push(await this.stage(exec, rows));
   }
 
   /**
