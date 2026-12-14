@@ -342,7 +342,8 @@ jobs:
         if: github.event_name != 'pull_request' && vars.COOLIFY_WEBHOOK_URL != ''
         timeout-minutes: 12
         env:
-          HEALTH_URL: ${{ vars.HEALTH_URL || 'https://api.oktomart.com/health' }}
+          # Pin the public production endpoint so a repository setting cannot make this check a different service.
+          HEALTH_URL: https://api.oktomart.com/health
         run: |
           set -euo pipefail
           want="${GITHUB_SHA}"
