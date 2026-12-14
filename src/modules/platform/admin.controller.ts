@@ -127,6 +127,11 @@ const organizationActiveSchema = z.object({ isActive: z.boolean() });
  * number, and the staff account that looks after them. Every field optional so a save that touches one
  * does not have to restate the others, and at least one required so an empty body is refused.
  */
+const createOrganizationBrandSchema = z.object({
+  name: z.string().min(2).max(120),
+  countryCode: z.string().length(2),
+});
+
 const organizationPatchSchema = z
   .object({
     isActive: z.boolean().optional(),
@@ -546,6 +551,27 @@ export class AdminController {
     @Body(new ZodPipe(organizationPatchSchema)) body: z.infer<typeof organizationPatchSchema>,
   ) {
     return this.admin.updateOrganization(id, body, req.user.id);
+  }
+
+  @ZodApi({
+    summary: 'Add a brand to an organization, with the default branch its currency comes from',
+    body: createOrganizationBrandSchema,
+    response: z.object({
+      id: z.string().uuid(),
+      name: z.string(),
+      organizationId: z.string().uuid(),
+      branchId: z.string().uuid(),
+      countryCode: z.string().length(2),
+      currency: z.string().length(3),
+    }),
+  })
+  @Post('organizations/:id/brands')
+  createOrganizationBrand(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(createOrganizationBrandSchema)) body: z.infer<typeof createOrganizationBrandSchema>,
+  ) {
+    return this.admin.createOrganizationBrand(id, body, req.user.id);
   }
 
   @ZodApi({

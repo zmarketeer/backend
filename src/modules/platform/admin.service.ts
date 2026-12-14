@@ -1,9 +1,10 @@
-import { BadRequestException, ConflictException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, schema, type Db } from '../../db/db.js';
 import { isoInstant, withInstants } from '../../common/instant.js';
 import { CoveragesService } from '../coverages/coverages.service.js';
+import { DEFAULT_BRANCH_NAME } from '../brands/brands.service.js';
 import { campaignStatus, coverageStatus } from '../../db/schema/enums.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { recordAudit } from './audit.service.js';
@@ -1186,6 +1187,74 @@ export class AdminService {
       });
     }
     return this.organization(id);
+  }
+
+  /**
+   * A brand under an organization, with the default branch its currency comes from.
+   *
+   * The console owns this rather than the brand's own screens: a brand carries money, because its
+   * branches' country decides the currency every campaign under it is priced and paid in. So creating
+   * one is a platform act, and it is audited as one.
+   *
+   * The organization's owner is added as the brand's owner in the same transaction. A brand nobody can
+   * sign in to is a brand that exists only in the database, and the client that asked for it would be
+   * told it was created and then find nothing to work in.
+   */
+  async createOrganizationBrand(
+    organizationId: string,
+    input: { name: string; countryCode: string },
+    actorUserId: string,
+  ) {
+    const [org] = await this.db
+      .select({ id: schema.organizations.id, ownerUserId: schema.organizations.ownerUserId })
+      .from(schema.organizations)
+      .where(eq(schema.organizations.id, organizationId));
+    if (!org) throw new NotFoundException('Organization not found');
+    const [country] = await this.db
+      .select()
+      .from(schema.countries)
+      .where(eq(schema.countries.code, input.countryCode.toUpperCase()));
+    // The same rule the signup path uses: only a country where campaigns can be launched has a currency
+    // a branch can be priced in.
+    if (!country || !country.campaignsEnabled) throw new ForbiddenException('Campaigns are not enabled in this country');
+    return this.db.transaction(async (tx) => {
+      const [brand] = await tx
+        .insert(schema.brands)
+        .values({ organizationId, name: input.name })
+        .returning();
+      const [branch] = await tx
+        .insert(schema.branches)
+        .values({
+          brandId: brand.id,
+          name: DEFAULT_BRANCH_NAME,
+          countryCode: country.code,
+          currency: country.currency,
+          isDefault: true,
+        })
+        .returning();
+      await tx
+        .insert(schema.brandMembers)
+        .values({ userId: org.ownerUserId, brandId: brand.id, role: 'ORG_OWNER' })
+        .onConflictDoNothing();
+      await recordAudit(tx as unknown as Db, {
+        scope: 'PLATFORM',
+        actorUserId,
+        action: 'BRAND_CREATED',
+        subjectKind: 'BRAND',
+        subjectId: brand.id,
+        from: null,
+        to: { name: brand.name, organizationId, countryCode: country.code, currency: country.currency },
+        metadata: { branchId: branch.id, ownerUserId: org.ownerUserId },
+      });
+      return {
+        id: brand.id,
+        name: brand.name,
+        organizationId,
+        branchId: branch.id,
+        countryCode: country.code,
+        currency: country.currency,
+      };
+    });
   }
 
   async updateOrganizationActive(id: string, isActive: boolean, actorUserId?: string) {
