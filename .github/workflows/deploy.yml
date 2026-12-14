@@ -59,7 +59,16 @@ jobs:
 
   test:
     name: Test (shard ${{ matrix.shard }}/4)
-    runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
+    # Pinned to the ARM64 runners, because the X64 boxes are the ones that die.
+    #
+    # On 2026-12-14, at two workers per shard, shards 1 and 3 passed on an ARM64 runner while shards 2 and 4
+    # on replyableVPS (X64) failed: one worker was SIGKILLed in openapi.spec.ts, and two suites timed out in
+    # their beforeAll at 60s, which is what a box under memory pressure looks like from inside a test. 178 of
+    # 204 cases had passed. The same two X64 boxes took the SIGKILLs in the run before that.
+    #
+    # The suite is architecture-blind, so which architecture runs it does not matter to the tests. It matters
+    # to the box: the ARM64 machines carry the image build and stay healthy under it, and the X64 ones do not.
+    runs-on: [self-hosted, Linux, ARM64]
     strategy:
       # One shard failing must not hide the other's result: a shard is a slice of the same suite and
       # both are worth reading.
