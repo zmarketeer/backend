@@ -10,6 +10,20 @@ const schema = z.object({
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).default(10),
   REDIS_URL: z.string().default('redis://localhost:6379'),
   JWT_SECRET: z.string().min(16),
+  /**
+   * The key the WhatsApp link is sealed under, and nothing else.
+   *
+   * Its own secret on purpose. Sharing JWT_SECRET would tie the two lifecycles together: rotating the
+   * session secret would silently kill the WhatsApp link, and the first symptom would be OTPs not
+   * arriving, with everyone looking at the WhatsApp code rather than at a rotation three days earlier.
+   * The reverse matters as much: a problem with a stored WhatsApp credential must never tempt anyone to
+   * touch the secret that signs every session.
+   *
+   * Required, with no fallback. A deployment without it fails at boot rather than sealing under
+   * whatever happens to be around, because a link sealed under a guessed key is a link that opens for
+   * whoever guesses next.
+   */
+  WHATSAPP_CREDENTIAL_KEY: z.string().min(32),
   JWT_ACCESS_TTL_SECONDS: z.coerce.number().default(900),
   JWT_REFRESH_TTL_SECONDS: z.coerce.number().default(2592000),
   // Plain S3 against any compatible store: Cloudflare R2 in production, never a local container.

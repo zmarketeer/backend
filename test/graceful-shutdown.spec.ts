@@ -26,6 +26,7 @@ const startApi = () =>
         ...process.env,
         DATABASE_URL: process.env.DATABASE_URL ?? 'postgres://unused@127.0.0.1:1/unused',
         JWT_SECRET: process.env.JWT_SECRET ?? 'graceful-shutdown-test-secret-0123456789',
+        WHATSAPP_CREDENTIAL_KEY: process.env.WHATSAPP_CREDENTIAL_KEY ?? 'graceful-shutdown-whatsapp-key-0123456789',
       },
     });
     let out = '';

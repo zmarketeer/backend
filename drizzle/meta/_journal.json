@@ -498,6 +498,13 @@
       "when": 1797202800000,
       "tag": "0070_social_fetch_log",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1797206400000,
+      "tag": "0071_whatsapp_session",
+      "breakpoints": true
     }
   ]
 }

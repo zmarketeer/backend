@@ -12,6 +12,8 @@ import * as schema from '../src/db/schema/index.js';
 import { seedDemo } from '../src/db/seed-data.js';
 
 process.env.JWT_SECRET = 'test-secret-test-secret-123';
+// The WhatsApp seal key is its own secret, so the tests set their own too.
+process.env.WHATSAPP_CREDENTIAL_KEY = 'test-whatsapp-credential-key-0123456789';
 process.env.DATABASE_URL = 'postgres://unused';
 process.env.S3_ENDPOINT = 'https://r2.test.example';
 process.env.S3_BUCKET = 'test-bucket';
