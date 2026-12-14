@@ -97,12 +97,9 @@ describe('the journal page', () => {
     expect(res.body.unread).toBe(2);
     // Newest first, and the two categories are counted separately rather than folded into one chip.
     expect(res.body.rows[0].title).toBe('دعوة جديدة');
-    expect(res.body.counts).toEqual(
-      expect.arrayContaining([
-        { category: 'coverages', total: 1, unread: 1 },
-        { category: 'invitations', total: 1, unread: 1 },
-      ]),
-    );
+    // One population for the whole response: the chips, the unread figure and the total all describe the
+    // same two rows.
+    expect(res.body.counts).toEqual({ total: 2, unread: 2, byCategory: { coverages: 1, invitations: 1 } });
 
     // Another recipient's row never appears in this person's page.
     const other = await request(ctx.http()).get('/v1/notifications').set({ Authorization: `Bearer ${influencerToken}` });
@@ -173,7 +170,7 @@ describe('the journal page', () => {
     const res = await request(ctx.http()).get('/v1/notifications').set({ Authorization: `Bearer ${adminToken}` });
     expect(res.body.rows).toHaveLength(1);
     expect(res.body.rows[0].title).toBe('داخل النافذة');
-    expect(res.body.counts.some((c: { category: string }) => c.category === 'disputes')).toBe(false);
+    expect(res.body.counts.byCategory.disputes).toBeUndefined();
     expect(res.body.unread).toBe(1);
   });
 
@@ -187,8 +184,60 @@ describe('the journal page', () => {
 
     const res = await request(ctx.http()).get('/v1/notifications').set({ Authorization: `Bearer ${ownerToken}` });
     expect(res.body.rows).toHaveLength(100);
-    const system = res.body.counts.find((c: { category: string }) => c.category === 'system');
-    // The count describes the kept window too: a chip reading 102 over a list of 100 is a defect.
-    expect(system.total).toBe(101);
+    // The count is of matching rows, not of the page: the window decides which rows are served, never how
+    // many matched, so a chip reading 101 over a list of 100 is the truth rather than a lost row.
+    expect(res.body.counts.byCategory.system).toBe(101);
+    expect(res.body.counts.total).toBeGreaterThanOrEqual(101);
+  });
+
+  it('serves one population: the counts ignore the page and follow the filters', async () => {
+    const all = await request(ctx.http()).get('/v1/notifications').set({ Authorization: `Bearer ${ownerToken}` });
+    const first = await request(ctx.http())
+      .get('/v1/notifications?pageSize=1&page=1')
+      .set({ Authorization: `Bearer ${ownerToken}` });
+    const second = await request(ctx.http())
+      .get('/v1/notifications?pageSize=1&page=2')
+      .set({ Authorization: `Bearer ${ownerToken}` });
+
+    // The page changes which rows are served and nothing else: a chip that shrank on page two would be a
+    // chip nobody could trust.
+    expect(first.body.rows).toHaveLength(1);
+    expect(first.body.counts).toEqual(all.body.counts);
+    expect(second.body.counts).toEqual(all.body.counts);
+    expect(first.body.unread).toBe(all.body.counts.unread);
+
+    // A category filter narrows the rows and nothing else: the chip row is a filter menu, so the other chips
+    // keep their numbers and the selected chip's number is exactly the number of rows selecting it returns.
+    const scoped = await request(ctx.http())
+      .get('/v1/notifications?category=coverages')
+      .set({ Authorization: `Bearer ${ownerToken}` });
+    expect(scoped.body.counts).toEqual(all.body.counts);
+    expect(scoped.body.rows.length).toBe(all.body.counts.byCategory.coverages);
+    expect(scoped.body.total).toBe(scoped.body.rows.length);
+  });
+
+  it('renders the title as well as the body, so no payload carries a brace', async () => {
+    await svc.write(ctx.db, [
+      row(ownerId, {
+        category: 'payments',
+        title: 'اعتُمدت دفعة حملة {campaign}',
+        body: 'البراند {brand}.',
+        bodyParams: { campaign: 'حملة الصيف', brand: 'متجر النور' },
+        subjectNames: { campaign: 'حملة الصيف', brand: 'متجر النور' },
+      }),
+    ]);
+
+    const res = await request(ctx.http()).get('/v1/notifications').set({ Authorization: `Bearer ${ownerToken}` });
+    const served = res.body.rows.find((r: { title: string }) => r.title.includes('اعتُمدت دفعة حملة'));
+    expect(served.title).toBe('اعتُمدت دفعة حملة حملة الصيف');
+    expect(served.title).not.toContain('{');
+    expect(served.body).toBe('البراند متجر النور.');
+    expect(served.body).not.toContain('{');
+    // The values still travel, so a surface that wants to re-render can.
+    expect(served.bodyParams).toEqual({ campaign: 'حملة الصيف', brand: 'متجر النور' });
+
+    await ctx.db
+      .delete(schema.notifications)
+      .where(and(eq(schema.notifications.userId, ownerId), eq(schema.notifications.category, 'payments')));
   });
 });

@@ -807,7 +807,7 @@ export async function chatMessageRows(
   };
 
   if (conversation.kind !== 'BRAND_INFLUENCER' && message.senderSide !== 'PLATFORM') {
-    for (const userId of await adminRecipients(exec)) add(userId, '/chat');
+    for (const userId of await adminRecipients(exec)) add(userId, '/chats');
   }
   if (message.senderSide !== 'BRAND' && conversation.brandId) {
     for (const userId of await chatBrandRecipients(exec, conversation.brandId)) add(userId, '/messages');

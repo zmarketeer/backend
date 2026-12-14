@@ -3,6 +3,7 @@ import request from 'supertest';
 import { and, eq } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
 import { NotificationsService } from '../src/modules/notifications/notifications.service.js';
+import { readFileSync } from 'node:fs';
 import { coverageReviewedRows, invitationAnsweredRows } from '../src/modules/notifications/emitters.js';
 import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 
@@ -212,5 +213,58 @@ describe('the coverage emitters', () => {
     // A recipient that cannot exist: the foreign key rejects the insert, and emit must not throw.
     await expect(svc.emit(ctx.db, [{ ...row, id: undefined as never, userId: '00000000-0000-4000-8000-000000000000' }])).resolves.toBeUndefined();
     expect(await ctx.db.select().from(schema.notifications).where(eq(schema.notifications.userId, '00000000-0000-4000-8000-000000000000'))).toHaveLength(0);
+  });
+});
+
+/**
+ * Every template in the emitter file, checked against the values the same file hands it.
+ *
+ * The payment approval title reached the console as «اعتُمدت دفعة حملة {campaign}», which proves one template
+ * could be broken while nothing said so. A per-emitter test only proves the emitters somebody remembered to
+ * test, so this reads the source: every `{placeholder}` in a title or a body has to appear as a key in a
+ * bodyParams or subjectNames object in the same file. A key used and never supplied is the defect, and it is
+ * caught here rather than on the console.
+ */
+describe('every notification template has a value behind its placeholders', () => {
+  const source = readFileSync(new URL('../src/modules/notifications/emitters.ts', import.meta.url), 'utf8');
+
+  /** The keys of every bodyParams/subjectNames object literal in the file. */
+  const suppliedKeys = () => {
+    const keys = new Set<string>();
+    const re = /(?:bodyParams|subjectNames):\s*\{/g;
+    for (const match of source.matchAll(re)) {
+      let depth = 1;
+      let i = (match.index ?? 0) + match[0].length;
+      const start = i;
+      while (i < source.length && depth > 0) {
+        if (source[i] === '{') depth += 1;
+        else if (source[i] === '}') depth -= 1;
+        i += 1;
+      }
+      const block = source.slice(start, i - 1);
+      for (const key of block.matchAll(/([A-Za-z0-9_]+)\s*:/g)) keys.add(key[1]);
+    }
+    return keys;
+  };
+
+  /** The placeholders used by a title or a body template. */
+  const usedPlaceholders = () => {
+    const used = new Map<string, number>();
+    const lines = source.split('\n');
+    lines.forEach((line, index) => {
+      if (!/\b(title|body):/.test(line)) return;
+      for (const placeholder of line.matchAll(/\{([A-Za-z0-9_]+)\}/g)) {
+        used.set(placeholder[1], index + 1);
+      }
+    });
+    return used;
+  };
+
+  it('has a value for every placeholder a title or body uses', () => {
+    const supplied = suppliedKeys();
+    const used = usedPlaceholders();
+    expect(used.size).toBeGreaterThan(5);
+    const unsupplied = [...used.entries()].filter(([key]) => !supplied.has(key)).map(([key, line]) => `${key} (line ${line})`);
+    expect(unsupplied).toEqual([]);
   });
 });

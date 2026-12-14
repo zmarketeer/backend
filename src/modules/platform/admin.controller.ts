@@ -92,7 +92,12 @@ const adminNotificationPage = z.object({
   /** Rows the window holds, not the rows on this page. */
   total: z.number().int(),
   unread: z.number().int(),
-  counts: z.array(z.object({ category: z.string(), total: z.number().int(), unread: z.number().int() })),
+  /** The same scope as the list, over every matching row: what the chips draw and the unread in that scope. */
+  counts: z.object({
+    total: z.number().int(),
+    unread: z.number().int(),
+    byCategory: z.record(z.string(), z.number().int()),
+  }),
 });
 
 const countryPatch = z.object({

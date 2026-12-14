@@ -107,14 +107,15 @@ export class NotificationsService {
     const n = schema.notifications;
     const retention = await this.retention();
     const floor = new Date(Date.now() - retention.days * 86_400_000);
-    const where = [eq(n.userId, userId), gte(n.createdAt, q.from ?? floor)];
-    if (q.to) where.push(lte(n.createdAt, q.to));
-    if (q.categories?.length) where.push(inArray(n.category, q.categories));
-    else if (q.category) where.push(eq(n.category, q.category));
-    if (q.unreadOnly) where.push(isNull(n.readAt));
+    // Two scopes, deliberately. The rows obey every filter the caller sent. The counts obey the period and
+    // the search and nothing else: the chip row is a filter menu, and a person choosing which category to look
+    // at needs to see what the other categories hold. Blanking them the moment one is selected is a dead end,
+    // and a number that changes when you switch tabs is a number that was never about the feed.
+    const scope = [eq(n.userId, userId), gte(n.createdAt, q.from ?? floor)];
+    if (q.to) scope.push(lte(n.createdAt, q.to));
     if (q.search) {
       const like = `%${q.search}%`;
-      where.push(
+      scope.push(
         or(
           ilike(n.title, like),
           ilike(n.body, like),
@@ -123,6 +124,11 @@ export class NotificationsService {
         )!,
       );
     }
+
+    const where = [...scope];
+    if (q.categories?.length) where.push(inArray(n.category, q.categories));
+    else if (q.category) where.push(eq(n.category, q.category));
+    if (q.unreadOnly) where.push(isNull(n.readAt));
 
     // The kept window is the ceiling on paging: past it the journal has promised to forget, so a page
     // beyond the window is empty rather than a second promise about older rows.
@@ -141,23 +147,36 @@ export class NotificationsService {
       .limit(limit)
       .offset(offset);
 
-    const [counted] = await this.db.select({ total: count() }).from(n).where(and(...where));
-    const total = Math.min(Number(counted?.total ?? 0), NOTIFICATION_RETENTION.newest);
-
-    // The counts describe the whole kept window, not the page: a chip that shrinks as you scroll is
-    // a chip nobody can trust.
-    const counts = await this.db
+    // The counts describe exactly what the list is showing: the same period, the same search, the same
+    // category filter, and every matching row rather than this page. One response used to carry two
+    // populations - chips counted over the whole kept window, unread summed from those chips, and `total`
+    // counted over the filters - so a single row could say 17 and 12 at once. Now every number here comes
+    // from one scope, and the chips cannot disagree with the list they sit above.
+    const [scoped] = await this.db
       .select({
-        category: n.category,
         total: count(),
         unread: sql<number>`count(*) filter (where ${n.readAt} is null)`.mapWith(Number),
       })
       .from(n)
-      .where(and(eq(n.userId, userId), gte(n.createdAt, floor)))
+      .where(and(...scope));
+    const perCategory = await this.db
+      .select({ category: n.category, total: count() })
+      .from(n)
+      .where(and(...scope))
       .groupBy(n.category);
 
-    const unread = counts.reduce((sum, c) => sum + c.unread, 0);
-    return { rows, unread, counts, total, page, pageSize };
+    const counts = {
+      // Every number here is over the period and the search, across all matching rows: the window decides
+      // which rows are served, never how many matched.
+      total: Number(scoped?.total ?? 0),
+      unread: Number(scoped?.unread ?? 0),
+      byCategory: Object.fromEntries(perCategory.map((row) => [row.category, Number(row.total)])),
+    };
+    // The list's own total is the count of rows the filters match, which is what the pager pages over, and it
+    // stays capped at the kept window. Selecting a category moves this and no chip.
+    const [matching] = await this.db.select({ total: count() }).from(n).where(and(...where));
+    const total = Math.min(Number(matching?.total ?? 0), retention.newest);
+    return { rows, unread: counts.unread, counts, total, page, pageSize };
   }
 
   /** One row's read state, for the toggle the console puts on each row. */
