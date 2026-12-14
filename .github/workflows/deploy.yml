@@ -17,21 +17,21 @@ on:
         default: ''
 
 concurrency:
-  # A push to main must never cancel an earlier push to main. On 2026-12-10 two merges landed six
-  # seconds apart (#176 e0f79e4 and #177 f759e5d) and this cancelled both of their push runs, so
-  # nothing deployed: the container kept serving the previous build and every run involved was green.
-  # Serialising instead of racing means the later merge waits for the running deploy and then deploys
-  # on top of it. GitHub keeps one pending run per group, so a third merge replaces the pending one
-  # rather than queueing behind it - the newest commit is always the one that ends up deployed.
-  # One group for the whole workflow, and nothing is ever cancelled.
+  # Two queues, not one.
   #
-  # Per-ref groups were not enough: a main deploy and three pull-request runs have four different refs, so
-  # they ran at once, four shards of the same suite competed for the same runners, and on 2026-12-14 two
-  # runs in a row died on the second shard's thirty-minute ceiling with every test green in it. A queued
-  # run that starts five minutes later is worth more than three runs that all time out. Cancelling is off
-  # even for pull requests: a half-run deploy is worse than a slow one, and a cancelled check tells nobody
-  # anything about the commit.
-  group: deploy-workflow
+  # Main gets a single serialised group: two merges six seconds apart must not race, and on 2026-12-10
+  # exactly that cancelled both of their push runs so nothing deployed while every run looked green.
+  # GitHub keeps one pending run per group, so a later merge replaces the pending one and the newest
+  # commit is the one that ends up deployed.
+  #
+  # A pull request gets its own group per ref. One shared group was losing work rather than serialising
+  # it: with three pull requests open, a third run replaced the second, so a green check that had already
+  # been earned was thrown away and the branch sat unmerged for an hour while nothing was red. Per ref,
+  # a new push to the same pull request still replaces only that pull request's own stale run.
+  #
+  # The capacity worry that motivated one group is gone: eleven runners, and the queue wait measured
+  # 2-4 seconds after the pool was scaled, against 1735-2119 seconds before.
+  group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.ref) || 'deploy-workflow' }}
   cancel-in-progress: false
 
 permissions:
@@ -59,7 +59,16 @@ jobs:
 
   test:
     name: Test (shard ${{ matrix.shard }}/4)
-    runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
+    # Pinned to the ARM64 runners, because the X64 boxes are the ones that die.
+    #
+    # On 2026-12-14, at two workers per shard, shards 1 and 3 passed on an ARM64 runner while shards 2 and 4
+    # on replyableVPS (X64) failed: one worker was SIGKILLed in openapi.spec.ts, and two suites timed out in
+    # their beforeAll at 60s, which is what a box under memory pressure looks like from inside a test. 178 of
+    # 204 cases had passed. The same two X64 boxes took the SIGKILLs in the run before that.
+    #
+    # The suite is architecture-blind, so which architecture runs it does not matter to the tests. It matters
+    # to the box: the ARM64 machines carry the image build and stay healthy under it, and the X64 ones do not.
+    runs-on: [self-hosted, Linux, ARM64]
     strategy:
       # One shard failing must not hide the other's result: a shard is a slice of the same suite and
       # both are worth reading.
@@ -86,10 +95,16 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec vitest run --shard=${{ matrix.shard }}/4
+      - run: pnpm exec vitest run --shard=${{ matrix.shard }}/4 --maxWorkers=2
         # The suite is split across four jobs, so each shard carries a quarter of the files. The ceiling
         # stays where it was for the same reason it always had one: a hung spec must end the run, not hold
         # the queue.
+        #
+        # Two workers, because four shards each spawning a pool sized for the whole box is what got them
+        # killed: on 2026-12-14 shards 1 and 2 both died with SIGKILL while running campaigns.spec.ts and
+        # payments.spec.ts, 165 of 323 tests in, and the deploy was skipped. Bounding the pool bounds the
+        # memory. Isolation stays on: reusing workers across files would let one file's module state leak
+        # into the next, and a suite that does that fails in ways that look like product bugs for weeks.
         timeout-minutes: 30
 
   image:
