@@ -177,6 +177,7 @@ export class CampaignsController {
       windowDays: z.number().int(),
       days: z.array(z.object({ day: z.string(), reach: z.number().int(), clicks: z.number().int(), couponRedemptions: z.number().int(), visits: z.number().int(), impressions: z.number().int().nullable(), likes: z.number().int().nullable() })),
       totals: z.object({ reach: z.number().int(), clicks: z.number().int(), couponRedemptions: z.number().int(), visits: z.number().int(), impressions: z.number().int().nullable(), likes: z.number().int().nullable() }).nullable(),
+      metricsNote: z.string().nullable(),
     }),
   })
   @Get(':id/series')

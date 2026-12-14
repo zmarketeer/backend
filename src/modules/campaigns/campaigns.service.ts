@@ -814,6 +814,24 @@ export class CampaignsService {
       const values = rows.map(pick).filter((value): value is number => value !== null);
       return values.length ? values.reduce((a, b) => a + b, 0) : null;
     };
+    const reportedImpressions = sumReported((row) => row.impressions);
+    const reportedLikes = sumReported((row) => row.likes);
+
+    // A figure nobody read says so in words. A blank invites a zero to be assumed, and a zero is a
+    // reading: it says the audience was shown the post and did not act. These two come from the
+    // platform collectors, which are not running yet, so the note names that instead of the absence.
+    const metricsNote = (() => {
+      const impressionsMissing = reportedImpressions === null;
+      const likesMissing = reportedLikes === null;
+      if (!impressionsMissing && !likesMissing) return null;
+      const subject =
+        impressionsMissing && likesMissing
+          ? 'لم يُقس الظهور ولا الإعجابات بعد'
+          : impressionsMissing
+            ? 'لم يُقس الظهور بعد'
+            : 'لم تُقس الإعجابات بعد';
+      return `${subject}: أرقامها تأتي من جمع بيانات المنصات، ولم يبدأ تشغيله، فلا نعرضها صفرًا.`;
+    })();
 
     // The reach the window before this one carried, so a KPI can print a change instead of a bare
     // number. Counted the same way and over the same length, and null when that window has no day at
@@ -840,9 +858,10 @@ export class CampaignsService {
       })),
       // Summed over distinct campaign days, so the total is the campaign's own reach, never a sum
       // of overlapping campaigns.
-      totals: rows.length
-        ? { ...totals, impressions: sumReported((row) => row.impressions), likes: sumReported((row) => row.likes) }
-        : null,
+      // Why the two platform figures are absent, in words, when nothing read them. Null once a
+      // reading exists, because then the number is the whole statement.
+      metricsNote,
+      totals: rows.length ? { ...totals, impressions: reportedImpressions, likes: reportedLikes } : null,
     };
   }
 
