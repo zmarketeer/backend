@@ -3,6 +3,7 @@ import { AccountCollectorService } from './account-collector.service.js';
 import { ScrapingKeyPool } from './key-pool.js';
 import { AdapterOrchestrator } from './orchestrator.js';
 import { ScraperClient } from './scraper.client.js';
+import { InstagramAdapter } from './adapters/instagram.adapter.js';
 import { YouTubeAdapter } from './adapters/youtube.adapter.js';
 import type { PlatformAdapter } from './platform.js';
 import { PostCollectorService } from './post-collector.service.js';
@@ -23,14 +24,17 @@ import { SocialSweepService } from './sweep.service.js';
  * to inject into. One list means the two cannot disagree about which platforms exist, and adding a
  * platform is still one adapter file plus one line here.
  */
-export function createAdapters(): PlatformAdapter[] {
-  return [new YouTubeAdapter()];
+export function createAdapters(scraper?: ScraperClient): PlatformAdapter[] {
+  // The Instagram adapter is handed the client rather than reading a token of its own: the pool is the
+  // one place a provider key lives, and the ceilings on it only apply if every caller goes through it.
+  return [new YouTubeAdapter(), new InstagramAdapter(scraper)];
 }
 
 @Module({
   providers: [
     YouTubeAdapter,
-    { provide: SOCIAL_ADAPTERS, useFactory: () => createAdapters() },
+    InstagramAdapter,
+    { provide: SOCIAL_ADAPTERS, useFactory: (scraper: ScraperClient) => createAdapters(scraper), inject: [ScraperClient] },
     PlatformRegistry,
     AdapterOrchestrator,
     ScrapingKeyPool,

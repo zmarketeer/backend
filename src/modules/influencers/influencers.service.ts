@@ -65,6 +65,20 @@ const SORTS = {
  * whose face it expects to see. The order is stated here, once, and nowhere else, so the card and the
  * profile cannot disagree about which picture is the person.
  */
+/**
+ * Growth across the window, or null when the window cannot state one.
+ *
+ * A single reading is not a delta, and a window whose first or last day carries no follower count
+ * cannot be subtracted either: the provider answered without a number, and treating that as zero
+ * would report a drop that never happened.
+ */
+function growth(points: { followers: number | null }[]): number | null {
+  const first = points[0]?.followers;
+  const last = points[points.length - 1]?.followers;
+  if (points.length < 2 || first === null || first === undefined || last === null || last === undefined) return null;
+  return last - first;
+}
+
 const AVATAR_PLATFORM_ORDER = ['YOUTUBE', 'INSTAGRAM', 'FACEBOOK', 'TIKTOK', 'X', 'SNAPCHAT'] as const;
 
 const avatarRank = sql.raw(
@@ -595,8 +609,9 @@ export class InfluencersService {
         avgViews: latest?.avgViews ?? null,
         avatarUrl: account.avatarUrl,
         series: points.map((p) => ({ day: p.day, followers: p.followers })),
-        // Growth across the window she is looking at. One reading is not a delta: it is null, not zero.
-        delta: points.length > 1 ? points[points.length - 1].followers - points[0].followers : null,
+        // Growth across the window she is looking at. One reading is not a delta, and neither is a
+        // window with a day the provider did not publish a count for: both ends must be numbers.
+        delta: growth(points),
       };
     });
   }

@@ -72,7 +72,16 @@ export type PullFailure = {
   retryable: boolean;
 };
 
-export type PullResult<T> = ({ ok: true } & T) | PullFailure;
+/**
+ * Where a reading came from: which route answered, when, and the provider's own item.
+ *
+ * A stored number has to be traceable back to the answer that produced it. When a card says eight
+ * thousand followers, this is what lets somebody see the run it came from and the raw item behind it,
+ * and it is also how a failure is told apart from a zero: no provenance means nothing was measured.
+ */
+export type PullProvenance = { strategy: string; fetchedAt: Date; raw: unknown };
+
+export type PullResult<T> = ({ ok: true; provenance?: PullProvenance } & T) | PullFailure;
 
 /**
  * The adapter contract. Every method is per-platform, and none of them may reach for another

@@ -48,3 +48,26 @@ openapi expectation from the routes, or add the routes and query parameters the
 expectation names - and either return 201 from invite accept or change that test
 to 200. A suite that is red for reasons nobody wrote down is a suite where the
 next real failure goes unnoticed.
+
+## The chart wrote 0 followers for a reading that never happened
+
+**Found:** 2026-12-14, while wiring the Instagram adapter. **Fixed** in the same change.
+
+**What:** `metric_snapshots.followers` was `NOT NULL` (`src/db/schema/core.ts`, the
+`metricSnapshots` table) and the sweep wrote `reading.followers ?? 0`
+(`src/modules/social/sweep.service.ts`, the `insert into metric_snapshots`). Every
+adapter is allowed to answer with `followers: null`, and the type says so, because
+a platform that does not publish a count has not said zero. The column turned that
+null into 0, so the chart drew a real-looking point at zero and the profile page's
+growth delta (`src/modules/influencers/influencers.service.ts`, `delta:` in the
+charts map) subtracted it, reporting a drop nobody measured.
+
+**What would trip it:** any platform read that returns no follower count. YouTube
+answers `null` when a channel hides `subscriberCount`; the Instagram scraper does
+when a profile comes back without `followersCount`. It was never visible on the
+demo data because every seeded account has a count.
+
+**What settles it:** the column is nullable and stores null; the sweep writes what
+the adapter read; the delta is computed by `growth()`, which refuses a window whose
+first or last day is not a number. `test/social-sweep.spec.ts` has a case for a
+profile that answered without a count and asserts the stored value is null, not 0.

@@ -1,10 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { AdapterOrchestrator } from './orchestrator.js';
-import type { AccountGrant, AccountReading, PullFailure, SocialPlatform } from './platform.js';
+import type { AccountGrant, AccountReading, PullFailure, PullProvenance, SocialPlatform } from './platform.js';
 import { PlatformRegistry } from './registry.js';
 
 export type AccountCollectResult =
-  | { platform: SocialPlatform; handle: string; ok: true; reading: AccountReading }
+  | { platform: SocialPlatform; handle: string; ok: true; reading: AccountReading; provenance?: PullProvenance }
   | { platform: SocialPlatform; handle: string; ok: false; failure: PullFailure };
 
 /**
@@ -22,13 +22,13 @@ export class AccountCollectorService {
 
   async collect(grant: AccountGrant): Promise<AccountCollectResult> {
     const base = { platform: grant.platform, handle: grant.handle };
-    const outcome = await this.orchestrator.run<{ reading: AccountReading }>({
+    const outcome = await this.orchestrator.run<{ reading: AccountReading; provenance?: PullProvenance }>({
       platform: grant.platform,
       capability: 'accountMetrics',
       op: (adapter) => adapter.fetchAccountMetrics(grant),
     });
     return outcome.ok
-      ? { ...base, ok: true, reading: outcome.value.reading }
+      ? { ...base, ok: true, reading: outcome.value.reading, provenance: outcome.value.provenance }
       : { ...base, ok: false, failure: outcome.failure };
   }
 

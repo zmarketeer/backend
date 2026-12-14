@@ -1,13 +1,14 @@
 export interface SnapshotPoint {
   day: string;
-  followers: number;
+  /** Null on a day the provider answered without publishing a count. Those days are not points. */
+  followers: number | null;
 }
 
 /** Ordinary least squares on day index. Returns a flat projection when there is no usable trend. */
 export function linearForecast(points: SnapshotPoint[], horizonDays = 7): { day: string; followers: number }[] {
   const clean = points
     .map((p, i) => ({ x: i, y: p.followers, day: p.day }))
-    .filter((p) => Number.isFinite(p.y));
+    .filter((p): p is { x: number; y: number; day: string } => Number.isFinite(p.y));
   if (clean.length < 2) return [];
   const n = clean.length;
   const meanX = clean.reduce((s, p) => s + p.x, 0) / n;
