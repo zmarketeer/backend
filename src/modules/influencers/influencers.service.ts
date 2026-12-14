@@ -6,6 +6,7 @@ import { DB, schema, type Db } from '../../db/db.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { DISCOVERY_SORTS } from '../platform/settings-shapes.js';
 import { compileFilter, filterNodeSchema, PLATFORMS } from './filters.js';
+import { photoOfKey, StorageService } from '../storage/storage.service.js';
 import { tierForBands } from './tier.js';
 import { linearForecast } from './forecast.js';
 
@@ -133,6 +134,7 @@ export class InfluencersService {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly settings: SettingsService,
+    private readonly storage: StorageService,
   ) {}
 
   /**
@@ -426,7 +428,60 @@ export class InfluencersService {
     const [row] = await this.db.select().from(schema.influencers).where(eq(schema.influencers.userId, userId));
     if (!row) throw new NotFoundException('No influencer profile for this account');
     const accounts = await this.db.select().from(schema.influencerAccounts).where(eq(schema.influencerAccounts.influencerId, row.id));
-    return { ...row, accounts };
+    // The photo she chose, signed for this read. The key itself never leaves the server: a key is not a link,
+    // and the app has nothing to do with one. A person without a photo gets null here and keeps the avatar her
+    // linked account already gives her.
+    const { photoKey, ...profile } = row;
+    const photo = photoKey ? await this.storage.downloadForInfluencerPhoto(row.id, photoKey) : null;
+    return {
+      ...profile,
+      avatarUrl: photo?.url ?? null,
+      avatarExpiresAt: photo ? new Date(photo.expiresAt as string | number).toISOString() : null,
+      accounts,
+    };
+  }
+
+  /** The ticket she uploads her own photo through. The key is named by the server, under her own id. */
+  async photoTicket(userId: string, input: { contentType: string; byteSize: number }) {
+    const me = await this.requireByUserId(userId);
+    return this.storage.uploadForInfluencerPhoto(me.id, input);
+  }
+
+  /**
+   * The key she submitted, once the object behind it is really there.
+   *
+   * The key is checked against her own id and not merely its shape: a ticket names one prefix, and a key from
+   * somebody else's prefix would otherwise point her profile at another person's file. The object is then
+   * looked up in the store, so a key nobody ever uploaded to is refused instead of stored as a broken photo.
+   */
+  async setPhoto(userId: string, key: string) {
+    const me = await this.requireByUserId(userId);
+    if (photoOfKey(key) !== me.id.toLowerCase()) {
+      throw new BadRequestException({ code: 'PHOTO_INVALID_KEY', message: 'الصورة دي مش بتاعتك. ارفعي صورة من حسابك.' });
+    }
+    const object = await this.storage.statObject(key);
+    if (!object) {
+      throw new NotFoundException({ code: 'PHOTO_KEY_NOT_FOUND', message: 'مفيش صورة مرفوعة بالرابط ده. جرّبي ترفعيها تاني.' });
+    }
+    await this.db
+      .update(schema.influencers)
+      .set({ photoKey: key, updatedAt: new Date() })
+      .where(eq(schema.influencers.id, me.id));
+    return this.me(userId);
+  }
+
+  /** Removing the photo she set. A profile with no photo is a normal state, not an error, but asking to remove
+   * a photo that is not there is worth saying plainly rather than answering as if something happened. */
+  async clearPhoto(userId: string) {
+    const me = await this.requireByUserId(userId);
+    if (!me.photoKey) {
+      throw new NotFoundException({ code: 'PROFILE_PHOTO_MISSING', message: 'مفيش صورة على حسابك عشان تتشال.' });
+    }
+    await this.db
+      .update(schema.influencers)
+      .set({ photoKey: null, updatedAt: new Date() })
+      .where(eq(schema.influencers.id, me.id));
+    return this.me(userId);
   }
 
   /**
@@ -593,7 +648,10 @@ export class InfluencersService {
       .where(eq(schema.influencers.userId, userId))
       .returning();
     if (!row) throw new NotFoundException('No influencer profile for this account');
-    return row;
+    // The stored key stays server-side here too, for the same reason the read keeps it back.
+    const profile: Record<string, unknown> = { ...row };
+    delete profile.photoKey;
+    return profile;
   }
 }
 

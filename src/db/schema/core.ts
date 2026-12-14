@@ -267,6 +267,9 @@ export const influencers = pgTable('influencers', {
   socialSinceYear: integer('social_since_year'),
   contentProfile: jsonb('content_profile').$type<string[]>().notNull().default([]),
   // Licensing, rate and visibility live on the influencer profile.
+  // The picture she chose for herself, held as a key into the private store. Never a public URL: a signed
+  // link is minted per read, so removing the photo removes it everywhere it was shown.
+  photoKey: text('photo_key'),
   licenseStatus: licenseStatus('license_status').notNull().default('NONE'),
   licenseNumber: text('license_number'),
   ratePerCampaignNet: integer('rate_per_campaign_net'),
