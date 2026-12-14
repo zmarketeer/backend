@@ -81,6 +81,9 @@ describe('0009 backfill', () => {
     .map((part) => part.trim())
     .filter((part) => part.includes('UPDATE "invitations"'));
 
+  // Ninety seconds, not thirty: this case boots the application, seeds 200+ influencers, then replays
+  // the 0009 backfill eleven times. It ran 20s on an idle box and crossed thirty on three different
+  // runs on 2026-12-14, failing unrelated pull requests. The work is real; the ceiling was generic.
   it('maps every row written before the split onto the two axes', async () => {
     const ctx = await createTestApp();
     try {
@@ -121,7 +124,7 @@ describe('0009 backfill', () => {
     } finally {
       await ctx.close();
     }
-  });
+  }, 90_000);
 
   it('carries the two statements that do the work', () => {
     expect(backfill).toHaveLength(2);
