@@ -23,6 +23,10 @@ const schema = z.object({
   // media, chat attachments. Empty keeps every object in S3_BUCKET, which is how it worked before
   // this existed. Set, those writes go here and reads are signed against it.
   S3_PRIVATE_DATA_BUCKET: z.string().default(''),
+  // Where the nightly database backup is written. Deliberately NOT S3_BUCKET: that one is served by a public
+  // custom domain (assets.oktomart.com), so a dump written there is a public dump. Empty means no backup
+  // runs - the script refuses rather than falling back to the asset bucket.
+  BACKUP_S3_BUCKET: z.string().default(''),
   // A filesystem driver for stacks with no object store: uploads land under this directory and are
   // served back by the API itself through signed URLs. Production uses S3; this exists so the
   // upload path can be run end to end locally instead of only typechecked.

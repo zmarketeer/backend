@@ -6,6 +6,7 @@ import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import {
   backupKey,
+  backupStore,
   COMPARED_TABLES,
   dumpDatabase,
   expiredKeys,
@@ -178,5 +179,50 @@ describe('the rehearsal', () => {
     expect(COMPARED_TABLES).toContain('brand_ledger_entries');
     expect(COMPARED_TABLES).toContain('campaign_payments');
     expect(COMPARED_TABLES).toContain('audit_events');
+  });
+});
+
+/**
+ * The bucket a dump is allowed to be written to.
+ *
+ * This is the guard for 2026-12-14: the job wrote two dumps into the asset bucket, which is served by
+ * assets.oktomart.com, and they were readable by URL until someone looked. A missing backup is recoverable; a
+ * published one is not. So the bucket is named explicitly, and the asset bucket is refused by name.
+ */
+describe('the bucket a dump may be written to', () => {
+  const env = {
+    S3_ENDPOINT: 'https://account.r2.cloudflarestorage.com',
+    S3_REGION: 'auto',
+    S3_BUCKET: 'oktomart-assets',
+    S3_ACCESS_KEY: 'AK',
+    S3_SECRET_KEY: 'SK',
+    S3_FORCE_PATH_STYLE: 'true',
+    BACKUP_S3_BUCKET: 'oktomart-backups',
+  };
+
+  it('uses the bucket named for backups, never the asset bucket', () => {
+    const store = backupStore(env);
+    expect(store.bucket).toBe('oktomart-backups');
+    expect(store.bucket).not.toBe(env.S3_BUCKET);
+  });
+
+  it('refuses when no backup bucket is named, rather than falling back to the asset bucket', () => {
+    expect(() => backupStore({ ...env, BACKUP_S3_BUCKET: '' })).toThrow(/no backup bucket is configured/);
+    expect(() => backupStore({ ...env, BACKUP_S3_BUCKET: '   ' })).toThrow(/no backup bucket is configured/);
+    const without: Record<string, string> = { ...env };
+    delete without.BACKUP_S3_BUCKET;
+    expect(() => backupStore(without as unknown as Parameters<typeof backupStore>[0])).toThrow(
+      /no backup bucket is configured/,
+    );
+  });
+
+  it('refuses the asset bucket even when it is the one named', () => {
+    expect(() => backupStore({ ...env, BACKUP_S3_BUCKET: 'oktomart-assets' })).toThrow(
+      /refusing to write a database dump to oktomart-assets: that is the asset bucket/,
+    );
+  });
+
+  it('still needs the credentials', () => {
+    expect(() => backupStore({ ...env, S3_SECRET_KEY: '' })).toThrow(/object store is not configured/);
   });
 });

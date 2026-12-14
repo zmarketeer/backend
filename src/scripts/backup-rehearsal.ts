@@ -20,7 +20,7 @@ import { createGunzip } from 'node:zlib';
 import pg from 'pg';
 import { loadConfig } from '../config.js';
 import { presignList, presignUrl } from '../modules/storage/presign.js';
-import { BACKUP_PREFIX, COMPARED_TABLES, log, newestKey, withDatabase } from './backup-lib.js';
+import { BACKUP_PREFIX, COMPARED_TABLES, backupStore, log, newestKey, withDatabase } from './backup-lib.js';
 
 
 async function counts(client: pg.Client, tables: readonly string[]) {
@@ -34,14 +34,9 @@ async function counts(client: pg.Client, tables: readonly string[]) {
 
 async function main() {
   const cfg = loadConfig();
-  const store = {
-    endpoint: cfg.S3_ENDPOINT,
-    region: cfg.S3_REGION,
-    bucket: cfg.S3_BUCKET,
-    accessKey: cfg.S3_ACCESS_KEY,
-    secretKey: cfg.S3_SECRET_KEY,
-    forcePathStyle: cfg.S3_FORCE_PATH_STYLE !== 'false',
-  };
+  // The same bucket the nightly writes, and the same refusal: a rehearsal reads a dump, so it must never be
+  // pointed at the asset bucket either.
+  const store = backupStore(cfg);
   const listing = await fetch(presignList(store, BACKUP_PREFIX).url);
   if (!listing.ok) throw new Error(`listing failed ${listing.status}`);
   const key = newestKey(await listing.text());
