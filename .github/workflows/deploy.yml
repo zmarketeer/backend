@@ -59,16 +59,16 @@ jobs:
 
   test:
     name: Test (shard ${{ matrix.shard }}/4)
-    # Pinned to the ARM64 runners, because the X64 boxes are the ones that die.
+    # Back to every runner, after a deliberate experiment rather than a change of mind.
     #
-    # On 2026-12-14, at two workers per shard, shards 1 and 3 passed on an ARM64 runner while shards 2 and 4
-    # on replyableVPS (X64) failed: one worker was SIGKILLed in openapi.spec.ts, and two suites timed out in
-    # their beforeAll at 60s, which is what a box under memory pressure looks like from inside a test. 178 of
-    # 204 cases had passed. The same two X64 boxes took the SIGKILLs in the run before that.
-    #
-    # The suite is architecture-blind, so which architecture runs it does not matter to the tests. It matters
-    # to the box: the ARM64 machines carry the image build and stay healthy under it, and the X64 ones do not.
-    runs-on: [self-hosted, Linux, ARM64]
+    # The shards were pinned to ARM64 on 2026-12-14 because the X64 boxes took the SIGKILLs in three runs in
+    # a row while the ARM64 ones passed. That was right at the time and it cost half the pool: eleven runners
+    # became six, three open pull requests with four shards each is twelve jobs, and the queue that followed
+    # was ours, not the runners'. So this PR is the test: its own shards are unpinned, and if they land on the
+    # X64 boxes and come back green, the machines are healthy again and the pin stays only on the image job,
+    # where it earns its place. If a shard is killed on those boxes, this gets reverted and the pin comes back
+    # with the kill in the comment.
+    runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
     strategy:
       # One shard failing must not hide the other's result: a shard is a slice of the same suite and
       # both are worth reading.
