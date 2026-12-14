@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { loadConfig } from '../../config.js';
 import { MAX_UPLOAD_MB_CEILING, SettingsService } from '../platform/settings.service.js';
@@ -33,6 +34,9 @@ export const CHAT_ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'applicati
  */
 const MB = 1024 * 1024;
 
+/** The ticket the app is given for a profile photo: fifteen minutes, stated in the app contract. */
+const PHOTO_TICKET_SECONDS = 900;
+
 export async function uploadCeilings(settings: SettingsService): Promise<{ uploadBytes: number; chatBytes: number }> {
   const { maxUploadMb, chatAttachmentMaxMb } = await settings.get('uploads');
   return { uploadBytes: maxUploadMb * MB, chatBytes: chatAttachmentMaxMb * MB };
@@ -55,6 +59,19 @@ export function conversationOfKey(key: string): string | null {
 
 export function coverageOfKey(key: string): string | null {
   return KEY_COVERAGE.exec(key)?.[1]?.toLowerCase() ?? null;
+}
+
+/** What her own profile photo may be: a picture, not a file. */
+export const PHOTO_ALLOWED = ['image/jpeg', 'image/png', 'image/webp'];
+
+/**
+ * Every profile photo key is `influencers/<influencerId>/photo/<object>`. The id is read out of the key
+ * rather than trusted from the caller, so the submit door can prove a key belongs to the person holding it.
+ */
+const KEY_PHOTO = /^influencers\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/photo\//i;
+
+export function photoOfKey(key: string): string | null {
+  return KEY_PHOTO.exec(key)?.[1]?.toLowerCase() ?? null;
 }
 
 /**
@@ -364,6 +381,65 @@ export class StorageService {
   async downloadForCoverage(invitationId: string, key: string) {
     const owner = coverageOfKey(key);
     if (!owner || owner !== invitationId.toLowerCase()) throw new NotFoundException('No such object');
+    const cfg = await this.readStore(key);
+    const seconds = (await this.settings.get('storage')).downloadLinkSeconds;
+    if (!cfg) {
+      if (!localDir()) throw new BadRequestException('Object storage is not configured');
+      const expiresAt = Date.now() + seconds * 1000;
+      return { url: localDownloadUrl(key, expiresAt), key, method: 'GET' as const, expiresAt: new Date(expiresAt).toISOString(), public: false };
+    }
+    const signed = presignUrl(cfg, 'GET', key, seconds);
+    return { ...signed, expiresAt: Date.parse(signed.expiresAt), public: false };
+  }
+
+  /**
+   * Where she puts her own profile photo.
+   *
+   * The key is named here and not by the app, so a photo cannot land outside the person's own prefix even if
+   * the app asked for something else. The size ceiling is the one coverage uploads use, read from the settings
+   * at the moment of the ask so the console can move it without a deploy, and the ticket lasts the fifteen
+   * minutes the app contract states.
+   */
+  async uploadForInfluencerPhoto(influencerId: string, input: { contentType: string; byteSize: number }) {
+    if (!PHOTO_ALLOWED.includes(input.contentType)) {
+      throw new UnsupportedMediaTypeException({
+        code: 'PHOTO_TYPE_NOT_ALLOWED',
+        message: 'الصورة لازم تكون JPG أو PNG أو WebP.',
+      });
+    }
+    if (!Number.isFinite(input.byteSize) || input.byteSize <= 0) {
+      // The contract states no code for a size that is not a number at all: the app always sends the real
+      // byte count, so this is a malformed request rather than something she can act on.
+      throw new BadRequestException({ code: 'PHOTO_SIZE_INVALID', message: 'حجم الصورة مش مقروء. جرّبي ترفعيها تاني.' });
+    }
+    const { chatBytes } = await uploadCeilings(this.settings);
+    if (input.byteSize > chatBytes) {
+      throw new PayloadTooLargeException({
+        code: 'PHOTO_TOO_LARGE',
+        message: `الصورة أكبر من المسموح. أقصى حجم ${Math.round(chatBytes / MB)} ميجابايت.`,
+      });
+    }
+    const ext = input.contentType === 'image/jpeg' ? 'jpg' : (input.contentType.split('/')[1] ?? 'bin');
+    const key = `influencers/${influencerId.toLowerCase()}/photo/${randomUUID()}.${ext}`;
+    const cfg = this.storeFor('private');
+    if (!cfg) {
+      if (!localDir()) throw new BadRequestException('Object storage is not configured');
+      const expiresAt = Date.now() + PHOTO_TICKET_SECONDS * 1000;
+      return { url: localUploadUrl(key, expiresAt), key, method: 'PUT' as const, expiresAt: new Date(expiresAt).toISOString(), maxBytes: chatBytes, allowedTypes: PHOTO_ALLOWED };
+    }
+    const signed = presignUrl(cfg, 'PUT', key, PHOTO_TICKET_SECONDS);
+    return { ...signed, maxBytes: chatBytes, allowedTypes: PHOTO_ALLOWED };
+  }
+
+  /**
+   * A short-lived link to her own photo, and always a signed one.
+   *
+   * The key has to name her: a key is not a permission, and the store this lives in is private, so a photo
+   * removed from her profile stops being readable the moment the row no longer points at it.
+   */
+  async downloadForInfluencerPhoto(influencerId: string, key: string) {
+    const owner = photoOfKey(key);
+    if (!owner || owner !== influencerId.toLowerCase()) throw new NotFoundException('No such object');
     const cfg = await this.readStore(key);
     const seconds = (await this.settings.get('storage')).downloadLinkSeconds;
     if (!cfg) {

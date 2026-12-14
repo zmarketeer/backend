@@ -663,6 +663,10 @@ export class CampaignsService {
    * none (nothing was ever paid in, or the payment predates the stored budget).
    */
   private async recordRelease(tx: Db, campaignId: string, closedPath: 'BRAND_COMPLETED' | 'ADMIN_COMPLETED' | 'BRAND_CANCELED' | 'ADMIN_CANCELED') {
+    // Her statement freezes here, in the transaction that closes the campaign, so the document a brand files and
+    // the ledger it came from stop moving together. Written before the release because a close that finds the
+    // release already done still owes the snapshot, and idempotent because a close can be reached twice.
+    await this.settlements.freezeStatements(tx as unknown as Db, campaignId);
     // What a voided settlement on this campaign already gave back, so the release does not hand the same
     // money over twice.
     const returned = await this.brandLedger.returnedForCampaign(tx as never, campaignId);
@@ -1581,6 +1585,12 @@ export class CampaignsService {
       })
       .where(eq(schema.invitations.id, invitationId))
       .returning();
+    // A cancelled agreement, and a check-in cancelled with it, is work nobody will be paid for: it must not
+    // sit in the ledger as an agreement worth its amount, and it must not appear on her statement as a line
+    // worth nothing. Voiding the row takes it out of both without deleting the record of it.
+    if (to === 'CANCELED') {
+      await this.settlements.void(this.db, invitationId, 'إلغاء المشاركة: لا مقابل عن زيارة أو اتفاق ملغى');
+    }
     if (to === 'ACCEPTED' || to === 'DECLINED') {
       await this.notifications.emit(this.db, await invitationAnsweredRows(this.db, invitationId, to));
     }

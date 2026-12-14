@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards, Put } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
@@ -328,8 +328,33 @@ const myProfileSchema = z.object({
   rateCurrency: z.string().length(3),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
+  // The photo she chose for herself, signed for this read and short-lived, and null when she has none. The app
+  // prefers it and falls back to the avatar her linked account gives her, so nobody without a photo sees a
+  // change. The stored key never appears in a response: a key is not a link.
+  avatarUrl: z.string().nullable(),
+  avatarExpiresAt: z.string().nullable(),
   accounts: z.array(accountSchema),
 });
+
+/** What the app asks for before it uploads a photo: the type it will send, and how big it is. */
+const photoTicketBody = z.object({
+  // Any type reaches the service, which answers 415 with the sentence she reads. A closed enum here would
+  // turn a refused picture into a schema error the app cannot show her.
+  contentType: z.string().trim().min(1).max(100),
+  byteSize: z.number().int().positive(),
+});
+
+const photoTicketSchema = z.object({
+  url: z.string(),
+  key: z.string(),
+  method: z.literal('PUT'),
+  expiresAt: z.string(),
+  maxBytes: z.number().int(),
+  allowedTypes: z.array(z.string()),
+});
+
+/** The key the app got back from the ticket, once the bytes are actually in the store. */
+const photoSubmitBody = z.object({ key: z.string().min(1).max(400) });
 
 /** One linked account as her own screen reads it: the platform's figures, and the trend she is looking at. */
 const linkedAccountSchema = z.object({
@@ -368,6 +393,27 @@ export class InfluencerMeController {
   @Get('me')
   me(@Req() req: any) {
     return this.influencers.me(req.user.id);
+  }
+
+  @ZodApi({ summary: 'Ask for the ticket she uploads her profile photo through', body: photoTicketBody, response: photoTicketSchema })
+  @HttpCode(200)
+  @Post('profile/photo/ticket')
+  photoTicket(@Req() req: any, @Body(new ZodPipe(photoTicketBody)) body: z.infer<typeof photoTicketBody>) {
+    return this.influencers.photoTicket(req.user.id, body);
+  }
+
+  @ZodApi({ summary: 'Set her profile photo to the key she uploaded', body: photoSubmitBody, response: myProfileSchema })
+  @HttpCode(200)
+  @Put('me/photo')
+  setPhoto(@Req() req: any, @Body(new ZodPipe(photoSubmitBody)) body: z.infer<typeof photoSubmitBody>) {
+    return this.influencers.setPhoto(req.user.id, body.key);
+  }
+
+  @ZodApi({ summary: 'Remove her profile photo', response: myProfileSchema })
+  @HttpCode(200)
+  @Delete('me/photo')
+  clearPhoto(@Req() req: any) {
+    return this.influencers.clearPhoto(req.user.id);
   }
 
   @ZodApi({ summary: 'Update the signed-in influencer profile', body: profilePatch, response: myProfileSchema })

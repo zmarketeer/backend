@@ -135,10 +135,37 @@ export const settlementInvoiceSchema = z.object({
   net: z.number().int(),
   taxCountryCode: z.string().nullable(),
   taxRateBp: z.number().int().nullable(),
+  /**
+   * The tax on this line, computed from the rate rather than left to the reader, and the gross it makes.
+   * Null when no rate is set: an unset rate is not a rate of zero, so there is no tax to state and no gross
+   * to claim.
+   */
+  taxAmount: z.number().int().nullable(),
+  gross: z.number().int().nullable(),
+  /**
+   * True when this line is the statement frozen at the campaign's close rather than a live reading of the
+   * ledger. A frozen line cannot move afterwards, which is what makes the document a document.
+   */
+  frozen: z.boolean(),
 });
 
-/** Her invoices: one per line that owes her money or has paid her, newest first. */
-export const settlementInvoicesSchema = z.object({ items: z.array(settlementInvoiceSchema) });
+/**
+ * Her invoices: one per line that owes her money or has paid her, newest first, and one total per currency.
+ *
+ * There is never a single total across currencies: a campaign is paid in its own currency and nothing converts,
+ * so one figure would need an exchange rate nobody supplied.
+ */
+export const settlementInvoicesSchema = z.object({
+  items: z.array(settlementInvoiceSchema),
+  totals: z.array(
+    z.object({
+      currency: z.string().length(3),
+      amount: z.number().int(),
+      taxAmount: z.number().int().nullable(),
+      gross: z.number().int().nullable(),
+    }),
+  ),
+});
 
 /**
  * One row of her ledger, as the transaction log draws it: money arriving, or money asked for.

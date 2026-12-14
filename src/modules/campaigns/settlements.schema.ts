@@ -29,13 +29,14 @@ export const settlementRowSchema = z.object({
 export const settlementLedgerSchema = z.object({
   campaignId: z.string().uuid(),
   currency: z.string(),
-  budget: z.number().int(),
+  /** Null when the campaign never recorded a budget: not set is not zero, and no remainder exists without one. */
+  budget: z.number().int().nullable(),
   totals: z.object({
     committed: z.number().int(),
     accrued: z.number().int(),
     payable: z.number().int(),
     paid: z.number().int(),
-    remaining: z.number().int(),
+    remaining: z.number().int().nullable(),
   }),
   rows: z.array(settlementRowSchema),
   // What went back to the brand when the campaign closed. Null until it closes, and for a campaign that

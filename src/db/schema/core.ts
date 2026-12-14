@@ -267,6 +267,9 @@ export const influencers = pgTable('influencers', {
   socialSinceYear: integer('social_since_year'),
   contentProfile: jsonb('content_profile').$type<string[]>().notNull().default([]),
   // Licensing, rate and visibility live on the influencer profile.
+  // The picture she chose for herself, held as a key into the private store. Never a public URL: a signed
+  // link is minted per read, so removing the photo removes it everywhere it was shown.
+  photoKey: text('photo_key'),
   licenseStatus: licenseStatus('license_status').notNull().default('NONE'),
   licenseNumber: text('license_number'),
   ratePerCampaignNet: integer('rate_per_campaign_net'),
@@ -617,6 +620,39 @@ export const campaignPayments = pgTable('campaign_payments', {
 // campaign must not rewrite what a person was promised, and a settlement never converts. One live row per
 // invitation (a partial unique index), because an invitation that completes twice is a bug, and a
 // correction is another row pointing at this one rather than an edit.
+/**
+ * A settlement statement frozen at the moment its campaign closed.
+ *
+ * The live statement is a view of the settlement ledger, which is right while a campaign is open and wrong once
+ * a brand has filed the document: a later void or reversal would rewrite a page that has already been sent to
+ * somebody's accountant. So closing a campaign writes the figures as they stood, and the read serves the frozen
+ * row for a closed campaign and the live view for an open one.
+ */
+export const settlementStatements = pgTable('settlement_statements', {
+  id: id(),
+  settlementId: uuid('settlement_id').notNull().references(() => settlements.id, { onDelete: 'cascade' }),
+  campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
+  influencerId: uuid('influencer_id').notNull().references(() => influencers.id, { onDelete: 'cascade' }),
+  brandId: uuid('brand_id').notNull().references(() => brands.id, { onDelete: 'cascade' }),
+  // The number she was shown while the campaign was open. A document whose number changes is not a document.
+  invoiceNumber: text('invoice_number').notNull(),
+  issuedAt: timestamp('issued_at', { withTimezone: true }).notNull(),
+  currency: varchar('currency', { length: 3 }).notNull(),
+  amount: integer('amount').notNull(),
+  taxCountryCode: varchar('tax_country_code', { length: 2 }),
+  // Null when no rate was set. That is not a rate of zero, and the statement says so in words.
+  taxRateBp: integer('tax_rate_bp'),
+  // Computed and stored: a rate with no tax beside it is a number nobody can use.
+  taxAmount: integer('tax_amount'),
+  gross: integer('gross'),
+  statusAtClose: text('status_at_close').notNull(),
+  frozenAt: timestamp('frozen_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('settlement_statements_settlement_idx').on(t.settlementId),
+  index('settlement_statements_campaign_idx').on(t.campaignId),
+  index('settlement_statements_influencer_idx').on(t.influencerId),
+]);
+
 export const settlements = pgTable('settlements', {
   id: id(),
   campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),

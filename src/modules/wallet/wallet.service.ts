@@ -1,8 +1,9 @@
 import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { endOfDayOn } from '../../common/local-day.js';
 import { DB, schema, type Db } from '../../db/db.js';
+import { invoiceNumber, taxOf } from './statement.js';
 import { SettlementsService } from '../campaigns/settlements.service.js';
 import { InfluencersService } from '../influencers/influencers.service.js';
 import { NotificationsService, type Executor } from '../notifications/notifications.service.js';
@@ -18,30 +19,14 @@ import type {
   savedDestinationSchema,
 } from './wallet.schema.js';
 
+/** The campaign states in which her statement is a frozen document rather than a live view. */
+const CLOSED_CAMPAIGN_STATUSES = ['COMPLETED', 'CANCELED'];
+
 /** How many requests one wallet screen draws at once. The count is a screen's, not a record's. */
 /** The defaults live in the settings schema; these names stay so the call sites read the same. */
 
 /** How many saved destinations the withdraw screen offers. A screen's count, not a record's. */
 
-
-/** The year a line was agreed in, on the platform's own clock. */
-const invoiceYear = (at: Date) =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric' }).format(at);
-
-/**
- * An invoice number, derived from the row and stored nowhere.
- *
- * A number that is a function of the settlement's own id cannot repeat (the id is unique), cannot skip
- * (nothing is allocated in sequence, so a rolled-back transaction leaves no gap) and cannot change (the
- * id and the agreement date are written once). Ten hex characters of the id rather than six: six is a
- * 16.7-million space, which is roughly a one-in-nine chance of two lines sharing a number by two
- * thousand lines, and a repeated invoice number is worse than a long one.
- *
- * The year is the platform's own (Cairo), not the branch's country: the number belongs to one book, and
- * it must not change if a branch's country is ever corrected.
- */
-export const invoiceNumber = (row: { id: string; agreedAt: Date }) =>
-  `INV-${invoiceYear(row.agreedAt)}-${row.id.replace(/-/g, '').slice(-10).toUpperCase()}`;
 
 /** Enough of a value to recognise it, not enough to read it off someone's shoulder. */
 const mask = (value: string, keepStart: number, keepEnd: number) => {
@@ -380,16 +365,63 @@ export class WalletService {
         campaignName: schema.campaigns.name,
         campaignValue: schema.campaigns.budget,
         brandName: schema.brands.name,
+        campaignStatus: schema.campaigns.status,
       })
       .from(schema.settlements)
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.settlements.campaignId))
       .innerJoin(schema.brands, eq(schema.brands.id, schema.settlements.brandId))
-      .where(and(eq(schema.settlements.influencerId, me.id), inArray(schema.settlements.status, ['PAYABLE', 'PAID'])))
+      .innerJoin(schema.invitations, eq(schema.invitations.id, schema.settlements.invitationId))
+      .where(
+        and(
+          eq(schema.settlements.influencerId, me.id),
+          inArray(schema.settlements.status, ['PAYABLE', 'PAID']),
+          // A cancelled check-in is not payable: work nobody will be paid for does not become a line worth
+          // nothing on her statement, it stays off it.
+          ne(schema.invitations.executionStatus, 'CANCELED'),
+        ),
+      )
       .orderBy(desc(schema.settlements.agreedAt))
       .limit(limits.historyLimit);
     const tax = await this.taxByCampaign([...new Set(rows.map((row) => row.campaignId))]);
-    return {
-      items: rows.map((row) => ({
+
+    // A closed campaign serves the statement that was frozen when it closed, not a fresh reading of the ledger:
+    // the document a brand filed cannot move afterwards. An open campaign serves the live view, which is the
+    // honest answer while the work and the money can still change.
+    const closed = rows.filter((row) => CLOSED_CAMPAIGN_STATUSES.includes(row.campaignStatus as never));
+    const frozen = closed.length
+      ? await this.db
+          .select()
+          .from(schema.settlementStatements)
+          .where(inArray(schema.settlementStatements.settlementId, closed.map((row) => row.id)))
+      : [];
+    const frozenBySettlement = new Map(frozen.map((row) => [row.settlementId, row]));
+
+    const items = rows.map((row) => {
+      const snapshot = frozenBySettlement.get(row.id);
+      if (snapshot) {
+        return {
+          invoiceNumber: snapshot.invoiceNumber,
+          settlementId: row.id,
+          issuedAt: snapshot.issuedAt,
+          status: row.status as 'PAYABLE' | 'PAID',
+          currency: snapshot.currency,
+          brandName: row.brandName,
+          campaignName: row.campaignName,
+          campaignValue: row.campaignValue,
+          commissionBp: 0,
+          commissionAmount: 0,
+          amount: snapshot.amount,
+          net: snapshot.amount,
+          taxCountryCode: snapshot.taxCountryCode,
+          taxRateBp: snapshot.taxRateBp,
+          taxAmount: snapshot.taxAmount,
+          gross: snapshot.gross,
+          frozen: true,
+        };
+      }
+      const rate = tax.get(row.campaignId)?.taxRateBp ?? null;
+      const { taxAmount, gross } = taxOf(row.amount, rate);
+      return {
         invoiceNumber: invoiceNumber(row),
         settlementId: row.id,
         issuedAt: row.agreedAt,
@@ -404,9 +436,26 @@ export class WalletService {
         amount: row.amount,
         net: row.amount,
         taxCountryCode: tax.get(row.campaignId)?.countryCode ?? null,
-        taxRateBp: tax.get(row.campaignId)?.taxRateBp ?? null,
-      })),
-    };
+        taxRateBp: rate,
+        taxAmount,
+        gross,
+        frozen: false,
+      };
+    });
+
+    // One total per currency, never one across currencies: a campaign is paid in its own currency and nothing
+    // converts, so a single figure would need an exchange rate nobody supplied. A total whose tax is unset on
+    // any line has no honest tax or gross figure, so those stay null and the amount is still the amount.
+    const totals = [...new Set(items.map((item) => item.currency))].map((currency) => {
+      const lines = items.filter((item) => item.currency === currency);
+      const amount = lines.reduce((sum, line) => sum + line.amount, 0);
+      const taxKnown = lines.every((line) => line.taxAmount !== null);
+      const taxAmount = taxKnown ? lines.reduce((sum, line) => sum + (line.taxAmount ?? 0), 0) : null;
+      const gross = taxAmount === null ? null : amount + taxAmount;
+      return { currency, amount, taxAmount, gross };
+    });
+
+    return { items, totals };
   }
 
   /**

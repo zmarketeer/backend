@@ -462,6 +462,87 @@ describe('her invoices', () => {
     await ctx.db.update(schema.countries).set({ taxRateBp: null }).where(eq(schema.countries.code, 'EG'));
   });
 
+  it('states the tax and the gross on each line, and one total per currency', async () => {
+    await ctx.db.update(schema.countries).set({ taxRateBp: 1400 }).where(eq(schema.countries.code, 'EG'));
+    await ctx.db.update(schema.countries).set({ taxRateBp: 1500 }).where(eq(schema.countries.code, 'SA'));
+    const eg = await campaign({ brandPaid: true });
+    await branchOn(eg, 'EG');
+    await ledgerRow(eg, { amount: 3000 });
+    const sa = await campaign({ brandPaid: true, currency: 'SAR' });
+    await branchOn(sa, 'SA');
+    await ledgerRow(sa, { amount: 2000 });
+
+    const res = await invoices().expect(200);
+    const egLine = res.body.items.find((item: any) => item.currency === 'EGP');
+    // 3000 at 14% is 420, and the gross is the two added: the reader is not left to multiply.
+    expect(egLine).toMatchObject({ amount: 3000, taxRateBp: 1400, taxAmount: 420, gross: 3420, frozen: false });
+    // One total per currency, never one across them: no rate converts EGP into SAR.
+    expect(res.body.totals).toEqual(
+      expect.arrayContaining([
+        { currency: 'EGP', amount: 3000, taxAmount: 420, gross: 3420 },
+        { currency: 'SAR', amount: 2000, taxAmount: 300, gross: 2300 },
+      ]),
+    );
+    expect(res.body.totals).toHaveLength(2);
+
+    await ctx.db.update(schema.countries).set({ taxRateBp: null }).where(eq(schema.countries.code, 'EG'));
+    await ctx.db.update(schema.countries).set({ taxRateBp: null }).where(eq(schema.countries.code, 'SA'));
+  });
+
+  it('says the tax is not set rather than zero, and claims no gross', async () => {
+    const row = await campaign({ brandPaid: true });
+    await branchOn(row, 'EG');
+    await ledgerRow(row, { amount: 3000 });
+    const res = await invoices().expect(200);
+    const line = res.body.items.find((item: any) => item.currency === 'EGP' && item.amount === 3000);
+    expect(line).toMatchObject({ taxRateBp: null, taxAmount: null, gross: null });
+    // A total whose tax nobody could compute has no tax and no gross, and still has its amount.
+    const total = res.body.totals.find((entry: any) => entry.currency === 'EGP');
+    expect(total.amount).toBeGreaterThanOrEqual(3000);
+    expect(total.taxAmount).toBeNull();
+    expect(total.gross).toBeNull();
+  });
+
+  it('freezes the statement when the campaign closes and keeps serving it after the ledger moves', async () => {
+    await ctx.db.update(schema.countries).set({ taxRateBp: 1400 }).where(eq(schema.countries.code, 'EG'));
+    const row = await campaign({ brandPaid: true });
+    await branchOn(row, 'EG');
+    const line = await ledgerRow(row, { amount: 3000 });
+
+    await request(ctx.http()).post(`/v1/brand/campaigns/${row.id}/status`).set(owner()).send({ status: 'COMPLETED' }).expect(201);
+
+    const [frozen] = await ctx.db
+      .select()
+      .from(schema.settlementStatements)
+      .where(eq(schema.settlementStatements.settlementId, line.id));
+    expect(frozen).toMatchObject({ amount: 3000, taxRateBp: 1400, taxAmount: 420, gross: 3420, currency: 'EGP' });
+
+    // A correction after the close moves the ledger and must not move the document.
+    await ctx.db.update(schema.settlements).set({ amount: 9999 }).where(eq(schema.settlements.id, line.id));
+    const res = await invoices().expect(200);
+    const served = res.body.items.find((item: any) => item.settlementId === line.id);
+    expect(served).toMatchObject({ amount: 3000, taxAmount: 420, gross: 3420, frozen: true });
+
+    await ctx.db.update(schema.countries).set({ taxRateBp: null }).where(eq(schema.countries.code, 'EG'));
+  });
+
+  it('keeps a cancelled check-in out of the statement and out of the ledger, rather than leaving a line worth nothing', async () => {
+    const row = await campaign({ brandPaid: true });
+    await branchOn(row, 'EG');
+    const line = await ledgerRow(row, { amount: 3000 });
+
+    // A check-in that was cancelled is work nobody will be paid for. Whether the row was written before the
+    // cancellation or the cancellation arrived first, it must not be an agreement worth its amount and must not
+    // appear on her statement as a line worth nothing.
+    await ctx.db.update(schema.invitations).set({ executionStatus: 'CANCELED' }).where(eq(schema.invitations.id, line.invitationId));
+
+    const res = await invoices().expect(200);
+    expect(res.body.items.find((item: any) => item.settlementId === line.id)).toBeUndefined();
+    // And it is not counted as committed budget either: money that will never be paid is not spent.
+    const ledger = await request(ctx.http()).get(`/v1/admin/campaigns/${row.id}/settlements`).set(admin()).expect(200);
+    expect(ledger.body.totals.committed).toBe(0);
+  });
+
   it('gives no rate when its branches sit in two countries', async () => {
     const row = await campaign({ brandPaid: true });
     await ledgerRow(row, { amount: 3000 });

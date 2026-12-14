@@ -2,6 +2,7 @@ import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
 import { rowFee, rowVat } from '../wallet/brand-ledger.service.js';
+import { invoiceNumber, taxOf } from '../wallet/statement.js';
 
 /** A database handle, so every write here can join the transaction that moved the agreement. */
 type Handle = Db;
@@ -195,17 +196,25 @@ export class SettlementsService {
         voidedAt: schema.settlements.voidedAt,
         voidReason: schema.settlements.voidReason,
         reversalOfId: schema.settlements.reversalOfId,
+        executionStatus: schema.invitations.executionStatus,
       })
       .from(schema.settlements)
       .innerJoin(schema.influencers, eq(schema.influencers.id, schema.settlements.influencerId))
+      .innerJoin(schema.invitations, eq(schema.invitations.id, schema.settlements.invitationId))
       .where(eq(schema.settlements.campaignId, campaignId))
       .orderBy(asc(schema.settlements.agreedAt));
     // An agreement is one original row. A reversal is another row pointing at a paid original, so it is
     // owed again without being a second agreement: it counts toward payable and never toward committed.
-    const originals = rows.filter((row) => row.status !== 'VOID' && row.reversalOfId === null);
+    // A cancelled check-in is work nobody will be paid for, so it is not an agreement worth its amount: it counts
+    // toward nothing, exactly as if it had never been agreed. The row stays on the record, unedited.
+    const cancelled = (row: { executionStatus: string }) => row.executionStatus === 'CANCELED';
+    const originals = rows.filter((row) => row.status !== 'VOID' && row.reversalOfId === null && !cancelled(row));
     const reversed = new Set(rows.filter((row) => row.status !== 'VOID' && row.reversalOfId !== null).map((row) => row.reversalOfId as string));
     const sum = (list: typeof rows) => list.reduce((total, row) => total + row.amount, 0);
-    const budget = campaign.budget ?? 0;
+    // A campaign whose budget was never recorded has no budget, not a budget of zero. Subtracting from a zero
+    // that means "not set" is what printed «الميزانية 0» and a remainder of minus two thousand five hundred on a
+    // campaign nobody had budgeted: a remainder only exists once there is a budget to subtract from.
+    const budget = campaign.budget ?? null;
     const committed = sum(originals);
     const [release] = await this.db
       .select()
@@ -224,7 +233,7 @@ export class SettlementsService {
         // A paid row that has been reversed no longer counts as paid: the money is owed again, and the
         // row that owes it is the reversal. The original stays on the record unedited.
         paid: rows.filter((row) => !reversed.has(row.id)).reduce((total, row) => total + row.paidAmount, 0),
-        remaining: budget - committed,
+        remaining: budget === null ? null : budget - committed,
       },
       rows,
       release: release
@@ -286,6 +295,78 @@ export class SettlementsService {
    * committed. Every number is read from the payment row, so editing the campaign's budget afterwards
    * moves nothing. A campaign with no approved payment has nothing to release and writes nothing.
    */
+  /**
+   * Freeze her statement for a campaign that has just closed.
+   *
+   * The live statement is a view of this ledger, which is right while the campaign is open and wrong the moment
+   * it closes: a brand files the document, and a later void, reversal or correction would rewrite a page that
+   * has already been sent to somebody's accountant. So the close writes the figures as they stand, in the same
+   * transaction that closes the campaign, and the read serves them from then on.
+   *
+   * Idempotent: a second close, or a close that was already released, finds the rows there and writes nothing.
+   * Only lines that owe money or have paid it are frozen - an ACCRUED line is an agreement whose work is not
+   * recorded, and a VOID line owes nothing.
+   */
+  async freezeStatements(tx: Handle, campaignId: string) {
+    const rows = await tx
+      .select({
+        id: schema.settlements.id,
+        influencerId: schema.settlements.influencerId,
+        brandId: schema.settlements.brandId,
+        amount: schema.settlements.amount,
+        currency: schema.settlements.currency,
+        status: schema.settlements.status,
+        agreedAt: schema.settlements.agreedAt,
+      })
+      .from(schema.settlements)
+      .where(and(eq(schema.settlements.campaignId, campaignId), inArray(schema.settlements.status, ['PAYABLE', 'PAID'])));
+    if (rows.length === 0) return { frozen: 0 };
+
+    // The rate the country setting holds, resolved the same way the live read resolves it: a campaign with no
+    // branch, or branches in two countries, has no single rate and the statement says the rate is not set.
+    const tax = await this.taxRateForCampaign(tx, campaignId);
+    await tx
+      .insert(schema.settlementStatements)
+      .values(
+        rows.map((row) => {
+          const { taxAmount, gross } = taxOf(row.amount, tax.rateBp);
+          return {
+            settlementId: row.id,
+            campaignId,
+            influencerId: row.influencerId,
+            brandId: row.brandId,
+            invoiceNumber: invoiceNumber({ id: row.id, agreedAt: row.agreedAt }),
+            issuedAt: row.agreedAt,
+            amount: row.amount,
+            currency: row.currency,
+            taxCountryCode: tax.countryCode,
+            taxRateBp: tax.rateBp,
+            taxAmount,
+            gross,
+            statusAtClose: row.status,
+          };
+        }),
+      )
+      .onConflictDoNothing();
+    return { frozen: rows.length };
+  }
+
+  /** The one country a campaign's branches name, and the rate that country sets. Nulls when it names none or two. */
+  private async taxRateForCampaign(tx: Handle, campaignId: string): Promise<{ countryCode: string | null; rateBp: number | null }> {
+    const branches = await tx
+      .select({ countryCode: schema.branches.countryCode })
+      .from(schema.campaignBranches)
+      .innerJoin(schema.branches, eq(schema.branches.id, schema.campaignBranches.branchId))
+      .where(eq(schema.campaignBranches.campaignId, campaignId));
+    const countries = [...new Set(branches.map((row) => row.countryCode).filter((code): code is string => !!code))];
+    if (countries.length !== 1) return { countryCode: null, rateBp: null };
+    const [country] = await tx
+      .select({ rateBp: schema.countries.taxRateBp })
+      .from(schema.countries)
+      .where(eq(schema.countries.code, countries[0]));
+    return { countryCode: countries[0], rateBp: country?.rateBp ?? null };
+  }
+
   async release(tx: Handle, campaignId: string, closedPath: 'BRAND_COMPLETED' | 'ADMIN_COMPLETED' | 'BRAND_CANCELED' | 'ADMIN_CANCELED', returned = 0) {
     const [payment] = await tx
       .select()
