@@ -194,11 +194,13 @@ describe('the wallet is the sum of its rows', () => {
 });
 
 describe('who may read it', () => {
-  it('refuses a brand the caller is not a member of, and refuses a session with no brand', async () => {
+  it('refuses a brand the caller is not a member of, and answers a session with no header', async () => {
     const other = await request(ctx.http()).get('/v1/brand/wallet').set({ Authorization: `Bearer ${seed.ownerToken}`, 'X-Brand-Id': '00000000-0000-4000-8000-000000000000' });
     expect(other.status).toBe(403);
+    // The header is optional: this session's claim names its brand, so a request without one is a
+    // request for that brand, not a request for nothing.
     const none = await request(ctx.http()).get('/v1/brand/wallet').set({ Authorization: `Bearer ${seed.ownerToken}` });
-    expect(none.status).toBe(400);
+    expect(none.status).toBe(200);
     const influencer = await request(ctx.http()).get('/v1/brand/wallet').set({ Authorization: `Bearer ${seed.influencerToken}`, 'X-Brand-Id': seed.brandId });
     expect(influencer.status).toBe(403);
   });
