@@ -7,6 +7,7 @@ import { ZodPipe } from '../../common/zod.js';
 import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
 import { InfluencersService } from '../influencers/influencers.service.js';
 import { COVERAGE_PLATFORMS, CoveragesService, coverageCommentSchema, reviewSchema, submitSchema } from './coverages.service.js';
+import { UPLOAD_BODY_CEILING_BYTES } from '../storage/storage.service.js';
 
 /** A coverage as the brand review queue shows it: who, which campaign, what was published. */
 const reviewQueueItemSchema = z.object({
@@ -23,6 +24,9 @@ const reviewQueueItemSchema = z.object({
   /** True when a later submission for the same deliverable replaced this row. */
   superseded: z.boolean(),
   url: z.string().nullable(),
+  /** Set when the deliverable is an uploaded file rather than a published link; the console reads it through
+   *  the media endpoint, which signs a link rather than exposing a path. */
+  mediaKey: z.string().nullable(),
   status: z.string(),
   feedback: z.string().nullable(),
   createdAt: z.coerce.date(),
@@ -47,6 +51,31 @@ const coveragePageSchema = z.object({
   pageSize: z.number().int(),
   total: z.number().int(),
   facets: z.array(z.object({ platform: z.string(), count: z.number().int() })),
+});
+
+/** Where the app puts one file of a coverage: what it is, and how big, before it uploads. */
+export const mediaTicketBody = z.object({
+  contentType: z.string().trim().min(3).max(80),
+  // The schema refuses the absurd; the setting decides the real ceiling at the moment of the upload.
+  byteSize: z.coerce.number().int().min(1).max(UPLOAD_BODY_CEILING_BYTES),
+});
+
+export const mediaTicketSchema = z.object({
+  url: z.string(),
+  key: z.string(),
+  method: z.literal('PUT'),
+  expiresAt: z.coerce.date(),
+  maxBytes: z.number().int(),
+  allowedTypes: z.array(z.string()),
+});
+
+/** A short-lived signed link to one coverage file. Never a permanent one, never a public path. */
+export const mediaUrlSchema = z.object({
+  url: z.string(),
+  key: z.string(),
+  method: z.literal('GET'),
+  expiresAt: z.coerce.date(),
+  public: z.boolean(),
 });
 
 /** A coverage as the influencer sees it, with the reviewer's decision and feedback. */
@@ -104,6 +133,13 @@ export class BrandCoveragesController {
     return this.coverages.review(req.brand, id, body, req.user?.id);
   }
 
+  @ZodApi({ summary: 'A short-lived signed link to the file this coverage was submitted with', response: mediaUrlSchema })
+  @Get(':id/media')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  media(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.coverages.mediaUrlForBrand(req.brand, id);
+  }
+
   @ZodApi({ summary: 'The comment thread on one coverage', response: z.array(coverageCommentSchema.extend({ id: z.string().uuid(), coverageId: z.string().uuid(), authorKind: z.string(), authorName: z.string(), createdAt: z.coerce.date() })) })
   @Get(':id/comments')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
@@ -135,6 +171,20 @@ export class InfluencerCoveragesController {
   async submit(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(submitSchema)) body: any) {
     const me = await this.influencers.requireByUserId(req.user.id);
     return this.coverages.submit(me.id, id, body);
+  }
+
+  @ZodApi({ summary: 'Where to upload one file of a coverage for this invitation', body: mediaTicketBody, response: mediaTicketSchema })
+  @Post('invitations/:id/coverages/media')
+  async presignMedia(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(mediaTicketBody)) body: z.infer<typeof mediaTicketBody>) {
+    const me = await this.influencers.requireByUserId(req.user.id);
+    return this.coverages.presignMedia(me.id, id, body);
+  }
+
+  @ZodApi({ summary: 'A short-lived signed link to her own coverage file', response: mediaUrlSchema })
+  @Get('coverages/:id/media')
+  async media(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    const me = await this.influencers.requireByUserId(req.user.id);
+    return this.coverages.mediaUrlForInfluencer(me.id, id);
   }
 
   @ZodApi({ summary: 'Coverages of one invitation, with review feedback', response: { schema: influencerCoverageSchema, isArray: true } })
