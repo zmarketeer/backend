@@ -526,6 +526,23 @@ describe('her invoices', () => {
     await ctx.db.update(schema.countries).set({ taxRateBp: null }).where(eq(schema.countries.code, 'EG'));
   });
 
+  it('keeps a cancelled check-in out of the statement and out of the ledger, rather than leaving a line worth nothing', async () => {
+    const row = await campaign({ brandPaid: true });
+    await branchOn(row, 'EG');
+    const line = await ledgerRow(row, { amount: 3000 });
+
+    // A check-in that was cancelled is work nobody will be paid for. Whether the row was written before the
+    // cancellation or the cancellation arrived first, it must not be an agreement worth its amount and must not
+    // appear on her statement as a line worth nothing.
+    await ctx.db.update(schema.invitations).set({ executionStatus: 'CANCELED' }).where(eq(schema.invitations.id, line.invitationId));
+
+    const res = await invoices().expect(200);
+    expect(res.body.items.find((item: any) => item.settlementId === line.id)).toBeUndefined();
+    // And it is not counted as committed budget either: money that will never be paid is not spent.
+    const ledger = await request(ctx.http()).get(`/v1/admin/campaigns/${row.id}/settlements`).set(admin()).expect(200);
+    expect(ledger.body.totals.committed).toBe(0);
+  });
+
   it('gives no rate when its branches sit in two countries', async () => {
     const row = await campaign({ brandPaid: true });
     await ledgerRow(row, { amount: 3000 });

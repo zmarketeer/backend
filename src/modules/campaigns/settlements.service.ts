@@ -196,14 +196,19 @@ export class SettlementsService {
         voidedAt: schema.settlements.voidedAt,
         voidReason: schema.settlements.voidReason,
         reversalOfId: schema.settlements.reversalOfId,
+        executionStatus: schema.invitations.executionStatus,
       })
       .from(schema.settlements)
       .innerJoin(schema.influencers, eq(schema.influencers.id, schema.settlements.influencerId))
+      .innerJoin(schema.invitations, eq(schema.invitations.id, schema.settlements.invitationId))
       .where(eq(schema.settlements.campaignId, campaignId))
       .orderBy(asc(schema.settlements.agreedAt));
     // An agreement is one original row. A reversal is another row pointing at a paid original, so it is
     // owed again without being a second agreement: it counts toward payable and never toward committed.
-    const originals = rows.filter((row) => row.status !== 'VOID' && row.reversalOfId === null);
+    // A cancelled check-in is work nobody will be paid for, so it is not an agreement worth its amount: it counts
+    // toward nothing, exactly as if it had never been agreed. The row stays on the record, unedited.
+    const cancelled = (row: { executionStatus: string }) => row.executionStatus === 'CANCELED';
+    const originals = rows.filter((row) => row.status !== 'VOID' && row.reversalOfId === null && !cancelled(row));
     const reversed = new Set(rows.filter((row) => row.status !== 'VOID' && row.reversalOfId !== null).map((row) => row.reversalOfId as string));
     const sum = (list: typeof rows) => list.reduce((total, row) => total + row.amount, 0);
     // A campaign whose budget was never recorded has no budget, not a budget of zero. Subtracting from a zero

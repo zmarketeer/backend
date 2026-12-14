@@ -1,5 +1,5 @@
 import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { endOfDayOn } from '../../common/local-day.js';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -370,7 +370,16 @@ export class WalletService {
       .from(schema.settlements)
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.settlements.campaignId))
       .innerJoin(schema.brands, eq(schema.brands.id, schema.settlements.brandId))
-      .where(and(eq(schema.settlements.influencerId, me.id), inArray(schema.settlements.status, ['PAYABLE', 'PAID'])))
+      .innerJoin(schema.invitations, eq(schema.invitations.id, schema.settlements.invitationId))
+      .where(
+        and(
+          eq(schema.settlements.influencerId, me.id),
+          inArray(schema.settlements.status, ['PAYABLE', 'PAID']),
+          // A cancelled check-in is not payable: work nobody will be paid for does not become a line worth
+          // nothing on her statement, it stays off it.
+          ne(schema.invitations.executionStatus, 'CANCELED'),
+        ),
+      )
       .orderBy(desc(schema.settlements.agreedAt))
       .limit(limits.historyLimit);
     const tax = await this.taxByCampaign([...new Set(rows.map((row) => row.campaignId))]);
