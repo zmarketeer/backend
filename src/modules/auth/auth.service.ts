@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -81,6 +81,8 @@ export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1),
   newPassword: z.string().min(8),
 });
+export const switchBrandSchema = z.object({ refreshToken: z.string().min(20), brandId: z.string().uuid() });
+
 export const refreshSchema = z.object({ refreshToken: z.string().min(1) });
 
 /** The wire shape of a signed-in session. Never built from the user row: passwordHash stays home. */
@@ -626,6 +628,50 @@ export class AuthService {
       expiresAt: new Date(Date.now() + this.cfg.JWT_REFRESH_TTL_SECONDS * 1000),
     });
     return { accessToken, refreshToken, expiresIn: this.cfg.JWT_ACCESS_TTL_SECONDS };
+  }
+
+  /**
+   * Move a session into another brand the person belongs to.
+   *
+   * The session is identified by its refresh token rather than by the access token: switching is what
+   * a person does when the token in hand names the wrong brand, and demanding a valid token first
+   * would make the switch unusable exactly then. Both tokens are rotated together, because a new
+   * scope on the old refresh would send the next refresh back to the brand they just left.
+   *
+   * Membership is checked here, against this person and this brand, and the role comes from the
+   * membership row rather than the token: a person who was demoted since signing in switches into
+   * their current role, not the one their old token still claims.
+   */
+  async switchBrand(refreshToken: string, brandId: string) {
+    const tokenHash = sha256(refreshToken);
+    const [row] = await this.db.select().from(schema.refreshTokens).where(eq(schema.refreshTokens.tokenHash, tokenHash));
+    if (!row || row.expiresAt < new Date() || row.revokedAt) throw new UnauthorizedException('Invalid refresh token');
+    const [user] = await this.db.select().from(schema.users).where(eq(schema.users.id, row.userId));
+    if (!user || !user.isActive) throw new UnauthorizedException('Invalid refresh token');
+    // An influencer's data is invitation-scoped and an admin works across brands: neither has a brand
+    // to switch into, and pretending otherwise would mint a claim their routes never read.
+    if (user.role === 'INFLUENCER' || user.role === 'PLATFORM_ADMIN') {
+      throw new ForbiddenException('This session has no brand to switch');
+    }
+    if (await this.organizationSuspended(user.id)) throw new UnauthorizedException('حساب المنظمة موقوف. تواصل مع مسؤول المنصة.');
+    const [member] = await this.db
+      .select()
+      .from(schema.brandMembers)
+      .where(and(eq(schema.brandMembers.userId, user.id), eq(schema.brandMembers.brandId, brandId)));
+    if (!member) throw new ForbiddenException('Not a member of this brand');
+    let branchId: string | null = null;
+    if (member.role === 'BRANCH_STAFF') {
+      const branches = await this.db
+        .select({ branchId: schema.brandMemberBranches.branchId })
+        .from(schema.brandMemberBranches)
+        .where(eq(schema.brandMemberBranches.memberId, member.id));
+      if (branches.length === 0) throw new ForbiddenException('No branch assigned');
+      branchId = branches.length === 1 ? branches[0].branchId : null;
+    }
+    // The token that carried the old scope is spent here: two live refresh tokens for one person is
+    // two sessions, and the one they left would keep working after they switched away from it.
+    await this.db.update(schema.refreshTokens).set({ revokedAt: new Date() }).where(eq(schema.refreshTokens.id, row.id));
+    return this.issueTokens(user.id, member.role, { brandId, branchId });
   }
 
   /**

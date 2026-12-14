@@ -1,0 +1,81 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import { eq } from 'drizzle-orm';
+import { schema } from '../src/db/db.js';
+import { createTestApp, headers, login, seededContext, type TestCtx } from './helpers.js';
+
+let ctx: TestCtx;
+let seed: Awaited<ReturnType<typeof seededContext>>;
+let ownerUserId: string;
+
+beforeAll(async () => {
+  ctx = await createTestApp();
+  seed = await seededContext(ctx);
+  const [owner] = await ctx.db
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(eq(schema.users.email, 'owner1@zmarketeer.com'));
+  ownerUserId = owner.id;
+  // A second brand this person runs. Switching is only a question for somebody who has two.
+  await ctx.db.insert(schema.brandMembers).values({ userId: ownerUserId, brandId: seed.mixedCurrencyBrandId, role: 'ORG_OWNER' });
+});
+
+afterAll(async () => {
+  await ctx.close();
+});
+
+describe('switching the session into another brand', () => {
+  it('mints a token for the chosen brand, and the session stops working in the one it left', async () => {
+    // Two brands means no default claim at login: the person chooses, and guessing would put their
+    // next request in a brand they did not pick.
+    const pair = await login(ctx, 'owner1@zmarketeer.com');
+
+    const switched = await request(ctx.http())
+      .post('/v1/brand/session/switch')
+      .send({ refreshToken: pair.refreshToken, brandId: seed.mixedCurrencyBrandId });
+    expect(switched.status).toBe(200);
+    expect(switched.body.accessToken).toBeTruthy();
+
+    // The new token works in the brand it was minted for...
+    const inChosen = await request(ctx.http())
+      .get('/v1/brand/campaigns')
+      .set(headers(switched.body.accessToken, seed.mixedCurrencyBrandId));
+    expect(inChosen.status).toBe(200);
+
+    // ...and a header cannot move it back: the header restates the claim, it does not overrule it.
+    const inLeft = await request(ctx.http()).get('/v1/brand/campaigns').set(headers(switched.body.accessToken, seed.brandId));
+    expect(inLeft.status).toBe(403);
+
+    // The refresh token that carried the old scope is spent. Two live refresh tokens for one person
+    // is two sessions, and the one they switched away from would keep working.
+    const replay = await request(ctx.http()).post('/v1/auth/refresh').send({ refreshToken: pair.refreshToken });
+    expect(replay.status).toBe(401);
+  });
+
+  it('refuses a brand the person does not belong to', async () => {
+    const pair = await login(ctx, 'owner1@zmarketeer.com');
+    const res = await request(ctx.http())
+      .post('/v1/brand/session/switch')
+      .send({ refreshToken: pair.refreshToken, brandId: '11111111-1111-4111-8111-111111111111' });
+    expect(res.status).toBe(403);
+  });
+
+  it('refuses an influencer session, which has no brand to switch into', async () => {
+    const pair = await login(ctx, 'influencer1@example.com');
+    const res = await request(ctx.http())
+      .post('/v1/brand/session/switch')
+      .send({ refreshToken: pair.refreshToken, brandId: seed.brandId });
+    expect(res.status).toBe(403);
+  });
+
+  it('refuses a spent refresh token', async () => {
+    const pair = await login(ctx, 'owner1@zmarketeer.com');
+    await request(ctx.http()).post('/v1/auth/refresh').send({ refreshToken: pair.refreshToken });
+    const res = await request(ctx.http())
+      .post('/v1/brand/session/switch')
+      .send({ refreshToken: pair.refreshToken, brandId: seed.mixedCurrencyBrandId });
+    // The grace window exists to answer a genuine twin refresh, not to let a switch mint a third
+    // session out of a token that was already spent.
+    expect(res.status).toBe(401);
+  });
+});

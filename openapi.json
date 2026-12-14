@@ -9484,6 +9484,38 @@
         ],
         "summary": "One page of this brand's audit trail, newest first"
       }
+    },
+    "/v1/brand/session/switch": {
+      "post": {
+        "operationId": "BrandSessionController_switchBrand",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandSessionController_switchBrand_Response"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "auth"
+        ],
+        "summary": "Move this session to another brand the person belongs to, rotating both tokens",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrandSessionController_switchBrand_Body"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "info": {
@@ -33651,6 +33683,51 @@
           "total",
           "page",
           "pageSize"
+        ],
+        "additionalProperties": false
+      },
+      "BrandSessionController_switchBrand_Body": {
+        "type": "object",
+        "properties": {
+          "refreshToken": {
+            "type": "string",
+            "minLength": 20
+          },
+          "brandId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "refreshToken",
+          "brandId"
+        ],
+        "additionalProperties": false
+      },
+      "BrandSessionController_switchBrand_Response": {
+        "type": "object",
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "refreshToken": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 31536000,
+            "examples": [
+              900
+            ],
+            "example": 900
+          }
+        },
+        "required": [
+          "accessToken",
+          "refreshToken",
+          "expiresIn"
         ],
         "additionalProperties": false
       }
