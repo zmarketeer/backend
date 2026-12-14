@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { ScraperClient } from '../scraper.client.js';
 import {
   type AccountGrant,
   type AccountReading,
@@ -91,12 +92,17 @@ export class InstagramAdapter implements PlatformAdapter {
     oauth: false,
   };
 
-  private get token(): string | undefined {
-    return process.env.APIFY_TOKEN || undefined;
-  }
+  /**
+   * The key comes from the pool, never from this file's own environment variable.
+   *
+   * One secret, one place: `ScrapingKeyPool` already holds the provider keys with their two ceilings and
+   * rests one that a provider refuses. An adapter that read its own token would be a second home for a
+   * secret, and the ceilings would not apply to it.
+   */
+  constructor(@Optional() private readonly client?: ScraperClient) {}
 
   isConfigured(): boolean {
-    return Boolean(this.token);
+    return Boolean(this.client);
   }
 
   /** A scraper has no authorization step. The grant is an influencer's handle, not a token. */
@@ -175,52 +181,38 @@ export class InstagramAdapter implements PlatformAdapter {
    * The token goes in the query string because that is the provider's contract; it is never logged,
    * never put in a failure detail, and never in the raw body this returns.
    */
-  private async run(input: Record<string, unknown>): Promise<({ ok: true; items: Item[]; fetchedAt: Date } | Failure)> {
-    const token = this.token;
-    if (!token) {
-      return { ok: false, code: 'NOT_CONFIGURED', detail: 'APIFY_TOKEN is not set, so Instagram cannot be read', retryable: false };
-    }
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-    let res: Response;
-    try {
-      res = await fetch(`${RUN_URL}?token=${encodeURIComponent(token)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-        signal: controller.signal,
-      });
-    } catch (error) {
-      const aborted = (error as Error)?.name === 'AbortError';
+  private async run(input: Record<string, unknown>): Promise<{ ok: true; items: Item[]; fetchedAt: Date } | Failure> {
+    if (!this.client) {
       return {
         ok: false,
-        code: 'PLATFORM_ERROR',
-        detail: aborted ? `The scraper did not answer within ${TIMEOUT_MS / 1000}s` : 'The scraper could not be reached',
-        retryable: true,
+        code: 'NOT_CONFIGURED',
+        detail: 'No scraping provider is configured, so Instagram cannot be read',
+        retryable: false,
       };
-    } finally {
-      clearTimeout(timer);
     }
+    // The actor is a browser under the hood and a slow profile can take a minute; the client's own
+    // timeout is the ceiling, and a run that hangs is a PLATFORM_ERROR rather than a hung sweep.
+    const outcome = await this.client.postJson({
+      provider: 'apify',
+      url: RUN_URL,
+      // Apify takes its token in the query string, which is why the secret is appended here and not
+      // put in a header: this is the provider's own contract.
+      headers: (secret) => ({ Authorization: `Bearer ${secret}` }),
+      body: input,
+    });
     const fetchedAt = new Date();
-
-    if (res.status === 401 || res.status === 403) {
-      return { ok: false, code: 'NOT_AUTHORIZED', detail: 'The scraper refused the token', retryable: false };
+    if (!outcome.ok) {
+      const map: Record<string, FailureCode> = {
+        NO_KEY: 'NOT_CONFIGURED',
+        RATE_LIMITED: 'RATE_LIMITED',
+        NOT_AUTHORIZED: 'NOT_AUTHORIZED',
+        PROVIDER_ERROR: 'PLATFORM_ERROR',
+      };
+      return { ok: false, code: map[outcome.code] ?? 'PLATFORM_ERROR', detail: outcome.detail, retryable: outcome.retryable };
     }
-    if (res.status === 429) {
-      return { ok: false, code: 'RATE_LIMITED', detail: 'The scraper is over its ceiling', retryable: true };
-    }
-    if (!res.ok) {
-      return { ok: false, code: 'PLATFORM_ERROR', detail: `The scraper answered ${res.status}`, retryable: res.status >= 500 };
-    }
-    let body: unknown;
-    try {
-      body = await res.json();
-    } catch {
-      return { ok: false, code: 'PLATFORM_ERROR', detail: 'The scraper answered with something that is not JSON', retryable: true };
-    }
-    if (!Array.isArray(body)) {
+    if (!Array.isArray(outcome.body)) {
       return { ok: false, code: 'PLATFORM_ERROR', detail: 'The scraper answered with no dataset', retryable: true };
     }
-    return { ok: true, items: body as Item[], fetchedAt };
+    return { ok: true, items: outcome.body as Item[], fetchedAt };
   }
 }

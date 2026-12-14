@@ -23,6 +23,10 @@ export type ScrapeRequest = {
   url: string;
   /** The provider's own auth headers, built from the leased secret. The secret never leaves this call. */
   headers: (secret: string) => Record<string, string>;
+  /** The provider's own verb. A scraper that starts a run wants POST; a read wants GET. */
+  method?: 'GET' | 'POST';
+  /** A JSON body, for the providers that take one. The secret is never in it. */
+  body?: unknown;
   /** How many keys to try. Three by default: a pool that walks the whole list per call can burn it. */
   maxAttempts?: number;
 };
@@ -36,6 +40,15 @@ export class ScraperClient {
   ) {}
 
   async getJson(request: ScrapeRequest): Promise<ScrapeOutcome> {
+    return this.call({ ...request, method: 'GET' });
+  }
+
+  /** The same call with a JSON body, for a provider that starts work rather than answering a read. */
+  async postJson(request: ScrapeRequest): Promise<ScrapeOutcome> {
+    return this.call({ ...request, method: 'POST' });
+  }
+
+  private async call(request: ScrapeRequest): Promise<ScrapeOutcome> {
     const attempts = Math.max(1, request.maxAttempts ?? 3);
     let rateLimited = 0;
     let lastDetail = '';
@@ -49,7 +62,12 @@ export class ScraperClient {
       let response: Response;
       try {
         response = await this.fetchImpl(request.url, {
-          headers: request.headers(lease.key.secret),
+          method: request.method ?? 'GET',
+          headers: {
+            ...request.headers(lease.key.secret),
+            ...(request.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          },
+          ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
           // A metered read is never answered from a cache: a cached body still costs a unit, and a
           // stale body is worse than a fresh failure.
           cache: 'no-store',

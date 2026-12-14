@@ -24,15 +24,17 @@ import { SocialSweepService } from './sweep.service.js';
  * to inject into. One list means the two cannot disagree about which platforms exist, and adding a
  * platform is still one adapter file plus one line here.
  */
-export function createAdapters(): PlatformAdapter[] {
-  return [new YouTubeAdapter(), new InstagramAdapter()];
+export function createAdapters(scraper?: ScraperClient): PlatformAdapter[] {
+  // The Instagram adapter is handed the client rather than reading a token of its own: the pool is the
+  // one place a provider key lives, and the ceilings on it only apply if every caller goes through it.
+  return [new YouTubeAdapter(), new InstagramAdapter(scraper)];
 }
 
 @Module({
   providers: [
     YouTubeAdapter,
     InstagramAdapter,
-    { provide: SOCIAL_ADAPTERS, useFactory: () => createAdapters() },
+    { provide: SOCIAL_ADAPTERS, useFactory: (scraper: ScraperClient) => createAdapters(scraper), inject: [ScraperClient] },
     PlatformRegistry,
     AdapterOrchestrator,
     ScrapingKeyPool,

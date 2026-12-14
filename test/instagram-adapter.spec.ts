@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { InstagramAdapter, parseInstagramPostUrl } from '../src/modules/social/adapters/instagram.adapter.js';
 import type { AccountGrant } from '../src/modules/social/platform.js';
+import type { ScrapeOutcome, ScraperClient } from '../src/modules/social/scraper.client.js';
 
 /**
  * The Instagram adapter reads a public profile through Apify's scraper, because Instagram publishes
@@ -19,18 +20,22 @@ const grant: AccountGrant = {
   scopes: [],
 };
 
-function reply(body: unknown, status = 200) {
-  return (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+/**
+ * The adapter is given the pool's client, so the key never comes from this file's environment. These
+ * cases hand it a client that answers the way the provider would, and record what it was asked for.
+ */
+function clientReturning(outcome: ScrapeOutcome) {
+  const calls: { provider: string; url: string; body: unknown; headers: Record<string, string> }[] = [];
+  const client = {
+    postJson: async (request: { provider: string; url: string; body?: unknown; headers: (secret: string) => Record<string, string> }) => {
+      calls.push({ provider: request.provider, url: request.url, body: request.body, headers: request.headers('test-secret') });
+      return outcome;
+    },
+  } as unknown as ScraperClient;
+  return { client, calls };
 }
 
-beforeEach(() => {
-  process.env.APIFY_TOKEN = 'test-token';
-});
-
-afterEach(() => {
-  delete process.env.APIFY_TOKEN;
-  vi.unstubAllGlobals();
-});
+const ok = (body: unknown): ScrapeOutcome => ({ ok: true, body, keyId: 'apify-1' });
 
 describe('a post URL', () => {
   it('parses the four shapes Instagram uses and refuses everything else', () => {
@@ -47,12 +52,16 @@ describe('a post URL', () => {
 
 describe('the account reading', () => {
   it('takes followers and the avatar from the profile item, and leaves the averages null', async () => {
-    const fetchSpy = vi.fn().mockImplementation(reply([
+    const { client, calls } = clientReturning(ok([
       { username: 'zmarketeer', followersCount: 8123, profilePicUrl: 'https://cdn.test/a.jpg', profilePicUrlHD: 'https://cdn.test/a-hd.jpg' },
     ]));
-    vi.stubGlobal('fetch', fetchSpy);
 
-    const result = await new InstagramAdapter().fetchAccountMetrics(grant);
+    const result = await new InstagramAdapter(client).fetchAccountMetrics(grant);
+    // The provider is named, the actor URL is the provider's, and the key arrives as an auth header
+    // from the pool rather than from this adapter's own configuration.
+    expect(calls[0]?.provider).toBe('apify');
+    expect(calls[0]?.url).toContain('apify~instagram-scraper');
+    expect(calls[0]?.headers.Authorization).toBe('Bearer test-secret');
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.reading.followers).toBe(8123);
@@ -68,8 +77,8 @@ describe('the account reading', () => {
   });
 
   it('says the profile was not read rather than reporting zero followers', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockImplementation(reply([])));
-    const result = await new InstagramAdapter().fetchAccountMetrics(grant);
+    const { client } = clientReturning(ok([]));
+    const result = await new InstagramAdapter(client).fetchAccountMetrics(grant);
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.code).toBe('NOT_AUTHORIZED');
@@ -79,15 +88,10 @@ describe('the account reading', () => {
 
 describe('the post reading', () => {
   it('reads likes, comments and plays, and keeps views null on a photo', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockImplementation(
-        reply([
-          { shortCode: 'Cx1y2Z3abc', url: 'https://www.instagram.com/p/Cx1y2Z3abc/', likesCount: 412, commentsCount: 17, timestamp: '2026-12-01T10:00:00.000Z' },
-        ]),
-      ),
-    );
-    const result = await new InstagramAdapter().fetchPostMetrics(grant, { externalId: 'Cx1y2Z3abc' });
+    const { client } = clientReturning(ok([
+      { shortCode: 'Cx1y2Z3abc', url: 'https://www.instagram.com/p/Cx1y2Z3abc/', likesCount: 412, commentsCount: 17, timestamp: '2026-12-01T10:00:00.000Z' },
+    ]));
+    const result = await new InstagramAdapter(client).fetchPostMetrics(grant, { externalId: 'Cx1y2Z3abc' });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.reading.likes).toBe(412);
@@ -97,8 +101,8 @@ describe('the post reading', () => {
   });
 
   it('calls a post the scraper did not return not found, not zero', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockImplementation(reply([])));
-    const result = await new InstagramAdapter().fetchPostMetrics(grant, { externalId: 'Cx1y2Z3abc' });
+    const { client } = clientReturning(ok([]));
+    const result = await new InstagramAdapter(client).fetchPostMetrics(grant, { externalId: 'Cx1y2Z3abc' });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.code).toBe('POST_NOT_FOUND');
@@ -106,39 +110,37 @@ describe('the post reading', () => {
 });
 
 describe('failures are typed, never thrown', () => {
-  it('is unconfigured without a token, and never calls the provider', async () => {
-    delete process.env.APIFY_TOKEN;
-    const fetchSpy = vi.fn();
-    vi.stubGlobal('fetch', fetchSpy);
+  it('is unconfigured with no client, and never calls the provider', async () => {
     const adapter = new InstagramAdapter();
     expect(adapter.isConfigured()).toBe(false);
     const result = await adapter.fetchAccountMetrics(grant);
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.code).toBe('NOT_CONFIGURED');
-    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('maps a ceiling to RATE_LIMITED and retryable, and a refused token to NOT_AUTHORIZED', async () => {
-    const adapter = new InstagramAdapter();
-    vi.stubGlobal('fetch', vi.fn().mockImplementation(reply({ error: 'rate' }, 429)));
-    const limited = await adapter.fetchAccountMetrics(grant);
+  it('maps a ceiling to RATE_LIMITED and retryable, and a refused key to NOT_AUTHORIZED', async () => {
+    const limited = await new InstagramAdapter(
+      clientReturning({ ok: false, code: 'RATE_LIMITED', detail: 'apify refused key apify-1 with 429', retryable: true }).client,
+    ).fetchAccountMetrics(grant);
     expect(limited.ok).toBe(false);
     if (!limited.ok) {
       expect(limited.code).toBe('RATE_LIMITED');
       expect(limited.retryable).toBe(true);
     }
 
-    vi.stubGlobal('fetch', vi.fn().mockImplementation(reply({ error: 'nope' }, 401)));
-    const refused = await adapter.fetchAccountMetrics(grant);
+    const refused = await new InstagramAdapter(
+      clientReturning({ ok: false, code: 'NOT_AUTHORIZED', detail: 'apify rejected key apify-1 with 401', retryable: false }).client,
+    ).fetchAccountMetrics(grant);
     expect(refused.ok).toBe(false);
     if (!refused.ok) expect(refused.code).toBe('NOT_AUTHORIZED');
   });
 
-  it('never puts the token in a failure detail', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockImplementation(reply({ error: 'boom' }, 500)));
-    const result = await new InstagramAdapter().fetchAccountMetrics(grant);
+  it('reports an empty pool as not configured rather than as a platform failure', async () => {
+    const result = await new InstagramAdapter(
+      clientReturning({ ok: false, code: 'NO_KEY', detail: 'every key is resting', retryable: true }).client,
+    ).fetchAccountMetrics(grant);
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.detail).not.toContain('test-token');
+    if (!result.ok) expect(result.code).toBe('NOT_CONFIGURED');
   });
 });
