@@ -78,6 +78,35 @@ export class WhatsAppSessionService {
     return { state: 'NOT_LINKED', qr: null, linked: null, updatedAt };
   }
 
+  /**
+   * What the socket needs to resume: the credentials and the signal keys, opened.
+   *
+   * Returned as plain objects because Baileys mutates them in place, and because a caller that has to
+   * unseal them itself would be a second place that knows the key.
+   */
+  async readAuth(): Promise<{ creds: unknown | null; keys: Record<string, Record<string, unknown>> }> {
+    const row = await this.row();
+    const creds = row?.credsSealed ? JSON.parse(openWith(this.sealKey, row.credsSealed) ?? 'null') : null;
+    const keys = row?.keysSealed ? (JSON.parse(openWith(this.sealKey, row.keysSealed) ?? '{}') as Record<string, Record<string, unknown>>) : {};
+    return { creds, keys };
+  }
+
+  /** The credentials, rewritten whenever the library changes them. */
+  async writeCreds(creds: unknown, now = new Date()) {
+    const row = await this.row();
+    const values = { credsSealed: sealWith(this.sealKey, JSON.stringify(creds)), updatedAt: now };
+    if (row) await this.db.update(schema.whatsappSession).set(values).where(eq(schema.whatsappSession.id, row.id));
+    else await this.db.insert(schema.whatsappSession).values(values);
+  }
+
+  /** The signal keys, rewritten on every batch the library learns. */
+  async writeKeys(keys: Record<string, Record<string, unknown>>, now = new Date()) {
+    const row = await this.row();
+    const values = { keysSealed: sealWith(this.sealKey, JSON.stringify(keys)), updatedAt: now };
+    if (row) await this.db.update(schema.whatsappSession).set(values).where(eq(schema.whatsappSession.id, row.id));
+    else await this.db.insert(schema.whatsappSession).values(values);
+  }
+
   /** The row, or undefined when nothing has ever been paired. */
   async row(): Promise<Row | undefined> {
     const [row] = await this.db.select().from(schema.whatsappSession).limit(1);
