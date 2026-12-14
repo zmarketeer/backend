@@ -120,3 +120,59 @@ export async function dumpDatabase(opts: {
   if (size === 0) throw new Error('pg_dump produced an empty file');
   return size;
 }
+
+/** The object store settings a backup needs: the same account, a bucket of its own. */
+export type BackupStoreConfig = {
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKey: string;
+  secretKey: string;
+  forcePathStyle: boolean;
+};
+
+export type BackupStoreInput = {
+  S3_ENDPOINT: string;
+  S3_REGION: string;
+  S3_BUCKET: string;
+  S3_ACCESS_KEY: string;
+  S3_SECRET_KEY: string;
+  S3_FORCE_PATH_STYLE?: string;
+  BACKUP_S3_BUCKET?: string;
+};
+
+/**
+ * The bucket a dump may be written to, or a refusal.
+ *
+ * S3_BUCKET is the asset bucket and it is served by a public custom domain. A dump written there is a public
+ * dump: on 2026-12-14 two of them sat behind assets.oktomart.com for a couple of hours before anyone noticed,
+ * which is the whole database readable by URL. So the backup bucket is named separately and required. There is
+ * no default and no fallback: if it is missing, or if it is the asset bucket, the run fails and says so. A
+ * backup that does not happen is recoverable; a backup that is published is not.
+ */
+export function backupStore(cfg: BackupStoreInput): BackupStoreConfig {
+  if (!cfg.S3_ENDPOINT || !cfg.S3_ACCESS_KEY || !cfg.S3_SECRET_KEY) {
+    throw new Error('the object store is not configured: S3_ENDPOINT, S3_ACCESS_KEY and S3_SECRET_KEY are required');
+  }
+  const bucket = (cfg.BACKUP_S3_BUCKET ?? '').trim();
+  if (!bucket) {
+    throw new Error(
+      'no backup bucket is configured: set BACKUP_S3_BUCKET to a bucket with no public domain. ' +
+        'It is deliberately not defaulted to S3_BUCKET, which is served publicly.',
+    );
+  }
+  if (bucket === cfg.S3_BUCKET.trim()) {
+    throw new Error(
+      `refusing to write a database dump to ${bucket}: that is the asset bucket, and it is served by a public domain. ` +
+        'Set BACKUP_S3_BUCKET to a private bucket.',
+    );
+  }
+  return {
+    endpoint: cfg.S3_ENDPOINT,
+    region: cfg.S3_REGION,
+    bucket,
+    accessKey: cfg.S3_ACCESS_KEY,
+    secretKey: cfg.S3_SECRET_KEY,
+    forcePathStyle: cfg.S3_FORCE_PATH_STYLE !== 'false',
+  };
+}

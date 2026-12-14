@@ -21,7 +21,7 @@ import { loadConfig } from '../config.js';
 import { presignDelete, presignList, presignUrl } from '../modules/storage/presign.js';
 
 export { BACKUP_PREFIX, RETENTION_DAYS, backupKey, expiredKeys } from './backup-lib.js';
-import { BACKUP_PREFIX, RETENTION_DAYS, backupKey, dumpDatabase, expiredKeys, log } from './backup-lib.js';
+import { BACKUP_PREFIX, RETENTION_DAYS, backupKey, backupStore, dumpDatabase, expiredKeys, log } from './backup-lib.js';
 
 async function put(url: string, file: string) {
   // The whole file in memory rather than a stream: a dump of this database is well under a megabyte, and a
@@ -48,20 +48,11 @@ async function prune(cfg: { endpoint: string; region: string; bucket: string; ac
 
 async function main() {
   const cfg = loadConfig();
-  if (!cfg.S3_ENDPOINT || !cfg.S3_BUCKET || !cfg.S3_ACCESS_KEY || !cfg.S3_SECRET_KEY) {
-    throw new Error('the object store is not configured: S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY and S3_SECRET_KEY are all required');
-  }
+  // The bucket is decided here, once, and it is never S3_BUCKET: that one is served by a public domain.
+  const store = backupStore(cfg);
   const now = new Date();
   const key = backupKey(now);
   const file = join(tmpdir(), `backup-${now.getTime()}.dump.gz`);
-  const store = {
-    endpoint: cfg.S3_ENDPOINT,
-    region: cfg.S3_REGION,
-    bucket: cfg.S3_BUCKET,
-    accessKey: cfg.S3_ACCESS_KEY,
-    secretKey: cfg.S3_SECRET_KEY,
-    forcePathStyle: cfg.S3_FORCE_PATH_STYLE !== 'false',
-  };
   try {
     const bytes = await dumpDatabase({ databaseUrl: cfg.DATABASE_URL, target: file });
     log('dumped', { key, bytes });
