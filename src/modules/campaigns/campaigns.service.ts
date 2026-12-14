@@ -52,7 +52,9 @@ const campaignListColumns = {
   ), '[]'::json)`,
   // Reach is a subquery rather than a second join: daily metrics are one-to-many from a campaign too,
   // and joining both at once would multiply each count by the other's row count.
-  reach: sql<number>`(select coalesce(sum(m.reach), 0) from campaign_daily_metrics m where m.campaign_id = ${schema.campaigns.id})::int`,
+  // Null, never zero, when the campaign has no reading: the card says the figure is not there yet, and a zero
+  // would say the campaign reached nobody.
+  reach: sql<number | null>`(select sum(m.reach) from campaign_daily_metrics m where m.campaign_id = ${schema.campaigns.id})::int`,
   // The platforms the campaign actually runs on: the ones its invited influencers hold and the ones its
   // coverages were submitted on. Derived rather than stored, so the card's row can never disagree with
   // the work; a campaign with nobody in it yet derives nothing and the screen draws no row.

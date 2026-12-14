@@ -25,15 +25,21 @@ export class ReportsService {
       .where(eq(schema.campaignDailyMetrics.campaignId, campaignId))
       .orderBy(schema.campaignDailyMetrics.day);
 
-    const totals = daily.reduce(
-      (acc, row) => ({
-        reach: acc.reach + row.reach,
-        clicks: acc.clicks + row.clicks,
-        couponRedemptions: acc.couponRedemptions + row.couponRedemptions,
-        visits: acc.visits + row.visits,
-      }),
-      { reach: 0, clicks: 0, couponRedemptions: 0, visits: 0 },
-    );
+    // A campaign with no reading at all has no figures, and the screen must say so rather than print a row of
+    // zeros: zero is a measurement - it says the campaign reached nobody - and a campaign nobody has read yet
+    // is not the same claim. So the totals are null until at least one day exists, and a day that exists with
+    // a zero in it still sums to a real zero.
+    const totals = daily.length
+      ? daily.reduce(
+          (acc, row) => ({
+            reach: acc.reach + row.reach,
+            clicks: acc.clicks + row.clicks,
+            couponRedemptions: acc.couponRedemptions + row.couponRedemptions,
+            visits: acc.visits + row.visits,
+          }),
+          { reach: 0, clicks: 0, couponRedemptions: 0, visits: 0 },
+        )
+      : null;
 
     // The funnel counts both axes. An invitation that was agreed and then booked appears once under
     // the agreement it reached and once under the stage of the work it started, because those are two
@@ -66,9 +72,11 @@ export class ReportsService {
     return {
       campaign: { id: campaign.id, name: campaign.name, status: campaign.status, currency: campaign.currency, budget: campaign.budget },
       kpis: {
-        ...totals,
-        ctr: totals.reach > 0 ? Number((totals.clicks / totals.reach).toFixed(4)) : 0,
-        redemptionRate: totals.visits > 0 ? Number((totals.couponRedemptions / totals.visits).toFixed(4)) : 0,
+        ...(totals ?? { reach: null, clicks: null, couponRedemptions: null, visits: null }),
+        // A rate over a denominator nobody measured is not zero, it is nothing: there is no fraction to
+        // report. Zero reach is a real zero and has no rate either, which is why both cases are null.
+        ctr: totals && totals.reach > 0 ? Number((totals.clicks / totals.reach).toFixed(4)) : null,
+        redemptionRate: totals && totals.visits > 0 ? Number((totals.couponRedemptions / totals.visits).toFixed(4)) : null,
       },
       funnel,
       daily,

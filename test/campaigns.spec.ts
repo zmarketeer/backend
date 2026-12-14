@@ -830,7 +830,7 @@ describe('invitation, check-in and coverage flow', () => {
       .where(eq(schema.campaignDailyMetrics.campaignId, campaignId));
     const reach = rows.reduce((s, r) => s + r.reach, 0);
     expect(res.body.kpis.reach).toBe(reach);
-    expect(res.body.kpis.ctr).toBeGreaterThanOrEqual(0);
+    expect(res.body.kpis.ctr === null || res.body.kpis.ctr >= 0).toBe(true);
     // The flow above ends with every coverage approved, so the execution sits at CONTENT_APPROVED now.
     expect(res.body.funnel.some((f: any) => f.status === 'CONTENT_APPROVED')).toBe(true);
     expect(res.body.topInfluencers.items.length).toBeGreaterThan(0);
@@ -839,6 +839,30 @@ describe('invitation, check-in and coverage flow', () => {
     expect(res.body.topInfluencers.limit).toBe(20);
     expect(res.body.topInfluencers.total).toBeGreaterThanOrEqual(res.body.topInfluencers.items.length);
     expect(res.body.brandSnapshots).toHaveProperty('before');
+  });
+
+  it('says a campaign has no figures yet instead of reporting zero reach', async () => {
+    // A campaign nobody has read has no numbers. Zero is a measurement - the campaign reached nobody - and
+    // printing it for an unread campaign tells a brand its money bought nothing.
+    const fresh = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(brand())
+      .send({ name: 'حملة بلا قراءة', startsOn: '2026-12-20', endsOn: '2026-12-27', budget: 10000, landingUrl: 'https://example.com/x', types: ['BRANCH_VISIT'] });
+    expect(fresh.status).toBe(201);
+
+    const report = await request(ctx.http()).get(`/v1/brand/campaigns/${fresh.body.id}/report`).set(brand());
+    expect(report.status).toBe(200);
+    expect(report.body.kpis.reach).toBeNull();
+    expect(report.body.kpis.clicks).toBeNull();
+    expect(report.body.kpis.couponRedemptions).toBeNull();
+    expect(report.body.kpis.visits).toBeNull();
+    expect(report.body.kpis.ctr).toBeNull();
+    expect(report.body.kpis.redemptionRate).toBeNull();
+
+    // The card in the list says the same thing rather than drawing a zero.
+    const list = await request(ctx.http()).get('/v1/brand/campaigns/search?pageSize=50').set(brand());
+    const card = list.body.items.find((item: any) => item.id === fresh.body.id);
+    expect(card.reach).toBeNull();
   });
 
   it('blocks branch staff from brand-level campaign routes', async () => {
