@@ -31,6 +31,9 @@ export type ScrapeRequest = {
   maxAttempts?: number;
 };
 
+/** How long one provider call may take before it is treated as a provider that did not answer. */
+const CALL_TIMEOUT_MS = 120_000;
+
 @Injectable()
 export class ScraperClient {
   constructor(
@@ -71,6 +74,9 @@ export class ScraperClient {
           // A metered read is never answered from a cache: a cached body still costs a unit, and a
           // stale body is worse than a fresh failure.
           cache: 'no-store',
+          // A provider that stops answering must end as a failure, not hold the sweep open. Two minutes
+          // is longer than any scrape this product makes and shorter than the sweep's own patience.
+          signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
         });
       } catch (error) {
         return {

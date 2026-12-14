@@ -25,8 +25,6 @@ import {
 const ACTOR = 'apify~instagram-scraper';
 const RUN_URL = `https://api.apify.com/v2/actors/${ACTOR}/run-sync-get-dataset-items`;
 
-/** The actor is a browser under the hood; a slow profile can take a minute, and a hang must not. */
-const TIMEOUT_MS = 120_000;
 
 type FailureCode =
   | 'NOT_CONFIGURED'
@@ -190,8 +188,8 @@ export class InstagramAdapter implements PlatformAdapter {
         retryable: false,
       };
     }
-    // The actor is a browser under the hood and a slow profile can take a minute; the client's own
-    // timeout is the ceiling, and a run that hangs is a PLATFORM_ERROR rather than a hung sweep.
+    // The client owns the timeout: a scraper run is a browser under the hood and a slow profile can take
+    // a minute, but a hung run must end as a typed failure rather than hold the sweep.
     const outcome = await this.client.postJson({
       provider: 'apify',
       url: RUN_URL,
