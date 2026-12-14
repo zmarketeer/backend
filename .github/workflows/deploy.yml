@@ -110,7 +110,17 @@ jobs:
   image:
     name: Build multi-arch image
     needs: [quality, test]
-    runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
+    # Pinned to the ARM64 runners on purpose, and this is the only job that is.
+    #
+    # The image is built for linux/arm64 because the deployed host is aarch64. On an ARM64 runner that is a
+    # native build: measured at 139 to 213 seconds. On an X64 runner the same build goes through QEMU, and on
+    # 2026-12-14 one of those spent more than nine minutes on it before the runner was stopped - four to five
+    # times the cost, and the heaviest memory consumer in the pipeline sitting on the boxes where the lint job
+    # was killed with exit 137.
+    #
+    # The test shards stay architecture-blind deliberately: a Node suite does not care which architecture runs
+    # it, and spreading shards across both kinds is what fills the pool. Do not "fix" that inconsistency.
+    runs-on: [self-hosted, Linux, ARM64]
     outputs:
       digest: ${{ steps.build.outputs.digest }}
     steps:
