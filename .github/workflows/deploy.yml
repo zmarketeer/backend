@@ -325,3 +325,32 @@ jobs:
           done
           echo "::error::After 10 minutes Coolify still reports deployment ${uuid} as '${status}', so the container has not been replaced and this build is not live."
           exit 1
+
+      - name: Verify the deployed build answers with this commit
+        # The steps above prove the image exists and that Coolify replaced the container. Neither of them
+        # proves the new container is serving: on 2026-12-14 a required environment variable was missing in
+        # production, the api crash-looped for twenty-eight minutes, and every step in this job was green
+        # because a deployment that finished is not a deployment that works. This is the gate that reads
+        # the thing a person would read: the public health endpoint, answering 200, reporting this commit.
+        if: github.event_name != 'pull_request' && vars.COOLIFY_WEBHOOK_URL != ''
+        timeout-minutes: 12
+        env:
+          HEALTH_URL: ${{ vars.HEALTH_URL || 'https://api.oktomart.com/health' }}
+        run: |
+          set -euo pipefail
+          want="${GITHUB_SHA}"
+          code=""
+          got=""
+          for attempt in $(seq 1 40); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 --connect-timeout 10 "$HEALTH_URL" || true)
+            got=$(curl -s -D - -o /dev/null --max-time 20 --connect-timeout 10 "$HEALTH_URL" | tr -d '\r' \
+              | awk 'tolower($1) == "x-build-commit:" {print $2}' || true)
+            echo "Attempt ${attempt}/40: http=${code} build=${got:-none} want=${want}"
+            if [ "$code" = "200" ] && [ "$got" = "$want" ]; then
+              echo "Live: ${want} answers 200 on ${HEALTH_URL}."
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::The deploy finished, but ${HEALTH_URL} answered http=${code} build=${got:-none} instead of 200 with ${want}. The platform is serving the previous build, a build that cannot start, or nothing at all. Read the container logs before anything else; do not treat this run as deployed."
+          exit 1
