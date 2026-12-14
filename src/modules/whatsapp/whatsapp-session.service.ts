@@ -39,10 +39,10 @@ export class WhatsAppSessionService {
   private readonly sealKey: string;
 
   constructor(@Inject(DB) private readonly db: Db) {
-    // Derived from the deployment secret with a purpose string, so the key that opens these rows is
-    // never stored beside them. Rotating JWT_SECRET invalidates the stored link, which is the honest
-    // outcome: the number would have to be paired again, and the console would say so.
-    this.sealKey = `whatsapp-session:${loadConfig().JWT_SECRET}`;
+    // Its own secret, not JWT_SECRET: see the comment in config.ts. Rotating this one on purpose does
+    // invalidate the stored link, and the console reports it as needing a new pairing rather than as
+    // connected, which is the honest outcome of losing the key.
+    this.sealKey = `whatsapp-credentials:${loadConfig().WHATSAPP_CREDENTIAL_KEY}`;
   }
 
   /**

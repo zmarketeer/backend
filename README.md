@@ -149,3 +149,15 @@ Interface text is Arabic. Codes stay in the wire format (statuses, categories, p
 ## Deployment
 
 Production compose, every environment variable, bring-up order and the Coolify specifics: [docs/deploy.md](docs/deploy.md).
+
+## WhatsApp credential key
+
+The WhatsApp link's credentials and pairing code are sealed with `WHATSAPP_CREDENTIAL_KEY`,
+its own secret and not `JWT_SECRET`. The two have nothing to do with each other and must not
+share a lifecycle: rotating the session secret would otherwise kill the WhatsApp link, and the
+first symptom would be OTPs not arriving while everyone looks at the WhatsApp code.
+
+It is required. A deployment without it fails at boot rather than sealing under a guessed key.
+
+Rotating it on purpose invalidates the stored link: the number has to be paired again, and the
+console reports `NOT_LINKED` rather than `LINKED`. That is the honest outcome of losing the key.
