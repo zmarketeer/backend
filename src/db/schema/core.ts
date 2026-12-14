@@ -939,6 +939,31 @@ export const notifications = pgTable('notifications', {
 }, (t) => [index('notifications_user_created_idx').on(t.userId, t.createdAt)]);
 
 /**
+ * The WhatsApp link the platform holds.
+ *
+ * One row, enforced by a unique index on a constant: a single number answers for the platform, and two
+ * rows would be two sockets fighting over the same account. `heartbeatAt` is written by the process that
+ * owns the socket while it is up, and a reader treats anything older than a minute as disconnected -
+ * without it a crash-loop and a healthy link look identical from outside.
+ *
+ * The credentials and the pairing code are sealed, never stored in the clear: a copy of this table must
+ * not be enough to take the number over.
+ */
+export const whatsappSession = pgTable('whatsapp_session', {
+  id: id(),
+  singleton: boolean('singleton').notNull().default(true),
+  credsSealed: text('creds_sealed'),
+  phoneNumber: text('phone_number'),
+  linkedAt: timestamp('linked_at', { withTimezone: true }),
+  heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }),
+  qrSealed: text('qr_sealed'),
+  qrExpiresAt: timestamp('qr_expires_at', { withTimezone: true }),
+  pairRequestedAt: timestamp('pair_requested_at', { withTimezone: true }),
+  unlinkRequestedAt: timestamp('unlink_requested_at', { withTimezone: true }),
+  updatedAt: updatedAt(),
+}, (t) => [uniqueIndex('whatsapp_session_singleton_uq').on(t.singleton)]);
+
+/**
  * One app install that can receive an OS-level notification. The token is the platform's own: an FCM
  * registration token on Android, an APNs device token on iOS.
  *
