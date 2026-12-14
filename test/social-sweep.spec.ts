@@ -42,7 +42,7 @@ class SweepStub implements PlatformAdapter {
   async refresh(): Promise<PullResult<{ grant: never }>> {
     throw new Error('not used');
   }
-  async fetchAccountMetrics(): Promise<PullResult<{ reading: { followers: number; avatarUrl: string | null; avgViews: number | null; avgLikes: number | null; avgComments: number | null } }>> {
+  async fetchAccountMetrics(): Promise<PullResult<{ reading: { followers: number | null; avatarUrl: string | null; avgViews: number | null; avgLikes: number | null; avgComments: number | null } }>> {
     if (this.mode === 'rate-limited') {
       return { ok: false, code: 'RATE_LIMITED', detail: 'the platform said slow down', retryable: true };
     }
