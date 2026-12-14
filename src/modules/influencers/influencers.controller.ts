@@ -207,6 +207,39 @@ function parseWindow(raw?: string): number {
 
 /** Her own profile edits. `gender` derives from the taxonomy the platform already owns, so a person
  * who is OTHER can save the value the taxonomy gave her instead of a hand-written pair refusing it. */
+/** The marital states her screen offers. Stored as the code; the app draws the Arabic label. */
+export const MARITAL_STATUSES = ['SINGLE', 'ENGAGED', 'MARRIED', 'DIVORCED', 'WIDOWED'] as const;
+
+/**
+ * A date she typed, as year-month-day.
+ *
+ * Three refusals, each in the words she will read: the shape, a day that does not exist (2026-02-30), and a
+ * future date. The age floor is 13 because that is the age at which the platform lets somebody hold an
+ * account, so a birth date younger than that is a typo, not a person.
+ */
+const birthDateInput = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'تاريخ الميلاد لازم يكون بالشكل سنة-شهر-يوم، مثال ١٩٩٦-٠٤-١٧.' })
+  .refine((value) => {
+    const parsed = new Date(`${value}T00:00:00Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+  }, { message: 'التاريخ ده مش موجود في التقويم. راجعيه تاني.' })
+  .refine((value) => new Date(`${value}T00:00:00Z`).getTime() <= Date.now(), {
+    message: 'تاريخ الميلاد ما ينفعش يكون في المستقبل.',
+  })
+  .refine((value) => {
+    const thirteenYearsAgo = new Date();
+    thirteenYearsAgo.setUTCFullYear(thirteenYearsAgo.getUTCFullYear() - 13);
+    return new Date(`${value}T00:00:00Z`).getTime() <= thirteenYearsAgo.getTime();
+  }, { message: 'المنصة للأعمار من ١٣ سنة وطالع، فالتاريخ ده مش مظبوط.' });
+
+/** A two-letter country code, upper-cased here so "eg" and "EG" are the same nationality. */
+const countryCodeInput = z
+  .string()
+  .trim()
+  .transform((value) => value.toUpperCase())
+  .refine((value) => /^[A-Z]{2}$/.test(value), { message: 'الجنسية بتتكتب بكود الدولة بحرفين، زي EG أو SA.' });
+
 export const profilePatch = z.object({
   displayName: z.string().min(1).optional(),
   city: z.string().optional(),
@@ -216,6 +249,30 @@ export const profilePatch = z.object({
   gender: z.enum(GENDERS).optional(),
   birthYear: z.number().int().min(1940).max(2010).optional(),
   isVisible: z.boolean().optional(),
+  // The ten fields her profile screen asks for. Everything is optional: she saves as she fills, and a field
+  // she has not reached yet is absent rather than an error.
+  birthDate: birthDateInput.optional(),
+  address: z.string().trim().max(500, { message: 'العنوان طويل أوي، اختصريه شوية.' }).optional(),
+  maritalStatus: z.enum(MARITAL_STATUSES, { message: 'الحالة الاجتماعية لازم تكون واحدة من الاختيارات المتاحة.' }).optional(),
+  religion: z.string().trim().max(60, { message: 'الديانة طويلة أوي، اكتبيها في كلمة أو اتنين.' }).optional(),
+  childrenCount: z
+    .number()
+    .int()
+    .min(0, { message: 'عدد الأطفال ما ينفعش يكون أقل من صفر.' })
+    .max(30, { message: 'العدد ده كبير أوي، راجعيه.' })
+    .optional(),
+  nationalities: z.array(countryCodeInput).max(5, { message: 'خمس جنسيات كفاية، اختاري الأهم.' }).optional(),
+  languages: z
+    .array(z.string().trim().min(1).max(40))
+    .max(10, { message: 'عشر لغات كفاية.' })
+    .optional(),
+  profession: z.string().trim().max(120, { message: 'المهنة طويلة أوي، اختصريها.' }).optional(),
+  socialSinceYear: z
+    .number()
+    .int()
+    .min(1990, { message: 'السنة دي قديمة أوي على السوشيال ميديا، راجعيها.' })
+    .max(new Date().getUTCFullYear(), { message: 'السنة دي لسه ما جاتش.' })
+    .optional(),
 });
 
 /** Her own prices: one number per kind of work, and no currency field, because the currency is her
@@ -246,6 +303,15 @@ const myProfileSchema = z.object({
   gender: z.string().nullable(),
   bio: z.string().nullable(),
   birthYear: z.number().int().nullable(),
+  birthDate: z.string().nullable(),
+  address: z.string().nullable(),
+  maritalStatus: z.string().nullable(),
+  religion: z.string().nullable(),
+  childrenCount: z.number().int().nullable(),
+  nationalities: z.array(z.string()),
+  languages: z.array(z.string()),
+  profession: z.string().nullable(),
+  socialSinceYear: z.number().int().nullable(),
   categories: z.array(z.string()),
   contentProfile: z.array(z.string()),
   isVerified: z.boolean(),

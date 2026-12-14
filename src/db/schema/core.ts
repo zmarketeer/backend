@@ -248,6 +248,23 @@ export const influencers = pgTable('influencers', {
   credibilityScore: integer('credibility_score'),
   tier: text('tier'),
   birthYear: integer('birth_year'),
+  // The exact date, because her screen asks for a date and a year alone cannot tell her birthday. birthYear
+  // stays and is kept in step by the profile update, so every existing read keeps working.
+  birthDate: date('birth_date'),
+  // Where she lives, as she writes it. One line rather than a structured address: nobody ships a parcel to
+  // an influencer, and splitting it into parts would make her fill five fields to say one thing.
+  address: text('address'),
+  // A fixed list, stored as the code the app already draws its labels from.
+  maritalStatus: text('marital_status'),
+  // Free text, and nullable: a person answers this in her own words or not at all. Nothing here is used to
+  // decide anything about her, and no advertiser-facing read exposes it.
+  religion: text('religion'),
+  childrenCount: integer('children_count'),
+  nationalities: jsonb('nationalities').$type<string[]>().notNull().default([]),
+  languages: jsonb('languages').$type<string[]>().notNull().default([]),
+  profession: text('profession'),
+  // The year she started on social media, not a date: the exact day is not something anyone remembers.
+  socialSinceYear: integer('social_since_year'),
   contentProfile: jsonb('content_profile').$type<string[]>().notNull().default([]),
   // Licensing, rate and visibility live on the influencer profile.
   licenseStatus: licenseStatus('license_status').notNull().default('NONE'),

@@ -1,0 +1,120 @@
+import request from 'supertest';
+import { beforeEach } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { schema } from '../src/db/db.js';
+
+/**
+ * The ten fields her profile screen asks her for.
+ *
+ * They are personal facts only she knows, so she writes them and the console reads them; nothing here is
+ * filled in by an operator. Each case is about what a person sees: the value she saved coming back, and the
+ * sentence she reads when she types something that is not an answer.
+ */
+let ctx: TestCtx;
+let seed: Awaited<ReturnType<typeof seededContext>>;
+const asHer = () => ({ Authorization: `Bearer ${seed.influencerToken}` });
+
+beforeAll(async () => {
+  ctx = await createTestApp();
+  seed = await seededContext(ctx, 3);
+}, 120000);
+afterAll(async () => {
+  await ctx.close();
+});
+
+beforeEach(async () => {
+  // Every case starts from a profile with none of these answers, so a value left by the previous case can
+  // never be mistaken for the one this case saved.
+  await ctx.db
+    .update(schema.influencers)
+    .set({
+      birthDate: null,
+      address: null,
+      maritalStatus: null,
+      religion: null,
+      childrenCount: null,
+      nationalities: [],
+      languages: [],
+      profession: null,
+      socialSinceYear: null,
+    })
+    .where(eq(schema.influencers.id, seed.influencerProfileId));
+});
+
+const patch = (body: Record<string, unknown>) => request(ctx.http()).patch('/v1/influencer/me').set(asHer()).send(body);
+const me = () => request(ctx.http()).get('/v1/influencer/me').set(asHer());
+
+describe('her profile details', () => {
+  it('saves all ten answers and reads them back', async () => {
+    const saved = await patch({
+      birthDate: '1996-04-17',
+      gender: 'FEMALE',
+      address: '١٢ شارع التحرير، الدقي، الجيزة',
+      maritalStatus: 'MARRIED',
+      religion: 'مسلمة',
+      childrenCount: 2,
+      nationalities: ['EG', 'sa'],
+      languages: ['العربية', 'English'],
+      profession: 'صيدلانية',
+      socialSinceYear: 2015,
+    }).expect(200);
+
+    expect(saved.body).toMatchObject({
+      birthDate: '1996-04-17',
+      address: '١٢ شارع التحرير، الدقي، الجيزة',
+      maritalStatus: 'MARRIED',
+      religion: 'مسلمة',
+      childrenCount: 2,
+      nationalities: ['EG', 'SA'],
+      languages: ['العربية', 'English'],
+      profession: 'صيدلانية',
+      socialSinceYear: 2015,
+    });
+
+    const read = await me().expect(200);
+    expect(read.body).toMatchObject({ birthDate: '1996-04-17', childrenCount: 2, profession: 'صيدلانية' });
+  });
+
+  it('keeps the birth year in step with the birth date, so she never answers two ages', async () => {
+    const saved = await patch({ birthDate: '1996-04-17' }).expect(200);
+    expect(saved.body.birthYear).toBe(1996);
+  });
+
+  it('treats an emptied field as unanswered rather than as an answer', async () => {
+    await patch({ address: 'الجيزة', profession: 'صيدلانية' }).expect(200);
+    const cleared = await patch({ address: '', profession: '   ' }).expect(200);
+    expect(cleared.body.address).toBeNull();
+    expect(cleared.body.profession).toBeNull();
+  });
+
+  it('refuses a date that is not a date, in words she can act on', async () => {
+    const shape = await patch({ birthDate: '17/04/1996' }).expect(400);
+    expect(shape.body.issues[0].message).toContain('سنة-شهر-يوم');
+    const missing = await patch({ birthDate: '2026-02-30' }).expect(400);
+    expect(missing.body.issues[0].message).toContain('مش موجود في التقويم');
+  });
+
+  it('refuses a birth date in the future, and one that would make her younger than thirteen', async () => {
+    const nextYear = new Date(Date.now() + 400 * 86_400_000).toISOString().slice(0, 10);
+    const future = await patch({ birthDate: nextYear }).expect(400);
+    expect(future.body.issues[0].message).toContain('في المستقبل');
+
+    const lastYear = new Date();
+    lastYear.setUTCFullYear(lastYear.getUTCFullYear() - 1);
+    const child = await patch({ birthDate: lastYear.toISOString().slice(0, 10) }).expect(400);
+    expect(child.body.issues[0].message).toContain('١٣');
+  });
+
+  it('refuses a marital state that is not one of the ones the screen offers', async () => {
+    const res = await patch({ maritalStatus: 'COMPLICATED' }).expect(400);
+    expect(res.body.issues[0].message).toContain('الحالة الاجتماعية');
+  });
+
+  it('refuses a nationality that is not a country code, and a year that has not happened', async () => {
+    const nationality = await patch({ nationalities: ['Egyptian'] }).expect(400);
+    expect(nationality.body.issues[0].message).toContain('كود الدولة');
+    const year = await patch({ socialSinceYear: new Date().getUTCFullYear() + 1 }).expect(400);
+    expect(year.body.issues[0].message).toContain('ما جاتش');
+  });
+});
