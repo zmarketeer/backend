@@ -118,8 +118,11 @@ jobs:
     # times the cost, and the heaviest memory consumer in the pipeline sitting on the boxes where the lint job
     # was killed with exit 137.
     #
-    # The test shards stay architecture-blind deliberately: a Node suite does not care which architecture runs
-    # it, and spreading shards across both kinds is what fills the pool. Do not "fix" that inconsistency.
+    # The test shards are pinned to ARM64 too, in the test job above, and that is a change from what this
+    # comment used to say. It said they stay architecture-blind deliberately. That held while both kinds of
+    # machine were healthy; on 2026-12-14 the X64 boxes took the SIGKILLs and the timeouts in three runs in a
+    # row while the ARM64 ones passed, so the shards moved. A Node suite still does not care which
+    # architecture runs it; the box it runs on does.
     runs-on: [self-hosted, Linux, ARM64]
     outputs:
       digest: ${{ steps.build.outputs.digest }}
