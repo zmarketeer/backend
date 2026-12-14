@@ -60,6 +60,10 @@ describe('the migration journal', () => {
 });
 
 describe('a deploy on a database that already stopped before the fix', () => {
+  // Ninety seconds, not thirty: this case copies the migration folder, applies thirty of them to a
+  // fresh database and then applies the rest, so it is doing the work of two deploys. Thirty is
+  // vitest's generic default and it failed here three times on 2026-12-14 whenever another run shared
+  // the box (20s when quiet, 42s when not), which reads as a broken deploy when it is a busy runner.
   it('creates the saved-group tables on the deploy that carries 0033', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'drizzle-incremental-'));
     try {
@@ -91,5 +95,5 @@ describe('a deploy on a database that already stopped before the fix', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 90_000);
 });
