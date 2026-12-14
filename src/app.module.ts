@@ -59,6 +59,7 @@ import { ChatRealtimeService } from './modules/chat/chat.realtime.js';
 import { InviteAcceptController, TeamController } from './modules/team/team.controller.js';
 import { TeamService } from './modules/team/team.service.js';
 import { RolesGuard } from './common/roles.guard.js';
+import { AdminRouteAssertion } from './common/admin-route-assertion.js';
 import { CapturingTransport, MAIL_TRANSPORT, MailService, SmtpTransport } from './mail/mail.service.js';
 
 @Global()
@@ -167,6 +168,8 @@ export class AppModule {
         BrandWorkspaceGuard,
         { provide: APP_GUARD, useClass: JwtAuthGuard },
         { provide: APP_GUARD, useClass: RolesGuard },
+        // Boot-time check: every controller under v1/admin names PLATFORM_ADMIN, or the process refuses to start.
+        AdminRouteAssertion,
       ],
     };
   }
