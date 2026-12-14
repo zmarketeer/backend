@@ -21,7 +21,7 @@ import { campaignStatusChangedRows, invitationAnsweredRows, invitationCreatedRow
 import { ChatService } from '../chat/chat.service.js';
 import { SettlementsService } from './settlements.service.js';
 import { BrandLedgerService } from '../wallet/brand-ledger.service.js';
-import { NotificationsService, type Executor, type NotificationRow } from '../notifications/notifications.service.js';
+import { NotificationsService, type Executor, type NotificationRow, type StagedPush } from '../notifications/notifications.service.js';
 import { appUrl } from '../platform/app-urls.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { MailService } from '../../mail/mail.service.js';
@@ -590,7 +590,8 @@ export class CampaignsService {
     const organizationId = await this.organizationOf(ctx.brandId);
     // One transaction: closing a campaign and what goes back to the brand are one fact, so a failed
     // release rolls the close back instead of leaving a closed campaign with money unaccounted for.
-    return this.db.transaction(async (tx) => {
+    const staged: StagedPush[] = [];
+    const transitioned = await this.db.transaction(async (tx) => {
       const [updated] = await tx
         .update(schema.campaigns)
         .set({ status: to, updatedAt: new Date() })
@@ -612,12 +613,19 @@ export class CampaignsService {
       // its influencers and those influencers hearing about it. Released in the same transaction as the
       // status, so a campaign that reads as collecting responses cannot be one whose invitations never
       // went out.
-      if (to === 'COLLECTING_RESPONSES') await releaseQueuedInvitees(tx as unknown as Db, id, this.notifications);
+      if (to === 'COLLECTING_RESPONSES') {
+        const released = await releaseQueuedInvitees(tx as unknown as Db, id, this.notifications);
+        staged.push(...released.staged);
+      }
       if (to === 'COMPLETED' || to === 'CANCELED') {
         await this.recordRelease(tx as unknown as Db, id, to === 'COMPLETED' ? 'BRAND_COMPLETED' : 'BRAND_CANCELED');
       }
       return updated;
     });
+    // After the commit, never inside it: the invitation and its journal row are visible now, so the
+    // delivery row has a notification to reference, and a submit that rolled back never rings a phone.
+    await this.notifications.push(staged);
+    return transitioned;
   }
 
 
@@ -756,6 +764,7 @@ export class CampaignsService {
     // windows any branch was missing, and the invitations the queue has been holding. A branch that
     // prints visit hours it cannot turn into a window refuses the whole move rather than leaving a
     // live campaign with a calendar nobody can book.
+    const staged: StagedPush[] = [];
     const { updated, derivedVisitWindows } = await this.db.transaction(async (tx) => {
       const [row] = await tx
         .update(schema.campaigns)
@@ -763,6 +772,7 @@ export class CampaignsService {
         .where(eq(schema.campaigns.id, id))
         .returning();
       const released = to === 'ACTIVE' ? await releaseQueuedInvitees(tx as unknown as Db, id, this.notifications) : null;
+      if (released) staged.push(...released.staged);
       if (to === 'COMPLETED' || to === 'CANCELED') {
         await this.recordRelease(tx as unknown as Db, id, to === 'COMPLETED' ? 'ADMIN_COMPLETED' : 'ADMIN_CANCELED');
       }
@@ -779,6 +789,9 @@ export class CampaignsService {
       });
       return { updated: row, derivedVisitWindows: released?.derivedVisitWindows ?? [] };
     });
+    // The invitations are committed, so their pushes go out now; the status row below is written
+    // outside a transaction and pushes itself.
+    await this.notifications.push(staged);
     await this.notifications.emit(this.db, await campaignStatusChangedRows(this.db, id, to));
     // The windows publish derived come back with the campaign, so the brand sees the capacity it
     // created rather than meeting it later as a booking limit.
@@ -1446,6 +1459,7 @@ export class CampaignsService {
     // Checked again here rather than trusted from the propose step: an approval is what creates the amount,
     // so this is the last gate before money exists.
     await this.assertCounterOfferIsMeaningful(campaignId, invitation.offerNet);
+    const staged: StagedPush[] = [];
     const updated = await this.db.transaction(async (tx) => {
       const [row] = await tx
         .update(schema.invitations)
@@ -1463,9 +1477,10 @@ export class CampaignsService {
       // the agreement it belongs to: committed apart, a failure between them leaves an agreement whose
       // two sides have nowhere to talk.
       await this.openAgreementThread(tx, invitationId, actorUserId);
-      await this.notifications.emit(tx, await priceApprovedRows(tx, invitationId));
+      staged.push(...(await this.notifications.stage(tx, await priceApprovedRows(tx, invitationId))));
       return row;
     });
+    await this.notifications.push(staged);
     // The brand agreeing to her number is the moment the figure becomes settled, so the row carries
     // both numbers rather than only the state.
     await recordAudit(this.db, {
@@ -1702,7 +1717,7 @@ export async function ensureBranchVisitWindows(
  * only read the rows keep working without a push path behind them.
  */
 type InvitationNotifier = {
-  emit(exec: Executor, rows: NotificationRow[]): Promise<void>;
+  stage(exec: Executor, rows: NotificationRow[]): Promise<StagedPush[]>;
 };
 
 export async function releaseQueuedInvitees(db: Db, campaignId: string, notify?: InvitationNotifier) {
@@ -1711,12 +1726,12 @@ export async function releaseQueuedInvitees(db: Db, campaignId: string, notify?:
   // when the queue is empty, because the derivation is about the branches rather than the invitees.
   const derivedVisitWindows = await ensureCampaignVisitWindows(db, campaignId);
   const [campaign] = await db.select().from(schema.campaigns).where(eq(schema.campaigns.id, campaignId));
-  if (!campaign) return { created: 0, skipped: 0, derivedVisitWindows };
+  if (!campaign) return { created: 0, skipped: 0, derivedVisitWindows, staged: [] as StagedPush[] };
   const queued = await db
     .select()
     .from(schema.campaignInvitees)
     .where(eq(schema.campaignInvitees.campaignId, campaignId));
-  if (queued.length === 0) return { created: 0, skipped: 0, derivedVisitWindows };
+  if (queued.length === 0) return { created: 0, skipped: 0, derivedVisitWindows, staged: [] as StagedPush[] };
 
   if (!campaign.endsOn) {
     throw new ConflictException('The campaign has no end date, so a released invitation would have no deadline');
@@ -1756,12 +1771,14 @@ export async function releaseQueuedInvitees(db: Db, campaignId: string, notify?:
     )
     .onConflictDoNothing()
     .returning();
-  if (notify && inserted.length > 0) {
-    // The influencer is the only person who can answer an invitation, and until this call nobody told
-    // her one existed. Written in the same transaction as the invitations themselves, so a journal row
-    // that says she was invited cannot outlive an invitation that failed to be written.
-    await notify.emit(db, await invitationCreatedRows(db, inserted.map((row) => row.id)));
-  }
+  // The influencer is the only person who can answer an invitation, and until this call nobody told
+  // her one existed. The journal row is written in the same transaction as the invitations, so a row
+  // that says she was invited cannot outlive an invitation that failed to be written; the push waits
+  // for the commit and travels back to the caller in `staged`.
+  const staged =
+    notify && inserted.length > 0
+      ? await notify.stage(db, await invitationCreatedRows(db, inserted.map((row) => row.id)))
+      : [];
   await db.delete(schema.campaignInvitees).where(eq(schema.campaignInvitees.campaignId, campaignId));
-  return { created: inserted.length, skipped: queued.length - inserted.length, derivedVisitWindows };
+  return { created: inserted.length, skipped: queued.length - inserted.length, derivedVisitWindows, staged };
 }
