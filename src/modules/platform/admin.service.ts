@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { asc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, schema, type Db } from '../../db/db.js';
 import { isoInstant, withInstants } from '../../common/instant.js';
@@ -267,6 +267,38 @@ export class AdminService {
       });
       return result.row;
     });
+  }
+
+  /**
+   * The devices one account has registered for push.
+   *
+   * Push questions kept coming back as guesses: a notification that never arrived looked identical to one that
+   * was never sent, because the only trace was a log line inside the container. This answers the first half
+   * directly - whether the account has anywhere to send to - and says in words when it has none, because an
+   * empty list on its own reads as a failed request.
+   *
+   * No token value: an operator needs to know a device exists, not to hold somebody's push address.
+   */
+  async userDevices(userId: string) {
+    const [user] = await this.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.id, userId));
+    if (!user) throw new NotFoundException('User not found');
+    const rows = await this.db
+      .select({
+        id: schema.deviceTokens.id,
+        platform: schema.deviceTokens.platform,
+        registeredAt: schema.deviceTokens.createdAt,
+        lastSeenAt: schema.deviceTokens.lastSeenAt,
+      })
+      .from(schema.deviceTokens)
+      .where(and(eq(schema.deviceTokens.userId, userId), isNull(schema.deviceTokens.revokedAt)))
+      .orderBy(desc(schema.deviceTokens.lastSeenAt));
+    return {
+      userId,
+      devices: rows,
+      // Said in words rather than left as an empty array: no device means no push can arrive, and that is an
+      // answer, not the absence of one.
+      note: rows.length === 0 ? 'لا يوجد جهاز مسجّل لهذا الحساب، فلن يصل أي إشعار حتى يسجّل التطبيق جهازه.' : null,
+    };
   }
 
   async stats() {

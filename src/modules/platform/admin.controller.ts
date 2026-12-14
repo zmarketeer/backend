@@ -1067,6 +1067,27 @@ export class AdminController {
   }
 
   @ZodApi({
+    summary: "The devices one account has registered for push, and a sentence when it has none",
+    response: z.object({
+      userId: z.string().uuid(),
+      devices: z.array(
+        z.object({
+          id: z.string().uuid(),
+          platform: z.string(),
+          registeredAt: z.coerce.date(),
+          lastSeenAt: z.coerce.date().nullable(),
+        }),
+      ),
+      /** Null when there is at least one device; a sentence when there is none. */
+      note: z.string().nullable(),
+    }),
+  })
+  @Get('users/:id/devices')
+  userDevices(@Param('id', ParseUUIDPipe) id: string) {
+    return this.admin.userDevices(id);
+  }
+
+  @ZodApi({
     summary: 'The notification centre page: rows, the whole-window category counts, the unread total',
     query: adminNotificationQuery,
     response: adminNotificationPage,
