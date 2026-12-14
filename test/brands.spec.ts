@@ -51,13 +51,18 @@ describe('auth and brand signup', () => {
 });
 
 describe('brand workspace guard and branches', () => {
-  it('requires X-Brand-Id and membership', async () => {
+  it('answers for the brand the session is signed in to, and refuses another one', async () => {
     const a = await signup('e1@example.com');
     const b = await signup('e2@example.com');
     const http = ctx.app.getHttpServer();
     const auth = { Authorization: `Bearer ${a.body.accessToken}` };
-    expect((await request(http).get('/v1/brand/branches').set(auth)).status).toBe(400);
+    // The header is optional now: the claim decides, and an owner of one brand needs to send nothing.
+    const noHeader = await request(http).get('/v1/brand/branches').set(auth);
+    expect(noHeader.status).toBe(200);
+    expect(noHeader.body).toHaveLength(1);
+    // Naming another brand is refused whether it is a header or nothing at all: the claim is the answer.
     expect((await request(http).get('/v1/brand/branches').set(auth).set('X-Brand-Id', b.body.brandId)).status).toBe(403);
+    // The header that restates the claim is still accepted, because clients still send it.
     const ok = await request(http).get('/v1/brand/branches').set(auth).set('X-Brand-Id', a.body.brandId);
     expect(ok.status).toBe(200);
     expect(ok.body).toHaveLength(1);
@@ -269,8 +274,11 @@ describe('brand workspace guard and branches', () => {
     expect(withData.body.participatingInfluencers).toBe(1);
     expect(withData.body.avgEngagementRate === null || typeof withData.body.avgEngagementRate === 'number').toBe(true);
 
-    const forbidden = await request(http).get('/v1/brand/stats').set({ Authorization: `Bearer ${owner.body.accessToken}` });
-    expect([400, 403]).toContain(forbidden.status);
+    // No header at all is not a refusal any more: the session names the brand it is working in.
+    const headerless = await request(http).get('/v1/brand/stats').set({ Authorization: `Bearer ${owner.body.accessToken}` });
+    expect(headerless.status).toBe(200);
+    expect(headerless.body.participatingInfluencers).toBe(1);
+    expect(headerless.body.avgEngagementRate === null || typeof headerless.body.avgEngagementRate === 'number').toBe(true);
   });
 
   it('blocks branch staff from brand routes', async () => {

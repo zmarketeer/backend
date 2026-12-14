@@ -106,7 +106,7 @@ export const influencerDetailSchema = influencerCardSchema.extend({
 
 @ApiTags('brand')
 @ApiBearerAuth()
-@ApiHeader({ name: 'X-Brand-Id', required: true })
+@ApiHeader({ name: 'X-Brand-Id', required: false, description: 'Optional restatement of the brand the session is signed in to; the token decides' })
 @UseGuards(BrandWorkspaceGuard)
 @Controller('v1/brand/influencers')
 export class BrandInfluencersController {

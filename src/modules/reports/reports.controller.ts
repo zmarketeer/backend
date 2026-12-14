@@ -53,7 +53,7 @@ const reportSchema = z.object({
 
 @ApiTags('brand')
 @ApiBearerAuth()
-@ApiHeader({ name: 'X-Brand-Id', required: true })
+@ApiHeader({ name: 'X-Brand-Id', required: false, description: 'Optional restatement of the brand the session is signed in to; the token decides' })
 @UseGuards(BrandWorkspaceGuard)
 @Controller('v1/brand/campaigns')
 export class ReportsController {

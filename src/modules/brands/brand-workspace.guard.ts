@@ -22,14 +22,31 @@ export class BrandWorkspaceGuard implements CanActivate {
     const req = ctx.switchToHttp().getRequest();
     const user = req.user as { id: string; role: Role; brandId?: string } | undefined;
     if (!user) throw new ForbiddenException();
-    const brandId = req.headers['x-brand-id'];
-    if (typeof brandId !== 'string' || !UUID.test(brandId)) throw new BadRequestException('X-Brand-Id header is required');
-    // A session signed in to one brand cannot act in another by changing a header: the header is a
-    // restatement of the claim, not a second source of truth. A session with no claim (a person in
-    // two brands who has not switched, or a token minted before the claim existed) still resolves
-    // through membership below, which is where that decision has always lived.
-    if (user.brandId && user.brandId !== brandId) {
+    // The brand comes from the session. The header is optional and only ever a restatement of it: a
+    // client that has not been changed yet can keep sending it, and one that has stopped sends nothing.
+    const header = req.headers['x-brand-id'];
+    if (header !== undefined && (typeof header !== 'string' || !UUID.test(header))) {
+      throw new BadRequestException('X-Brand-Id header is not a brand id');
+    }
+    // A session signed in to one brand cannot act in another by changing a header: the header
+    // restates the claim, it does not overrule it.
+    if (user.brandId && header && user.brandId !== header) {
       throw new ForbiddenException('This session is scoped to another brand');
+    }
+    let brandId = user.brandId ?? (header as string | undefined);
+    if (!brandId) {
+      // No claim and no header: the person's only brand is the answer, and a person in more than one
+      // has to say which - guessing would put their request in a brand they did not choose.
+      const memberships = await this.db
+        .select({ brandId: schema.brandMembers.brandId })
+        .from(schema.brandMembers)
+        .where(eq(schema.brandMembers.userId, user.id));
+      if (memberships.length === 1) brandId = memberships[0].brandId;
+      else {
+        throw new BadRequestException(
+          memberships.length === 0 ? 'This account belongs to no brand' : 'This session is signed in to more than one brand; choose one first',
+        );
+      }
     }
 
     const [member] = await this.db
