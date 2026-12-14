@@ -23,9 +23,16 @@ concurrency:
   # Serialising instead of racing means the later merge waits for the running deploy and then deploys
   # on top of it. GitHub keeps one pending run per group, so a third merge replaces the pending one
   # rather than queueing behind it - the newest commit is always the one that ends up deployed.
-  # Pull request runs still cancel: a superseded PR check is noise, and a PR never deploys.
-  group: deploy-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # One group for the whole workflow, and nothing is ever cancelled.
+  #
+  # Per-ref groups were not enough: a main deploy and three pull-request runs have four different refs, so
+  # they ran at once, four shards of the same suite competed for the same runners, and on 2026-12-14 two
+  # runs in a row died on the second shard's thirty-minute ceiling with every test green in it. A queued
+  # run that starts five minutes later is worth more than three runs that all time out. Cancelling is off
+  # even for pull requests: a half-run deploy is worse than a slow one, and a cancelled check tells nobody
+  # anything about the commit.
+  group: deploy-workflow
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -51,14 +58,22 @@ jobs:
       - run: pnpm typecheck
 
   test:
-    name: Test (shard ${{ matrix.shard }}/2)
+    name: Test (shard ${{ matrix.shard }}/4)
     runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
     strategy:
       # One shard failing must not hide the other's result: a shard is a slice of the same suite and
       # both are worth reading.
       fail-fast: false
+      # Two at a time, not four. The runner pool is shared by four repositories and one host carries
+      # several agents, so four jobs from one run can land on a machine that is already busy: on
+      # 2026-12-14 the lint job was killed with 137 while three shards and another repository's run were
+      # in flight. Capping the matrix bounds this run's share of a shared machine. It does not make the
+      # pool bigger, and the queue depth is the number that would say whether it needs to be.
+      max-parallel: 2
       matrix:
-        shard: [1, 2]
+        # Four slices, not two. The suite grew past what two shards could finish inside the ceiling while
+        # another run was going, and the ceiling is there to stop a hung spec, not to fail a healthy one.
+        shard: [1, 2, 3, 4]
     steps:
       - name: Refuse a non-ubuntu runner on a public repository
         if: ${{ github.event.repository.private == false && !startsWith(vars.RUNS_ON || 'ubuntu-latest', 'ubuntu-') }}
@@ -71,10 +86,10 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec vitest run --shard=${{ matrix.shard }}/2
-        # The suite is split across two jobs, so each shard carries half the files. The ceiling stays
-        # generous for the same reason it did when the suite was one job: a hung spec must end the
-        # run, not hold the queue, and a slow runner must still finish.
+      - run: pnpm exec vitest run --shard=${{ matrix.shard }}/4
+        # The suite is split across four jobs, so each shard carries a quarter of the files. The ceiling
+        # stays where it was for the same reason it always had one: a hung spec must end the run, not hold
+        # the queue.
         timeout-minutes: 30
 
   image:
