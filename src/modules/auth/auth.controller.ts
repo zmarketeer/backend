@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
-import { AuthService, changePasswordSchema, currentUserSchema, forgotPasswordSchema, resetAcceptedSchema, resetCheckSchema, resetDoneSchema, resetPasswordSchema, influencerSignupResponseSchema, influencerSignupSchema, loginSchema, refreshSchema, signupSchema, signupResponseSchema, tokenPairSchema, updateMeSchema } from './auth.service.js';
+import { AuthService, changePasswordSchema, currentUserSchema, forgotPasswordSchema, resetAcceptedSchema, resetCheckSchema, resetDoneSchema, resetPasswordSchema, influencerSignupResponseSchema, influencerSignupSchema, loginSchema, refreshSchema, signupSchema, signupResponseSchema, switchBrandSchema, tokenPairSchema, updateMeSchema } from './auth.service.js';
 import { Public } from './jwt-auth.guard.js';
 
 @ApiTags('auth')
@@ -117,5 +117,30 @@ export class AuthController {
   @ApiBearerAuth() @Patch('password')
   changePassword(@Req() req: any, @Body(new ZodPipe(changePasswordSchema)) body: any) {
     return this.auth.changePassword(req.user.id, body.currentPassword, body.newPassword);
+  }
+}
+
+/**
+ * Moving a session between the brands a person belongs to.
+ *
+ * Its own controller because it is not an auth event: the person is already signed in, and what they
+ * are asking for is a session that names the brand they are working in. The route is public for the
+ * same reason refresh is: the refresh token is the session, and requiring a live access token would
+ * refuse the switch exactly when the token names the wrong brand.
+ */
+@ApiTags('auth')
+@Controller('v1/brand/session')
+export class BrandSessionController {
+  constructor(private readonly auth: AuthService) {}
+
+  @ZodApi({
+    summary: 'Move this session to another brand the person belongs to, rotating both tokens',
+    body: switchBrandSchema,
+    response: tokenPairSchema,
+    status: 200,
+  })
+  @Public() @Post('switch') @HttpCode(200)
+  switchBrand(@Body(new ZodPipe(switchBrandSchema)) body: any) {
+    return this.auth.switchBrand(body.refreshToken, body.brandId);
   }
 }

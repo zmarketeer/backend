@@ -21,9 +21,9 @@ export class JwtAuthGuard implements CanActivate {
     const req = ctx.switchToHttp().getRequest();
     const header: string | undefined = req.headers['authorization'];
     if (!header?.startsWith('Bearer ')) throw new UnauthorizedException();
-    let payload: { sub: string; role: Role; ep?: number };
+    let payload: { sub: string; role: Role; ep?: number; bid?: string; br?: string };
     try {
-      payload = await this.jwt.verifyAsync<{ sub: string; role: Role; ep?: number }>(header.slice(7));
+      payload = await this.jwt.verifyAsync<{ sub: string; role: Role; ep?: number; bid?: string; br?: string }>(header.slice(7));
     } catch {
       throw new UnauthorizedException();
     }
@@ -59,7 +59,9 @@ export class JwtAuthGuard implements CanActivate {
     `)) as unknown as { rows?: { hasOrg: boolean; hasActiveOrg: boolean }[] };
     const orgRow = (orgs.rows ?? (orgs as unknown as { hasOrg: boolean; hasActiveOrg: boolean }[]))[0];
     if (orgRow?.hasOrg && !orgRow.hasActiveOrg) throw new UnauthorizedException();
-    req.user = { id: payload.sub, role: payload.role } satisfies AuthUser;
+    // The scope travels with the session, so a route that needs a brand reads it from here rather
+    // than guessing the first brand of the organization.
+    req.user = { id: payload.sub, role: payload.role, brandId: payload.bid, branchId: payload.br } satisfies AuthUser;
     return true;
   }
 }

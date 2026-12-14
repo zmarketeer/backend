@@ -20,10 +20,17 @@ export class BrandWorkspaceGuard implements CanActivate {
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const req = ctx.switchToHttp().getRequest();
-    const user = req.user as { id: string; role: Role } | undefined;
+    const user = req.user as { id: string; role: Role; brandId?: string } | undefined;
     if (!user) throw new ForbiddenException();
     const brandId = req.headers['x-brand-id'];
     if (typeof brandId !== 'string' || !UUID.test(brandId)) throw new BadRequestException('X-Brand-Id header is required');
+    // A session signed in to one brand cannot act in another by changing a header: the header is a
+    // restatement of the claim, not a second source of truth. A session with no claim (a person in
+    // two brands who has not switched, or a token minted before the claim existed) still resolves
+    // through membership below, which is where that decision has always lived.
+    if (user.brandId && user.brandId !== brandId) {
+      throw new ForbiddenException('This session is scoped to another brand');
+    }
 
     const [member] = await this.db
       .select()

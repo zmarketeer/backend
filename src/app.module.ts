@@ -3,7 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { loadConfig } from './config.js';
 import { DB, type Db } from './db/db.js';
-import { AuthController } from './modules/auth/auth.controller.js';
+import { AuthController, BrandSessionController } from './modules/auth/auth.controller.js';
 import { AuthService } from './modules/auth/auth.service.js';
 import { JwtAuthGuard } from './modules/auth/jwt-auth.guard.js';
 import { BrandWorkspaceGuard } from './modules/brands/brand-workspace.guard.js';
@@ -124,8 +124,7 @@ export class AppModule {
         InfluencerChatController,
         RealtimeController,
         AdminAuditController,
-        BrandAuditController,
-      ],
+        BrandAuditController, BrandSessionController ],
       providers: [
         AuthService,
         BrandsService,
