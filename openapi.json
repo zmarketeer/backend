@@ -7419,6 +7419,51 @@
         }
       }
     },
+    "/v1/brand/coverages/{id}/media": {
+      "get": {
+        "operationId": "BrandCoveragesController_media",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Brand-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandCoveragesController_media_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "brand"
+        ],
+        "summary": "A short-lived signed link to the file this coverage was submitted with"
+      }
+    },
     "/v1/brand/coverages/{id}/comments": {
       "get": {
         "operationId": "BrandCoveragesController_comments",
@@ -7600,6 +7645,90 @@
           "influencer"
         ],
         "summary": "Coverages of one invitation, with review feedback"
+      }
+    },
+    "/v1/influencer/invitations/{id}/coverages/media": {
+      "post": {
+        "operationId": "InfluencerCoveragesController_presignMedia",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerCoveragesController_presignMedia_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "influencer"
+        ],
+        "summary": "Where to upload one file of a coverage for this invitation",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InfluencerCoveragesController_presignMedia_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/influencer/coverages/{id}/media": {
+      "get": {
+        "operationId": "InfluencerCoveragesController_media",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerCoveragesController_media_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "influencer"
+        ],
+        "summary": "A short-lived signed link to her own coverage file"
       }
     },
     "/v1/brand/campaigns/{id}/report": {
@@ -28040,6 +28169,12 @@
                     "null"
                   ]
                 },
+                "mediaKey": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "status": {
                   "type": "string"
                 },
@@ -28064,6 +28199,7 @@
                 "supersedesId",
                 "superseded",
                 "url",
+                "mediaKey",
                 "status",
                 "feedback",
                 "createdAt"
@@ -28197,6 +28333,12 @@
               "null"
             ]
           },
+          "mediaKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "status": {
             "type": "string"
           },
@@ -28221,9 +28363,37 @@
           "supersedesId",
           "superseded",
           "url",
+          "mediaKey",
           "status",
           "feedback",
           "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "BrandCoveragesController_media_Response": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "const": "GET"
+          },
+          "expiresAt": {},
+          "public": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "url",
+          "key",
+          "method",
+          "expiresAt",
+          "public"
         ],
         "additionalProperties": false
       },
@@ -28506,6 +28676,89 @@
           "reviewedAt",
           "reviewedBy",
           "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerCoveragesController_presignMedia_Body": {
+        "type": "object",
+        "properties": {
+          "contentType": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 80
+          },
+          "byteSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 524288000
+          }
+        },
+        "required": [
+          "contentType",
+          "byteSize"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerCoveragesController_presignMedia_Response": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "const": "PUT"
+          },
+          "expiresAt": {},
+          "maxBytes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "allowedTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "url",
+          "key",
+          "method",
+          "expiresAt",
+          "maxBytes",
+          "allowedTypes"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerCoveragesController_media_Response": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "const": "GET"
+          },
+          "expiresAt": {},
+          "public": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "url",
+          "key",
+          "method",
+          "expiresAt",
+          "public"
         ],
         "additionalProperties": false
       },
