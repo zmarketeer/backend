@@ -86,7 +86,7 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec vitest run --shard=${{ matrix.shard }}/4 --maxWorkers=2 --minWorkers=1
+      - run: pnpm exec vitest run --shard=${{ matrix.shard }}/4 --maxWorkers=2
         # The suite is split across four jobs, so each shard carries a quarter of the files. The ceiling
         # stays where it was for the same reason it always had one: a hung spec must end the run, not hold
         # the queue.
