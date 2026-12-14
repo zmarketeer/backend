@@ -41,7 +41,7 @@ const brandLedgerSchema = z.object({ items: z.array(brandLedgerEntrySchema) });
  */
 @ApiTags('brand')
 @ApiBearerAuth()
-@ApiHeader({ name: 'X-Brand-Id', required: true, description: 'The brand the session is working in' })
+@ApiHeader({ name: 'X-Brand-Id', required: false, description: 'Optional restatement of the brand the session is signed in to; the token decides' })
 @UseGuards(BrandWorkspaceGuard)
 @Controller('v1/brand/wallet')
 export class BrandWalletController {
