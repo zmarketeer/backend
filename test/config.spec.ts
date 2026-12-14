@@ -5,6 +5,8 @@ import { loadConfig, loadDatabaseConfig } from '../src/config.js';
 const valid = {
   DATABASE_URL: 'postgres://user:pass@localhost:5432/db',
   JWT_SECRET: 'a-secret-long-enough',
+  // Required with no fallback, so every environment that builds a config has to name one.
+  WHATSAPP_CREDENTIAL_KEY: 'a-whatsapp-credential-key-long-enough-to-pass',
 };
 
 function failure(env: NodeJS.ProcessEnv): Error {
