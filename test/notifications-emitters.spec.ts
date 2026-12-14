@@ -4,7 +4,8 @@ import { and, eq } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
 import { NotificationsService } from '../src/modules/notifications/notifications.service.js';
 import { readFileSync } from 'node:fs';
-import { coverageReviewedRows, invitationAnsweredRows } from '../src/modules/notifications/emitters.js';
+import { renderBody } from '../src/modules/notifications/journal.js';
+import { coverageReviewedRows, invitationAnsweredRows, invitationCreatedRows } from '../src/modules/notifications/emitters.js';
 import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 
 let ctx: TestCtx;
@@ -172,6 +173,33 @@ describe('the coverage emitters', () => {
     expect(mine[0].statusLabel).toBe('بانتظار تعديل');
     // The decision is not news to the person who made it.
     expect((await rowsFor(brandUserIds[0], 'coverages')).length).toBe(before);
+  });
+
+  it('tells the influencer she was invited, the row the whole campaign waits on', async () => {
+    const [invitation] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
+    const [campaign] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, invitation.campaignId));
+    const brandBefore = (await rowsFor(brandUserIds[0], 'invitations')).length;
+    const svc = ctx.app.get(NotificationsService);
+
+    await svc.emit(ctx.db, await invitationCreatedRows(ctx.db, [invitationId]));
+
+    const mine = (await rowsFor(influencerUserId, 'invitations')).filter((r) => r.subjectId === invitationId);
+    expect(mine).toHaveLength(1);
+    // The campaign is named in the title, not only in the body: a journal that says "an invitation"
+    // without saying which campaign is a row she has to open to learn anything.
+    // Stored as a template beside its values, rendered once by the API - so the row is checked through
+    // the same render the screens use, not against the braces it is stored with.
+    expect(renderBody(mine[0].title, { ...mine[0].subjectNames, ...mine[0].bodyParams })).toBe(
+      `دعوة للمشاركة في حملة ${campaign.name}`,
+    );
+    expect(mine[0].status).toBe('deadline');
+    expect(mine[0].statusLabel).toBe('بانتظار ردك');
+    expect(mine[0].actionTarget).toBe(`/invitations/${invitationId}`);
+    // The deadline is the invitation's own expiry, not the campaign's end: the thing she can answer
+    // stops being answerable when the invitation does.
+    expect(mine[0].deadlineAt?.toISOString() ?? null).toBe(invitation.expiresAt?.toISOString() ?? null);
+    // Being invited is not news to the brand: the brand is who chose her.
+    expect((await rowsFor(brandUserIds[0], 'invitations')).length).toBe(brandBefore);
   });
 
   it('names the platform when the platform decided, not the brand', async () => {

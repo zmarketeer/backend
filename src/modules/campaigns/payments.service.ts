@@ -653,7 +653,7 @@ export class PaymentsService {
         .set({ status: next, decisionReason: decision === 'REJECTED' ? (note ?? null) : null, updatedAt: new Date() })
         .where(eq(schema.campaigns.id, campaignId))
         .returning();
-      if (decision === 'APPROVED') await releaseQueuedInvitees(tx as unknown as Db, campaignId);
+      if (decision === 'APPROVED') await releaseQueuedInvitees(tx as unknown as Db, campaignId, this.notifications);
       // The audit row is the platform's record of having said it, in the same transaction as the
       // decision, so a note cannot exist without the decision that carried it.
       await recordAudit(tx as unknown as Db, {
@@ -900,7 +900,7 @@ export class PaymentsService {
         to: { campaignStatus: next, amount: cost.totalDue, currency: cost.currency, fundingSource: 'BALANCE' },
         metadata: { campaignId, paidFromBalance: true, balanceAfter: available - cost.totalDue! },
       });
-      const derivedVisitWindows = (await releaseQueuedInvitees(tx as unknown as Db, campaignId)).derivedVisitWindows;
+      const derivedVisitWindows = (await releaseQueuedInvitees(tx as unknown as Db, campaignId, this.notifications)).derivedVisitWindows;
       return { ...payment, derivedVisitWindows, balanceAfter: available - cost.totalDue! };
     });
   }
@@ -974,7 +974,7 @@ export class PaymentsService {
       // prints visit hours it cannot turn into a window. Both happen inside this transaction, so a
       // campaign cannot end up live with a calendar nobody can book.
       const derivedVisitWindows =
-        next === 'ACTIVE' ? (await releaseQueuedInvitees(tx as unknown as Db, payment.campaignId)).derivedVisitWindows : [];
+        next === 'ACTIVE' ? (await releaseQueuedInvitees(tx as unknown as Db, payment.campaignId, this.notifications)).derivedVisitWindows : [];
       return { ...updated, derivedVisitWindows };
     });
     await this.notifications.emit(this.db, await paymentReviewedRows(this.db, paymentId, decision, note ?? null));

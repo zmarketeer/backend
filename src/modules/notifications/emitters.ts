@@ -206,6 +206,7 @@ async function invitationContext(exec: Executor, invitationId: string) {
       influencerName: schema.influencers.displayName,
       offerNet: schema.invitations.offerNet,
       proposedNet: schema.invitations.proposedNet,
+      expiresAt: schema.invitations.expiresAt,
     })
     .from(schema.invitations)
     .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
@@ -280,6 +281,73 @@ export async function priceApprovedRows(exec: Executor, invitationId: string): P
       icon: 'price',
     },
   ];
+}
+
+/**
+ * An invitation reached an influencer.
+ *
+ * Every other row in this category is addressed to the brand, so a campaign could be approved, the
+ * invitation written, and the influencer's journal stay empty: she was asked to answer something
+ * nobody had told her about. This is the one event in the flow where the influencer is the actor, and
+ * it was the one missing.
+ *
+ * One row per invitation, not one per campaign: the invitation is what she answers, its id is the
+ * action target, and its own expiry is the deadline. A batch is the normal case, because approving a
+ * campaign releases the whole queue at once.
+ */
+export async function invitationCreatedRows(
+  exec: Executor,
+  invitationIds: string[],
+): Promise<NotificationRow[]> {
+  if (invitationIds.length === 0) return [];
+  const rows = await exec
+    .select({
+      invitationId: schema.invitations.id,
+      expiresAt: schema.invitations.expiresAt,
+      offerNet: schema.invitations.offerNet,
+      campaignId: schema.campaigns.id,
+      campaignName: schema.campaigns.name,
+      currency: schema.campaigns.currency,
+      brandId: schema.campaigns.brandId,
+      brandName: schema.brands.name,
+      influencerId: schema.invitations.influencerId,
+      influencerName: schema.influencers.displayName,
+      // The account the row is delivered to. An influencer profile with no user yet has nowhere to
+      // put a journal row, and a row addressed to nobody is not a notification.
+      userId: schema.influencers.userId,
+    })
+    .from(schema.invitations)
+    .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+    .innerJoin(schema.brands, eq(schema.brands.id, schema.campaigns.brandId))
+    .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
+    .where(inArray(schema.invitations.id, invitationIds));
+  return rows
+    .filter((row): row is typeof row & { userId: string } => row.userId !== null)
+    .map((row) => ({
+      userId: row.userId,
+      category: 'invitations',
+      title: 'دعوة للمشاركة في حملة {campaign}',
+      body: 'دعتك {brand} للمشاركة في حملة {campaign}. راجع تفاصيل الحملة وردّ قبل انتهاء الدعوة.',
+      bodyParams: { brand: row.brandName, campaign: row.campaignName },
+      subjectType: 'invitation',
+      subjectId: row.invitationId,
+      subjectNames: { campaign: row.campaignName, brand: row.brandName, influencer: row.influencerName },
+      actorKind: 'brand',
+      actorId: row.brandId,
+      actorName: row.brandName,
+      actorInitials: initials(row.brandName),
+      status: 'deadline',
+      statusLabel: 'بانتظار ردك',
+      deadlineAt: row.expiresAt,
+      // The amount the influencer is being offered, in the campaign's own currency, and null when the
+      // campaign is a gift with no per-influencer amount: a zero there would read as an offer of zero.
+      amount: row.offerNet ?? null,
+      currency: row.currency,
+      actionLabel: 'عرض الدعوة',
+      actionKind: 'primary',
+      actionTarget: `/invitations/${row.invitationId}`,
+      icon: 'invitation',
+    }));
 }
 
 /** The influencer answered the offer. Only the two answers a brand waits for are emitted. */

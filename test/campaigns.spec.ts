@@ -1,6 +1,6 @@
 import { beforeEach } from 'vitest';
 import request from 'supertest';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { createTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { ChatService } from '../src/modules/chat/chat.service.js';
@@ -1146,6 +1146,20 @@ describe('the queue a draft carries', () => {
 
     const sent = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.campaignId, campaignId));
     expect(sent).toHaveLength(1);
+
+    // The invitation is not only a row in a table: the influencer is told, or she cannot answer and the
+    // campaign waits for a reply nobody knows to give. This is the wiring, not the emitter's own test.
+    const [invited] = await ctx.db
+      .select({ userId: schema.influencers.userId })
+      .from(schema.influencers)
+      .where(eq(schema.influencers.id, influencerId));
+    const told = await ctx.db
+      .select()
+      .from(schema.notifications)
+      .where(and(eq(schema.notifications.userId, invited.userId as string), eq(schema.notifications.subjectId, sent[0].id)));
+    expect(told).toHaveLength(1);
+    expect(told[0].category).toBe('invitations');
+    expect(told[0].actionTarget).toBe(`/invitations/${sent[0].id}`);
 
     const accepted = await request(ctx.http()).post(`/v1/influencer/invitations/${sent[0].id}/accept`).set(influencer());
     expect(accepted.status).toBe(201);

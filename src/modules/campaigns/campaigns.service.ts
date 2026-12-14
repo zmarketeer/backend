@@ -17,11 +17,11 @@ import {
   OCCUPYING_EXECUTION,
   type CampaignStatusValue,
 } from './state.js';
-import { campaignStatusChangedRows, invitationAnsweredRows, priceApprovedRows, priceProposedRows } from '../notifications/emitters.js';
+import { campaignStatusChangedRows, invitationAnsweredRows, invitationCreatedRows, priceApprovedRows, priceProposedRows } from '../notifications/emitters.js';
 import { ChatService } from '../chat/chat.service.js';
 import { SettlementsService } from './settlements.service.js';
 import { BrandLedgerService } from '../wallet/brand-ledger.service.js';
-import { NotificationsService, type Executor } from '../notifications/notifications.service.js';
+import { NotificationsService, type Executor, type NotificationRow } from '../notifications/notifications.service.js';
 import { appUrl } from '../platform/app-urls.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { MailService } from '../../mail/mail.service.js';
@@ -612,7 +612,7 @@ export class CampaignsService {
       // its influencers and those influencers hearing about it. Released in the same transaction as the
       // status, so a campaign that reads as collecting responses cannot be one whose invitations never
       // went out.
-      if (to === 'COLLECTING_RESPONSES') await releaseQueuedInvitees(tx as unknown as Db, id);
+      if (to === 'COLLECTING_RESPONSES') await releaseQueuedInvitees(tx as unknown as Db, id, this.notifications);
       if (to === 'COMPLETED' || to === 'CANCELED') {
         await this.recordRelease(tx as unknown as Db, id, to === 'COMPLETED' ? 'BRAND_COMPLETED' : 'BRAND_CANCELED');
       }
@@ -762,7 +762,7 @@ export class CampaignsService {
         .set({ status: to, updatedAt: new Date() })
         .where(eq(schema.campaigns.id, id))
         .returning();
-      const released = to === 'ACTIVE' ? await releaseQueuedInvitees(tx as unknown as Db, id) : null;
+      const released = to === 'ACTIVE' ? await releaseQueuedInvitees(tx as unknown as Db, id, this.notifications) : null;
       if (to === 'COMPLETED' || to === 'CANCELED') {
         await this.recordRelease(tx as unknown as Db, id, to === 'COMPLETED' ? 'ADMIN_COMPLETED' : 'ADMIN_CANCELED');
       }
@@ -1696,7 +1696,16 @@ export async function ensureBranchVisitWindows(
   return [];
 }
 
-export async function releaseQueuedInvitees(db: Db, campaignId: string) {
+/**
+ * The part of the notifications surface that releasing a queue needs. Structural rather than the
+ * service class so one call does not add a module edge, and optional so the worker and the specs that
+ * only read the rows keep working without a push path behind them.
+ */
+type InvitationNotifier = {
+  emit(exec: Executor, rows: NotificationRow[]): Promise<void>;
+};
+
+export async function releaseQueuedInvitees(db: Db, campaignId: string, notify?: InvitationNotifier) {
   // Visit windows first: an invitation that can be accepted into a branch with no bookable slot is a
   // promise the campaign cannot keep. This runs before the queue for the same reason, and it runs even
   // when the queue is empty, because the derivation is about the branches rather than the invitees.
@@ -1747,6 +1756,12 @@ export async function releaseQueuedInvitees(db: Db, campaignId: string) {
     )
     .onConflictDoNothing()
     .returning();
+  if (notify && inserted.length > 0) {
+    // The influencer is the only person who can answer an invitation, and until this call nobody told
+    // her one existed. Written in the same transaction as the invitations themselves, so a journal row
+    // that says she was invited cannot outlive an invitation that failed to be written.
+    await notify.emit(db, await invitationCreatedRows(db, inserted.map((row) => row.id)));
+  }
   await db.delete(schema.campaignInvitees).where(eq(schema.campaignInvitees.campaignId, campaignId));
   return { created: inserted.length, skipped: queued.length - inserted.length, derivedVisitWindows };
 }
