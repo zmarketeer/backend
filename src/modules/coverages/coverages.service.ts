@@ -8,6 +8,7 @@ import { SettlementsService } from '../campaigns/settlements.service.js';
 import { coverageReviewedRows, coverageSubmittedRows } from '../notifications/emitters.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { recordAudit } from '../platform/audit.service.js';
+import { StorageService } from '../storage/storage.service.js';
 
 /** The channels a coverage can be published on. One list, so a filter cannot drift from the enum. */
 export const COVERAGE_PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
@@ -53,6 +54,7 @@ export class CoveragesService {
     @Inject(DB) private readonly db: Db,
     private readonly notifications: NotificationsService,
     private readonly settlements: SettlementsService,
+    private readonly storage: StorageService,
   ) {}
 
   /** Influencer submits coverage after the visit is checked in. */
@@ -103,6 +105,49 @@ export class CoveragesService {
     // Written where the submission committed, best effort: see NotificationsService.emit.
     await this.notifications.emit(this.db, await coverageSubmittedRows(this.db, invitationId, coverage.id));
     return coverage;
+  }
+
+  /**
+   * Where she puts one file of a coverage.
+   *
+   * The invitation has to be hers and past check-in, exactly as a submission does: a presigned URL handed out
+   * before the visit happened would be a way around the rule that coverage follows the visit.
+   */
+  async presignMedia(influencerId: string, invitationId: string, input: { contentType: string; byteSize: number }) {
+    const [invitation] = await this.db
+      .select({ id: schema.invitations.id, executionStatus: schema.invitations.executionStatus })
+      .from(schema.invitations)
+      .where(and(eq(schema.invitations.id, invitationId), eq(schema.invitations.influencerId, influencerId)));
+    if (!invitation) throw new NotFoundException('Invitation not found');
+    if (!['CHECKED_IN', 'CONTENT_SUBMITTED'].includes(invitation.executionStatus)) {
+      throw new ForbiddenException('Coverage can be submitted after check-in');
+    }
+    return this.storage.uploadForCoverage(invitationId, input);
+  }
+
+  /** A signed link to her own coverage file. The row has to be hers; the key alone is not a permission. */
+  async mediaUrlForInfluencer(influencerId: string, coverageId: string) {
+    const [row] = await this.db
+      .select({ mediaKey: schema.coverages.mediaKey, invitationId: schema.coverages.invitationId })
+      .from(schema.coverages)
+      .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
+      .where(and(eq(schema.coverages.id, coverageId), eq(schema.invitations.influencerId, influencerId)));
+    if (!row) throw new NotFoundException('Coverage not found');
+    if (!row.mediaKey) throw new NotFoundException({ code: 'COVERAGE_HAS_NO_MEDIA', message: 'التسليم ده رابط منشور، مش ملف مرفوع.' });
+    return this.storage.downloadForCoverage(row.invitationId, row.mediaKey);
+  }
+
+  /** The same link for the brand reviewing it: a brand may read the media of its own campaigns only. */
+  async mediaUrlForBrand(ctx: BrandContext, coverageId: string) {
+    const [row] = await this.db
+      .select({ mediaKey: schema.coverages.mediaKey, invitationId: schema.coverages.invitationId })
+      .from(schema.coverages)
+      .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .where(and(eq(schema.coverages.id, coverageId), eq(schema.campaigns.brandId, ctx.brandId)));
+    if (!row) throw new NotFoundException('Coverage not found');
+    if (!row.mediaKey) throw new NotFoundException({ code: 'COVERAGE_HAS_NO_MEDIA', message: 'التسليم ده رابط منشور، مش ملف مرفوع.' });
+    return this.storage.downloadForCoverage(row.invitationId, row.mediaKey);
   }
 
   /** Brand review of a coverage. A revision request or rejection must say why. */

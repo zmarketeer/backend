@@ -42,10 +42,19 @@ export async function uploadCeilings(settings: SettingsService): Promise<{ uploa
 export const UPLOAD_BODY_CEILING_BYTES = MAX_UPLOAD_MB_CEILING * MB;
 
 /** The conversation a key belongs to: every chat key is `conversations/<conversationId>/<object>`. */
+/** What a coverage upload may be: the media a post is made of, and nothing else. */
+export const COVERAGE_ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/quicktime'];
+
 const KEY_CONVERSATION = /^conversations\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\//i;
+/** Every coverage key is `coverages/<invitationId>/<object>`, so a key names the invitation it belongs to. */
+const KEY_COVERAGE = /^coverages\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\//i;
 
 export function conversationOfKey(key: string): string | null {
   return KEY_CONVERSATION.exec(key)?.[1]?.toLowerCase() ?? null;
+}
+
+export function coverageOfKey(key: string): string | null {
+  return KEY_COVERAGE.exec(key)?.[1]?.toLowerCase() ?? null;
 }
 
 /**
@@ -301,6 +310,67 @@ export class StorageService {
     }
     // The signed form carries its expiry as an ISO string; a caller checking whether a link is still
     // good wants a number, and the filesystem branch above already returns one.
+    const signed = presignUrl(cfg, 'GET', key, seconds);
+    return { ...signed, expiresAt: Date.parse(signed.expiresAt), public: false };
+  }
+
+  /**
+   * Where the app puts one coverage file.
+   *
+   * The client asked for this because a phone cannot send a video through a JSON body: it needs a URL it can
+   * PUT to. The key is under the invitation, so the read side can check that whoever asks is looking at a
+   * coverage of an invitation they are allowed to see, and the key alone is never a permission.
+   *
+   * The type and the size are checked here so the person learns the limit before a five-minute upload, and
+   * both are checked again when the coverage is submitted, because a presigned PUT cannot stop a client from
+   * sending more bytes or another type than it asked for.
+   */
+  async uploadForCoverage(invitationId: string, input: { contentType: string; byteSize: number }) {
+    if (!COVERAGE_ALLOWED.includes(input.contentType)) {
+      throw new BadRequestException({
+        code: 'COVERAGE_TYPE_REFUSED',
+        message: 'الملف ده مش صورة ولا فيديو نقدر نستقبله. ارفعي صورة JPG أو PNG أو WebP، أو فيديو MP4.',
+      });
+    }
+    if (!Number.isFinite(input.byteSize) || input.byteSize <= 0) {
+      throw new BadRequestException({ code: 'COVERAGE_SIZE_INVALID', message: 'حجم الملف مش مقروء. جرّبي ترفعيه تاني.' });
+    }
+    const { chatBytes } = await uploadCeilings(this.settings);
+    if (input.byteSize > chatBytes) {
+      throw new BadRequestException({
+        code: 'COVERAGE_TOO_LARGE',
+        message: `الملف أكبر من المسموح. أقصى حجم ${Math.round(chatBytes / MB)} ميجابايت.`,
+      });
+    }
+    const ext = input.contentType.split('/')[1]?.replace('quicktime', 'mov') ?? 'bin';
+    const key = `coverages/${invitationId.toLowerCase()}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${ext}`;
+    const cfg = this.storeFor('private');
+    const ticketSeconds = (await this.settings.get('storage')).uploadTicketSeconds;
+    if (!cfg) {
+      if (!localDir()) throw new BadRequestException('Object storage is not configured');
+      const expiresAt = Date.now() + ticketSeconds * 1000;
+      return { url: localUploadUrl(key, expiresAt), key, method: 'PUT' as const, expiresAt: new Date(expiresAt).toISOString(), maxBytes: chatBytes, allowedTypes: COVERAGE_ALLOWED };
+    }
+    return { ...presignUrl(cfg, 'PUT', key, ticketSeconds), maxBytes: chatBytes, allowedTypes: COVERAGE_ALLOWED };
+  }
+
+  /**
+   * A short-lived link to one coverage file, and always a signed one.
+   *
+   * A coverage photo is a person's work and sometimes her face. It is not published at a guessable path and
+   * it is not served by the public asset host: the caller checks who is asking first, and this signs a link
+   * that expires.
+   */
+  async downloadForCoverage(invitationId: string, key: string) {
+    const owner = coverageOfKey(key);
+    if (!owner || owner !== invitationId.toLowerCase()) throw new NotFoundException('No such object');
+    const cfg = await this.readStore(key);
+    const seconds = (await this.settings.get('storage')).downloadLinkSeconds;
+    if (!cfg) {
+      if (!localDir()) throw new BadRequestException('Object storage is not configured');
+      const expiresAt = Date.now() + seconds * 1000;
+      return { url: localDownloadUrl(key, expiresAt), key, method: 'GET' as const, expiresAt: new Date(expiresAt).toISOString(), public: false };
+    }
     const signed = presignUrl(cfg, 'GET', key, seconds);
     return { ...signed, expiresAt: Date.parse(signed.expiresAt), public: false };
   }
