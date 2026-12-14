@@ -13,13 +13,15 @@ const reportSchema = z.object({
     currency: z.string().length(3),
     budget: z.number(),
   }),
+  // Null means nobody has read this campaign yet, and the screen says so instead of printing a zero. A zero
+  // here is a measurement: the campaign was read and reached nobody.
   kpis: z.object({
-    reach: z.number(),
-    clicks: z.number(),
-    couponRedemptions: z.number(),
-    visits: z.number(),
-    ctr: z.number(),
-    redemptionRate: z.number(),
+    reach: z.number().int().nullable(),
+    clicks: z.number().int().nullable(),
+    couponRedemptions: z.number().int().nullable(),
+    visits: z.number().int().nullable(),
+    ctr: z.number().nullable(),
+    redemptionRate: z.number().nullable(),
   }),
   funnel: z.array(z.object({ status: z.string(), count: z.number().int() })),
   daily: z.array(
