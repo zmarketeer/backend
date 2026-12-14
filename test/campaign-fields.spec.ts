@@ -68,4 +68,54 @@ describe('campaign fields', () => {
 
     await ctx.db.delete(schema.campaignDailyMetrics).where(eq(schema.campaignDailyMetrics.campaignId, campaignId));
   });
+
+  it('says impressions and likes are not measured instead of leaving a blank or a zero', async () => {
+    const campaignId = await campaignWithTypes('حملة بلا قراءة ظهور', ['BRANCH_VISIT']);
+    const dayKey = (offset: number) => new Date(Date.now() - offset * 86_400_000).toISOString().slice(0, 10);
+    // A day the platform collectors have not read: reach arrives from the branch side, impressions
+    // and likes have no source yet.
+    await ctx.db.insert(schema.campaignDailyMetrics).values([
+      { campaignId, day: dayKey(2), reach: 300, clicks: 2, couponRedemptions: 0, visits: 0 },
+    ]);
+
+    const unmeasured = await request(ctx.http()).get(`/v1/brand/campaigns/${campaignId}/series?days=30`).set(h());
+    expect(unmeasured.status).toBe(200);
+    expect(unmeasured.body.totals.reach).toBe(300);
+    expect(unmeasured.body.totals.impressions).toBeNull();
+    expect(unmeasured.body.totals.likes).toBeNull();
+    expect(unmeasured.body.metricsNote).toContain('جمع بيانات المنصات');
+    expect(unmeasured.body.metricsNote).toContain('الظهور');
+    expect(unmeasured.body.metricsNote).toContain('الإعجابات');
+
+    // A campaign with no day at all still says why the two figures are absent.
+    const noDays = await campaignWithTypes('حملة بلا أي يوم', ['BRANCH_VISIT']);
+    const none = await request(ctx.http()).get(`/v1/brand/campaigns/${noDays}/series?days=30`).set(h());
+    expect(none.status).toBe(200);
+    expect(none.body.totals).toBeNull();
+    expect(none.body.metricsNote).toContain('جمع بيانات المنصات');
+
+    // Once a reading exists the note goes away: the number is the whole statement.
+    await ctx.db.insert(schema.campaignDailyMetrics).values([
+      { campaignId, day: dayKey(3), reach: 0, clicks: 0, couponRedemptions: 0, visits: 0, impressions: 500, likes: 20 },
+    ]);
+    const measured = await request(ctx.http()).get(`/v1/brand/campaigns/${campaignId}/series?days=30`).set(h());
+    expect(measured.body.totals.impressions).toBe(500);
+    expect(measured.body.totals.likes).toBe(20);
+    expect(measured.body.metricsNote).toBeNull();
+
+    // Only one of the two read: the note names that one and leaves the other alone.
+    const halfCampaign = await campaignWithTypes('حملة بقراءة ظهور فقط', ['BRANCH_VISIT']);
+    await ctx.db.insert(schema.campaignDailyMetrics).values([
+      { campaignId: halfCampaign, day: dayKey(4), reach: 0, clicks: 0, couponRedemptions: 0, visits: 0, impressions: 10 },
+    ]);
+    const half = await request(ctx.http()).get(`/v1/brand/campaigns/${halfCampaign}/series?days=30`).set(h());
+    expect(half.body.totals.impressions).toBe(10);
+    expect(half.body.totals.likes).toBeNull();
+    expect(half.body.metricsNote).toContain('الإعجابات');
+    expect(half.body.metricsNote).not.toContain('الظهور');
+
+    await ctx.db.delete(schema.campaignDailyMetrics).where(eq(schema.campaignDailyMetrics.campaignId, halfCampaign));
+
+    await ctx.db.delete(schema.campaignDailyMetrics).where(eq(schema.campaignDailyMetrics.campaignId, campaignId));
+  });
 });

@@ -21745,6 +21745,12 @@
                 "type": "null"
               }
             ]
+          },
+          "metricsNote": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -21752,7 +21758,8 @@
           "currency",
           "windowDays",
           "days",
-          "totals"
+          "totals",
+          "metricsNote"
         ],
         "additionalProperties": false
       },
