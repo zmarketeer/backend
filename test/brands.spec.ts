@@ -31,14 +31,17 @@ describe('auth and brand signup', () => {
     expect((await signup('C@Example.com')).status).toBe(409);
   });
 
-  it('logs in, refreshes once, and rejects a reused refresh token', async () => {
+  it('logs in, refreshes once, and hands a twin request the same pair', async () => {
     await signup('d@example.com');
     const login = await request(ctx.app.getHttpServer()).post('/v1/auth/login').send({ email: 'd@example.com', password: 'password123' });
     expect(login.status).toBe(200);
     const r1 = await request(ctx.app.getHttpServer()).post('/v1/auth/refresh').send({ refreshToken: login.body.refreshToken });
     expect(r1.status).toBe(200);
+    // One page load can fire two refreshes with one token. The second is answered from the rotation
+    // inside the thirty-second grace instead of being refused, which is what signed brands out.
     const r2 = await request(ctx.app.getHttpServer()).post('/v1/auth/refresh').send({ refreshToken: login.body.refreshToken });
-    expect(r2.status).toBe(401);
+    expect(r2.status).toBe(200);
+    expect(r2.body.refreshToken).toBe(r1.body.refreshToken);
   });
 
   it('rejects a wrong password and unauthenticated access', async () => {

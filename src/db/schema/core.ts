@@ -59,6 +59,12 @@ export const refreshTokens = pgTable('refresh_tokens', {
   branchId: uuid('branch_id').references(() => branches.id, { onDelete: 'cascade' }),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  // What this rotation issued, sealed under the token it spent, and how long that may be replayed.
+  // A browser can fire two refreshes from one page load; the API revokes the token it was handed, so
+  // the second would be refused and the session ended by a race. Thirty seconds, one generation back,
+  // and the replay returns this pair instead of minting a third. See AuthService.refresh.
+  graceCipher: text('grace_cipher'),
+  graceUntil: timestamp('grace_until', { withTimezone: true }),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('refresh_tokens_hash_uq').on(t.tokenHash)]);
 

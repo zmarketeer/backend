@@ -69,12 +69,17 @@ describe('a password change ends the sessions issued before it', () => {
     expect(relogin.status).toBe(200);
   }, 60000);
 
-  it('still retires a refresh token the moment it is used', async () => {
+  it('retires a refresh token the moment it is used, and lets its twin have the same pair', async () => {
     const pair = await login('Set-By-Hand-2026');
     const first = await refresh(pair.refreshToken);
     expect(first.status).toBe(200);
-    // The same token a second time is refused: a refresh token is single use.
-    expect((await refresh(pair.refreshToken)).status).toBe(401);
+    // A refresh token is single use, but a page load can fire two requests holding the same one. Inside
+    // the thirty-second grace the second is answered with the pair the rotation issued rather than a
+    // refusal, because a refusal is what signs a brand out mid-work. Past the window it is refused:
+    // refresh-grace.spec.ts holds that line, and the generation before this one is refused outright.
+    const twin = await refresh(pair.refreshToken);
+    expect(twin.status).toBe(200);
+    expect(twin.body.refreshToken).toBe(first.body.refreshToken);
   }, 60000);
 
   it('refuses a wrong current password and leaves the session alone', async () => {

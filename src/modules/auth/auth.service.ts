@@ -3,7 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { randomInt } from 'node:crypto';
-import { randomToken, sha256 } from '../../common/crypto.js';
+import { openWith, randomToken, sealWith, sha256 } from '../../common/crypto.js';
 import { hashPassword, verifyPassword } from '../../common/password.js';
 import { loadConfig } from '../../config.js';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -278,20 +278,77 @@ export class AuthService {
     return Boolean(row?.hasOrg) && !row?.hasActiveOrg;
   }
 
+  /**
+   * How long a rotation may be replayed, and the only window in which one may be.
+   *
+   * A browser fires several requests from one page load, and when the access token has expired every
+   * one of them exchanges the same refresh token. The first exchange revokes it, so without this the
+   * second is refused and a refusal is what ends a session: the brand is signed out mid-work by two
+   * requests starting together. Clients hold a single in-flight refresh for their own case; this is the
+   * case no client can cover, two replicas or two clients racing the same session.
+   */
+  private static readonly REFRESH_GRACE_MS = 30_000;
+
   async refresh(refreshToken: string) {
     const tokenHash = sha256(refreshToken);
     const [row] = await this.db
       .select()
       .from(schema.refreshTokens)
-      .where(and(eq(schema.refreshTokens.tokenHash, tokenHash), isNull(schema.refreshTokens.revokedAt)));
+      .where(eq(schema.refreshTokens.tokenHash, tokenHash));
     if (!row || row.expiresAt < new Date()) throw new UnauthorizedException('Invalid refresh token');
+    if (row.revokedAt) return this.replayRotation(row, refreshToken);
+
     await this.db.update(schema.refreshTokens).set({ revokedAt: new Date() }).where(eq(schema.refreshTokens.id, row.id));
     const [user] = await this.db.select().from(schema.users).where(eq(schema.users.id, row.userId));
     if (!user || !user.isActive) throw new UnauthorizedException('Invalid refresh token');
     if (await this.organizationSuspended(user.id)) throw new UnauthorizedException('حساب المنظمة موقوف. تواصل مع مسؤول المنصة.');
     // The same scope the session was signed in under: a refresh is not a chance to change brand, and a
     // token that came back without the claim would land the next request on nothing.
-    return this.issueTokens(user.id, user.role, { brandId: row.brandId, branchId: row.branchId });
+    const pair = await this.issueTokens(user.id, user.role, { brandId: row.brandId, branchId: row.branchId });
+    // Remember what this rotation issued, sealed under the token it just spent, so the twin request
+    // holding the same token gets this pair rather than a refusal or a third generation.
+    await this.db
+      .update(schema.refreshTokens)
+      .set({
+        graceCipher: sealWith(refreshToken, JSON.stringify({ accessToken: pair.accessToken, refreshToken: pair.refreshToken })),
+        graceUntil: new Date(Date.now() + AuthService.REFRESH_GRACE_MS),
+      })
+      .where(eq(schema.refreshTokens.id, row.id));
+    return pair;
+  }
+
+  /**
+   * A refresh token that was already spent, answered from the rotation that spent it.
+   *
+   * Three conditions, and nothing looser: this row was the immediately previous generation, the window
+   * is still open, and the seal opens under the token presented. The pair handed back is the one the
+   * rotation issued, never a new one: minting a third would revoke the pair the first caller is now
+   * holding, and the next request would sign that caller out, which is the bug this exists to end.
+   * Anything else is reuse and is refused exactly as it is today.
+   */
+  private async replayRotation(row: typeof schema.refreshTokens.$inferSelect, presented: string) {
+    const now = Date.now();
+    if (!row.graceCipher || !row.graceUntil || row.graceUntil.getTime() < now) throw new UnauthorizedException('Invalid refresh token');
+    const opened = openWith(presented, row.graceCipher);
+    if (!opened) throw new UnauthorizedException('Invalid refresh token');
+    const pair = JSON.parse(opened) as { accessToken: string; refreshToken: string };
+
+    // The pair is only worth returning while the session it belongs to is still good: a password change
+    // or a suspension between the rotation and the replay must not be undone by the grace.
+    const [successor] = await this.db
+      .select()
+      .from(schema.refreshTokens)
+      .where(eq(schema.refreshTokens.tokenHash, sha256(pair.refreshToken)));
+    if (!successor || successor.revokedAt || successor.expiresAt < new Date()) throw new UnauthorizedException('Invalid refresh token');
+    const [user] = await this.db.select().from(schema.users).where(eq(schema.users.id, row.userId));
+    if (!user || !user.isActive) throw new UnauthorizedException('Invalid refresh token');
+    if (await this.organizationSuspended(user.id)) throw new UnauthorizedException('حساب المنظمة موقوف. تواصل مع مسؤول المنصة.');
+
+    // Observable on purpose: if this fires all day the clients are still racing, and that is a bug to
+    // see rather than a papered-over one. The session id and the delay, never a token value.
+    const lateMs = row.revokedAt ? now - row.revokedAt.getTime() : 0;
+    new Logger('Auth').log(`refresh grace: session ${row.id} replayed ${(lateMs / 1000).toFixed(1)}s after its rotation`);
+    return { accessToken: pair.accessToken, refreshToken: pair.refreshToken, expiresIn: this.cfg.JWT_ACCESS_TTL_SECONDS };
   }
 
   /**

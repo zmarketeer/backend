@@ -294,8 +294,11 @@ describe('the session a finished reset hands back', () => {
     expect(rotated.status).toBe(200);
     expect(typeof rotated.body.refreshToken).toBe('string');
     expect(rotated.body.refreshToken).not.toBe(reset.body.refreshToken);
+    // A twin request inside the thirty-second grace gets the pair the rotation issued, not a third one.
+    // Past the window the same token is reuse and is refused; refresh-grace.spec.ts holds that line.
     const reused = await request(ctx.http()).post('/v1/auth/refresh').send({ refreshToken: reset.body.refreshToken });
-    expect(reused.status).toBe(401);
+    expect(reused.status).toBe(200);
+    expect(reused.body.refreshToken).toBe(rotated.body.refreshToken);
 
     // The link stays single-use: the same token cannot mint a second session.
     const again = await request(ctx.http()).post('/v1/auth/reset-password').send({ token, newPassword: 'reset-password-2' });
