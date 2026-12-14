@@ -406,11 +406,35 @@ export const metricSnapshots = pgTable('metric_snapshots', {
   id: id(),
   accountId: uuid('account_id').notNull().references(() => influencerAccounts.id, { onDelete: 'cascade' }),
   day: date('day').notNull(),
-  followers: integer('followers').notNull(),
+  // Null when the provider answered and did not publish a follower count. It used to be NOT NULL and
+  // the collector wrote zero for it, which put a real-looking number on the chart for a reading that
+  // never happened. A day with no count has no point, and that is a different fact from 0 followers.
+  followers: integer('followers'),
   avgViews: integer('avg_views'),
   avgLikes: integer('avg_likes'),
   avgComments: integer('avg_comments'),
 }, (t) => [uniqueIndex('metric_snapshots_uq').on(t.accountId, t.day)]);
+
+/**
+ * Every pull a collector made, with the answer behind it.
+ *
+ * A stored number has to be traceable to the run that produced it, and a failure has to be visible as a
+ * failure rather than an absence: the card can then say "not measured" and name the reason. One row per
+ * attempt, the provider's own item kept whole in `raw`, and nothing here is ever updated - the log is a
+ * record, not a state.
+ */
+export const socialFetchLog = pgTable('social_fetch_log', {
+  id: id(),
+  accountId: uuid('account_id').references(() => influencerAccounts.id, { onDelete: 'cascade' }),
+  platform: text('platform').notNull(),
+  strategy: text('strategy'),
+  ok: boolean('ok').notNull(),
+  failureCode: text('failure_code'),
+  failureDetail: text('failure_detail'),
+  fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull(),
+  raw: jsonb('raw'),
+  createdAt: createdAt(),
+}, (t) => [index('social_fetch_log_account_idx').on(t.accountId, t.fetchedAt)]);
 
 /**
  * What one provider key has spent in one window: a row per key per hour and per month.

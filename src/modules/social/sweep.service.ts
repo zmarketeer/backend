@@ -82,19 +82,40 @@ export class SocialSweepService {
           code: result.failure.code,
           detail: result.failure.detail,
         });
+        // The failure is recorded with the time it happened, so a card can say "not measured" and name
+        // the reason instead of showing a gap nobody can explain later.
+        await this.db.execute(sql`
+          insert into social_fetch_log (account_id, platform, ok, failure_code, failure_detail, fetched_at)
+          values (${grant.accountId}::uuid, ${result.platform}, false, ${result.failure.code}, ${result.failure.detail}, now())
+        `);
         continue;
       }
       const reading = result.reading;
       // The snapshot is the chart's row: one per account per day, replaced when the same day is read
       // twice, so a re-run corrects the day rather than adding a second point to it.
+      // A null follower count stays null: it used to be written as 0, which put a real-looking number on
+      // the chart for a reading the platform never published.
       await this.db.execute(sql`
         insert into metric_snapshots (account_id, day, followers, avg_views, avg_likes, avg_comments)
-        values (${grant.accountId}::uuid, ${day}::date, ${reading.followers ?? 0}, ${reading.avgViews}, ${reading.avgLikes}, ${reading.avgComments})
+        values (${grant.accountId}::uuid, ${day}::date, ${reading.followers}, ${reading.avgViews}, ${reading.avgLikes}, ${reading.avgComments})
         on conflict (account_id, day) do update set
           followers = excluded.followers,
           avg_views = excluded.avg_views,
           avg_likes = excluded.avg_likes,
           avg_comments = excluded.avg_comments
+      `);
+      // The pull itself, with the provider's own item kept whole: this is what makes the stored number
+      // traceable back to the answer that produced it.
+      await this.db.execute(sql`
+        insert into social_fetch_log (account_id, platform, strategy, ok, fetched_at, raw)
+        values (
+          ${grant.accountId}::uuid,
+          ${result.platform},
+          ${result.provenance?.strategy ?? null},
+          true,
+          ${result.provenance?.fetchedAt ?? new Date()},
+          ${result.provenance?.raw === undefined ? null : JSON.stringify(result.provenance.raw)}::jsonb
+        )
       `);
       // The account row carries the two numbers a card draws without the chart. A null reading leaves
       // the stored value alone: the platform did not publish it, which is not the same as zero.

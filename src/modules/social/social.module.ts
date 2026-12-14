@@ -3,6 +3,7 @@ import { AccountCollectorService } from './account-collector.service.js';
 import { ScrapingKeyPool } from './key-pool.js';
 import { AdapterOrchestrator } from './orchestrator.js';
 import { ScraperClient } from './scraper.client.js';
+import { InstagramAdapter } from './adapters/instagram.adapter.js';
 import { YouTubeAdapter } from './adapters/youtube.adapter.js';
 import type { PlatformAdapter } from './platform.js';
 import { PostCollectorService } from './post-collector.service.js';
@@ -24,12 +25,13 @@ import { SocialSweepService } from './sweep.service.js';
  * platform is still one adapter file plus one line here.
  */
 export function createAdapters(): PlatformAdapter[] {
-  return [new YouTubeAdapter()];
+  return [new YouTubeAdapter(), new InstagramAdapter()];
 }
 
 @Module({
   providers: [
     YouTubeAdapter,
+    InstagramAdapter,
     { provide: SOCIAL_ADAPTERS, useFactory: () => createAdapters() },
     PlatformRegistry,
     AdapterOrchestrator,

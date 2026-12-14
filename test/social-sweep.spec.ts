@@ -29,7 +29,7 @@ class SweepStub implements PlatformAdapter {
     postMetricFields: [],
     oauth: true,
   };
-  constructor(private readonly mode: 'ok' | 'rate-limited') {}
+  constructor(private readonly mode: 'ok' | 'rate-limited' | 'no-followers') {}
   isConfigured() {
     return true;
   }
@@ -46,7 +46,18 @@ class SweepStub implements PlatformAdapter {
     if (this.mode === 'rate-limited') {
       return { ok: false, code: 'RATE_LIMITED', detail: 'the platform said slow down', retryable: true };
     }
-    return { ok: true, reading: { followers: 12345, avatarUrl: 'https://cdn.example.test/a.jpg', avgViews: 900, avgLikes: 40, avgComments: 3 } };
+    if (this.mode === 'no-followers') {
+      return {
+        ok: true,
+        reading: { followers: null, avatarUrl: null, avgViews: null, avgLikes: null, avgComments: null },
+        provenance: { strategy: 'sweep-stub', fetchedAt: new Date('2026-12-14T08:00:00.000Z'), raw: { note: 'the profile answered without a follower count' } },
+      };
+    }
+    return {
+      ok: true,
+      reading: { followers: 12345, avatarUrl: 'https://cdn.example.test/a.jpg', avgViews: 900, avgLikes: 40, avgComments: 3 },
+      provenance: { strategy: 'sweep-stub', fetchedAt: new Date('2026-12-14T08:00:00.000Z'), raw: { followersCount: 12345, profilePicUrl: 'https://cdn.example.test/a.jpg' } },
+    };
   }
   async fetchPostMetrics(): Promise<PullResult<{ reading: never }>> {
     throw new Error('not used');
@@ -101,6 +112,30 @@ describe('the social sweep', () => {
     const [account] = await ctx.db.select().from(schema.influencerAccounts).where(eq(schema.influencerAccounts.id, accountId));
     expect(account.followers).toBe(12345);
     expect(account.avatarUrl).toBe('https://cdn.example.test/a.jpg');
+
+    // The pull is on the record with the provider's own item, so the number on the card can be traced
+    // back to the answer that produced it.
+    const logged = (await ctx.db.execute(sql`
+      select strategy, ok, fetched_at as "fetchedAt", raw from social_fetch_log
+      where account_id = ${accountId}::uuid order by created_at desc limit 1
+    `)) as unknown as { rows: { strategy: string; ok: boolean; fetchedAt: string; raw: { followersCount: number } }[] };
+    expect(logged.rows[0]!.ok).toBe(true);
+    expect(logged.rows[0]!.strategy).toBe('sweep-stub');
+    expect(logged.rows[0]!.raw).toMatchObject({ followersCount: 12345 });
+  });
+
+  it('stores no count rather than a zero when the platform answered without one', async () => {
+    const [grant] = await ctx.db.select().from(schema.socialGrants).where(eq(schema.socialGrants.accountId, accountId));
+    const stub = new SweepStub('no-followers');
+    Object.defineProperty(stub, 'platform', { value: grant!.platform });
+    const result = await sweep([stub]).run();
+    expect(result.written).toBeGreaterThanOrEqual(1);
+
+    const { rows } = (await ctx.db.execute(sql`
+      select followers from metric_snapshots where account_id = ${accountId}::uuid order by day desc limit 1
+    `)) as unknown as { rows: { followers: number | null }[] };
+    // Null, not 0: the platform published no count, and 0 is a number somebody would believe.
+    expect(rows[0]!.followers).toBeNull();
   });
 
   it('records a refusal by name and does not fail the sweep', async () => {
@@ -111,6 +146,14 @@ describe('the social sweep', () => {
     expect(result.written).toBe(0);
     expect(result.failed.length).toBeGreaterThanOrEqual(1);
     expect(result.failed[0]!.code).toBe('RATE_LIMITED');
+
+    // A refusal is a recorded failure with its reason, not an absence somebody reads as zero later.
+    const logged = (await ctx.db.execute(sql`
+      select ok, failure_code as "failureCode" from social_fetch_log
+      where account_id = ${accountId}::uuid order by created_at desc limit 1
+    `)) as unknown as { rows: { ok: boolean; failureCode: string }[] };
+    expect(logged.rows[0]!.ok).toBe(false);
+    expect(logged.rows[0]!.failureCode).toBe('RATE_LIMITED');
   });
 
   it('names a platform with a grant and no adapter instead of throwing', async () => {
