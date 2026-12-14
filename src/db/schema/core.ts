@@ -953,6 +953,12 @@ export const whatsappSession = pgTable('whatsapp_session', {
   id: id(),
   singleton: boolean('singleton').notNull().default(true),
   credsSealed: text('creds_sealed'),
+  /**
+   * Baileys' signal keys, sealed under the same key and kept apart from the credentials: keys change
+   * constantly while messages move, credentials change when the link is made or refreshed, and one blob
+   * for both would mean rewriting the credentials on every key update.
+   */
+  keysSealed: text('keys_sealed'),
   phoneNumber: text('phone_number'),
   linkedAt: timestamp('linked_at', { withTimezone: true }),
   heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }),
