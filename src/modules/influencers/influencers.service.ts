@@ -577,9 +577,19 @@ export class InfluencersService {
 
   /** Influencer edits their own profile. Licensing and verification stay platform-controlled. */
   async updateMe(userId: string, patch: Record<string, unknown>) {
+    const values: Record<string, unknown> = { ...patch };
+    // A field she cleared arrives as an empty string. Storing "" would read as an answer on every screen, so
+    // it becomes null: "not answered" and "answered with nothing" must not look the same.
+    for (const [key, value] of Object.entries(values)) {
+      if (typeof value === 'string' && value.trim() === '') values[key] = null;
+    }
+    // The year is kept in step with the date. birthYear is what the older screens and the age filter read,
+    // and a profile that stores a birth date while still reporting a different birth year would answer two
+    // ages for the same person.
+    if (typeof values.birthDate === 'string') values.birthYear = Number(values.birthDate.slice(0, 4));
     const [row] = await this.db
       .update(schema.influencers)
-      .set({ ...patch, updatedAt: new Date() })
+      .set({ ...values, updatedAt: new Date() })
       .where(eq(schema.influencers.userId, userId))
       .returning();
     if (!row) throw new NotFoundException('No influencer profile for this account');
