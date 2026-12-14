@@ -135,10 +135,10 @@ export type BackupStoreInput = {
   S3_ENDPOINT: string;
   S3_REGION: string;
   S3_BUCKET: string;
-  S3_ACCESS_KEY: string;
-  S3_SECRET_KEY: string;
   S3_FORCE_PATH_STYLE?: string;
   BACKUP_S3_BUCKET?: string;
+  BACKUP_S3_ACCESS_KEY?: string;
+  BACKUP_S3_SECRET_KEY?: string;
 };
 
 /**
@@ -151,8 +151,17 @@ export type BackupStoreInput = {
  * backup that does not happen is recoverable; a backup that is published is not.
  */
 export function backupStore(cfg: BackupStoreInput): BackupStoreConfig {
-  if (!cfg.S3_ENDPOINT || !cfg.S3_ACCESS_KEY || !cfg.S3_SECRET_KEY) {
-    throw new Error('the object store is not configured: S3_ENDPOINT, S3_ACCESS_KEY and S3_SECRET_KEY are required');
+  if (!cfg.S3_ENDPOINT) {
+    throw new Error('the object store is not configured: S3_ENDPOINT is required');
+  }
+  const accessKey = (cfg.BACKUP_S3_ACCESS_KEY ?? '').trim();
+  const secretKey = (cfg.BACKUP_S3_SECRET_KEY ?? '').trim();
+  if (!accessKey || !secretKey) {
+    throw new Error(
+      'no backup credential is configured: set BACKUP_S3_ACCESS_KEY and BACKUP_S3_SECRET_KEY to a key pair that ' +
+        'can write only the backup bucket. They are deliberately not defaulted to S3_ACCESS_KEY/S3_SECRET_KEY, ' +
+        'which can write the publicly served asset bucket.',
+    );
   }
   const bucket = (cfg.BACKUP_S3_BUCKET ?? '').trim();
   if (!bucket) {
@@ -171,8 +180,8 @@ export function backupStore(cfg: BackupStoreInput): BackupStoreConfig {
     endpoint: cfg.S3_ENDPOINT,
     region: cfg.S3_REGION,
     bucket,
-    accessKey: cfg.S3_ACCESS_KEY,
-    secretKey: cfg.S3_SECRET_KEY,
+    accessKey,
+    secretKey,
     forcePathStyle: cfg.S3_FORCE_PATH_STYLE !== 'false',
   };
 }

@@ -27,6 +27,11 @@ const schema = z.object({
   // custom domain (assets.oktomart.com), so a dump written there is a public dump. Empty means no backup
   // runs - the script refuses rather than falling back to the asset bucket.
   BACKUP_S3_BUCKET: z.string().default(''),
+  // The backup's own credential. Deliberately separate from S3_ACCESS_KEY/S3_SECRET_KEY: those can write the
+  // asset bucket, which is served publicly. A key pair that cannot write there is stronger than a promise not
+  // to, so the backup path reads only these two and refuses when they are missing.
+  BACKUP_S3_ACCESS_KEY: z.string().default(''),
+  BACKUP_S3_SECRET_KEY: z.string().default(''),
   // A filesystem driver for stacks with no object store: uploads land under this directory and are
   // served back by the API itself through signed URLs. Production uses S3; this exists so the
   // upload path can be run end to end locally instead of only typechecked.

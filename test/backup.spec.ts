@@ -194,16 +194,33 @@ describe('the bucket a dump may be written to', () => {
     S3_ENDPOINT: 'https://account.r2.cloudflarestorage.com',
     S3_REGION: 'auto',
     S3_BUCKET: 'oktomart-assets',
-    S3_ACCESS_KEY: 'AK',
-    S3_SECRET_KEY: 'SK',
+    S3_ACCESS_KEY: 'ASSET-AK',
+    S3_SECRET_KEY: 'ASSET-SK',
     S3_FORCE_PATH_STYLE: 'true',
-    BACKUP_S3_BUCKET: 'oktomart-backups',
+    BACKUP_S3_BUCKET: 'internal-storage',
+    BACKUP_S3_ACCESS_KEY: 'BACKUP-AK',
+    BACKUP_S3_SECRET_KEY: 'BACKUP-SK',
   };
 
-  it('uses the bucket named for backups, never the asset bucket', () => {
+  it('uses the bucket and the credential named for backups, never the asset ones', () => {
     const store = backupStore(env);
-    expect(store.bucket).toBe('oktomart-backups');
+    expect(store.bucket).toBe('internal-storage');
     expect(store.bucket).not.toBe(env.S3_BUCKET);
+    // The asset credential can write a publicly served bucket; the backup must not be able to.
+    expect(store.accessKey).toBe('BACKUP-AK');
+    expect(store.secretKey).toBe('BACKUP-SK');
+    expect(store.accessKey).not.toBe(env.S3_ACCESS_KEY);
+  });
+
+  it('refuses when the backup credential is missing, rather than falling back to the asset key pair', () => {
+    expect(() => backupStore({ ...env, BACKUP_S3_ACCESS_KEY: '' })).toThrow(/no backup credential is configured/);
+    expect(() => backupStore({ ...env, BACKUP_S3_SECRET_KEY: '  ' })).toThrow(/no backup credential is configured/);
+    const without: Record<string, string> = { ...env };
+    delete without.BACKUP_S3_ACCESS_KEY;
+    delete without.BACKUP_S3_SECRET_KEY;
+    expect(() => backupStore(without as unknown as Parameters<typeof backupStore>[0])).toThrow(
+      /no backup credential is configured/,
+    );
   });
 
   it('refuses when no backup bucket is named, rather than falling back to the asset bucket', () => {
@@ -222,7 +239,7 @@ describe('the bucket a dump may be written to', () => {
     );
   });
 
-  it('still needs the credentials', () => {
-    expect(() => backupStore({ ...env, S3_SECRET_KEY: '' })).toThrow(/object store is not configured/);
+  it('still needs the endpoint', () => {
+    expect(() => backupStore({ ...env, S3_ENDPOINT: '' })).toThrow(/object store is not configured/);
   });
 });
