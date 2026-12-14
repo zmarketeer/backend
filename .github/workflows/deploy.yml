@@ -332,6 +332,13 @@ jobs:
         # production, the api crash-looped for twenty-eight minutes, and every step in this job was green
         # because a deployment that finished is not a deployment that works. This is the gate that reads
         # the thing a person would read: the public health endpoint, answering 200, reporting this commit.
+        #
+        # Two requests per attempt is one request too many. The host is behind Cloudflare, and a client that
+        # asks the same path eighty times in ten minutes from one address is exactly the shape the edge
+        # answers with a managed challenge instead of the app's response - observed on 2026-12-14 from a
+        # single address that polled /health in a loop. A challenge is not a failed deploy, so this reads the
+        # status and the headers from one call, polls every twenty seconds rather than every fifteen, and
+        # says which of the two it saw.
         if: github.event_name != 'pull_request' && vars.COOLIFY_WEBHOOK_URL != ''
         timeout-minutes: 12
         env:
@@ -341,16 +348,23 @@ jobs:
           want="${GITHUB_SHA}"
           code=""
           got=""
-          for attempt in $(seq 1 40); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 --connect-timeout 10 "$HEALTH_URL" || true)
-            got=$(curl -s -D - -o /dev/null --max-time 20 --connect-timeout 10 "$HEALTH_URL" | tr -d '\r' \
-              | awk 'tolower($1) == "x-build-commit:" {print $2}' || true)
-            echo "Attempt ${attempt}/40: http=${code} build=${got:-none} want=${want}"
+          edge=""
+          for attempt in $(seq 1 28); do
+            : > /tmp/health.headers
+            code=$(curl -sS -D /tmp/health.headers -o /dev/null -w '%{http_code}' \
+              --max-time 20 --connect-timeout 10 "$HEALTH_URL" 2>/dev/null || echo "000")
+            got=$(tr -d '\r' < /tmp/health.headers | awk 'tolower($1) == "x-build-commit:" {print $2}' || true)
+            edge=$(tr -d '\r' < /tmp/health.headers | awk 'tolower($1) == "cf-mitigated:" {print $2}' || true)
+            echo "Attempt ${attempt}/28: http=${code} build=${got:-none} want=${want}${edge:+ edge=${edge}}"
             if [ "$code" = "200" ] && [ "$got" = "$want" ]; then
               echo "Live: ${want} answers 200 on ${HEALTH_URL}."
               exit 0
             fi
-            sleep 15
+            sleep 20
           done
-          echo "::error::The deploy finished, but ${HEALTH_URL} answered http=${code} build=${got:-none} instead of 200 with ${want}. The platform is serving the previous build, a build that cannot start, or nothing at all. Read the container logs before anything else; do not treat this run as deployed."
+          if [ -n "${edge}" ]; then
+            echo "::error::${HEALTH_URL} answered http=${code} with a Cloudflare challenge (cf-mitigated: ${edge}) on every attempt, so this run could not read the deployed build at all. That is the edge refusing this runner, not proof the deploy failed: open the endpoint in a browser and read the container logs before rolling anything back. The lasting fix is a WAF skip rule for GET ${HEALTH_URL} so a health check is never challenged."
+          else
+            echo "::error::The deploy finished, but ${HEALTH_URL} answered http=${code} build=${got:-none} instead of 200 with ${want}. The platform is serving the previous build, a build that cannot start, or nothing at all. Read the container logs before anything else; do not treat this run as deployed."
+          fi
           exit 1
