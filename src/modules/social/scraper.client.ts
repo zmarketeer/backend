@@ -54,6 +54,7 @@ export class ScraperClient {
   private async call(request: ScrapeRequest): Promise<ScrapeOutcome> {
     const attempts = Math.max(1, request.maxAttempts ?? 3);
     let rateLimited = 0;
+    let rejected = 0;
     let lastDetail = '';
     for (let attempt = 0; attempt < attempts; attempt += 1) {
       const lease = await this.pool.acquire(request.provider);
@@ -79,12 +80,11 @@ export class ScraperClient {
           signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
         });
       } catch (error) {
-        return {
-          ok: false,
-          code: 'PROVIDER_ERROR',
-          detail: `${request.provider} request failed: ${(error as Error).message}`,
-          retryable: true,
-        };
+        // A provider that did not answer is a failure against this account, not against the pool: it is
+        // counted so a dead account stops being tried, and the next attempt takes the next account.
+        await this.pool.reportFailure(lease.key.id, 'TIMEOUT_OR_NETWORK');
+        lastDetail = `${request.provider} request failed: ${(error as Error).message}`;
+        continue;
       }
       if (response.status === 429) {
         rateLimited += 1;
@@ -93,19 +93,24 @@ export class ScraperClient {
         continue;
       }
       if (response.status === 401 || response.status === 403) {
-        return {
-          ok: false,
-          code: 'NOT_AUTHORIZED',
-          detail: `${request.provider} rejected key ${lease.key.id} with ${response.status}`,
-          retryable: false,
-        };
+        // A rejected credential is rested for an hour and the next account answers. Failing the whole
+        // read here would make one revoked key look like a dead provider.
+        rejected += 1;
+        lastDetail = `${request.provider} rejected account ${lease.key.id} with ${response.status}`;
+        await this.pool.reportAuthRejected(lease.key.id, `${request.provider} answered ${response.status}`);
+        continue;
       }
       if (!response.ok) {
+        if (response.status >= 500) {
+          await this.pool.reportFailure(lease.key.id, `HTTP_${response.status}`);
+          lastDetail = `${request.provider} returned ${response.status}`;
+          continue;
+        }
         return {
           ok: false,
           code: 'PROVIDER_ERROR',
           detail: `${request.provider} returned ${response.status}`,
-          retryable: response.status >= 500,
+          retryable: false,
         };
       }
       let body: unknown;
@@ -119,12 +124,21 @@ export class ScraperClient {
           retryable: false,
         };
       }
+      await this.pool.reportOk(lease.key.id);
       return { ok: true, body, keyId: lease.key.id };
+    }
+    if (rejected > 0 && rateLimited === 0) {
+      return {
+        ok: false,
+        code: 'NOT_AUTHORIZED',
+        detail: `${lastDetail}${rejected > 1 ? ` (and ${rejected - 1} more)` : ''}; every account tried refused its credential`,
+        retryable: false,
+      };
     }
     return {
       ok: false,
       code: 'RATE_LIMITED',
-      detail: `${lastDetail}${rateLimited > 1 ? ` (and ${rateLimited - 1} more)` : ''}; every key tried is resting`,
+      detail: `${lastDetail}${rateLimited + rejected > 1 ? ` (and ${rateLimited + rejected - 1} more)` : ''}; every account tried is resting`,
       retryable: true,
     };
   }

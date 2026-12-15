@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AccountCollectorService } from './account-collector.service.js';
 import { ScrapingKeyPool } from './key-pool.js';
+import { LegacyScrapingAccountsMigration } from './legacy-accounts.migration.js';
 import { AdapterOrchestrator } from './orchestrator.js';
 import { ScraperClient } from './scraper.client.js';
 import { InstagramAdapter } from './adapters/instagram.adapter.js';
@@ -39,6 +40,7 @@ export function createAdapters(scraper?: ScraperClient): PlatformAdapter[] {
     PlatformRegistry,
     AdapterOrchestrator,
     ScrapingKeyPool,
+    LegacyScrapingAccountsMigration,
     ScraperClient,
     AccountCollectorService,
     PostCollectorService,

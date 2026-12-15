@@ -41,6 +41,8 @@ import { VerificationService } from './modules/influencers/verification.service.
 import { InfluencersService } from './modules/influencers/influencers.service.js';
 import { AdminAuditController, BrandAuditController } from './modules/platform/audit.controller.js';
 import { AuditService } from './modules/platform/audit.service.js';
+import { ScrapingAccountsController } from './modules/scraping-accounts/scraping-accounts.controller.js';
+import { ScrapingAccountsService } from './modules/scraping-accounts/scraping-accounts.service.js';
 import { AdminController } from './modules/platform/admin.controller.js';
 import { AdminService } from './modules/platform/admin.service.js';
 import { BuildIdentityMiddleware } from './common/build.middleware.js';
@@ -127,6 +129,7 @@ export class AppModule {
         InfluencerChatController,
         RealtimeController,
         AdminAuditController,
+        ScrapingAccountsController,
         BrandAuditController, BrandSessionController ],
       providers: [
         AuthService,
@@ -138,6 +141,7 @@ export class AppModule {
         IntegrationsService,
         AdminService,
         AuditService,
+        ScrapingAccountsService,
         TeamService,
         InfluencersService,
         InfluencerGroupsService,

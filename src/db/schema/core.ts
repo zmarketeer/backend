@@ -449,13 +449,57 @@ export const socialKeyUsage = pgTable('social_key_usage', {
   used: integer('used').notNull().default(0),
 }, (t) => [primaryKey({ columns: [t.keyId, t.window, t.windowStart] })]);
 
-/** A key the provider refused with a 429, and the moment it may be used again. */
+/** A key the provider refused, and the moment it may be used again. */
 export const socialKeyCooldowns = pgTable('social_key_cooldowns', {
   keyId: text('key_id').primaryKey(),
   until: timestamp('until', { withTimezone: true }).notNull(),
   reason: text('reason'),
+  // The provider's own words, kept beside the reason code so the console can say why without a log hunt.
+  detail: text('detail'),
   setAt: createdAt(),
 });
+
+/**
+ * One scraping account: an account at a metered provider, with the credential sealed and the state a
+ * pool needs.
+ *
+ * A provider meters an account, not a platform: one Apify plan can serve Instagram and TikTok at once,
+ * and one owner can hold several plans. So this table is keyed by provider with the account as a row,
+ * and a new provider is a row rather than a code change. It is named for what it holds - the accounts a
+ * scrape is spent from - rather than for the providers, which are only a column.
+ *
+ * The credential is sealed with `PROVIDER_CREDENTIAL_KEY` and never stored or returned in the clear.
+ * That key is deliberately not required at boot: a missing key must cost the provider screen and the
+ * metered reads, not the whole platform, so sealing and opening fail at the moment of use and say so.
+ */
+export const scrapingAccounts = pgTable('scraping_accounts', {
+  id: id(),
+  /** The provider's own name, lower case: `apify`, `rapidapi`. Nothing here knows a platform. */
+  provider: text('provider').notNull(),
+  /** What a person calls this account. Unique per provider, so two rows cannot read alike on a screen. */
+  label: text('label').notNull(),
+  secretSealed: text('secret_sealed').notNull(),
+  enabled: boolean('enabled').notNull().default(true),
+  /** Lower runs first among accounts that are equally idle. */
+  priority: integer('priority').notNull().default(100),
+  /**
+   * The plan's own allowances, in calls. Null means the plan states none, which is not the same as
+   * zero: the dollar ceiling is the one that always applies, and these can only narrow it.
+   */
+  hourlyCallCeiling: integer('hourly_call_ceiling'),
+  monthlyCallCeiling: integer('monthly_call_ceiling'),
+  lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+  lastOkAt: timestamp('last_ok_at', { withTimezone: true }),
+  /** Failures since the last success, so a key that is dying is visible before it is rested. */
+  consecutiveFailures: integer('consecutive_failures').notNull().default(0),
+  lastErrorCode: text('last_error_code'),
+  createdBy: uuid('created_by'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex('scraping_accounts_provider_label_idx').on(t.provider, t.label),
+  index('scraping_accounts_provider_idx').on(t.provider),
+]);
 
 export const campaigns = pgTable('campaigns', {
   id: id(),
