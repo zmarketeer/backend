@@ -1,6 +1,7 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { eq, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
+import { hourWindow, monthWindow } from './key-pool.js';
 import { monthStartUtc } from './spend.service.js';
 
 /**
@@ -199,11 +200,11 @@ export class ScrapingPoolStatisticsService {
       order by fetched_at desc limit 1
     `)) as unknown as { rows: { code: string | null; detail: string | null; at: Date | string }[] };
     const { rows: usageRows } = (await this.db.execute(sql`
-      select coalesce(sum(used) filter (where window = 'hour'), 0)::int as "hourUsed",
-             coalesce(sum(used) filter (where window = 'month'), 0)::int as "monthUsed"
+      select coalesce(sum(used) filter (where "window" = 'hour'), 0)::int as "hourUsed",
+             coalesce(sum(used) filter (where "window" = 'month'), 0)::int as "monthUsed"
       from social_key_usage
       where key_id = ${accountId}
-        and window_start in (date_trunc('hour', ${now}::timestamptz), date_trunc('month', ${now}::timestamptz))
+        and window_start in (date_trunc('hour', ${now.toISOString()}::timestamptz), date_trunc('month', ${now.toISOString()}::timestamptz))
     `)) as unknown as { rows: { hourUsed: number; monthUsed: number }[] };
     const { rows: restRows } = (await this.db.execute(sql`
       select until, reason from social_key_cooldowns where key_id = ${accountId} and until > ${now} limit 1
@@ -265,48 +266,52 @@ export class ScrapingPoolStatisticsService {
    * disagree about whether a pool has anything to spend.
    */
   private async accountState(poolId: string, now: Date): Promise<PoolStatistics['accounts']> {
-    const { rows } = (await this.db.execute(sql`
-      select a.id,
-             a.enabled as "accountEnabled",
-             m.enabled as "memberEnabled",
-             a.hourly_call_ceiling as "hourlyCeiling",
-             a.monthly_call_ceiling as "monthlyCeiling",
-             coalesce(u_h.used, 0)::int as "hourUsed",
-             coalesce(u_m.used, 0)::int as "monthUsed",
-             c.until as "restingUntil"
-      from scraping_pool_accounts m
-      join scraping_accounts a on a.id = m.account_id
-      left join social_key_usage u_h on u_h.key_id = a.id and u_h.window = 'hour'
-        and u_h.window_start = date_trunc('hour', ${now}::timestamptz)
-      left join social_key_usage u_m on u_m.key_id = a.id and u_m.window = 'month'
-        and u_m.window_start = date_trunc('month', ${now}::timestamptz)
-      left join social_key_cooldowns c on c.key_id = a.id and c.until > ${now}
-      where m.pool_id = ${poolId}
-    `)) as unknown as {
-      rows: {
-        id: string;
-        accountEnabled: boolean;
-        memberEnabled: boolean;
-        hourlyCeiling: number | null;
-        monthlyCeiling: number | null;
-        hourUsed: number;
-        monthUsed: number;
-        restingUntil: Date | string | null;
-      }[];
-    };
-    const state = { total: rows.length, usable: 0, resting: 0, atCeiling: 0, disabled: 0 };
-    for (const row of rows) {
-      if (!row.accountEnabled || !row.memberEnabled) {
+    // Four small reads rather than one join: each one is a shape the rest of this module already uses,
+    // and the arithmetic that turns them into the four readings is easier to check than a five-table
+    // query with casts in it.
+    const members = await this.db
+      .select({ accountId: schema.scrapingPoolAccounts.accountId, enabled: schema.scrapingPoolAccounts.enabled })
+      .from(schema.scrapingPoolAccounts)
+      .where(eq(schema.scrapingPoolAccounts.poolId, poolId));
+    if (members.length === 0) return { total: 0, usable: 0, resting: 0, atCeiling: 0, disabled: 0 };
+    const ids = members.map((member) => member.accountId);
+    const idList = sql.join(
+      ids.map((id) => sql`${id}`),
+      sql`, `,
+    );
+    const accounts = await this.db
+      .select({
+        id: schema.scrapingAccounts.id,
+        enabled: schema.scrapingAccounts.enabled,
+        hourlyCeiling: schema.scrapingAccounts.hourlyCallCeiling,
+        monthlyCeiling: schema.scrapingAccounts.monthlyCallCeiling,
+      })
+      .from(schema.scrapingAccounts)
+      .where(inArray(schema.scrapingAccounts.id, ids));
+    const { rows: usageRows } = (await this.db.execute(sql`
+      select key_id as "keyId", "window", used
+      from social_key_usage
+      where window_start in (${hourWindow(now)}, ${monthWindow(now)}) and key_id in (${idList})
+    `)) as unknown as { rows: { keyId: string; window: string; used: number }[] };
+    const { rows: restRows } = (await this.db.execute(sql`
+      select key_id as "keyId", until from social_key_cooldowns where until > ${now} and key_id in (${idList})
+    `)) as unknown as { rows: { keyId: string; until: Date | string }[] };
+    const resting = new Set(restRows.map((row) => row.keyId));
+    const used = (keyId: string, window: 'hour' | 'month') => usageRows.find((row) => row.keyId === keyId && row.window === window)?.used ?? 0;
+    const state = { total: members.length, usable: 0, resting: 0, atCeiling: 0, disabled: 0 };
+    for (const member of members) {
+      const account = accounts.find((row) => row.id === member.accountId);
+      if (!account || !account.enabled || !member.enabled) {
         state.disabled += 1;
         continue;
       }
-      if (row.restingUntil) {
+      if (resting.has(account.id)) {
         state.resting += 1;
         continue;
       }
-      const atHourCeiling = row.hourlyCeiling !== null && row.hourUsed >= row.hourlyCeiling;
-      const atMonthCeiling = row.monthlyCeiling !== null && row.monthUsed >= row.monthlyCeiling;
-      if (atHourCeiling || atMonthCeiling) {
+      const atHour = account.hourlyCeiling !== null && used(account.id, 'hour') >= account.hourlyCeiling;
+      const atMonth = account.monthlyCeiling !== null && used(account.id, 'month') >= account.monthlyCeiling;
+      if (atHour || atMonth) {
         state.atCeiling += 1;
         continue;
       }
