@@ -4,6 +4,7 @@ import { stat } from 'node:fs/promises';
 import { type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
+import { presignUrl } from '../modules/storage/presign.js';
 
 /**
  * The nightly backup's rules, kept apart from the program that runs it.
@@ -175,4 +176,40 @@ export function backupStore(cfg: BackupStoreInput): BackupStoreConfig {
     secretKey: cfg.S3_SECRET_KEY,
     forcePathStyle: cfg.S3_FORCE_PATH_STYLE !== 'false',
   };
+}
+
+/**
+ * The dump is in the bucket it was meant for.
+ *
+ * The upload already knows the bucket it wrote to, so asking that same object whether the key is there is
+ * asking a writer to approve its own work: a code path that quietly fell back to the asset bucket would
+ * report success while the database sat behind a public domain. This check therefore re-derives the
+ * intended bucket from configuration - the same refusal, the same no-default rules - and HEADs the key
+ * through a freshly signed request, so the answer comes from the bucket the backup was supposed to use.
+ *
+ * A HEAD, not a GET: the object's own headers answer whether it is there without pulling the dump back
+ * down on every run.
+ */
+export type VerifyBackupInput = {
+  /** Configuration rather than the store that wrote the object, so the intended bucket is re-derived. */
+  cfg: BackupStoreInput;
+  key: string;
+  fetchImpl?: typeof fetch;
+  /** The seam a test replaces; the program always signs with the real signer. */
+  headUrl?: (store: BackupStoreConfig, key: string) => string;
+  now?: Date;
+};
+
+export async function verifyBackupLanded(input: VerifyBackupInput): Promise<{ bucket: string }> {
+  const intended = backupStore(input.cfg);
+  const url = input.headUrl
+    ? input.headUrl(intended, input.key)
+    : presignUrl(intended, 'HEAD', input.key, 900, input.now ?? new Date()).url;
+  const response = await (input.fetchImpl ?? fetch)(url, { method: 'HEAD' });
+  if (response.status !== 200) {
+    throw new Error(
+      `the dump is not in the intended backup bucket ${intended.bucket}: HEAD ${input.key} answered ${response.status}`,
+    );
+  }
+  return { bucket: intended.bucket };
 }
