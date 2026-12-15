@@ -526,6 +526,13 @@
       "when": 1797217200000,
       "tag": "0074_scraping_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1797220800000,
+      "tag": "0075_scraping_pools",
+      "breakpoints": true
     }
   ]
 }

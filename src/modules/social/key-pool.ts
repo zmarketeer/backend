@@ -71,7 +71,6 @@ export type KeyStatus = {
   id: string;
   label?: string;
   enabled: boolean;
-  priority: number;
   hourlyUsed: number;
   hourlyLimit: number | null;
   monthlyUsed: number;
@@ -175,7 +174,6 @@ export class ScrapingKeyPool {
           secret: openScrapingSecret(row.secretSealed),
           hourlyLimit: row.hourlyCallCeiling,
           monthlyLimit: row.monthlyCallCeiling,
-          priority: row.priority,
           lastUsedAt: row.lastUsedAt,
         });
       }
@@ -262,7 +260,7 @@ export class ScrapingKeyPool {
         resting += 1;
         continue;
       }
-      if (await this.take(key, hourStart, monthStart)) {
+      if (await this.takeSlot(key, hourStart, monthStart)) {
         if (resolved.source === 'database') {
           await this.db.update(schema.scrapingAccounts).set({ lastUsedAt: now }).where(eq(schema.scrapingAccounts.id, key.id));
         }
@@ -288,7 +286,7 @@ export class ScrapingKeyPool {
    * hour, which errs towards resting the account sooner rather than spending past a ceiling. A ceiling
    * the plan does not state is simply absent from the condition: no ceiling is not a ceiling of zero.
    */
-  private async take(key: PoolKey, hourStart: Date, monthStart: Date): Promise<boolean> {
+  async takeSlot(key: PoolKey, hourStart: Date, monthStart: Date): Promise<boolean> {
     const hourGuard = key.hourlyLimit === null ? sql`` : sql`where social_key_usage.used < ${key.hourlyLimit}`;
     const monthGuard = key.monthlyLimit === null ? sql`` : sql`where social_key_usage.used < ${key.monthlyLimit}`;
     const { rows } = (await this.db.execute(sql`
@@ -412,7 +410,6 @@ export class ScrapingKeyPool {
             secret: '',
             hourlyLimit: row.hourlyCallCeiling,
             monthlyLimit: row.monthlyCallCeiling,
-            priority: row.priority,
             lastUsedAt: row.lastUsedAt,
           }))
         : loadKeyPool().keys.filter((key) => key.provider === provider);
@@ -436,7 +433,6 @@ export class ScrapingKeyPool {
         id: key.id,
         label: key.label,
         enabled: row?.enabled ?? true,
-        priority: key.priority ?? 100,
         hourlyUsed: usageRows.find((entry) => entry.keyId === key.id && entry.window === 'hour')?.used ?? 0,
         hourlyLimit: key.hourlyLimit,
         monthlyUsed: usageRows.find((entry) => entry.keyId === key.id && entry.window === 'month')?.used ?? 0,
@@ -444,13 +440,33 @@ export class ScrapingKeyPool {
         restingUntil: rest ? new Date(rest.until) : null,
         restReason: rest?.reason ?? null,
         restDetail: rest?.detail ?? null,
-        lastUsedAt: key.lastUsedAt,
+        lastUsedAt: key.lastUsedAt ?? null,
         lastOkAt: row?.lastOkAt ?? null,
         consecutiveFailures: row?.consecutiveFailures ?? 0,
         lastErrorCode: row?.lastErrorCode ?? null,
         readable,
       };
     });
+  }
+
+  /** The legacy configured keys for a provider, as pool entries. Used only by the transition bridge. */
+  async legacyAccounts(provider: string): Promise<PoolKey[]> {
+    return loadKeyPool().keys.filter((key) => key.provider === provider);
+  }
+
+  /** Which of these accounts are resting right now, and why. Read by the pool resolver before it orders. */
+  async restingAccounts(ids: string[], now = new Date()): Promise<Map<string, { until: Date; reason: string | null; detail: string | null }>> {
+    if (ids.length === 0) return new Map();
+    const idList = sql.join(
+      ids.map((id) => sql`${id}`),
+      sql`, `,
+    );
+    const { rows } = (await this.db.execute(sql`
+      select key_id as "keyId", until, reason, detail
+      from social_key_cooldowns
+      where until > ${now} and key_id in (${idList})
+    `)) as unknown as { rows: { keyId: string; until: Date | string; reason: string | null; detail: string | null }[] };
+    return new Map(rows.map((row) => [row.keyId, { until: new Date(row.until), reason: row.reason, detail: row.detail }]));
   }
 
   /** Old windows and expired rests are dropped once a sweep, so the two tables stay small. */

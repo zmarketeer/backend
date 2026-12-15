@@ -14,7 +14,6 @@ CREATE TABLE IF NOT EXISTS "scraping_accounts" (
 	"label" text NOT NULL,
 	"secret_sealed" text NOT NULL,
 	"enabled" boolean DEFAULT true NOT NULL,
-	"priority" integer DEFAULT 100 NOT NULL,
 	"hourly_call_ceiling" integer,
 	"monthly_call_ceiling" integer,
 	"last_used_at" timestamp with time zone,

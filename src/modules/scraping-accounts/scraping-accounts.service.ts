@@ -24,7 +24,6 @@ export const createScrapingAccountSchema = z.object({
   label: z.string().trim().min(1).max(80),
   secret: z.string().trim().min(8).max(500),
   enabled: z.boolean().default(true),
-  priority: z.number().int().min(0).max(1000).default(100),
   // Null is a stated "this plan says nothing about it", which is different from leaving it out: the
   // dollar ceiling is the one that always applies, and these can only narrow it.
   hourlyCallCeiling: z.number().int().positive().max(1_000_000).nullable().optional(),
@@ -36,7 +35,6 @@ export const updateScrapingAccountSchema = z
     label: z.string().trim().min(1).max(80),
     secret: z.string().trim().min(8).max(500),
     enabled: z.boolean(),
-    priority: z.number().int().min(0).max(1000),
     hourlyCallCeiling: z.number().int().positive().max(1_000_000).nullable(),
     monthlyCallCeiling: z.number().int().positive().max(10_000_000).nullable(),
   })
@@ -50,7 +48,6 @@ export type ScrapingAccountRow = {
   provider: string;
   label: string;
   enabled: boolean;
-  priority: number;
   hourlyCallCeiling: number | null;
   monthlyCallCeiling: number | null;
   hourlyUsed: number;
@@ -84,7 +81,7 @@ export class ScrapingAccountsService {
     const rows = await this.db
       .select()
       .from(schema.scrapingAccounts)
-      .orderBy(schema.scrapingAccounts.provider, schema.scrapingAccounts.priority, schema.scrapingAccounts.createdAt);
+      .orderBy(schema.scrapingAccounts.provider, schema.scrapingAccounts.label);
     const statuses = new Map<string, KeyStatus>();
     for (const provider of [...new Set(rows.map((row) => row.provider))]) {
       for (const status of await this.pool.status(provider)) statuses.set(status.id, status);
@@ -99,7 +96,6 @@ export class ScrapingAccountsService {
           provider: row.provider,
           label: row.label,
           enabled: row.enabled,
-          priority: row.priority,
           hourlyCallCeiling: row.hourlyCallCeiling,
           monthlyCallCeiling: row.monthlyCallCeiling,
           hourlyUsed: status?.hourlyUsed ?? 0,
@@ -129,7 +125,6 @@ export class ScrapingAccountsService {
           label: input.label,
           secretSealed,
           enabled: input.enabled,
-          priority: input.priority,
           hourlyCallCeiling: input.hourlyCallCeiling ?? null,
           monthlyCallCeiling: input.monthlyCallCeiling ?? null,
           createdBy: actorUserId,
@@ -153,7 +148,6 @@ export class ScrapingAccountsService {
     const values: Partial<typeof schema.scrapingAccounts.$inferInsert> = { updatedAt: new Date() };
     if (input.label !== undefined) values.label = input.label;
     if (input.enabled !== undefined) values.enabled = input.enabled;
-    if (input.priority !== undefined) values.priority = input.priority;
     if (input.hourlyCallCeiling !== undefined) values.hourlyCallCeiling = input.hourlyCallCeiling;
     if (input.monthlyCallCeiling !== undefined) values.monthlyCallCeiling = input.monthlyCallCeiling;
     if (input.secret !== undefined) values.secretSealed = this.seal(input.secret);

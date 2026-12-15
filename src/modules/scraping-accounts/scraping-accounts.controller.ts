@@ -23,7 +23,6 @@ const accountRowSchema = z.object({
   provider: z.string(),
   label: z.string(),
   enabled: z.boolean(),
-  priority: z.number().int(),
   hourlyCallCeiling: z.number().int().nullable(),
   monthlyCallCeiling: z.number().int().nullable(),
   hourlyUsed: z.number().int(),
