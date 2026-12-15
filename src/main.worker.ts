@@ -16,6 +16,7 @@ import { AdapterOrchestrator } from './modules/social/orchestrator.js';
 import { PlatformRegistry } from './modules/social/registry.js';
 import { ScraperClient } from './modules/social/scraper.client.js';
 import { createAdapters } from './modules/social/social.module.js';
+import { SocialSpendService } from './modules/social/spend.service.js';
 import { SocialSweepService } from './modules/social/sweep.service.js';
 
 async function main() {
@@ -25,8 +26,16 @@ async function main() {
 
   // Keep the queue and its consumer off until a bounded rollout has been approved and verified.
   const socialSweep = process.env.SOCIAL_SWEEP_ENABLED === 'true' ? () => {
-    const registry = new PlatformRegistry(createAdapters(new ScraperClient(new ScrapingKeyPool(db))));
-    return new SocialSweepService(db, new AccountCollectorService(new AdapterOrchestrator(registry), registry)).run();
+    // One key pool for the deployment: the client spends keys from it and the spend service reads the
+    // billed month through the same pool, so a call and the ceiling it is charged against cannot end
+    // up on two different accounts.
+    const pool = new ScrapingKeyPool(db);
+    const registry = new PlatformRegistry(createAdapters(new ScraperClient(pool)));
+    return new SocialSweepService(
+      db,
+      new AccountCollectorService(new AdapterOrchestrator(registry), registry),
+      new SocialSpendService(db, pool),
+    ).run();
   } : undefined;
   const plan = queuePlan({
     metricsSnapshot: () => runMetricsSnapshot(db),

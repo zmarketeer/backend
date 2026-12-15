@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { AdapterOrchestrator } from './orchestrator.js';
-import type { AccountGrant, AccountReading, PullFailure, PullProvenance, SocialPlatform } from './platform.js';
+import type { AccountGrant, AccountReading, PullFailure, PullLimits, PullProvenance, SocialPlatform } from './platform.js';
 import { PlatformRegistry } from './registry.js';
 
 export type AccountCollectResult =
@@ -20,12 +20,12 @@ export type AccountCollectResult =
 export class AccountCollectorService {
   constructor(private readonly orchestrator: AdapterOrchestrator, private readonly registry: PlatformRegistry) {}
 
-  async collect(grant: AccountGrant): Promise<AccountCollectResult> {
+  async collect(grant: AccountGrant, limits?: PullLimits): Promise<AccountCollectResult> {
     const base = { platform: grant.platform, handle: grant.handle };
     const outcome = await this.orchestrator.run<{ reading: AccountReading; provenance?: PullProvenance }>({
       platform: grant.platform,
       capability: 'accountMetrics',
-      op: (adapter) => adapter.fetchAccountMetrics(grant),
+      op: (adapter) => adapter.fetchAccountMetrics(grant, limits),
     });
     return outcome.ok
       ? { ...base, ok: true, reading: outcome.value.reading, provenance: outcome.value.provenance }
@@ -36,10 +36,23 @@ export class AccountCollectorService {
    * One grant failing never stops the sweep: every grant gets its own result, so a single expired token
    * cannot blank a whole campaign's numbers.
    */
-  async collectAll(grants: AccountGrant[]): Promise<AccountCollectResult[]> {
+  async collectAll(grants: AccountGrant[], limits?: PullLimits): Promise<AccountCollectResult[]> {
     const results: AccountCollectResult[] = [];
-    for (const grant of grants) results.push(await this.collect(grant));
+    for (const grant of grants) results.push(await this.collect(grant, limits));
     return results;
+  }
+
+  /**
+   * Whether reading this platform costs money per result on this deployment.
+   *
+   * It is asked of the adapters rather than of a list of platform names, so a platform that gains a
+   * metered route is metered the moment that route is registered, and a free platform is never blocked
+   * by a ceiling that has nothing to do with it.
+   */
+  metered(platform: SocialPlatform): boolean {
+    return this.registry
+      .providers(platform)
+      .some((adapter) => adapter.capabilities.metered === true && adapter.isConfigured());
   }
 
   /** The platforms this deployment can actually sweep, for a status screen. */

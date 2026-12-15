@@ -8,6 +8,7 @@ import { YouTubeAdapter } from './adapters/youtube.adapter.js';
 import type { PlatformAdapter } from './platform.js';
 import { PostCollectorService } from './post-collector.service.js';
 import { PlatformRegistry, SOCIAL_ADAPTERS } from './registry.js';
+import { SocialSpendService } from './spend.service.js';
 import { SocialSweepService } from './sweep.service.js';
 
 /**
@@ -41,8 +42,9 @@ export function createAdapters(scraper?: ScraperClient): PlatformAdapter[] {
     ScraperClient,
     AccountCollectorService,
     PostCollectorService,
+    SocialSpendService,
     SocialSweepService,
   ],
-  exports: [PlatformRegistry, AdapterOrchestrator, ScrapingKeyPool, ScraperClient, AccountCollectorService, PostCollectorService, SocialSweepService],
+  exports: [PlatformRegistry, AdapterOrchestrator, ScrapingKeyPool, ScraperClient, AccountCollectorService, PostCollectorService, SocialSpendService, SocialSweepService],
 })
 export class SocialModule {}

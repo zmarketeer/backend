@@ -512,6 +512,13 @@
       "when": 1797210000000,
       "tag": "0072_whatsapp_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1797213600000,
+      "tag": "0073_social_budget",
+      "breakpoints": true
     }
   ]
 }
