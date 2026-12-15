@@ -14,6 +14,7 @@ import {
   RETENTION_DAYS,
   type DumpChild,
   type SpawnDump,
+  verifyBackupLanded,
   withDatabase,
 } from '../src/scripts/backup-lib.js';
 import { presignDelete, presignList, presignUrl } from '../src/modules/storage/presign.js';
@@ -224,5 +225,65 @@ describe('the bucket a dump may be written to', () => {
 
   it('still needs the credentials', () => {
     expect(() => backupStore({ ...env, S3_SECRET_KEY: '' })).toThrow(/object store is not configured/);
+  });
+});
+
+describe('the dump is verified in the bucket it was meant for', () => {
+  const cfg = {
+    S3_ENDPOINT: store.endpoint,
+    S3_REGION: store.region,
+    S3_BUCKET: 'oktomart-assets',
+    S3_ACCESS_KEY: 'AK',
+    S3_SECRET_KEY: 'SK',
+    BACKUP_S3_BUCKET: 'internal-storage',
+  };
+  const key = 'db-backups/2026-12-15T01-00-00-000Z.dump.gz';
+
+  it('heads the key in the intended bucket, through a request of its own', async () => {
+    const seen: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      seen.push(String(url));
+      return new Response(null, { status: 200 });
+    }) as unknown as typeof fetch;
+    const result = await verifyBackupLanded({ cfg, key, fetchImpl });
+    expect(result.bucket).toBe('internal-storage');
+    // The check is not the writer approving itself: it addresses the intended bucket, not the asset one.
+    expect(seen[0]).toContain('/internal-storage/');
+    expect(seen[0]).not.toContain('oktomart-assets');
+  });
+
+  it('fails when the key is not in the intended bucket, and names that bucket', async () => {
+    const fetchImpl = (async () => new Response(null, { status: 404 })) as unknown as typeof fetch;
+    await expect(verifyBackupLanded({ cfg, key, fetchImpl })).rejects.toThrow(/internal-storage/);
+  });
+
+  it('fails when the store refuses the read rather than treating a refusal as presence', async () => {
+    const fetchImpl = (async () => new Response(null, { status: 403 })) as unknown as typeof fetch;
+    await expect(verifyBackupLanded({ cfg, key, fetchImpl })).rejects.toThrow(/answered 403/);
+  });
+
+  it('refuses to check at all when no backup bucket is configured', async () => {
+    let called = 0;
+    const fetchImpl = (async () => {
+      called += 1;
+      return new Response(null, { status: 200 });
+    }) as unknown as typeof fetch;
+    await expect(verifyBackupLanded({ cfg: { ...cfg, BACKUP_S3_BUCKET: '' }, key, fetchImpl })).rejects.toThrow(
+      /no backup bucket/,
+    );
+    // No request is made to a bucket nobody named: the refusal happens before the network.
+    expect(called).toBe(0);
+  });
+
+  it('refuses when the backup bucket is the public asset bucket', async () => {
+    let called = 0;
+    const fetchImpl = (async () => {
+      called += 1;
+      return new Response(null, { status: 200 });
+    }) as unknown as typeof fetch;
+    await expect(
+      verifyBackupLanded({ cfg: { ...cfg, BACKUP_S3_BUCKET: 'oktomart-assets' }, key, fetchImpl }),
+    ).rejects.toThrow(/asset bucket/);
+    expect(called).toBe(0);
   });
 });

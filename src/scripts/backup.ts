@@ -21,7 +21,7 @@ import { loadConfig } from '../config.js';
 import { presignDelete, presignList, presignUrl } from '../modules/storage/presign.js';
 
 export { BACKUP_PREFIX, RETENTION_DAYS, backupKey, expiredKeys } from './backup-lib.js';
-import { BACKUP_PREFIX, RETENTION_DAYS, backupKey, backupStore, dumpDatabase, expiredKeys, log } from './backup-lib.js';
+import { BACKUP_PREFIX, RETENTION_DAYS, backupKey, backupStore, dumpDatabase, expiredKeys, log, verifyBackupLanded } from './backup-lib.js';
 
 async function put(url: string, file: string) {
   // The whole file in memory rather than a stream: a dump of this database is well under a megabyte, and a
@@ -53,11 +53,18 @@ async function main() {
   const now = new Date();
   const key = backupKey(now);
   const file = join(tmpdir(), `backup-${now.getTime()}.dump.gz`);
+  // The intended bucket and key are on the record before anything is dumped, so a run that fails later
+  // still says where its dump was meant to go.
+  log('start', { bucket: store.bucket, endpoint: store.endpoint, key });
   try {
     const bytes = await dumpDatabase({ databaseUrl: cfg.DATABASE_URL, target: file });
     log('dumped', { key, bytes });
     await put(presignUrl(store, 'PUT', key, 900, now).url, file);
     log('uploaded', { key, bytes, bucket: store.bucket });
+    // Checked against the bucket configuration says the dump belongs in, not against the store that wrote
+    // it: the writer must not be the only witness that the write happened.
+    const verified = await verifyBackupLanded({ cfg, key });
+    log('verified', { key, bucket: verified.bucket });
     const deleted = await prune(store, now);
     log('pruned', { deleted, retentionDays: RETENTION_DAYS });
   } finally {
