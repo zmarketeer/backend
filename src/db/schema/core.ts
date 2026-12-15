@@ -433,6 +433,12 @@ export const socialFetchLog = pgTable('social_fetch_log', {
    * first question is which job spent it, and this answers that in one line.
    */
   pool: text('pool'),
+  /**
+   * The scraping account that paid for this call. A label like `pool`, but the one that makes the account
+   * view possible: an account's own totals across every pool it serves is the number that matters for its
+   * ceilings, and nothing else on this row can answer which account spent the call.
+   */
+  scrapingAccountId: uuid('scraping_account_id'),
   ok: boolean('ok').notNull(),
   /** How many items the read returned. The statistic a pool screen shows beside its calls and its spend. */
   items: integer('items'),

@@ -112,6 +112,8 @@ export type PullProvenance = {
   pool?: string;
   /** How many items came back, so a pool's statistics can say what its calls bought. */
   items?: number;
+  /** The scraping account that paid for the read: the unit the provider bills and the ceilings belong to. */
+  scrapingAccountId?: string;
 };
 
 export type PullResult<T> = ({ ok: true; provenance?: PullProvenance } & T) | PullFailure;

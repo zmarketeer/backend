@@ -65,6 +65,31 @@ export type PoolsSummary = {
   accounts: { total: number; usable: number; resting: number; atCeiling: number; disabled: number };
 };
 
+export type AccountStatistics = {
+  accountId: string;
+  label: string;
+  provider: string;
+  enabled: boolean;
+  /** The plan's own allowances, and what this account has spent of them in the current windows. */
+  hourly: { used: number; ceiling: number | null };
+  monthly: { used: number; ceiling: number | null };
+  calls: number;
+  successes: number;
+  failures: number;
+  failuresByCode: { code: string; count: number }[];
+  items: number;
+  pools: string[];
+  lastCallAt: Date | null;
+  lastError: { code: string | null; detail: string | null; at: Date } | null;
+  restingUntil: Date | null;
+  restReason: string | null;
+  /**
+   * Money is deliberately absent. A reservation is written before an account is chosen, so attributing
+   * dollars to an account here would be inventing a number; the account's real ceiling is its own call
+   * allowances, and those are shown above.
+   */
+};
+
 @Injectable()
 export class ScrapingPoolStatisticsService {
   constructor(@Inject(DB) private readonly db: Db) {}
@@ -138,6 +163,73 @@ export class ScrapingPoolStatisticsService {
       lastCallAt: total.lastCallAt ? new Date(total.lastCallAt) : null,
       lastError: lastErrorRow ? { code: lastErrorRow.code, detail: lastErrorRow.detail, at: new Date(lastErrorRow.at) } : null,
       daily,
+    };
+  }
+
+  /**
+   * One scraping account, across every pool it serves.
+   *
+   * This is the only view where figures from several pools are added together, because the account is the
+   * unit that spends and the ceilings belong to it. Its total being larger than any single pool's is
+   * therefore the expected shape, not a discrepancy: the pool decides where a call goes, the account pays.
+   */
+  async forAccount(accountId: string, now = new Date()): Promise<AccountStatistics> {
+    const [account] = await this.db.select().from(schema.scrapingAccounts).where(eq(schema.scrapingAccounts.id, accountId));
+    if (!account) throw new NotFoundException('no scraping account with that id');
+    const monthStart = monthStartUtc(now);
+    const { rows: totals } = (await this.db.execute(sql`
+      select count(*)::int as calls,
+             count(*) filter (where ok)::int as successes,
+             coalesce(sum(items), 0)::int as items,
+             max(fetched_at) as "lastCallAt"
+      from social_fetch_log
+      where scraping_account_id = ${accountId} and fetched_at >= ${monthStart}
+    `)) as unknown as { rows: { calls: number; successes: number; items: number; lastCallAt: Date | string | null }[] };
+    const total = totals[0] ?? { calls: 0, successes: 0, items: 0, lastCallAt: null };
+    const { rows: failureRows } = (await this.db.execute(sql`
+      select coalesce(failure_code, 'UNKNOWN') as code, count(*)::int as count
+      from social_fetch_log
+      where scraping_account_id = ${accountId} and fetched_at >= ${monthStart} and not ok
+      group by 1 order by 2 desc, 1
+    `)) as unknown as { rows: { code: string; count: number }[] };
+    const { rows: lastErrorRows } = (await this.db.execute(sql`
+      select failure_code as code, failure_detail as detail, fetched_at as at
+      from social_fetch_log
+      where scraping_account_id = ${accountId} and not ok
+      order by fetched_at desc limit 1
+    `)) as unknown as { rows: { code: string | null; detail: string | null; at: Date | string }[] };
+    const { rows: usageRows } = (await this.db.execute(sql`
+      select coalesce(sum(used) filter (where window = 'hour'), 0)::int as "hourUsed",
+             coalesce(sum(used) filter (where window = 'month'), 0)::int as "monthUsed"
+      from social_key_usage
+      where key_id = ${accountId}
+        and window_start in (date_trunc('hour', ${now}::timestamptz), date_trunc('month', ${now}::timestamptz))
+    `)) as unknown as { rows: { hourUsed: number; monthUsed: number }[] };
+    const { rows: restRows } = (await this.db.execute(sql`
+      select until, reason from social_key_cooldowns where key_id = ${accountId} and until > ${now} limit 1
+    `)) as unknown as { rows: { until: Date | string; reason: string | null }[] };
+    const { rows: poolRows } = (await this.db.execute(sql`
+      select p.name from scraping_pool_accounts m join scraping_pools p on p.id = m.pool_id
+      where m.account_id = ${accountId} order by p.name
+    `)) as unknown as { rows: { name: string }[] };
+    const lastErrorRow = lastErrorRows[0];
+    return {
+      accountId,
+      label: account.label,
+      provider: account.provider,
+      enabled: account.enabled,
+      hourly: { used: usageRows[0]?.hourUsed ?? 0, ceiling: account.hourlyCallCeiling },
+      monthly: { used: usageRows[0]?.monthUsed ?? 0, ceiling: account.monthlyCallCeiling },
+      calls: total.calls,
+      successes: total.successes,
+      failures: total.calls - total.successes,
+      failuresByCode: failureRows,
+      items: total.items,
+      pools: poolRows.map((row) => row.name),
+      lastCallAt: total.lastCallAt ? new Date(total.lastCallAt) : null,
+      lastError: lastErrorRow ? { code: lastErrorRow.code, detail: lastErrorRow.detail, at: new Date(lastErrorRow.at) } : null,
+      restingUntil: restRows[0] ? new Date(restRows[0].until) : null,
+      restReason: restRows[0]?.reason ?? null,
     };
   }
 

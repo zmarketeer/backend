@@ -9,6 +9,7 @@ import {
   createScrapingAccountSchema,
   updateScrapingAccountSchema,
 } from './scraping-accounts.service.js';
+import { ScrapingPoolStatisticsService } from '../social/scraping-pool-statistics.service.js';
 
 /**
  * The scraping accounts, for the console.
@@ -59,7 +60,10 @@ const idSchema = z.object({ id: z.string().uuid() });
 @Roles('PLATFORM_ADMIN')
 @Controller('v1/admin/scraping-accounts')
 export class ScrapingAccountsController {
-  constructor(private readonly accounts: ScrapingAccountsService) {}
+  constructor(
+    private readonly accounts: ScrapingAccountsService,
+    private readonly statistics: ScrapingPoolStatisticsService,
+  ) {}
 
   @ZodApi({
     summary: 'Every scraping account, with its usage, its ceilings and any rest in force',
@@ -79,6 +83,36 @@ export class ScrapingAccountsController {
   @Post()
   create(@Body(new ZodPipe(createScrapingAccountSchema)) body: z.infer<typeof createScrapingAccountSchema>, @Req() req: { user?: { id: string } }) {
     return this.accounts.create(body, req.user?.id ?? null);
+  }
+
+  /**
+   * One account, across every pool it serves. The only view where figures from several pools are added
+   * together, because the account is the unit that spends and the ceilings belong to it.
+   */
+  @ZodApi({
+    summary: 'One account across every pool it serves: usage against its ceilings, calls, failures, pools',
+    response: z.object({
+      accountId: z.string().uuid(),
+      label: z.string(),
+      provider: z.string(),
+      enabled: z.boolean(),
+      hourly: z.object({ used: z.number().int(), ceiling: z.number().int().nullable() }),
+      monthly: z.object({ used: z.number().int(), ceiling: z.number().int().nullable() }),
+      calls: z.number().int(),
+      successes: z.number().int(),
+      failures: z.number().int(),
+      failuresByCode: z.array(z.object({ code: z.string(), count: z.number().int() })),
+      items: z.number().int(),
+      pools: z.array(z.string()),
+      lastCallAt: z.coerce.date().nullable(),
+      lastError: z.object({ code: z.string().nullable(), detail: z.string().nullable(), at: z.coerce.date() }).nullable(),
+      restingUntil: z.coerce.date().nullable(),
+      restReason: z.string().nullable(),
+    }),
+  })
+  @Get(':id/statistics')
+  forAccount(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.statistics.forAccount(id);
   }
 
   @ZodApi({

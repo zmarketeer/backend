@@ -146,7 +146,14 @@ export class InstagramAdapter implements PlatformAdapter {
         avgLikes: null,
         avgComments: null,
       },
-      provenance: { strategy: this.strategy, fetchedAt: run.fetchedAt, raw: item, pool: run.pool, items: run.items.length },
+      provenance: {
+        strategy: this.strategy,
+        fetchedAt: run.fetchedAt,
+        raw: item,
+        pool: run.pool,
+        items: run.items.length,
+        scrapingAccountId: run.scrapingAccountId,
+      },
     };
   }
 
@@ -169,7 +176,14 @@ export class InstagramAdapter implements PlatformAdapter {
         canonicalUrl: item.url ?? canonicalUrl,
         publishedAt: item.timestamp ? new Date(item.timestamp) : null,
       },
-      provenance: { strategy: this.strategy, fetchedAt: run.fetchedAt, raw: item, pool: run.pool, items: run.items.length },
+      provenance: {
+        strategy: this.strategy,
+        fetchedAt: run.fetchedAt,
+        raw: item,
+        pool: run.pool,
+        items: run.items.length,
+        scrapingAccountId: run.scrapingAccountId,
+      },
     };
   }
 
@@ -187,7 +201,7 @@ export class InstagramAdapter implements PlatformAdapter {
     input: Record<string, unknown>,
     limits?: PullLimits,
     job = 'instagram-profile',
-  ): Promise<{ ok: true; items: Item[]; fetchedAt: Date; pool: string } | Failure> {
+  ): Promise<{ ok: true; items: Item[]; fetchedAt: Date; pool: string; scrapingAccountId: string } | Failure> {
     if (!this.client) {
       return {
         ok: false,
@@ -227,6 +241,6 @@ export class InstagramAdapter implements PlatformAdapter {
     if (!Array.isArray(outcome.body)) {
       return { ok: false, code: 'PLATFORM_ERROR', detail: 'The scraper answered with no dataset', retryable: true };
     }
-    return { ok: true, items: outcome.body as Item[], fetchedAt, pool: outcome.pool };
+    return { ok: true, items: outcome.body as Item[], fetchedAt, pool: outcome.pool, scrapingAccountId: outcome.keyId };
   }
 }

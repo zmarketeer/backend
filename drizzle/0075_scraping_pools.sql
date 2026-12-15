@@ -50,3 +50,7 @@ ALTER TABLE "social_spend_reservations" ADD COLUMN IF NOT EXISTS "pool" text;
 -- How many items a read returned, so a pool's statistics can say what its calls bought rather than only
 -- how many of them there were. Written by the collector that made the call, never by a counter job.
 ALTER TABLE "social_fetch_log" ADD COLUMN IF NOT EXISTS "items" integer;
+--> statement-breakpoint
+-- Which scraping account paid for the call. `account_id` on this table is the influencer's account; the
+-- account view needs the one the provider bills, and that is the unit its ceilings belong to.
+ALTER TABLE "social_fetch_log" ADD COLUMN IF NOT EXISTS "scraping_account_id" uuid;
