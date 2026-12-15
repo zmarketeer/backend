@@ -44,13 +44,33 @@ CREATE TABLE IF NOT EXISTS "scraping_jobs" (
 CREATE UNIQUE INDEX IF NOT EXISTS "scraping_jobs_name_idx" ON "scraping_jobs" USING btree ("name");--> statement-breakpoint
 -- Observability, not enforcement: which pool a read or a reservation came from, so the question "which
 -- job spent this account's month" has an answer. Neither column is read by any ceiling.
-ALTER TABLE "social_fetch_log" ADD COLUMN IF NOT EXISTS "pool" text;--> statement-breakpoint
-ALTER TABLE "social_spend_reservations" ADD COLUMN IF NOT EXISTS "pool" text;
+DO $$
+BEGIN
+  IF to_regclass('public.social_fetch_log') IS NOT NULL THEN
+    ALTER TABLE "social_fetch_log" ADD COLUMN IF NOT EXISTS "pool" text;
+  END IF;
+END $$;--> statement-breakpoint
+DO $$
+BEGIN
+  IF to_regclass('public.social_spend_reservations') IS NOT NULL THEN
+    ALTER TABLE "social_spend_reservations" ADD COLUMN IF NOT EXISTS "pool" text;
+  END IF;
+END $$;
 --> statement-breakpoint
 -- How many items a read returned, so a pool's statistics can say what its calls bought rather than only
 -- how many of them there were. Written by the collector that made the call, never by a counter job.
-ALTER TABLE "social_fetch_log" ADD COLUMN IF NOT EXISTS "items" integer;
+DO $$
+BEGIN
+  IF to_regclass('public.social_fetch_log') IS NOT NULL THEN
+    ALTER TABLE "social_fetch_log" ADD COLUMN IF NOT EXISTS "items" integer;
+  END IF;
+END $$;
 --> statement-breakpoint
 -- Which scraping account paid for the call. `account_id` on this table is the influencer's account; the
 -- account view needs the one the provider bills, and that is the unit its ceilings belong to.
-ALTER TABLE "social_fetch_log" ADD COLUMN IF NOT EXISTS "scraping_account_id" uuid;
+DO $$
+BEGIN
+  IF to_regclass('public.social_fetch_log') IS NOT NULL THEN
+    ALTER TABLE "social_fetch_log" ADD COLUMN IF NOT EXISTS "scraping_account_id" uuid;
+  END IF;
+END $$;
