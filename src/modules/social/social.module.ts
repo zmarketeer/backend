@@ -11,6 +11,7 @@ import { PostCollectorService } from './post-collector.service.js';
 import { PlatformRegistry, SOCIAL_ADAPTERS } from './registry.js';
 import { SocialSpendService } from './spend.service.js';
 import { ScrapingPoolsService } from './scraping-pools.service.js';
+import { ScrapingPoolNotifier } from './scraping-pool-notifier.js';
 import { ScrapingPoolStatisticsService } from './scraping-pool-statistics.service.js';
 import { SocialSweepService } from './sweep.service.js';
 
@@ -43,6 +44,7 @@ export function createAdapters(scraper?: ScraperClient): PlatformAdapter[] {
     AdapterOrchestrator,
     ScrapingKeyPool,
     ScrapingPoolsService,
+    ScrapingPoolNotifier,
     ScrapingPoolStatisticsService,
     LegacyScrapingAccountsMigration,
     ScraperClient,
@@ -51,6 +53,6 @@ export function createAdapters(scraper?: ScraperClient): PlatformAdapter[] {
     SocialSpendService,
     SocialSweepService,
   ],
-  exports: [PlatformRegistry, AdapterOrchestrator, ScrapingKeyPool, ScrapingPoolsService, ScrapingPoolStatisticsService, ScraperClient, AccountCollectorService, PostCollectorService, SocialSpendService, SocialSweepService],
+  exports: [PlatformRegistry, AdapterOrchestrator, ScrapingKeyPool, ScrapingPoolsService, ScrapingPoolNotifier, ScrapingPoolStatisticsService, ScraperClient, AccountCollectorService, PostCollectorService, SocialSpendService, SocialSweepService],
 })
 export class SocialModule {}

@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
 import { ScrapingKeyPool, hourWindow, monthWindow, type PoolKey } from './key-pool.js';
@@ -11,6 +11,7 @@ import {
   type ScrapingPoolResolver,
 } from './pool-resolver.js';
 import { ProviderCredentialKeyMissing, openScrapingSecret } from './scraping-secret.js';
+import { ScrapingPoolNotifier } from './scraping-pool-notifier.js';
 
 /**
  * The pool resolver: which account answers a job, and what happens when none can.
@@ -32,6 +33,9 @@ export class ScrapingPoolsService implements ScrapingPoolResolver {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly keys: ScrapingKeyPool,
+    // Optional because the worker builds this by hand and a test wants the resolution without a bell
+    // behind it. A deployment without the notifier resolves accounts exactly the same way.
+    @Optional() private readonly notifier?: ScrapingPoolNotifier,
   ) {}
 
   /**
@@ -54,6 +58,10 @@ export class ScrapingPoolsService implements ScrapingPoolResolver {
       };
     }
     const result = await resolveAcrossPools(job.pools, (pool) => this.attempt(pool, now));
+    // The bell rings on a change, not on a state: the notifier reads what it last said about a pool and
+    // stays quiet when nothing has moved.
+    if (result.ok) await this.notifier?.observeRecovery(result.lease.pool);
+    else await this.notifier?.observeFailures(result.attempts);
     return result;
   }
 
