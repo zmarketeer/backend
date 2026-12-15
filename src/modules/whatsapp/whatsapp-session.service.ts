@@ -154,6 +154,53 @@ export class WhatsAppSessionService {
     await this.db.update(schema.whatsappSession).set({ heartbeatAt: now, updatedAt: now }).where(eq(schema.whatsappSession.id, row.id));
   }
 
+  /**
+   * A person asked for the link to be dropped.
+   *
+   * Written as a timestamp for the same reason pairing is: the api cannot reach into the worker, so it
+   * leaves the request on the row and the process that owns the socket answers it. The state does not
+   * change here - the console keeps drawing what is true until the socket has actually logged out.
+   */
+  async requestUnlink(now = new Date()) {
+    const row = await this.row();
+    if (row) {
+      await this.db
+        .update(schema.whatsappSession)
+        .set({ unlinkRequestedAt: now, updatedAt: now })
+        .where(eq(schema.whatsappSession.id, row.id));
+    } else {
+      await this.db.insert(schema.whatsappSession).values({ unlinkRequestedAt: now, updatedAt: now });
+    }
+    return this.state(now);
+  }
+
+  /**
+   * Forget the link: credentials, keys, the number and every in-flight code.
+   *
+   * Called after WhatsApp has been told, or when WhatsApp itself ended the link. Nothing is left behind
+   * that could make a screen say LINKED about a number this deployment can no longer reach.
+   */
+  async clearLink(now = new Date(), reason?: string) {
+    const row = await this.row();
+    if (!row) return;
+    await this.db
+      .update(schema.whatsappSession)
+      .set({
+        credsSealed: null,
+        keysSealed: null,
+        phoneNumber: null,
+        linkedAt: null,
+        heartbeatAt: null,
+        qrSealed: null,
+        qrExpiresAt: null,
+        pairRequestedAt: null,
+        unlinkRequestedAt: null,
+        updatedAt: now,
+      })
+      .where(eq(schema.whatsappSession.id, row.id));
+    if (reason) console.log(JSON.stringify({ event: 'whatsapp.link_cleared', at: now.toISOString(), reason }));
+  }
+
   /** The link completed: the credentials, the number and the moment, all from the socket. */
   async markLinked(creds: unknown, phoneNumber: string, now = new Date()) {
     const row = await this.row();
