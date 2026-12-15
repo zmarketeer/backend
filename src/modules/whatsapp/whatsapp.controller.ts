@@ -67,6 +67,8 @@ function shape(view: WhatsAppSessionView): WhatsAppSessionResponse {
     state: view.state,
     qr: view.qr ? { imageDataUrl: view.qr.imageDataUrl, expiresAt: view.qr.expiresAt.toISOString() } : null,
     linked: view.linked ? { phoneNumber: view.linked.phoneNumber, linkedAt: view.linked.linkedAt.toISOString() } : null,
+    pairRequestedAt: view.pairRequestedAt ? view.pairRequestedAt.toISOString() : null,
+    unlinkRequestedAt: view.unlinkRequestedAt ? view.unlinkRequestedAt.toISOString() : null,
     updatedAt: view.updatedAt.toISOString(),
   };
 }

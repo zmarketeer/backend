@@ -47,6 +47,8 @@ describe('the admin WhatsApp routes', () => {
       state: 'NOT_LINKED',
       qr: null,
       linked: null,
+      pairRequestedAt: null,
+      unlinkRequestedAt: null,
       updatedAt: expect.any(String),
     });
   });
@@ -58,6 +60,10 @@ describe('the admin WhatsApp routes', () => {
     // The worker has not answered yet, so the honest answer is still NOT_LINKED: a console told "paired"
     // here would stop polling and show a screen that never fills.
     expect(res.body.state).toBe('NOT_LINKED');
+    // ...but the request itself is on the body, so the console can say "asked at 08:19, no code yet",
+    // which is the screen that tells an operator the worker is not picking it up.
+    expect(new Date(res.body.pairRequestedAt).getTime()).toBeGreaterThan(Date.now() - 60_000);
+    expect(res.body.unlinkRequestedAt).toBeNull();
     const { rows } = (await ctx.db.execute(sql`
       select pair_requested_at as "pairRequestedAt" from whatsapp_session limit 1
     `)) as unknown as { rows: { pairRequestedAt: string | null }[] };
@@ -66,6 +72,8 @@ describe('the admin WhatsApp routes', () => {
 
   it('shows the code the worker stored, with the moment it stops working', async () => {
     await ctx.db.execute(sql`delete from whatsapp_session`);
+    // A request that is still outstanding when the code arrives: the code is the answer to it.
+    await sessions.requestPair();
     const expiresAt = new Date(Date.now() + 60_000);
     await sessions.writeQr('data:image/png;base64,AAAA', expiresAt);
     const res = await asAdmin('get', '/v1/admin/whatsapp/session');
@@ -73,6 +81,8 @@ describe('the admin WhatsApp routes', () => {
     expect(res.body.state).toBe('WAITING_FOR_SCAN');
     expect(res.body.qr.imageDataUrl).toBe('data:image/png;base64,AAAA');
     expect(new Date(res.body.qr.expiresAt).getTime()).toBe(expiresAt.getTime());
+    // The code answers the request, so nothing is outstanding any more.
+    expect(res.body.pairRequestedAt).toBeNull();
   });
 
   it('leaves an unlink request on the row and keeps drawing the link until the socket has logged out', async () => {
@@ -84,6 +94,7 @@ describe('the admin WhatsApp routes', () => {
     // claim a number is gone while it is still connected.
     expect(res.body.state).toBe('LINKED');
     expect(res.body.linked.phoneNumber).toBe('201000000000');
+    expect(new Date(res.body.unlinkRequestedAt).getTime()).toBeGreaterThan(Date.now() - 60_000);
     const { rows } = (await ctx.db.execute(sql`
       select unlink_requested_at as "unlinkRequestedAt" from whatsapp_session limit 1
     `)) as unknown as { rows: { unlinkRequestedAt: string | null }[] };
@@ -97,5 +108,6 @@ describe('the admin WhatsApp routes', () => {
     const res = await asAdmin('get', '/v1/admin/whatsapp/session');
     expect(res.body.state).toBe('DISCONNECTED');
     expect(res.body.linked).toBeNull();
+    expect(res.body.pairRequestedAt).toBeNull();
   });
 });

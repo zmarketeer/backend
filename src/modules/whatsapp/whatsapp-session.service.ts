@@ -20,6 +20,16 @@ export type WhatsAppSessionView = {
   qr: { imageDataUrl: string; expiresAt: Date } | null;
   /** Who is linked, and since when. LINKED only. */
   linked: { phoneNumber: string; linkedAt: Date } | null;
+  /**
+   * A pairing request the worker has not answered yet, and when it was made.
+   *
+   * Null means there is no outstanding request. A time with no code beside it is the state that tells an
+   * operator the request landed and the socket is not picking it up - which is a different screen from
+   * "nothing was asked", and the difference is the whole reason this is on the body.
+   */
+  pairRequestedAt: Date | null;
+  /** An unlink request the worker has not answered yet, and when it was made. Null when there is none. */
+  unlinkRequestedAt: Date | null;
   updatedAt: Date;
 };
 
@@ -55,7 +65,14 @@ export class WhatsAppSessionService {
   view(row: Row | undefined, now = new Date()): WhatsAppSessionView {
     const updatedAt = row?.updatedAt ?? now;
     if (!row || (!row.credsSealed && !row.qrSealed)) {
-      return { state: 'NOT_LINKED', qr: null, linked: null, updatedAt };
+      return {
+        state: 'NOT_LINKED',
+        qr: null,
+        linked: null,
+        pairRequestedAt: row?.pairRequestedAt ?? null,
+        unlinkRequestedAt: row?.unlinkRequestedAt ?? null,
+        updatedAt,
+      };
     }
     const qrValid = row.qrSealed && row.qrExpiresAt && row.qrExpiresAt.getTime() > now.getTime();
     if (!row.credsSealed && qrValid) {
@@ -63,19 +80,47 @@ export class WhatsAppSessionService {
       // A code that cannot be opened is a code that cannot be drawn: saying waiting-for-scan with
       // nothing to scan would leave the console polling a panel that never fills.
       if (imageDataUrl) {
-        return { state: 'WAITING_FOR_SCAN', qr: { imageDataUrl, expiresAt: row.qrExpiresAt as Date }, linked: null, updatedAt };
+        return {
+          state: 'WAITING_FOR_SCAN',
+          qr: { imageDataUrl, expiresAt: row.qrExpiresAt as Date },
+          linked: null,
+          pairRequestedAt: row.pairRequestedAt ?? null,
+          unlinkRequestedAt: row.unlinkRequestedAt ?? null,
+          updatedAt,
+        };
       }
     }
     if (row.credsSealed) {
       const alive = row.heartbeatAt && now.getTime() - row.heartbeatAt.getTime() < WHATSAPP_HEARTBEAT_STALE_MS;
       if (alive && row.phoneNumber && row.linkedAt) {
-        return { state: 'LINKED', qr: null, linked: { phoneNumber: row.phoneNumber, linkedAt: row.linkedAt }, updatedAt };
+        return {
+          state: 'LINKED',
+          qr: null,
+          linked: { phoneNumber: row.phoneNumber, linkedAt: row.linkedAt },
+          pairRequestedAt: row.pairRequestedAt ?? null,
+          unlinkRequestedAt: row.unlinkRequestedAt ?? null,
+          updatedAt,
+        };
       }
       // Credentials exist but nothing is holding the socket up: the number is still ours to reconnect,
       // and the console must not claim it is connected in the meantime.
-      return { state: 'DISCONNECTED', qr: null, linked: null, updatedAt };
+      return {
+        state: 'DISCONNECTED',
+        qr: null,
+        linked: null,
+        pairRequestedAt: row.pairRequestedAt ?? null,
+        unlinkRequestedAt: row.unlinkRequestedAt ?? null,
+        updatedAt,
+      };
     }
-    return { state: 'NOT_LINKED', qr: null, linked: null, updatedAt };
+    return {
+      state: 'NOT_LINKED',
+      qr: null,
+      linked: null,
+      pairRequestedAt: row.pairRequestedAt ?? null,
+      unlinkRequestedAt: row.unlinkRequestedAt ?? null,
+      updatedAt,
+    };
   }
 
   /**
@@ -142,7 +187,9 @@ export class WhatsAppSessionService {
   /** Seals a code the socket produced. Called by the process that owns the socket. */
   async writeQr(imageDataUrl: string, expiresAt: Date, now = new Date()) {
     const row = await this.row();
-    const values = { qrSealed: sealWith(this.sealKey, imageDataUrl), qrExpiresAt: expiresAt, updatedAt: now };
+    // Writing a code answers the pairing request: the request was "give me something to scan", and this is
+    // it. Leaving the timestamp behind would make every console show an outstanding request forever.
+    const values = { qrSealed: sealWith(this.sealKey, imageDataUrl), qrExpiresAt: expiresAt, pairRequestedAt: null, updatedAt: now };
     if (row) await this.db.update(schema.whatsappSession).set(values).where(eq(schema.whatsappSession.id, row.id));
     else await this.db.insert(schema.whatsappSession).values(values);
   }
@@ -211,6 +258,7 @@ export class WhatsAppSessionService {
       heartbeatAt: now,
       qrSealed: null,
       qrExpiresAt: null,
+      pairRequestedAt: null,
       updatedAt: now,
     };
     if (row) await this.db.update(schema.whatsappSession).set(values).where(eq(schema.whatsappSession.id, row.id));

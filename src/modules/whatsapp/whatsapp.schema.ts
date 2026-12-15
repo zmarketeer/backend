@@ -27,6 +27,14 @@ export const whatsappSessionSchema = z.object({
       linkedAt: z.string(),
     })
     .nullable(),
+  /**
+   * An unanswered request, and when it was made. Null means none is outstanding: a code has been produced,
+   * or nothing was asked. A time with no code beside it is how an operator tells "the request landed and the
+   * worker is not answering" from "the button did nothing", and a request older than a minute with no code
+   * means the socket is not running at all.
+   */
+  pairRequestedAt: z.string().nullable(),
+  unlinkRequestedAt: z.string().nullable(),
   updatedAt: z.string(),
 });
 
