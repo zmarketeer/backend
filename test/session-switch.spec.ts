@@ -42,9 +42,15 @@ describe('switching the session into another brand', () => {
       .set(headers(switched.body.accessToken, seed.mixedCurrencyBrandId));
     expect(inChosen.status).toBe(200);
 
-    // ...and a header cannot move it back: the header restates the claim, it does not overrule it.
-    const inLeft = await request(ctx.http()).get('/v1/brand/campaigns').set(headers(switched.body.accessToken, seed.brandId));
-    expect(inLeft.status).toBe(403);
+    // ...and a header cannot move it back: the header restates the claim, it does not overrule it. The
+    // request is answered in the brand the token was minted for, so what comes back is that brand's
+    // branches and none of the ones the session left.
+    const inLeft = await request(ctx.http()).get('/v1/brand/branches').set(headers(switched.body.accessToken, seed.brandId));
+    expect(inLeft.status).toBe(200);
+    const returned = (inLeft.body as { id: string }[]).map((b) => b.id);
+    expect(returned.length).toBeGreaterThan(0);
+    expect(returned.every((id) => seed.mixedCurrencyBranchIds.includes(id))).toBe(true);
+    expect(returned.some((id) => seed.branchIds.includes(id))).toBe(false);
 
     // The refresh token that carried the old scope is spent. Two live refresh tokens for one person
     // is two sessions, and the one they switched away from would keep working.

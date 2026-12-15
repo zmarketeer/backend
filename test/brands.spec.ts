@@ -1,4 +1,6 @@
 import request from 'supertest';
+import { Logger } from '@nestjs/common';
+import { vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { createTestApp } from './helpers.js';
 import { schema } from '../src/db/db.js';
@@ -60,12 +62,55 @@ describe('brand workspace guard and branches', () => {
     const noHeader = await request(http).get('/v1/brand/branches').set(auth);
     expect(noHeader.status).toBe(200);
     expect(noHeader.body).toHaveLength(1);
-    // Naming another brand is refused whether it is a header or nothing at all: the claim is the answer.
-    expect((await request(http).get('/v1/brand/branches').set(auth).set('X-Brand-Id', b.body.brandId)).status).toBe(403);
+    // Naming another brand in the header does not reach it and is not refused either: the claim answers,
+    // and the disagreement is recorded rather than shown to whoever sent it.
+    const named = await request(http).get('/v1/brand/branches').set(auth).set('X-Brand-Id', b.body.brandId);
+    expect(named.status).toBe(200);
+    expect(named.body).toHaveLength(1);
     // The header that restates the claim is still accepted, because clients still send it.
     const ok = await request(http).get('/v1/brand/branches').set(auth).set('X-Brand-Id', a.body.brandId);
     expect(ok.status).toBe(200);
     expect(ok.body).toHaveLength(1);
+  });
+
+  it('records a supplied brand that disagrees, and records nothing when it agrees', async () => {
+    const a = await signup('e3@example.com');
+    const b = await signup('e4@example.com');
+    const http = ctx.app.getHttpServer();
+    const warn = vi.spyOn(Logger.prototype, 'warn');
+    const mismatches = () =>
+      warn.mock.calls.filter(([payload]) => (payload as { event?: string } | undefined)?.event === 'BRAND_HEADER_MISMATCH');
+    try {
+      const res = await request(http)
+        .get('/v1/brand/branches')
+        .set({ Authorization: `Bearer ${a.body.accessToken}`, 'X-Brand-Id': b.body.brandId });
+      // The stale client is answered, not refused: the claim's brand is what the request acts in.
+      expect(res.status).toBe(200);
+      expect(res.body).toHaveLength(1);
+      // And the disagreement is on the record with the four things that make it usable: who sent it,
+      // both brands, and the route it was sent to.
+      const lines = mismatches();
+      expect(lines).toHaveLength(1);
+      expect(lines[0][0]).toMatchObject({
+        event: 'BRAND_HEADER_MISMATCH',
+        claim: a.body.brandId,
+        supplied: b.body.brandId,
+        method: 'GET',
+        route: '/v1/brand/branches',
+      });
+      expect((lines[0][0] as { userId?: string }).userId).toMatch(/^[0-9a-f-]{36}$/);
+
+      // The control: a header that restates the claim is the ordinary case and records nothing, so the
+      // case above is about the disagreement and not about the logger running on every request.
+      warn.mockClear();
+      const same = await request(http)
+        .get('/v1/brand/branches')
+        .set({ Authorization: `Bearer ${a.body.accessToken}`, 'X-Brand-Id': a.body.brandId });
+      expect(same.status).toBe(200);
+      expect(mismatches()).toHaveLength(0);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('derives branch currency from the country and keeps totals per currency', async () => {

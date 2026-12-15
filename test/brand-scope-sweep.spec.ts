@@ -7,10 +7,11 @@ import { createTestApp, headers, login, seededContext, type TestCtx } from './he
 /**
  * The sweep, as a test rather than a claim.
  *
- * The brand a brand-scoped request acts on comes from the session, and the only other statement of it
- * is the X-Brand-Id header, which the guard now holds to the claim. Nothing reads a brand from a body
- * or a query string, and these cases keep it that way: a campaign id belonging to another brand is not
- * found at all, and a header naming another brand than the token's is refused before any lookup.
+ * The brand a brand-scoped request acts on comes from the session, and only from the session. Nothing
+ * reads a brand from a body, a query string, or the X-Brand-Id header: a header that names another brand
+ * is recorded and ignored, and the request is answered in the brand the session is signed in to. These
+ * cases keep it that way: a campaign id belonging to another brand is not found at all, and a header
+ * naming another brand changes nothing about what the request reaches.
  */
 let ctx: TestCtx;
 let seed: Awaited<ReturnType<typeof seededContext>>;
@@ -49,13 +50,19 @@ describe('no route reaches another brand by naming it', () => {
     expect(res.status).toBe(404);
   });
 
-  it('refuses a header naming another brand than the token', async () => {
-    // The other owner's token is scoped to the other brand, so a header asking for this one is a
-    // request to act where the session is not. The refusal is about the session, not the resource.
+  it('ignores a header naming another brand than the token', async () => {
+    // The session is signed in to the brand that owns the campaign, and the header names the other one.
+    // The header changes nothing: the request is answered in the session's brand, so the campaign is
+    // found exactly as it is without a header at all. The disagreement is recorded, not refused.
     const res = await request(ctx.http())
       .get(`/v1/brand/campaigns/${otherBrandCampaignId}/invitees`)
       .set(headers(seed.glowOwnerToken, seed.brandId));
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(200);
+    const same = await request(ctx.http())
+      .get(`/v1/brand/campaigns/${otherBrandCampaignId}/invitees`)
+      .set({ Authorization: `Bearer ${seed.glowOwnerToken}` });
+    expect(same.status).toBe(200);
+    expect(res.body).toEqual(same.body);
   });
 
   it('answers the same routes in the brand the session is signed in to', async () => {

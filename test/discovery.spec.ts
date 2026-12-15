@@ -107,13 +107,21 @@ describe('influencer discovery', () => {
     expect(res.body).toHaveProperty('workedWithBrandCampaigns');
   });
 
-  it('refuses unknown brands and unauthenticated calls', async () => {
+  it('answers in the session brand when a header names another, and refuses an unauthenticated call', async () => {
     expect((await request(ctx.http()).post('/v1/brand/influencers/search').send({})).status).toBe(401);
-    const other = await request(ctx.http())
+    // A header naming a brand the session is not signed in to no longer reaches that brand and is no
+    // longer refused: the search runs in the session's brand, exactly as it does with no header at all.
+    const named = await request(ctx.http())
       .post('/v1/brand/influencers/search')
       .set(headers(seed.ownerToken, seed.mixedCurrencyBrandId))
       .send({});
-    expect(other.status).toBe(403);
+    expect(named.status).toBe(201);
+    const plain = await request(ctx.http())
+      .post('/v1/brand/influencers/search')
+      .set({ Authorization: `Bearer ${seed.ownerToken}` })
+      .send({});
+    expect(plain.status).toBe(201);
+    expect(named.body).toEqual(plain.body);
   });
 
   it('lets the influencer read and edit their own profile', async () => {
