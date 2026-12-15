@@ -7,6 +7,7 @@ import {
   type PlatformAdapter,
   type PostReading,
   type PostRef,
+  type PullLimits,
   type PullResult,
 } from '../platform.js';
 
@@ -88,6 +89,9 @@ export class InstagramAdapter implements PlatformAdapter {
     // post's views stay null rather than becoming a zero.
     postMetricFields: ['views', 'likes', 'comments'],
     oauth: false,
+    // Every result this route returns is billed to the provider's account, which is why a read has to
+    // be reserved for out of a monthly ceiling before it is made.
+    metered: true,
   };
 
   /**
@@ -123,9 +127,9 @@ export class InstagramAdapter implements PlatformAdapter {
   }
 
   /** Worker A: the profile's own numbers. */
-  async fetchAccountMetrics(grant: AccountGrant): Promise<PullResult<{ reading: AccountReading }>> {
+  async fetchAccountMetrics(grant: AccountGrant, limits?: PullLimits): Promise<PullResult<{ reading: AccountReading }>> {
     const handle = grant.handle.replace(/^@/, '');
-    const run = await this.run({ directUrls: [`https://www.instagram.com/${handle}/`], resultsType: 'details', resultsLimit: 1 });
+    const run = await this.run({ directUrls: [`https://www.instagram.com/${handle}/`], resultsType: 'details', resultsLimit: 1 }, limits);
     if (!run.ok) return run;
     const item = run.items.find((row) => typeof row.followersCount === 'number') ?? run.items[0];
     if (!item) {
@@ -179,7 +183,10 @@ export class InstagramAdapter implements PlatformAdapter {
    * The token goes in the query string because that is the provider's contract; it is never logged,
    * never put in a failure detail, and never in the raw body this returns.
    */
-  private async run(input: Record<string, unknown>): Promise<{ ok: true; items: Item[]; fetchedAt: Date } | Failure> {
+  private async run(
+    input: Record<string, unknown>,
+    limits?: PullLimits,
+  ): Promise<{ ok: true; items: Item[]; fetchedAt: Date } | Failure> {
     if (!this.client) {
       return {
         ok: false,
@@ -188,11 +195,19 @@ export class InstagramAdapter implements PlatformAdapter {
         retryable: false,
       };
     }
+    // The ceiling travels with the call, in the provider's own units: `maxItems` caps what we are
+    // charged for and `maxTotalChargeUsd` caps the whole run, so a call can never cost more than the
+    // amount the sweep reserved for it, even if the actor returns more than asked.
+    const url = new URL(RUN_URL);
+    if (limits) {
+      url.searchParams.set('maxItems', String(limits.maxItems));
+      url.searchParams.set('maxTotalChargeUsd', limits.maxTotalChargeUsd.toFixed(6));
+    }
     // The client owns the timeout: a scraper run is a browser under the hood and a slow profile can take
     // a minute, but a hung run must end as a typed failure rather than hold the sweep.
     const outcome = await this.client.postJson({
       provider: 'apify',
-      url: RUN_URL,
+      url: url.toString(),
       // Apify takes its token in the query string, which is why the secret is appended here and not
       // put in a header: this is the provider's own contract.
       headers: (secret) => ({ Authorization: `Bearer ${secret}` }),

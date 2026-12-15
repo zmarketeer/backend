@@ -22,6 +22,31 @@ export type AdapterCapabilities = {
   postMetrics: boolean;
   postMetricFields: readonly ('views' | 'likes' | 'comments')[];
   oauth: boolean;
+  /**
+   * Whether every read through this route is billed per result.
+   *
+   * A platform's own API answers under the influencer's grant and costs nothing per call; a scraper
+   * provider meters each result. The difference decides whether a read has to be reserved for out of a
+   * monthly ceiling before it is made, so it is a declared fact about the route rather than something
+   * the sweep infers from a provider's name. Absent means free, which is the safe reading only because
+   * a route that costs money and forgets to say so also never reserves - the sweep treats an unclaimed
+   * route as free and the adapter's own provider cap still bounds it.
+   */
+  metered?: boolean;
+};
+
+/**
+ * The provider's own caps for one call, in the provider's own units.
+ *
+ * They are handed to the adapter so the ceiling is enforced by the party doing the charging, not only
+ * by us: a run that goes wrong cannot cost more than what was reserved for it even if our own code is
+ * the thing that went wrong.
+ */
+export type PullLimits = {
+  /** The most results this call may be charged for. */
+  maxItems: number;
+  /** The most this call may cost in total, in USD. */
+  maxTotalChargeUsd: number;
 };
 
 /** The tokens and identity one influencer's grant carries. Secrets never leave the service layer. */
@@ -102,7 +127,7 @@ export interface PlatformAdapter {
   authorizeUrl(input: { state: string; redirectUri: string }): string;
   exchangeCode(input: { code: string; redirectUri: string }): Promise<PullResult<{ grant: AccountGrant }>>;
   refresh(grant: AccountGrant): Promise<PullResult<{ grant: AccountGrant }>>;
-  fetchAccountMetrics(grant: AccountGrant): Promise<PullResult<{ reading: AccountReading }>>;
+  fetchAccountMetrics(grant: AccountGrant, limits?: PullLimits): Promise<PullResult<{ reading: AccountReading }>>;
   fetchPostMetrics(grant: AccountGrant, post: PostRef): Promise<PullResult<{ reading: PostReading }>>;
   parsePostUrl(url: string): PostRef | null;
 }

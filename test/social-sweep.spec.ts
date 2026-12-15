@@ -5,6 +5,8 @@ import { schema } from '../src/db/db.js';
 import { AccountCollectorService } from '../src/modules/social/account-collector.service.js';
 import { AdapterOrchestrator } from '../src/modules/social/orchestrator.js';
 import { PlatformRegistry } from '../src/modules/social/registry.js';
+import { ScrapingKeyPool } from '../src/modules/social/key-pool.js';
+import { SocialSpendService } from '../src/modules/social/spend.service.js';
 import { SocialSweepService } from '../src/modules/social/sweep.service.js';
 import type { AdapterCapabilities, PlatformAdapter, PullResult, SocialPlatform } from '../src/modules/social/platform.js';
 
@@ -69,7 +71,24 @@ class SweepStub implements PlatformAdapter {
 
 const sweep = (adapters: PlatformAdapter[]) => {
   const registry = new PlatformRegistry(adapters);
-  return new SocialSweepService(ctx.db, new AccountCollectorService(new AdapterOrchestrator(registry), registry));
+  // Nothing in this spec is metered, so the ceiling is never consulted: these stubs answer under their
+  // own grant the way a platform's own API does. The budget has its own spec, with a provider that bills.
+  const spend = new SocialSpendService(ctx.db, new ScrapingKeyPool(ctx.db, []), 'apify', {
+    monthlyCapUsd: null,
+    resultPriceUsd: null,
+    maxResultsPerCall: 1,
+  });
+  return new SocialSweepService(ctx.db, new AccountCollectorService(new AdapterOrchestrator(registry), registry), spend);
+};
+
+/**
+ * Each run advances the clock past the fifteen-day cadence, so a test that reads the same account again
+ * is testing the read rather than the clock. The cadence itself has its own spec.
+ */
+let clock = new Date('2026-12-14T08:00:00.000Z');
+const runSweep = (adapters: PlatformAdapter[]) => {
+  clock = new Date(clock.getTime() + 16 * 24 * 3600_000);
+  return sweep(adapters).run(clock);
 };
 
 beforeAll(async () => {
@@ -98,7 +117,7 @@ describe('the social sweep', () => {
     const [grant] = await ctx.db.select().from(schema.socialGrants).where(eq(schema.socialGrants.accountId, accountId));
     const stub = new SweepStub('ok');
     Object.defineProperty(stub, 'platform', { value: grant!.platform });
-    const result = await sweep([stub]).run();
+    const result = await runSweep([stub]);
     expect(result.read).toBeGreaterThanOrEqual(1);
     expect(result.written).toBeGreaterThanOrEqual(1);
 
@@ -128,7 +147,7 @@ describe('the social sweep', () => {
     const [grant] = await ctx.db.select().from(schema.socialGrants).where(eq(schema.socialGrants.accountId, accountId));
     const stub = new SweepStub('no-followers');
     Object.defineProperty(stub, 'platform', { value: grant!.platform });
-    const result = await sweep([stub]).run();
+    const result = await runSweep([stub]);
     expect(result.written).toBeGreaterThanOrEqual(1);
 
     const { rows } = (await ctx.db.execute(sql`
@@ -142,7 +161,7 @@ describe('the social sweep', () => {
     const [grant] = await ctx.db.select().from(schema.socialGrants).where(eq(schema.socialGrants.accountId, accountId));
     const stub = new SweepStub('rate-limited');
     Object.defineProperty(stub, 'platform', { value: grant!.platform });
-    const result = await sweep([stub]).run();
+    const result = await runSweep([stub]);
     expect(result.written).toBe(0);
     expect(result.failed.length).toBeGreaterThanOrEqual(1);
     expect(result.failed[0]!.code).toBe('RATE_LIMITED');
@@ -157,7 +176,7 @@ describe('the social sweep', () => {
   });
 
   it('names a platform with a grant and no adapter instead of throwing', async () => {
-    const result = await sweep([]).run();
+    const result = await runSweep([]);
     expect(result.read).toBeGreaterThanOrEqual(1);
     expect(result.failed.every((failure) => failure.code === 'UNSUPPORTED')).toBe(true);
   });
