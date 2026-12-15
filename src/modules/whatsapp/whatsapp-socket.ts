@@ -20,6 +20,17 @@ import { DbAuthState } from './whatsapp-auth-state.js';
  *     arriving from an older one is dropped rather than written over the newer truth.
  */
 
+/**
+ * Whether this deployment is allowed to hold the link at all.
+ *
+ * One definition, read by both processes: the worker decides whether to start the socket with it, and the
+ * api tells the console what it says. Two readings of the same variable would eventually disagree, and the
+ * console would offer a pairing button against a deployment that will never answer it.
+ */
+export function whatsappSocketEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.WHATSAPP_SOCKET_ENABLED === 'true';
+}
+
 /** The advisory lock a socket owner holds. Any stable number works; it only has to be ours alone. */
 export const WHATSAPP_SOCKET_LOCK_KEY = 812_301_001;
 

@@ -47,6 +47,9 @@ describe('the admin WhatsApp routes', () => {
       state: 'NOT_LINKED',
       qr: null,
       linked: null,
+      // The socket is off in this deployment, and the console is told so rather than being offered a
+      // button whose request nothing will ever read.
+      socketEnabled: false,
       pairRequestedAt: null,
       unlinkRequestedAt: null,
       updatedAt: expect.any(String),
@@ -68,6 +71,22 @@ describe('the admin WhatsApp routes', () => {
       select pair_requested_at as "pairRequestedAt" from whatsapp_session limit 1
     `)) as unknown as { rows: { pairRequestedAt: string | null }[] };
     expect(rows[0]?.pairRequestedAt).toBeTruthy();
+  });
+
+  it('reports whether the socket is switched on, from the one flag the worker reads too', async () => {
+    await ctx.db.execute(sql`delete from whatsapp_session`);
+    const before = process.env.WHATSAPP_SOCKET_ENABLED;
+    try {
+      process.env.WHATSAPP_SOCKET_ENABLED = 'true';
+      const on = await asAdmin('get', '/v1/admin/whatsapp/session');
+      expect(on.body.socketEnabled).toBe(true);
+      process.env.WHATSAPP_SOCKET_ENABLED = 'false';
+      const off = await asAdmin('get', '/v1/admin/whatsapp/session');
+      expect(off.body.socketEnabled).toBe(false);
+    } finally {
+      if (before === undefined) delete process.env.WHATSAPP_SOCKET_ENABLED;
+      else process.env.WHATSAPP_SOCKET_ENABLED = before;
+    }
   });
 
   it('shows the code the worker stored, with the moment it stops working', async () => {

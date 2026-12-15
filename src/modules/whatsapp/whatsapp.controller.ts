@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { ZodApi } from '../../common/openapi.js';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { WhatsAppSessionService, type WhatsAppSessionView } from './whatsapp-session.service.js';
+import { whatsappSocketEnabled } from './whatsapp-socket.js';
 import { whatsappSessionSchema, type WhatsAppSessionResponse } from './whatsapp.schema.js';
 
 /**
@@ -67,6 +68,7 @@ function shape(view: WhatsAppSessionView): WhatsAppSessionResponse {
     state: view.state,
     qr: view.qr ? { imageDataUrl: view.qr.imageDataUrl, expiresAt: view.qr.expiresAt.toISOString() } : null,
     linked: view.linked ? { phoneNumber: view.linked.phoneNumber, linkedAt: view.linked.linkedAt.toISOString() } : null,
+    socketEnabled: whatsappSocketEnabled(),
     pairRequestedAt: view.pairRequestedAt ? view.pairRequestedAt.toISOString() : null,
     unlinkRequestedAt: view.unlinkRequestedAt ? view.unlinkRequestedAt.toISOString() : null,
     updatedAt: view.updatedAt.toISOString(),

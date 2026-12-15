@@ -33,6 +33,15 @@ export const whatsappSessionSchema = z.object({
    * worker is not answering" from "the button did nothing", and a request older than a minute with no code
    * means the socket is not running at all.
    */
+  /**
+   * Whether this deployment is allowed to hold the link at all.
+   *
+   * False means the worker will not start the socket, so a pairing request would be written into a row
+   * nobody reads: the console disables the control and says why, instead of offering a button that
+   * appears broken. A request older than a minute with no code means the socket is not picking requests
+   * up, which is this flag being off or the worker being down - and the two are worth telling apart.
+   */
+  socketEnabled: z.boolean(),
   pairRequestedAt: z.string().nullable(),
   unlinkRequestedAt: z.string().nullable(),
   updatedAt: z.string(),

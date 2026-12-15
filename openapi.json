@@ -16410,6 +16410,9 @@
               }
             ]
           },
+          "socketEnabled": {
+            "type": "boolean"
+          },
           "pairRequestedAt": {
             "type": [
               "string",
@@ -16430,6 +16433,7 @@
           "state",
           "qr",
           "linked",
+          "socketEnabled",
           "pairRequestedAt",
           "unlinkRequestedAt",
           "updatedAt"
@@ -16494,6 +16498,9 @@
               }
             ]
           },
+          "socketEnabled": {
+            "type": "boolean"
+          },
           "pairRequestedAt": {
             "type": [
               "string",
@@ -16514,6 +16521,7 @@
           "state",
           "qr",
           "linked",
+          "socketEnabled",
           "pairRequestedAt",
           "unlinkRequestedAt",
           "updatedAt"
@@ -16578,6 +16586,9 @@
               }
             ]
           },
+          "socketEnabled": {
+            "type": "boolean"
+          },
           "pairRequestedAt": {
             "type": [
               "string",
@@ -16598,6 +16609,7 @@
           "state",
           "qr",
           "linked",
+          "socketEnabled",
           "pairRequestedAt",
           "unlinkRequestedAt",
           "updatedAt"
