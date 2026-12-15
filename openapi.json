@@ -2615,6 +2615,93 @@
         "summary": "The notification centre page: rows, the whole-window category counts, the unread total"
       }
     },
+    "/v1/admin/whatsapp/session": {
+      "get": {
+        "operationId": "AdminWhatsAppController_session",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminWhatsAppController_session_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "The WhatsApp link as the row and the clock say it is, with the code when there is one"
+      }
+    },
+    "/v1/admin/whatsapp/pair": {
+      "post": {
+        "operationId": "AdminWhatsAppController_pair",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminWhatsAppController_pair_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Ask the worker to start pairing; answers with the state the request leaves behind"
+      }
+    },
+    "/v1/admin/whatsapp/unlink": {
+      "post": {
+        "operationId": "AdminWhatsAppController_unlink",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminWhatsAppController_unlink_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Ask the worker to unlink; answers with the state until the socket has actually logged out"
+      }
+    },
     "/v1/brand/branches": {
       "get": {
         "operationId": "BrandsController_list",
@@ -16262,6 +16349,258 @@
           "total",
           "unread",
           "counts"
+        ],
+        "additionalProperties": false
+      },
+      "AdminWhatsAppController_session_Response": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "NOT_LINKED",
+              "WAITING_FOR_SCAN",
+              "LINKED",
+              "DISCONNECTED"
+            ]
+          },
+          "qr": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "imageDataUrl": {
+                    "type": "string"
+                  },
+                  "expiresAt": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "imageDataUrl",
+                  "expiresAt"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "linked": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "phoneNumber": {
+                    "type": "string"
+                  },
+                  "linkedAt": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "phoneNumber",
+                  "linkedAt"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pairRequestedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unlinkRequestedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "qr",
+          "linked",
+          "pairRequestedAt",
+          "unlinkRequestedAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "AdminWhatsAppController_pair_Response": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "NOT_LINKED",
+              "WAITING_FOR_SCAN",
+              "LINKED",
+              "DISCONNECTED"
+            ]
+          },
+          "qr": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "imageDataUrl": {
+                    "type": "string"
+                  },
+                  "expiresAt": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "imageDataUrl",
+                  "expiresAt"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "linked": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "phoneNumber": {
+                    "type": "string"
+                  },
+                  "linkedAt": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "phoneNumber",
+                  "linkedAt"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pairRequestedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unlinkRequestedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "qr",
+          "linked",
+          "pairRequestedAt",
+          "unlinkRequestedAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "AdminWhatsAppController_unlink_Response": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "NOT_LINKED",
+              "WAITING_FOR_SCAN",
+              "LINKED",
+              "DISCONNECTED"
+            ]
+          },
+          "qr": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "imageDataUrl": {
+                    "type": "string"
+                  },
+                  "expiresAt": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "imageDataUrl",
+                  "expiresAt"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "linked": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "phoneNumber": {
+                    "type": "string"
+                  },
+                  "linkedAt": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "phoneNumber",
+                  "linkedAt"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pairRequestedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unlinkRequestedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "qr",
+          "linked",
+          "pairRequestedAt",
+          "unlinkRequestedAt",
+          "updatedAt"
         ],
         "additionalProperties": false
       },

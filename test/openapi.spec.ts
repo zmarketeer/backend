@@ -32,6 +32,10 @@ const BODYLESS_POSTS = new Set([
   // Approving a verification request carries no argument: the request in the path is the decision.
   'post /v1/admin/verification-requests/{id}/approve',
   'post /v1/influencer/conversations/{id}/read',
+  // Pairing and unlinking ask the worker for something and answer with the current state; there is
+  // nothing for the console to send, and the request itself is the whole call.
+  'post /v1/admin/whatsapp/pair',
+  'post /v1/admin/whatsapp/unlink',
 ]);
 const VERBS = ['get', 'post', 'put', 'patch', 'delete'];
 
