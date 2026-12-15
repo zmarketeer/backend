@@ -43,6 +43,7 @@ import { AdminAuditController, BrandAuditController } from './modules/platform/a
 import { AuditService } from './modules/platform/audit.service.js';
 import { ScrapingAccountsController } from './modules/scraping-accounts/scraping-accounts.controller.js';
 import { ScrapingAccountsService } from './modules/scraping-accounts/scraping-accounts.service.js';
+import { ScrapingPoolsController } from './modules/scraping-accounts/scraping-pools.controller.js';
 import { AdminController } from './modules/platform/admin.controller.js';
 import { AdminService } from './modules/platform/admin.service.js';
 import { BuildIdentityMiddleware } from './common/build.middleware.js';
@@ -130,6 +131,7 @@ export class AppModule {
         RealtimeController,
         AdminAuditController,
         ScrapingAccountsController,
+        ScrapingPoolsController,
         BrandAuditController, BrandSessionController ],
       providers: [
         AuthService,

@@ -46,3 +46,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS "scraping_jobs_name_idx" ON "scraping_jobs" US
 -- job spent this account's month" has an answer. Neither column is read by any ceiling.
 ALTER TABLE "social_fetch_log" ADD COLUMN IF NOT EXISTS "pool" text;--> statement-breakpoint
 ALTER TABLE "social_spend_reservations" ADD COLUMN IF NOT EXISTS "pool" text;
+--> statement-breakpoint
+-- How many items a read returned, so a pool's statistics can say what its calls bought rather than only
+-- how many of them there were. Written by the collector that made the call, never by a counter job.
+ALTER TABLE "social_fetch_log" ADD COLUMN IF NOT EXISTS "items" integer;

@@ -434,6 +434,8 @@ export const socialFetchLog = pgTable('social_fetch_log', {
    */
   pool: text('pool'),
   ok: boolean('ok').notNull(),
+  /** How many items the read returned. The statistic a pool screen shows beside its calls and its spend. */
+  items: integer('items'),
   failureCode: text('failure_code'),
   failureDetail: text('failure_detail'),
   fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull(),
