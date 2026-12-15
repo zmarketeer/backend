@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
 import { ScrapingKeyPool, hourWindow, monthWindow, type PoolKey } from './key-pool.js';
 import {

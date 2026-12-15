@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { DB, schema, type Db } from '../../db/db.js';
 import { ScrapingKeyPool, type KeyStatus } from '../social/key-pool.js';
 import { PROVIDER_CREDENTIAL_KEY, ProviderCredentialKeyMissing, providerSealingConfigured, sealScrapingSecret } from '../social/scraping-secret.js';
+import { verifyScrapingSecret } from '../social/scraping-account-verifier.js';
 
 /**
  * The scraping accounts, as the console manages them.
@@ -116,6 +117,10 @@ export class ScrapingAccountsService {
   }
 
   async create(input: CreateScrapingAccount, actorUserId: string | null): Promise<{ id: string }> {
+    // The key is checked against the provider before anything is written: a dead key that reaches the
+    // table looking healthy is handed out by the pool and discovered as a sweep that read nothing.
+    const verified = await verifyScrapingSecret(input.provider, input.secret);
+    if (!verified.ok) throw new BadRequestException(verified.detail);
     const secretSealed = this.seal(input.secret);
     try {
       const [created] = await this.db
