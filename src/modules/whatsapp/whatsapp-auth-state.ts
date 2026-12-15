@@ -55,6 +55,11 @@ export class DbAuthState {
     if (this.creds) await this.sessions.writeCreds(this.creds);
   }
 
+  /** The credentials as they stand now, for the caller that has to store the linked number with them. */
+  currentCreds(): unknown {
+    return this.creds;
+  }
+
   /**
    * The number this state is registered to, once the link is open.
    *

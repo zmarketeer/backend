@@ -16,8 +16,30 @@ import { AdapterOrchestrator } from './modules/social/orchestrator.js';
 import { PlatformRegistry } from './modules/social/registry.js';
 import { ScraperClient } from './modules/social/scraper.client.js';
 import { createAdapters } from './modules/social/social.module.js';
+import { WhatsAppSessionService } from './modules/whatsapp/whatsapp-session.service.js';
+import { WhatsAppSocket, type WhatsAppSocketLike } from './modules/whatsapp/whatsapp-socket.js';
 import { SocialSpendService } from './modules/social/spend.service.js';
 import { SocialSweepService } from './modules/social/sweep.service.js';
+
+/**
+ * The Baileys socket, built here so the worker's own module graph stays free of the library.
+ *
+ * A dynamic import means a deployment that never enables WhatsApp never loads it, and the lock pool is a
+ * connection of its own: the lock lives exactly as long as that connection does, which is the socket.
+ */
+async function startWhatsAppSocket(databaseUrl: string, db: any): Promise<WhatsAppSocket | null> {
+  const [{ makeWASocket }, qrcode] = await Promise.all([import('@whiskeysockets/baileys'), import('qrcode')]);
+  const QRCode = qrcode.default ?? (qrcode as unknown as { toDataURL: (payload: string) => Promise<string> });
+  const socket = new WhatsAppSocket({
+    pool: new Pool({ connectionString: databaseUrl, max: 1 }),
+    sessions: new WhatsAppSessionService(db),
+    connect: (auth) => makeWASocket({ auth, printQRInTerminal: false }) as unknown as WhatsAppSocketLike,
+    qrToDataUrl: (payload) => QRCode.toDataURL(payload),
+  });
+  const owned = await socket.start();
+  if (!owned) return null;
+  return socket;
+}
 
 async function main() {
   const cfg = loadConfig();
@@ -52,8 +74,16 @@ async function main() {
     }
   });
 
-  console.log(`worker started: ${workers.length} queues`);
+  // The WhatsApp socket is off until somebody deliberately pairs a number. When it is on, exactly one
+  // process owns the link: the socket takes a Postgres advisory lock on a connection of its own, so a
+  // second replica that starts with the same flag simply stands down instead of fighting for the account.
+  const whatsapp = process.env.WHATSAPP_SOCKET_ENABLED === 'true' ? await startWhatsAppSocket(cfg.DATABASE_URL, db) : null;
+
+  console.log(`worker started: ${workers.length} queues${whatsapp ? ', whatsapp socket owned' : ''}`);
   const stop = async () => {
+    // The socket goes first: it has a lock to give back and a link to close politely before the process
+    // exits, and a connection dropped mid-close is what leaves the console showing a link that is gone.
+    await whatsapp?.stop().catch(() => undefined);
     await Promise.all(workers.map((w) => w.close()));
     connection.disconnect();
     process.exit(0);
