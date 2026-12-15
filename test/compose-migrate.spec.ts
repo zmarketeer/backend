@@ -30,6 +30,13 @@ describe('migrating before serving', () => {
     expect(service('worker')).toContain('node dist/db/migrate.js && exec node dist/main.worker.js');
   });
 
+  it('keeps the social sweep off by default and passes provider keys only to the worker', () => {
+    expect(service('worker')).toContain('SOCIAL_SWEEP_ENABLED: ${SOCIAL_SWEEP_ENABLED:-false}');
+    expect(service('worker')).toContain('SOCIAL_SCRAPER_KEYS: ${SOCIAL_SCRAPER_KEYS:-}');
+    expect(service('api')).not.toContain('SOCIAL_SWEEP_ENABLED');
+    expect(service('api')).not.toContain('SOCIAL_SCRAPER_KEYS');
+  });
+
   it('has no migrate service and no dependency on one', () => {
     expect(compose).not.toMatch(/\n {2}migrate:\n/);
     expect(service('api')).not.toContain('depends_on');

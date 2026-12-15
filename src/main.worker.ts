@@ -9,44 +9,39 @@ import * as schema from './db/schema/index.js';
 import { expireInvitations, runMetricsSnapshot, sweepNoShows } from './worker/handlers.js';
 import { SettingsService } from './modules/platform/settings.service.js';
 
-export const QUEUES = {
-  metricsSnapshot: 'metrics-snapshot',
-  invitationExpiry: 'invitation-expiry',
-  noShowSweep: 'no-show-sweep',
-  // The platform read: every account that has a grant, once a day. Named apart from the metric snapshot
-  // above, which is the platform's own counters and has nothing to do with a platform's numbers.
-  socialSweep: 'social-sweep',
-} as const;
+import { queuePlan, startQueues } from './worker/queue-plan.js';
+import { AccountCollectorService } from './modules/social/account-collector.service.js';
+import { ScrapingKeyPool } from './modules/social/key-pool.js';
+import { AdapterOrchestrator } from './modules/social/orchestrator.js';
+import { PlatformRegistry } from './modules/social/registry.js';
+import { ScraperClient } from './modules/social/scraper.client.js';
+import { createAdapters } from './modules/social/social.module.js';
+import { SocialSweepService } from './modules/social/sweep.service.js';
 
 async function main() {
   const cfg = loadConfig();
   const connection = new Redis(cfg.REDIS_URL, { maxRetriesPerRequest: null });
   const db = drizzle(new Pool({ connectionString: cfg.DATABASE_URL, max: cfg.DATABASE_POOL_MAX }), { schema }) as any;
 
-  const workers = [
-    new Worker(QUEUES.metricsSnapshot, async () => runMetricsSnapshot(db), { connection }),
-    new Worker(QUEUES.invitationExpiry, async () => expireInvitations(db), { connection }),
-    // The grace period is read at the moment of each sweep, so a change applies to the next hour.
-    new Worker(
-      QUEUES.noShowSweep,
-      async () => sweepNoShows(db, new Date(), (await new SettingsService(db).get('visits')).noShowGraceHours),
-      { connection },
-    ),
-  ];
-
-  for (const [name, every] of [
-    [QUEUES.metricsSnapshot, 6 * 3600_000],
-    [QUEUES.invitationExpiry, 3600_000],
-    // Hourly, because the state changes at the branch's midnight and an hour of lateness in the
-    // report is a booking the brand still believes in.
-    [QUEUES.noShowSweep, 3600_000],
-    // Daily: a platform's numbers move by the day, and a read every hour would be traffic nobody reads.
-    [QUEUES.socialSweep, 24 * 3600_000],
-  ] as const) {
+  // Keep the queue and its consumer off until a bounded rollout has been approved and verified.
+  const socialSweep = process.env.SOCIAL_SWEEP_ENABLED === 'true' ? () => {
+    const registry = new PlatformRegistry(createAdapters(new ScraperClient(new ScrapingKeyPool(db))));
+    return new SocialSweepService(db, new AccountCollectorService(new AdapterOrchestrator(registry), registry)).run();
+  } : undefined;
+  const plan = queuePlan({
+    metricsSnapshot: () => runMetricsSnapshot(db),
+    invitationExpiry: () => expireInvitations(db),
+    noShowSweep: async () => sweepNoShows(db, new Date(), (await new SettingsService(db).get('visits')).noShowGraceHours),
+    socialSweep,
+  });
+  const workers = await startQueues(plan, (name, run) => new Worker(name, run, { connection }), async (name, every) => {
     const queue = new Queue(name, { connection });
-    await queue.upsertJobScheduler(name, { every }, { name, opts: { removeOnComplete: 100 } });
-    await queue.close();
-  }
+    try {
+      await queue.upsertJobScheduler(name, { every }, { name, opts: { removeOnComplete: 100 } });
+    } finally {
+      await queue.close();
+    }
+  });
 
   console.log(`worker started: ${workers.length} queues`);
   const stop = async () => {

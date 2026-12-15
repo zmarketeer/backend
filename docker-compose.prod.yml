@@ -47,7 +47,10 @@ services:
     # The same migrate-then-run prefix as the api, for the same reason: the worker reads the schema too, and
     # whichever container starts first holds the advisory lock while it migrates.
     command: [ 'sh', '-c', 'node dist/db/migrate.js && exec node dist/main.worker.js' ]
-    environment: *appenv
+    environment:
+      <<: *appenv
+      SOCIAL_SWEEP_ENABLED: ${SOCIAL_SWEEP_ENABLED:-false}
+      SOCIAL_SCRAPER_KEYS: ${SOCIAL_SCRAPER_KEYS:-}
     restart: unless-stopped
     networks: [ shared ]
     # The image's healthcheck fetches http://127.0.0.1:3000/health. The worker serves no HTTP, so that
