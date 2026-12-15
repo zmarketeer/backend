@@ -227,20 +227,6 @@ export class ScrapingKeyPool {
     }
     const hourStart = hourWindow(now);
     const monthStart = monthWindow(now);
-    const ids = keys.map((key) => key.id);
-    const idList = sql.join(
-      ids.map((id) => sql`${id}`),
-      sql`, `,
-    );
-
-    const { rows: usageRows } = (await this.db.execute(sql`
-      select key_id as "keyId", "window", used
-      from social_key_usage
-      where window_start in (${hourStart}, ${monthStart}) and key_id in (${idList})
-    `)) as unknown as { rows: { keyId: string; window: string; used: number }[] };
-    const used = (keyId: string, window: 'hour' | 'month') =>
-      usageRows.find((row) => row.keyId === keyId && row.window === window)?.used ?? 0;
-
     const { rows: restRows } = (await this.db.execute(sql`
       select key_id as "keyId", until from social_key_cooldowns where until > ${now}
     `)) as unknown as { rows: { keyId: string; until: Date | string }[] };
