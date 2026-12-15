@@ -86,13 +86,16 @@ describe('what the console is told', () => {
     // contract has four states and a fifth one invented for a second of latency would be a fifth thing
     // every console has to handle.
     expect(first.state).toBe('NOT_LINKED');
-    const before = (await service.row())!.pairRequestedAt!.toISOString();
+    expect((await service.row())!.pairRequestedAt).toBeTruthy();
 
     await service.writeQr('data:image/png;base64,BBBB', new Date(Date.now() + 20_000));
     const second = await service.requestPair();
     // The code already in flight is the answer, and the request that would replace it is not written.
     expect(second.state).toBe('WAITING_FOR_SCAN');
     expect(second.qr?.imageDataUrl).toBe('data:image/png;base64,BBBB');
-    expect((await service.row())!.pairRequestedAt!.toISOString()).toBe(before);
+    // The code answered the request, so nothing is outstanding any more: the console reads "no request"
+    // beside a code it can draw, and a request that landed but was never answered stays the only way to
+    // see a stuck worker.
+    expect((await service.row())!.pairRequestedAt).toBeNull();
   });
 });
