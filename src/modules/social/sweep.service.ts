@@ -208,14 +208,17 @@ export class SocialSweepService {
       // The pull itself, with the provider's own item kept whole: this is what makes the stored number
       // traceable back to the answer that produced it.
       await this.db.execute(sql`
-        insert into social_fetch_log (account_id, platform, strategy, ok, fetched_at, raw)
+        insert into social_fetch_log (account_id, platform, strategy, ok, fetched_at, raw, pool, scraping_account_id, items)
         values (
           ${grant.accountId}::uuid,
           ${result.platform},
           ${result.provenance?.strategy ?? null},
           true,
           ${result.provenance?.fetchedAt ?? new Date()},
-          ${result.provenance?.raw === undefined ? null : JSON.stringify(result.provenance.raw)}::jsonb
+          ${result.provenance?.raw === undefined ? null : JSON.stringify(result.provenance.raw)}::jsonb,
+          ${result.provenance?.pool ?? null},
+          ${result.provenance?.scrapingAccountId ?? null}::uuid,
+          ${result.provenance?.items ?? null}
         )
       `);
       // The account row carries the two numbers a card draws without the chart. A null reading leaves

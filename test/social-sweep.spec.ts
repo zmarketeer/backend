@@ -5,6 +5,7 @@ import { schema } from '../src/db/db.js';
 import { AccountCollectorService } from '../src/modules/social/account-collector.service.js';
 import { AdapterOrchestrator } from '../src/modules/social/orchestrator.js';
 import { PlatformRegistry } from '../src/modules/social/registry.js';
+import { ScrapingPoolsService } from '../src/modules/social/scraping-pools.service.js';
 import { ScrapingKeyPool } from '../src/modules/social/key-pool.js';
 import { SocialSpendService } from '../src/modules/social/spend.service.js';
 import { SocialSweepService } from '../src/modules/social/sweep.service.js';
@@ -73,7 +74,7 @@ const sweep = (adapters: PlatformAdapter[]) => {
   const registry = new PlatformRegistry(adapters);
   // Nothing in this spec is metered, so the ceiling is never consulted: these stubs answer under their
   // own grant the way a platform's own API does. The budget has its own spec, with a provider that bills.
-  const spend = new SocialSpendService(ctx.db, new ScrapingKeyPool(ctx.db, []), 'apify', {
+  const spend = new SocialSpendService(ctx.db, new ScrapingPoolsService(ctx.db, new ScrapingKeyPool(ctx.db, [])), 'apify', {
     monthlyCapUsd: null,
     resultPriceUsd: null,
     maxResultsPerCall: 1,

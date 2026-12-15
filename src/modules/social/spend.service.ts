@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { DB, type Db } from '../../db/db.js';
-import { ScrapingKeyPool } from './key-pool.js';
+import { ScrapingPoolsService } from './scraping-pools.service.js';
 
 /**
  * The money side of a metered provider: one monthly ceiling, and a reservation per call.
@@ -87,7 +87,7 @@ export class SocialSpendService {
 
   constructor(
     @Inject(DB) private readonly db: Db,
-    private readonly pool: ScrapingKeyPool,
+    private readonly pools: ScrapingPoolsService,
     // The provider whose account is billed. Named once here so no collector has to know it.
     @Optional() private readonly provider: string = 'apify',
     @Optional() config?: SpendConfig,
@@ -124,14 +124,14 @@ export class SocialSpendService {
    * remembered value, because the caller's rule is that an unreadable bill blocks the spending.
    */
   async readBilled(now: Date = new Date()): Promise<BilledRead> {
-    const lease = await this.pool.acquire(this.provider);
+    const lease = await this.pools.acquireProvider(this.provider);
     if (!lease.ok) return { ok: false, detail: lease.detail };
     const date = now.toISOString().slice(0, 10);
     let response: Response;
     try {
       response = await this.fetchImpl(`${MONTHLY_USAGE_URL}?date=${date}`, {
         method: 'GET',
-        headers: { Authorization: `Bearer ${lease.key.secret}` },
+        headers: { Authorization: `Bearer ${lease.lease.secret}` },
         cache: 'no-store',
         signal: AbortSignal.timeout(USAGE_TIMEOUT_MS),
       });

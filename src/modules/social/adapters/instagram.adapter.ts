@@ -129,7 +129,7 @@ export class InstagramAdapter implements PlatformAdapter {
   /** Worker A: the profile's own numbers. */
   async fetchAccountMetrics(grant: AccountGrant, limits?: PullLimits): Promise<PullResult<{ reading: AccountReading }>> {
     const handle = grant.handle.replace(/^@/, '');
-    const run = await this.run({ directUrls: [`https://www.instagram.com/${handle}/`], resultsType: 'details', resultsLimit: 1 }, limits);
+    const run = await this.run({ directUrls: [`https://www.instagram.com/${handle}/`], resultsType: 'details', resultsLimit: 1 }, limits, 'instagram-profile');
     if (!run.ok) return run;
     const item = run.items.find((row) => typeof row.followersCount === 'number') ?? run.items[0];
     if (!item) {
@@ -146,14 +146,21 @@ export class InstagramAdapter implements PlatformAdapter {
         avgLikes: null,
         avgComments: null,
       },
-      provenance: { strategy: this.strategy, fetchedAt: run.fetchedAt, raw: item },
+      provenance: {
+        strategy: this.strategy,
+        fetchedAt: run.fetchedAt,
+        raw: item,
+        pool: run.pool,
+        items: run.items.length,
+        scrapingAccountId: run.scrapingAccountId,
+      },
     };
   }
 
   /** Worker B: one post's engagement, from the shortcode parsed out of the submitted URL. */
   async fetchPostMetrics(grant: AccountGrant, post: PostRef): Promise<PullResult<{ reading: PostReading }>> {
     const canonicalUrl = `https://www.instagram.com/p/${post.externalId}/`;
-    const run = await this.run({ directUrls: [canonicalUrl], resultsType: 'posts', resultsLimit: 1 });
+    const run = await this.run({ directUrls: [canonicalUrl], resultsType: 'posts', resultsLimit: 1 }, undefined, 'post-engagement');
     if (!run.ok) return run;
     const item = run.items.find((row) => row.shortCode === post.externalId) ?? run.items[0];
     if (!item) {
@@ -169,7 +176,14 @@ export class InstagramAdapter implements PlatformAdapter {
         canonicalUrl: item.url ?? canonicalUrl,
         publishedAt: item.timestamp ? new Date(item.timestamp) : null,
       },
-      provenance: { strategy: this.strategy, fetchedAt: run.fetchedAt, raw: item },
+      provenance: {
+        strategy: this.strategy,
+        fetchedAt: run.fetchedAt,
+        raw: item,
+        pool: run.pool,
+        items: run.items.length,
+        scrapingAccountId: run.scrapingAccountId,
+      },
     };
   }
 
@@ -186,7 +200,8 @@ export class InstagramAdapter implements PlatformAdapter {
   private async run(
     input: Record<string, unknown>,
     limits?: PullLimits,
-  ): Promise<{ ok: true; items: Item[]; fetchedAt: Date } | Failure> {
+    job = 'instagram-profile',
+  ): Promise<{ ok: true; items: Item[]; fetchedAt: Date; pool: string; scrapingAccountId: string } | Failure> {
     if (!this.client) {
       return {
         ok: false,
@@ -206,7 +221,7 @@ export class InstagramAdapter implements PlatformAdapter {
     // The client owns the timeout: a scraper run is a browser under the hood and a slow profile can take
     // a minute, but a hung run must end as a typed failure rather than hold the sweep.
     const outcome = await this.client.postJson({
-      provider: 'apify',
+      job,
       url: url.toString(),
       // Apify takes its token in the query string, which is why the secret is appended here and not
       // put in a header: this is the provider's own contract.
@@ -226,6 +241,6 @@ export class InstagramAdapter implements PlatformAdapter {
     if (!Array.isArray(outcome.body)) {
       return { ok: false, code: 'PLATFORM_ERROR', detail: 'The scraper answered with no dataset', retryable: true };
     }
-    return { ok: true, items: outcome.body as Item[], fetchedAt };
+    return { ok: true, items: outcome.body as Item[], fetchedAt, pool: outcome.pool, scrapingAccountId: outcome.keyId };
   }
 }

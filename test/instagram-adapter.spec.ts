@@ -25,17 +25,17 @@ const grant: AccountGrant = {
  * cases hand it a client that answers the way the provider would, and record what it was asked for.
  */
 function clientReturning(outcome: ScrapeOutcome) {
-  const calls: { provider: string; url: string; body: unknown; headers: Record<string, string> }[] = [];
+  const calls: { job: string; url: string; body: unknown; headers: Record<string, string> }[] = [];
   const client = {
-    postJson: async (request: { provider: string; url: string; body?: unknown; headers: (secret: string) => Record<string, string> }) => {
-      calls.push({ provider: request.provider, url: request.url, body: request.body, headers: request.headers('test-secret') });
+    postJson: async (request: { job: string; url: string; body?: unknown; headers: (secret: string) => Record<string, string> }) => {
+      calls.push({ job: request.job, url: request.url, body: request.body, headers: request.headers('test-secret') });
       return outcome;
     },
   } as unknown as ScraperClient;
   return { client, calls };
 }
 
-const ok = (body: unknown): ScrapeOutcome => ({ ok: true, body, keyId: 'apify-1' });
+const ok = (body: unknown): ScrapeOutcome => ({ ok: true, body, keyId: 'apify-1', pool: 'instagram-profile' });
 
 describe('a post URL', () => {
   it('parses the four shapes Instagram uses and refuses everything else', () => {
@@ -57,9 +57,9 @@ describe('the account reading', () => {
     ]));
 
     const result = await new InstagramAdapter(client).fetchAccountMetrics(grant);
-    // The provider is named, the actor URL is the provider's, and the key arrives as an auth header
-    // from the pool rather than from this adapter's own configuration.
-    expect(calls[0]?.provider).toBe('apify');
+    // The job is named and the actor URL is the provider's: which account pays for the call is the
+    // pool's decision, and the key arrives as an auth header from there rather than from this adapter.
+    expect(calls[0]?.job).toBe('instagram-profile');
     expect(calls[0]?.url).toContain('apify~instagram-scraper');
     expect(calls[0]?.headers.Authorization).toBe('Bearer test-secret');
     expect(result.ok).toBe(true);

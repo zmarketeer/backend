@@ -1,23 +1,39 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { DB, type Db } from '../../db/db.js';
+import { DB, schema, type Db } from '../../db/db.js';
+import { ProviderCredentialKeyMissing, openScrapingSecret, providerSealingConfigured } from './scraping-secret.js';
 
 /**
- * The pool of scraping-provider keys, and the two ceilings each one carries.
+ * The pool of scraping accounts, and the two ceilings each one carries.
  *
  * A platform that publishes its own API is read with the influencer's grant and needs none of this.
- * The platforms that publish nothing readable are read through a provider that meters a key by the
- * hour and by the month, and one key is one plan: the ceilings belong to the plan, not to this
- * product, which is why they travel with the key in configuration instead of being guessed here.
+ * The platforms that publish nothing readable are read through a provider that meters an account by the
+ * hour and by the month, and one account is one plan: the ceilings belong to the plan, not to this
+ * product, which is why they travel with the account instead of being guessed here.
  *
  * The pool is keyed by provider, never by platform. Two platforms that ride the same provider draw on
- * the same allowance, so a new platform adds an adapter and nothing else - not a second key, not a
+ * the same allowance, so a new platform adds an adapter and nothing else - not a second account, not a
  * second pool, not a second quota to keep in step.
+ *
+ * The accounts live in `scraping_accounts` and are managed from the console. Until that table has a row
+ * for a provider, the pool falls back to the `SOCIAL_SCRAPER_KEYS` configuration it has always read, so
+ * the collectors keep working through the transition; the fallback is reported once and is removed with
+ * the migration that fills the table.
  */
 
-/** How long a key rests after a 429 that carried no Retry-After. */
+/** How long an account rests after a 429 that carried no Retry-After. */
 export const DEFAULT_COOLDOWN_SECONDS = 60;
+
+/** How long an account rests after the provider rejected its credential outright. */
+export const AUTH_COOLDOWN_SECONDS = 60 * 60;
+
+/** How long an account rests after failing this many times in a row without a success between. */
+export const REPEATED_FAILURE_COOLDOWN_SECONDS = 15 * 60;
+export const REPEATED_FAILURE_THRESHOLD = 5;
+
+/** A row id, as opposed to a legacy configuration key's own id. Only rows can be updated by id. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Usage rows older than this are pruned: the monthly window is the longest one that is read. */
 const USAGE_RETENTION_DAYS = 40;
@@ -26,35 +42,61 @@ const keySchema = z.object({
   id: z.string().min(1),
   provider: z.string().min(1),
   secret: z.string().min(1),
-  // The plan's ceilings. Both are required: a key with an unknown ceiling is a key that can overspend.
+  // The plan's ceilings. Both are required in configuration: a key with an unknown ceiling is a key
+  // that can overspend. A row in the database may state neither, because there the money ceiling is the
+  // one that always applies and these only narrow it.
   hourlyLimit: z.number().int().positive(),
   monthlyLimit: z.number().int().positive(),
 });
 
-export type PoolKey = z.infer<typeof keySchema>;
+export type PoolKey = {
+  id: string;
+  provider: string;
+  label?: string;
+  secret: string;
+  /** Null means the plan states no ceiling of this kind. Never zero: zero would read as "spent". */
+  hourlyLimit: number | null;
+  monthlyLimit: number | null;
+  /** Lower runs first among accounts that are equally idle. Absent means the default order. */
+  priority?: number;
+  /** When this account last answered a lease. The pool's order is oldest-first, so null runs first. */
+  lastUsedAt?: Date | null;
+};
 
 /** A key as the caller sees it: the secret, and nothing about whose plan it is. */
 export type LeasedKey = { id: string; provider: string; secret: string };
 
 export type AcquireResult =
   | { ok: true; key: LeasedKey }
-  | { ok: false; code: 'NO_KEY_CONFIGURED' | 'NO_KEY_AVAILABLE'; detail: string };
+  | { ok: false; code: 'NO_KEY_CONFIGURED' | 'NO_KEY_AVAILABLE' | 'KEY_UNREADABLE'; detail: string };
 
 export type KeyStatus = {
   id: string;
+  label?: string;
+  enabled: boolean;
   hourlyUsed: number;
-  hourlyLimit: number;
+  hourlyLimit: number | null;
   monthlyUsed: number;
-  monthlyLimit: number;
+  monthlyLimit: number | null;
   restingUntil: Date | null;
+  restReason: string | null;
+  restDetail: string | null;
+  lastUsedAt: Date | null;
+  lastOkAt: Date | null;
+  consecutiveFailures: number;
+  lastErrorCode: string | null;
+  /** False when the row exists but its credential cannot be opened: the sealing key is missing or changed. */
+  readable: boolean;
 };
 
 /**
- * Reads the pool from configuration.
+ * Reads the legacy pool from configuration.
  *
- * The secret lives here and nowhere else: it is never logged, never stored, and never returned by the
- * status read a screen uses. An entry that does not parse is named by its position and its id - never
- * by its secret - and dropped, because a half-read key is worse than a missing one.
+ * This is what the deployment used before the accounts had a table, and it stays only as the bridge
+ * while `scraping_accounts` is empty. The secret lives here and nowhere else: it is never logged, never
+ * stored, and never returned by the status read a screen uses. An entry that does not parse is named by
+ * its position and its id - never by its secret - and dropped, because a half-read key is worse than a
+ * missing one.
  */
 export function loadKeyPool(raw: string | undefined = process.env.SOCIAL_SCRAPER_KEYS): {
   keys: PoolKey[];
@@ -81,7 +123,7 @@ export function loadKeyPool(raw: string | undefined = process.env.SOCIAL_SCRAPER
       rejected.push(`entry ${index} (${result.data.id}): duplicate key id`);
       return;
     }
-    keys.push(result.data);
+    keys.push({ ...result.data, priority: 100, lastUsedAt: null });
   });
   return { keys, rejected };
 }
@@ -98,63 +140,107 @@ export function monthWindow(now: Date): Date {
 @Injectable()
 export class ScrapingKeyPool {
   private readonly logger = new Logger(ScrapingKeyPool.name);
-  private readonly keys: PoolKey[];
+  /** Accounts handed in by a test. When set, the database and the configuration are both out of the picture. */
+  private readonly fixed: PoolKey[] | null;
+  private legacyWarned = false;
 
-  // The keys arrive from configuration; the second parameter exists so a test can hand the pool its
-  // own ceilings without touching the environment. Nest passes undefined and the pool reads the env.
+  // The second parameter exists so a test can hand the pool its own accounts and ceilings without
+  // touching the environment or writing rows. Nest passes undefined and the pool reads its sources.
   constructor(@Inject(DB) private readonly db: Db, @Optional() keys?: PoolKey[]) {
-    const loaded = keys ? { keys, rejected: [] } : loadKeyPool();
-    this.keys = loaded.keys;
-    for (const rejection of loaded.rejected) this.logger.warn(`scraper key ignored: ${rejection}`);
+    this.fixed = keys ?? null;
+    if (keys) return;
+    for (const rejection of loadKeyPool().rejected) this.logger.warn(`scraper key ignored: ${rejection}`);
   }
 
-  providers(): string[] {
-    return [...new Set(this.keys.map((key) => key.provider))].sort();
+  /** The accounts this pool would spend from, and where they came from. */
+  private async accounts(provider: string): Promise<
+    { ok: true; accounts: PoolKey[]; source: 'test' | 'database' | 'configuration' } | { ok: false; code: 'KEY_UNREADABLE'; detail: string }
+  > {
+    if (this.fixed) return { ok: true, accounts: this.fixed.filter((key) => key.provider === provider), source: 'test' };
+    const rows = await this.db.select().from(schema.scrapingAccounts).where(eq(schema.scrapingAccounts.provider, provider));
+    if (rows.length === 0) {
+      // The bridge: no account row yet, so the configuration the deployment has always read answers. It
+      // is named once in the log so nobody has to guess which source a lease came from.
+      if (!this.legacyWarned) {
+        this.logger.warn('scraping accounts: reading the legacy SOCIAL_SCRAPER_KEYS configuration because scraping_accounts has no row for this provider');
+        this.legacyWarned = true;
+      }
+      return { ok: true, accounts: loadKeyPool().keys.filter((key) => key.provider === provider), source: 'configuration' };
+    }
+    const accounts: PoolKey[] = [];
+    try {
+      for (const row of rows) {
+        accounts.push({
+          id: row.id,
+          provider: row.provider,
+          label: row.label,
+          secret: openScrapingSecret(row.secretSealed),
+          hourlyLimit: row.hourlyCallCeiling,
+          monthlyLimit: row.monthlyCallCeiling,
+          lastUsedAt: row.lastUsedAt,
+        });
+      }
+    } catch (error) {
+      // The rows exist and cannot be read: a missing or rotated sealing key. Saying so is the whole
+      // difference between "there is no account" and "there are accounts nobody can open".
+      const detail = error instanceof ProviderCredentialKeyMissing || error instanceof Error ? error.message : String(error);
+      return { ok: false, code: 'KEY_UNREADABLE', detail };
+    }
+    return { ok: true, accounts, source: 'database' };
   }
 
-  configured(provider: string): boolean {
-    return this.keys.some((key) => key.provider === provider);
+  async providers(): Promise<string[]> {
+    if (this.fixed) return [...new Set(this.fixed.map((key) => key.provider))].sort();
+    const rows = await this.db.selectDistinct({ provider: schema.scrapingAccounts.provider }).from(schema.scrapingAccounts);
+    const fromRows = rows.map((row) => row.provider);
+    const fromConfig = loadKeyPool().keys.map((key) => key.provider);
+    return [...new Set([...fromRows, ...fromConfig])].sort();
+  }
+
+  async configured(provider: string): Promise<boolean> {
+    const resolved = await this.accounts(provider);
+    return resolved.ok && resolved.accounts.some((key) => key.secret.length > 0);
   }
 
   /**
-   * One key with room on both ceilings, or a named reason there is none.
+   * One account with room on its ceilings and no rest in force, or a named reason there is none.
    *
-   * The read below only decides the order keys are tried in, cheapest-used first, so load spreads
-   * instead of hammering the first key of the list. The decision itself is the increment: one
-   * statement that adds to both windows only if both are still under their ceiling, so two collectors
-   * asking at the same instant cannot both take the last unit of a quota.
+   * The order is least-recently-used first, then priority, then id: an account that has never been used
+   * runs before one that answered a minute ago, so a pool of several accounts is actually several and a
+   * dying one is noticed because it stops appearing in the order rather than because someone read a log.
+   * Priority is the tie-break for a deployment that wants a deliberate order anyway.
+   *
+   * The decision itself is the increment: one statement that adds to both windows only if both are still
+   * under their ceiling, so two collectors asking at the same instant cannot both take the last unit of
+   * a quota.
    */
   async acquire(provider: string, now = new Date()): Promise<AcquireResult> {
-    const keys = this.keys.filter((key) => key.provider === provider);
+    const resolved = await this.accounts(provider);
+    if (!resolved.ok) return resolved;
+    const keys = resolved.accounts.filter((key) => key.secret.length > 0);
     if (keys.length === 0) {
       return {
         ok: false,
         code: 'NO_KEY_CONFIGURED',
-        detail: `No key is configured for ${provider}, so nothing can be read through it`,
+        detail: `No scraping account is configured for ${provider}, so nothing can be read through it`,
       };
     }
     const hourStart = hourWindow(now);
     const monthStart = monthWindow(now);
-    const ids = keys.map((key) => key.id);
-    const idList = sql.join(
-      ids.map((id) => sql`${id}`),
-      sql`, `,
-    );
-
-    const { rows: usageRows } = (await this.db.execute(sql`
-      select key_id as "keyId", "window", used
-      from social_key_usage
-      where window_start in (${hourStart}, ${monthStart}) and key_id in (${idList})
-    `)) as unknown as { rows: { keyId: string; window: string; used: number }[] };
-    const used = (keyId: string, window: 'hour' | 'month') =>
-      usageRows.find((row) => row.keyId === keyId && row.window === window)?.used ?? 0;
-
     const { rows: restRows } = (await this.db.execute(sql`
       select key_id as "keyId", until from social_key_cooldowns where until > ${now}
     `)) as unknown as { rows: { keyId: string; until: Date | string }[] };
     const restingUntil = new Map(restRows.map((row) => [row.keyId, new Date(row.until)]));
 
-    const ordered = [...keys].sort((a, b) => used(a.id, 'hour') - used(b.id, 'hour'));
+    const ordered = [...keys].sort((a, b) => {
+      const aUsed = a.lastUsedAt ? a.lastUsedAt.getTime() : 0;
+      const bUsed = b.lastUsedAt ? b.lastUsedAt.getTime() : 0;
+      if (aUsed !== bUsed) return aUsed - bUsed;
+      const aPriority = a.priority ?? 100;
+      const bPriority = b.priority ?? 100;
+      if (aPriority !== bPriority) return aPriority - bPriority;
+      return a.id.localeCompare(b.id);
+    });
     let atCeiling = 0;
     let resting = 0;
     for (const key of ordered) {
@@ -163,18 +249,21 @@ export class ScrapingKeyPool {
         resting += 1;
         continue;
       }
-      if (await this.take(key, hourStart, monthStart)) {
+      if (await this.takeSlot(key, hourStart, monthStart)) {
+        if (resolved.source === 'database') {
+          await this.db.update(schema.scrapingAccounts).set({ lastUsedAt: now }).where(eq(schema.scrapingAccounts.id, key.id));
+        }
         return { ok: true, key: { id: key.id, provider: key.provider, secret: key.secret } };
       }
       atCeiling += 1;
     }
     const parts: string[] = [];
     if (atCeiling > 0) parts.push(`${atCeiling} at its hourly or monthly ceiling`);
-    if (resting > 0) parts.push(`${resting} resting after a 429`);
+    if (resting > 0) parts.push(`${resting} resting after a refusal`);
     return {
       ok: false,
       code: 'NO_KEY_AVAILABLE',
-      detail: `All ${keys.length} keys for ${provider} are unavailable: ${parts.join(', ')}`,
+      detail: `All ${keys.length} scraping accounts for ${provider} are unavailable: ${parts.join(', ')}`,
     };
   }
 
@@ -182,23 +271,26 @@ export class ScrapingKeyPool {
    * The increment that makes a lease real: both windows or neither.
    *
    * The hour is written first because it is the cheaper ceiling to over-count, and the month is only
-   * written if the hour had room. A key whose month is exhausted therefore ends up one over on the
-   * hour, which errs towards resting the key sooner rather than spending past a ceiling.
+   * written if the hour had room. An account whose month is exhausted therefore ends up one over on the
+   * hour, which errs towards resting the account sooner rather than spending past a ceiling. A ceiling
+   * the plan does not state is simply absent from the condition: no ceiling is not a ceiling of zero.
    */
-  private async take(key: PoolKey, hourStart: Date, monthStart: Date): Promise<boolean> {
+  async takeSlot(key: PoolKey, hourStart: Date, monthStart: Date): Promise<boolean> {
+    const hourGuard = key.hourlyLimit === null ? sql`` : sql`where social_key_usage.used < ${key.hourlyLimit}`;
+    const monthGuard = key.monthlyLimit === null ? sql`` : sql`where social_key_usage.used < ${key.monthlyLimit}`;
     const { rows } = (await this.db.execute(sql`
       with hour_ok as (
         insert into social_key_usage (key_id, "window", window_start, used)
         values (${key.id}, 'hour', ${hourStart}, 1)
         on conflict (key_id, "window", window_start) do update set used = social_key_usage.used + 1
-        where social_key_usage.used < ${key.hourlyLimit}
+        ${hourGuard}
         returning used
       ), month_ok as (
         insert into social_key_usage (key_id, "window", window_start, used)
         select ${key.id}, 'month', ${monthStart}, 1
         where exists (select 1 from hour_ok)
         on conflict (key_id, "window", window_start) do update set used = social_key_usage.used + 1
-        where social_key_usage.used < ${key.monthlyLimit}
+        ${monthGuard}
         returning used
       )
       select (select count(*) from hour_ok)::int as "hourOk", (select count(*) from month_ok)::int as "monthOk"
@@ -207,35 +299,118 @@ export class ScrapingKeyPool {
   }
 
   /**
-   * Rests a key the provider just refused.
+   * Rests an account the provider refused with a 429.
    *
-   * The provider's own Retry-After wins when it sends one; otherwise the key rests for a minute. A
+   * The provider's own Retry-After wins when it sends one; otherwise the account rests for a minute. A
    * second, shorter refusal never shortens a rest already in force, so a burst of 429s cannot keep
-   * waking a key the provider has told us to leave alone.
+   * waking an account the provider has told us to leave alone.
    */
-  async reportRateLimited(keyId: string, retryAfterSeconds: number | null, now = new Date()): Promise<Date> {
+  async reportRateLimited(keyId: string, retryAfterSeconds: number | null, now = new Date(), detail?: string): Promise<Date> {
     const seconds = retryAfterSeconds !== null && Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
       ? Math.ceil(retryAfterSeconds)
       : DEFAULT_COOLDOWN_SECONDS;
-    const until = new Date(now.getTime() + seconds * 1000);
-    // The stored value is what the pool will honour, so it is what is returned: a caller that asked
-    // for a shorter rest learns the key is resting longer than it asked, not the other way round.
+    return this.rest(keyId, new Date(now.getTime() + seconds * 1000), 'RATE_LIMITED', detail ?? null, now);
+  }
+
+  /**
+   * Rests an account whose credential the provider rejected.
+   *
+   * An hour, not a minute: a 401 is not a burst, it is a key that was revoked, rotated or typed wrong,
+   * and retrying it every minute spends the pool's attempts on the one account that cannot answer.
+   */
+  async reportAuthRejected(keyId: string, detail: string, now = new Date()): Promise<Date> {
+    return this.rest(keyId, new Date(now.getTime() + AUTH_COOLDOWN_SECONDS * 1000), 'AUTH_REJECTED', detail, now);
+  }
+
+  /**
+   * Counts a failure that is not a refusal: a 5xx, a timeout, a body that is not JSON.
+   *
+   * One such failure does not rest an account - providers have bad minutes - but a run of them does, so
+   * an account that is dead stops being tried before it has wasted a sweep's whole attempt budget. The
+   * count is what the console shows even when the account is not resting yet.
+   */
+  async reportFailure(keyId: string, code: string, now = new Date()): Promise<{ consecutiveFailures: number; restingUntil: Date | null }> {
+    // A legacy key from the configuration has an id of its own and no row to count against, so there is
+    // nothing to increment: it still rests on a refusal, which is the part that changes behaviour.
+    if (!UUID.test(keyId)) {
+      const until = await this.rest(keyId, new Date(now.getTime() + REPEATED_FAILURE_COOLDOWN_SECONDS * 1000), 'REPEATED_FAILURE', code, now);
+      return { consecutiveFailures: REPEATED_FAILURE_THRESHOLD, restingUntil: until };
+    }
     const { rows } = (await this.db.execute(sql`
-      insert into social_key_cooldowns (key_id, until, reason, set_at)
-      values (${keyId}, ${until}, 'RATE_LIMITED', ${now})
+      update scraping_accounts
+      set consecutive_failures = consecutive_failures + 1,
+          last_error_code = ${code},
+          updated_at = ${now}
+      where id = ${keyId}
+      returning consecutive_failures as "consecutiveFailures"
+    `)) as unknown as { rows: { consecutiveFailures: number }[] };
+    const failures = rows[0]?.consecutiveFailures ?? 0;
+    if (failures >= REPEATED_FAILURE_THRESHOLD) {
+      const until = await this.rest(keyId, new Date(now.getTime() + REPEATED_FAILURE_COOLDOWN_SECONDS * 1000), 'REPEATED_FAILURE', `${failures} failures in a row, last ${code}`, now);
+      return { consecutiveFailures: failures, restingUntil: until };
+    }
+    return { consecutiveFailures: failures, restingUntil: null };
+  }
+
+  /** An account answered: the failure run is over, and the console's "last good read" is this moment. */
+  async reportOk(keyId: string, now = new Date()): Promise<void> {
+    if (!UUID.test(keyId)) return;
+    await this.db.execute(sql`
+      update scraping_accounts
+      set consecutive_failures = 0, last_ok_at = ${now}, last_error_code = null, updated_at = ${now}
+      where id = ${keyId}
+    `);
+  }
+
+  private async rest(keyId: string, until: Date, reason: string, detail: string | null, now: Date): Promise<Date> {
+    // The stored value is what the pool will honour, so it is what is returned: a caller that asked for
+    // a shorter rest learns the account is resting longer than it asked, not the other way round.
+    const { rows } = (await this.db.execute(sql`
+      insert into social_key_cooldowns (key_id, until, reason, detail, set_at)
+      values (${keyId}, ${until}, ${reason}, ${detail}, ${now})
       on conflict (key_id) do update set
         until = greatest(social_key_cooldowns.until, excluded.until),
         reason = excluded.reason,
+        detail = excluded.detail,
         set_at = excluded.set_at
       returning until
     `)) as unknown as { rows: { until: Date | string }[] };
     return new Date(rows[0]?.until ?? until);
   }
 
-  /** What a status screen may see: counts and ceilings, never a secret. */
+  /**
+   * What a status screen may see: counts, ceilings and state, never a secret.
+   *
+   * Disabled accounts are included: a screen that hides them cannot answer "why is this provider only
+   * using one account", and a disabled account is exactly the answer to that question.
+   */
+  /**
+   * What a status screen may see: counts, ceilings and state, never a secret.
+   *
+   * This reads the rows without opening any of them, so a screen still lists the accounts when their
+   * credentials cannot be opened. That is the one failure mode where the accounts exist and cannot be
+   * used, and a list that went blank would hide exactly the thing worth seeing. Disabled accounts are
+   * included too: a screen that hides them cannot answer "why is this provider only using one account".
+   */
   async status(provider: string, now = new Date()): Promise<KeyStatus[]> {
-    const keys = this.keys.filter((key) => key.provider === provider);
+    const rows = this.fixed
+      ? []
+      : await this.db.select().from(schema.scrapingAccounts).where(eq(schema.scrapingAccounts.provider, provider));
+    const keys: PoolKey[] = this.fixed
+      ? this.fixed.filter((key) => key.provider === provider)
+      : rows.length > 0
+        ? rows.map((row) => ({
+            id: row.id,
+            provider: row.provider,
+            label: row.label,
+            secret: '',
+            hourlyLimit: row.hourlyCallCeiling,
+            monthlyLimit: row.monthlyCallCeiling,
+            lastUsedAt: row.lastUsedAt,
+          }))
+        : loadKeyPool().keys.filter((key) => key.provider === provider);
     if (keys.length === 0) return [];
+    const readable = rows.length === 0 || providerSealingConfigured();
     const hourStart = hourWindow(now);
     const monthStart = monthWindow(now);
     const { rows: usageRows } = (await this.db.execute(sql`
@@ -244,17 +419,51 @@ export class ScrapingKeyPool {
       where window_start in (${hourStart}, ${monthStart})
     `)) as unknown as { rows: { keyId: string; window: string; used: number }[] };
     const { rows: restRows } = (await this.db.execute(sql`
-      select key_id as "keyId", until from social_key_cooldowns where until > ${now}
-    `)) as unknown as { rows: { keyId: string; until: Date | string }[] };
-    const restingUntil = new Map(restRows.map((row) => [row.keyId, new Date(row.until)]));
-    return keys.map((key) => ({
-      id: key.id,
-      hourlyUsed: usageRows.find((row) => row.keyId === key.id && row.window === 'hour')?.used ?? 0,
-      hourlyLimit: key.hourlyLimit,
-      monthlyUsed: usageRows.find((row) => row.keyId === key.id && row.window === 'month')?.used ?? 0,
-      monthlyLimit: key.monthlyLimit,
-      restingUntil: restingUntil.get(key.id) ?? null,
-    }));
+      select key_id as "keyId", until, reason, detail from social_key_cooldowns where until > ${now}
+    `)) as unknown as { rows: { keyId: string; until: Date | string; reason: string | null; detail: string | null }[] };
+    const resting = new Map(restRows.map((row) => [row.keyId, row]));
+    return keys.map((key) => {
+      const row = rows.find((candidate) => candidate.id === key.id);
+      const rest = resting.get(key.id);
+      return {
+        id: key.id,
+        label: key.label,
+        enabled: row?.enabled ?? true,
+        hourlyUsed: usageRows.find((entry) => entry.keyId === key.id && entry.window === 'hour')?.used ?? 0,
+        hourlyLimit: key.hourlyLimit,
+        monthlyUsed: usageRows.find((entry) => entry.keyId === key.id && entry.window === 'month')?.used ?? 0,
+        monthlyLimit: key.monthlyLimit,
+        restingUntil: rest ? new Date(rest.until) : null,
+        restReason: rest?.reason ?? null,
+        restDetail: rest?.detail ?? null,
+        lastUsedAt: key.lastUsedAt ?? null,
+        lastOkAt: row?.lastOkAt ?? null,
+        consecutiveFailures: row?.consecutiveFailures ?? 0,
+        lastErrorCode: row?.lastErrorCode ?? null,
+        readable,
+      };
+    });
+  }
+
+  /** The legacy configured keys for a provider, as pool entries. Used only by the transition bridge. */
+  async legacyAccounts(provider: string): Promise<PoolKey[]> {
+    if (this.fixed) return this.fixed.filter((key) => key.provider === provider);
+    return loadKeyPool().keys.filter((key) => key.provider === provider);
+  }
+
+  /** Which of these accounts are resting right now, and why. Read by the pool resolver before it orders. */
+  async restingAccounts(ids: string[], now = new Date()): Promise<Map<string, { until: Date; reason: string | null; detail: string | null }>> {
+    if (ids.length === 0) return new Map();
+    const idList = sql.join(
+      ids.map((id) => sql`${id}`),
+      sql`, `,
+    );
+    const { rows } = (await this.db.execute(sql`
+      select key_id as "keyId", until, reason, detail
+      from social_key_cooldowns
+      where until > ${now} and key_id in (${idList})
+    `)) as unknown as { rows: { keyId: string; until: Date | string; reason: string | null; detail: string | null }[] };
+    return new Map(rows.map((row) => [row.keyId, { until: new Date(row.until), reason: row.reason, detail: row.detail }]));
   }
 
   /** Old windows and expired rests are dropped once a sweep, so the two tables stay small. */

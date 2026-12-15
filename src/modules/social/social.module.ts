@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AccountCollectorService } from './account-collector.service.js';
 import { ScrapingKeyPool } from './key-pool.js';
+import { LegacyScrapingAccountsMigration } from './legacy-accounts.migration.js';
 import { AdapterOrchestrator } from './orchestrator.js';
 import { ScraperClient } from './scraper.client.js';
 import { InstagramAdapter } from './adapters/instagram.adapter.js';
@@ -9,6 +10,9 @@ import type { PlatformAdapter } from './platform.js';
 import { PostCollectorService } from './post-collector.service.js';
 import { PlatformRegistry, SOCIAL_ADAPTERS } from './registry.js';
 import { SocialSpendService } from './spend.service.js';
+import { ScrapingPoolsService } from './scraping-pools.service.js';
+import { ScrapingPoolNotifier } from './scraping-pool-notifier.js';
+import { ScrapingPoolStatisticsService } from './scraping-pool-statistics.service.js';
 import { SocialSweepService } from './sweep.service.js';
 
 /**
@@ -39,12 +43,16 @@ export function createAdapters(scraper?: ScraperClient): PlatformAdapter[] {
     PlatformRegistry,
     AdapterOrchestrator,
     ScrapingKeyPool,
+    ScrapingPoolsService,
+    ScrapingPoolNotifier,
+    ScrapingPoolStatisticsService,
+    LegacyScrapingAccountsMigration,
     ScraperClient,
     AccountCollectorService,
     PostCollectorService,
     SocialSpendService,
     SocialSweepService,
   ],
-  exports: [PlatformRegistry, AdapterOrchestrator, ScrapingKeyPool, ScraperClient, AccountCollectorService, PostCollectorService, SocialSpendService, SocialSweepService],
+  exports: [PlatformRegistry, AdapterOrchestrator, ScrapingKeyPool, ScrapingPoolsService, ScrapingPoolNotifier, ScrapingPoolStatisticsService, ScraperClient, AccountCollectorService, PostCollectorService, SocialSpendService, SocialSweepService],
 })
 export class SocialModule {}

@@ -428,7 +428,20 @@ export const socialFetchLog = pgTable('social_fetch_log', {
   accountId: uuid('account_id').references(() => influencerAccounts.id, { onDelete: 'cascade' }),
   platform: text('platform').notNull(),
   strategy: text('strategy'),
+  /**
+   * The pool the read was spent from. A label, not a counter: when an account reaches its ceiling the
+   * first question is which job spent it, and this answers that in one line.
+   */
+  pool: text('pool'),
+  /**
+   * The scraping account that paid for this call. A label like `pool`, but the one that makes the account
+   * view possible: an account's own totals across every pool it serves is the number that matters for its
+   * ceilings, and nothing else on this row can answer which account spent the call.
+   */
+  scrapingAccountId: uuid('scraping_account_id'),
   ok: boolean('ok').notNull(),
+  /** How many items the read returned. The statistic a pool screen shows beside its calls and its spend. */
+  items: integer('items'),
   failureCode: text('failure_code'),
   failureDetail: text('failure_detail'),
   fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull(),
@@ -449,13 +462,115 @@ export const socialKeyUsage = pgTable('social_key_usage', {
   used: integer('used').notNull().default(0),
 }, (t) => [primaryKey({ columns: [t.keyId, t.window, t.windowStart] })]);
 
-/** A key the provider refused with a 429, and the moment it may be used again. */
+/** A key the provider refused, and the moment it may be used again. */
 export const socialKeyCooldowns = pgTable('social_key_cooldowns', {
   keyId: text('key_id').primaryKey(),
   until: timestamp('until', { withTimezone: true }).notNull(),
   reason: text('reason'),
+  // The provider's own words, kept beside the reason code so the console can say why without a log hunt.
+  detail: text('detail'),
   setAt: createdAt(),
 });
+
+/**
+ * One scraping account: an account at a metered provider, with the credential sealed and the state a
+ * pool needs.
+ *
+ * A provider meters an account, not a platform: one Apify plan can serve Instagram and TikTok at once,
+ * and one owner can hold several plans. So this table is keyed by provider with the account as a row,
+ * and a new provider is a row rather than a code change. It is named for what it holds - the accounts a
+ * scrape is spent from - rather than for the providers, which are only a column.
+ *
+ * The credential is sealed with `PROVIDER_CREDENTIAL_KEY` and never stored or returned in the clear.
+ * That key is deliberately not required at boot: a missing key must cost the provider screen and the
+ * metered reads, not the whole platform, so sealing and opening fail at the moment of use and say so.
+ */
+export const scrapingAccounts = pgTable('scraping_accounts', {
+  id: id(),
+  /** The provider's own name, lower case: `apify`, `rapidapi`. Nothing here knows a platform. */
+  provider: text('provider').notNull(),
+  /** What a person calls this account. Unique per provider, so two rows cannot read alike on a screen. */
+  label: text('label').notNull(),
+  secretSealed: text('secret_sealed').notNull(),
+  enabled: boolean('enabled').notNull().default(true),
+  /**
+   * The plan's own allowances, in calls. Null means the plan states none, which is not the same as
+   * zero: the dollar ceiling is the one that always applies, and these can only narrow it.
+   */
+  hourlyCallCeiling: integer('hourly_call_ceiling'),
+  monthlyCallCeiling: integer('monthly_call_ceiling'),
+  lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+  lastOkAt: timestamp('last_ok_at', { withTimezone: true }),
+  /** Failures since the last success, so a key that is dying is visible before it is rested. */
+  consecutiveFailures: integer('consecutive_failures').notNull().default(0),
+  lastErrorCode: text('last_error_code'),
+  createdBy: uuid('created_by'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex('scraping_accounts_provider_label_idx').on(t.provider, t.label),
+  index('scraping_accounts_provider_idx').on(t.provider),
+]);
+
+/**
+ * A scraping pool: a named set of accounts one job draws on, and the routing between them.
+ *
+ * A pool holds no counter of its own. The real limit is the plan attached to an account, and a third
+ * ceiling above that would be a number split across accounts with no way to say which one spent it. So
+ * a pool is routing only - which accounts, at what priority, how many at once, and the one provider its
+ * calls are shaped by - and the ceilings stay where they are: the global money ceiling and each
+ * account's own call allowances.
+ *
+ * A pool is bound to one provider because a call is shaped by the provider: its URL, its headers, its
+ * actor. A job that needs to survive a provider outage names several pools in order instead, and that is
+ * where cross-provider failover lives.
+ */
+export const scrapingPools = pgTable('scraping_pools', {
+  id: id(),
+  /** What a collector asks for by name: `instagram-profile`, `post-engagement`. */
+  name: text('name').notNull(),
+  /** What the pool is for, in a person's words. Read by whoever is deciding where to move a job. */
+  purpose: text('purpose'),
+  provider: text('provider').notNull(),
+  enabled: boolean('enabled').notNull().default(true),
+  /** How many of its accounts may rotate at once. Null means all of them. */
+  maxActiveAccounts: integer('max_active_accounts'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [uniqueIndex('scraping_pools_name_idx').on(t.name)]);
+
+/**
+ * Which accounts a pool draws on, and how it prefers them.
+ *
+ * Priority lives here rather than on the account because the same account can serve two jobs at
+ * different weights, and two priorities that can disagree is the same bug as two ceilings. Turning a
+ * membership off leaves the account available to its other pools.
+ */
+export const scrapingPoolAccounts = pgTable('scraping_pool_accounts', {
+  poolId: uuid('pool_id').notNull().references(() => scrapingPools.id, { onDelete: 'cascade' }),
+  accountId: uuid('account_id').notNull().references(() => scrapingAccounts.id, { onDelete: 'cascade' }),
+  /** Lower runs first among accounts that are equally idle. */
+  priority: integer('priority').notNull().default(100),
+  enabled: boolean('enabled').notNull().default(true),
+  createdAt: createdAt(),
+}, (t) => [primaryKey({ columns: [t.poolId, t.accountId] })]);
+
+/**
+ * A job's ordered list of pools.
+ *
+ * The list is data and not configuration because it is managed from the console: changing which provider
+ * a job falls back to must not need a deploy. Nothing else lives here - the adapter is code, and this
+ * row only says which pools that named job may use and in what order.
+ */
+export const scrapingJobs = pgTable('scraping_jobs', {
+  id: id(),
+  /** The name a collector asks for: `instagram-profile`, `post-engagement`. */
+  name: text('name').notNull(),
+  /** Pool names in the order they are tried. */
+  pools: text('pools').array().notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [uniqueIndex('scraping_jobs_name_idx').on(t.name)]);
 
 export const campaigns = pgTable('campaigns', {
   id: id(),

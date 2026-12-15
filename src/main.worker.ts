@@ -12,6 +12,7 @@ import { SettingsService } from './modules/platform/settings.service.js';
 import { queuePlan, startQueues } from './worker/queue-plan.js';
 import { AccountCollectorService } from './modules/social/account-collector.service.js';
 import { ScrapingKeyPool } from './modules/social/key-pool.js';
+import { ScrapingPoolsService } from './modules/social/scraping-pools.service.js';
 import { AdapterOrchestrator } from './modules/social/orchestrator.js';
 import { PlatformRegistry } from './modules/social/registry.js';
 import { ScraperClient } from './modules/social/scraper.client.js';
@@ -52,11 +53,12 @@ async function main() {
     // billed month through the same pool, so a call and the ceiling it is charged against cannot end
     // up on two different accounts.
     const pool = new ScrapingKeyPool(db);
-    const registry = new PlatformRegistry(createAdapters(new ScraperClient(pool)));
+    const pools = new ScrapingPoolsService(db, pool);
+    const registry = new PlatformRegistry(createAdapters(new ScraperClient(pools)));
     return new SocialSweepService(
       db,
       new AccountCollectorService(new AdapterOrchestrator(registry), registry),
-      new SocialSpendService(db, pool),
+      new SocialSpendService(db, pools),
     ).run();
   } : undefined;
   const plan = queuePlan({
