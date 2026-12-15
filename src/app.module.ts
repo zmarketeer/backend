@@ -22,6 +22,7 @@ import { AdminWithdrawalsController } from './modules/wallet/admin-withdrawals.c
 import { WalletService } from './modules/wallet/wallet.service.js';
 import { BrandLedgerService } from './modules/wallet/brand-ledger.service.js';
 import { WhatsAppSessionService } from './modules/whatsapp/whatsapp-session.service.js';
+import { AdminWhatsAppController } from './modules/whatsapp/whatsapp.controller.js';
 import { NotificationsController } from './modules/notifications/notifications.controller.js';
 import { NotificationsService } from './modules/notifications/notifications.service.js';
 import { TrackingController } from './modules/campaigns/tracking.controller.js';
@@ -95,6 +96,7 @@ export class AppModule {
         TaxonomyController,
         TrackingController,
         AdminController,
+        AdminWhatsAppController,
         BrandsController,
         MeController,
         TeamController,
