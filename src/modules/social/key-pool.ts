@@ -32,6 +32,9 @@ export const AUTH_COOLDOWN_SECONDS = 60 * 60;
 export const REPEATED_FAILURE_COOLDOWN_SECONDS = 15 * 60;
 export const REPEATED_FAILURE_THRESHOLD = 5;
 
+/** A row id, as opposed to a legacy configuration key's own id. Only rows can be updated by id. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** Usage rows older than this are pruned: the monthly window is the longest one that is read. */
 const USAGE_RETENTION_DAYS = 40;
 
@@ -341,6 +344,12 @@ export class ScrapingKeyPool {
    * count is what the console shows even when the account is not resting yet.
    */
   async reportFailure(keyId: string, code: string, now = new Date()): Promise<{ consecutiveFailures: number; restingUntil: Date | null }> {
+    // A legacy key from the configuration has an id of its own and no row to count against, so there is
+    // nothing to increment: it still rests on a refusal, which is the part that changes behaviour.
+    if (!UUID.test(keyId)) {
+      const until = await this.rest(keyId, new Date(now.getTime() + REPEATED_FAILURE_COOLDOWN_SECONDS * 1000), 'REPEATED_FAILURE', code, now);
+      return { consecutiveFailures: REPEATED_FAILURE_THRESHOLD, restingUntil: until };
+    }
     const { rows } = (await this.db.execute(sql`
       update scraping_accounts
       set consecutive_failures = consecutive_failures + 1,
@@ -359,6 +368,7 @@ export class ScrapingKeyPool {
 
   /** An account answered: the failure run is over, and the console's "last good read" is this moment. */
   async reportOk(keyId: string, now = new Date()): Promise<void> {
+    if (!UUID.test(keyId)) return;
     await this.db.execute(sql`
       update scraping_accounts
       set consecutive_failures = 0, last_ok_at = ${now}, last_error_code = null, updated_at = ${now}
@@ -451,6 +461,7 @@ export class ScrapingKeyPool {
 
   /** The legacy configured keys for a provider, as pool entries. Used only by the transition bridge. */
   async legacyAccounts(provider: string): Promise<PoolKey[]> {
+    if (this.fixed) return this.fixed.filter((key) => key.provider === provider);
     return loadKeyPool().keys.filter((key) => key.provider === provider);
   }
 

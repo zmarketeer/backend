@@ -104,7 +104,15 @@ export type PullFailure = {
  * thousand followers, this is what lets somebody see the run it came from and the raw item behind it,
  * and it is also how a failure is told apart from a zero: no provenance means nothing was measured.
  */
-export type PullProvenance = { strategy: string; fetchedAt: Date; raw: unknown };
+export type PullProvenance = {
+  strategy: string;
+  fetchedAt: Date;
+  raw: unknown;
+  /** The pool the read was spent from, when a metered provider answered it. A label, never a counter. */
+  pool?: string;
+  /** How many items came back, so a pool's statistics can say what its calls bought. */
+  items?: number;
+};
 
 export type PullResult<T> = ({ ok: true; provenance?: PullProvenance } & T) | PullFailure;
 

@@ -79,7 +79,7 @@ export class ScrapingPoolsService implements ScrapingPoolResolver {
         detail: `No account available: ${provider} has no enabled account`,
       };
     }
-    const opened: { key: PoolKey; priority: number }[] = [];
+    const opened: { key: PoolKey; priority: number; persisted: boolean }[] = [];
     for (const row of rows) {
       try {
         opened.push({
@@ -93,6 +93,7 @@ export class ScrapingPoolsService implements ScrapingPoolResolver {
             lastUsedAt: row.lastUsedAt,
           },
           priority: 100,
+          persisted: true,
         });
       } catch (error) {
         if (error instanceof ProviderCredentialKeyMissing) {
@@ -140,7 +141,7 @@ export class ScrapingPoolsService implements ScrapingPoolResolver {
         ),
       );
     if (members.length === 0) return { ok: false, code: 'NO_ACCOUNT', detail: `${poolName} has no enabled account` };
-    const opened: { key: PoolKey; priority: number }[] = [];
+    const opened: { key: PoolKey; priority: number; persisted: boolean }[] = [];
     let unreadable = 0;
     for (const member of members) {
       try {
@@ -155,6 +156,7 @@ export class ScrapingPoolsService implements ScrapingPoolResolver {
             lastUsedAt: member.account.lastUsedAt,
           },
           priority: member.priority,
+          persisted: true,
         });
       } catch (error) {
         // A missing sealing key fails every account the same way, and it is a config problem rather
@@ -187,7 +189,7 @@ export class ScrapingPoolsService implements ScrapingPoolResolver {
   private async pick(
     poolName: string,
     provider: string,
-    usable: { key: PoolKey; priority: number }[],
+    usable: { key: PoolKey; priority: number; persisted: boolean }[],
     now: Date,
     maxActive?: number | null,
   ): Promise<PoolAnswer> {
@@ -208,10 +210,14 @@ export class ScrapingPoolsService implements ScrapingPoolResolver {
         continue;
       }
       if (await this.keys.takeSlot(entry.key, hourWindow(now), monthWindow(now))) {
-        await this.db
-          .update(schema.scrapingAccounts)
-          .set({ lastUsedAt: now, updatedAt: now })
-          .where(eq(schema.scrapingAccounts.id, entry.key.id));
+        // Only an account that exists as a row can be marked as used. The legacy configuration's keys
+        // have their own ids and no row, and writing one would fail on a non-uuid rather than on meaning.
+        if (entry.persisted) {
+          await this.db
+            .update(schema.scrapingAccounts)
+            .set({ lastUsedAt: now, updatedAt: now })
+            .where(eq(schema.scrapingAccounts.id, entry.key.id));
+        }
         const lease: PoolLease = { pool: poolName, accountId: entry.key.id, provider: provider, secret: entry.key.secret };
         return { ok: true, lease };
       }
@@ -241,7 +247,7 @@ export class ScrapingPoolsService implements ScrapingPoolResolver {
       this.logger.warn(`scraping pools: "${name}" has no job or pool row, so the legacy SOCIAL_SCRAPER_KEYS configuration answered`);
       this.legacyWarned = true;
     }
-    const answer = await this.pick(name, name, legacy.map((key) => ({ key, priority: 100 })), now);
+    const answer = await this.pick(name, name, legacy.map((key) => ({ key, priority: 100, persisted: false })), now);
     if (answer.ok) return { ok: true, lease: answer.lease };
     return {
       ok: false,

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp, type TestCtx } from './helpers.js';
 import { ScrapingKeyPool, hourWindow, loadKeyPool, monthWindow, type PoolKey } from '../src/modules/social/key-pool.js';
 import { ScraperClient } from '../src/modules/social/scraper.client.js';
+import { ScrapingPoolsService } from '../src/modules/social/scraping-pools.service.js';
 
 /**
  * The pool, held to the properties that keep a paid provider from being spent twice.
@@ -137,9 +138,9 @@ describe('the scraper client', () => {
       return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } });
     }) as unknown as typeof fetch;
 
-    const client = new ScraperClient(keys, fetchImpl);
+    const client = new ScraperClient(new ScrapingPoolsService(ctx.db, keys), fetchImpl);
     const result = await client.getJson({
-      provider: 'RAPIDAPI',
+      job: 'RAPIDAPI',
       url: 'https://provider.test/instagram/user',
       headers: (secret) => ({ 'x-api-key': secret }),
     });
@@ -157,9 +158,9 @@ describe('the scraper client', () => {
     const keys = pool([key('empty-a', 1, 100)]);
     const fetchImpl = (async () =>
       new Response('nope', { status: 429, headers: { 'retry-after': '3600' } })) as unknown as typeof fetch;
-    const client = new ScraperClient(keys, fetchImpl);
+    const client = new ScraperClient(new ScrapingPoolsService(ctx.db, keys), fetchImpl);
     const result = await client.getJson({
-      provider: 'RAPIDAPI',
+      job: 'RAPIDAPI',
       url: 'https://provider.test/x',
       headers: (secret) => ({ 'x-api-key': secret }),
     });

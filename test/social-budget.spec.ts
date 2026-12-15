@@ -4,6 +4,7 @@ import { createTestApp, seededContext, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { AccountCollectorService } from '../src/modules/social/account-collector.service.js';
 import { AdapterOrchestrator } from '../src/modules/social/orchestrator.js';
+import { ScrapingPoolsService } from '../src/modules/social/scraping-pools.service.js';
 import { ScrapingKeyPool, type PoolKey } from '../src/modules/social/key-pool.js';
 import type {
   AccountReading,
@@ -103,7 +104,7 @@ class MeteredStub implements PlatformAdapter {
 const spendService = (input: { cap: number | null; price: number | null; fetchImpl?: typeof fetch; keys?: PoolKey[] }) =>
   new SocialSpendService(
     ctx.db,
-    new ScrapingKeyPool(ctx.db, input.keys ?? [KEY]),
+    new ScrapingPoolsService(ctx.db, new ScrapingKeyPool(ctx.db, input.keys ?? [KEY])),
     'apify',
     { monthlyCapUsd: input.cap, resultPriceUsd: input.price, maxResultsPerCall: 1 },
     input.fetchImpl ?? usageOk(0),
