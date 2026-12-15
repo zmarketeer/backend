@@ -17,7 +17,7 @@ import { PlatformRegistry } from './modules/social/registry.js';
 import { ScraperClient } from './modules/social/scraper.client.js';
 import { createAdapters } from './modules/social/social.module.js';
 import { WhatsAppSessionService } from './modules/whatsapp/whatsapp-session.service.js';
-import { WhatsAppSocket, type WhatsAppSocketLike } from './modules/whatsapp/whatsapp-socket.js';
+import { WhatsAppSocket, whatsappSocketEnabled, type WhatsAppSocketLike } from './modules/whatsapp/whatsapp-socket.js';
 import { SocialSpendService } from './modules/social/spend.service.js';
 import { SocialSweepService } from './modules/social/sweep.service.js';
 
@@ -77,7 +77,7 @@ async function main() {
   // The WhatsApp socket is off until somebody deliberately pairs a number. When it is on, exactly one
   // process owns the link: the socket takes a Postgres advisory lock on a connection of its own, so a
   // second replica that starts with the same flag simply stands down instead of fighting for the account.
-  const whatsapp = process.env.WHATSAPP_SOCKET_ENABLED === 'true' ? await startWhatsAppSocket(cfg.DATABASE_URL, db) : null;
+  const whatsapp = whatsappSocketEnabled() ? await startWhatsAppSocket(cfg.DATABASE_URL, db) : null;
 
   console.log(`worker started: ${workers.length} queues${whatsapp ? ', whatsapp socket owned' : ''}`);
   const stop = async () => {
