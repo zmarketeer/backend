@@ -117,8 +117,13 @@ export class ScrapingAccountsService {
   }
 
   async create(input: CreateScrapingAccount, actorUserId: string | null): Promise<{ id: string }> {
-    // The key is checked against the provider before anything is written: a dead key that reaches the
-    // table looking healthy is handed out by the pool and discovered as a sweep that read nothing.
+    // Configuration is answered before the network: with no sealing key there is nothing this can save,
+    // and saying so is more useful than a provider's answer about a key that could never be stored.
+    if (!providerSealingConfigured()) {
+      throw new BadRequestException(`${PROVIDER_CREDENTIAL_KEY} is not set, so a scraping account's credential cannot be sealed`);
+    }
+    // Then the key is checked against the provider: a dead key that reaches the table looking healthy is
+    // handed out by the pool and discovered as a sweep that read nothing.
     const verified = await verifyScrapingSecret(input.provider, input.secret);
     if (!verified.ok) throw new BadRequestException(verified.detail);
     const secretSealed = this.seal(input.secret);
