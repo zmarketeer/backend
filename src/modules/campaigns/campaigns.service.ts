@@ -672,11 +672,80 @@ export class CampaignsService {
   }
 
   /**
+   * Closes the late additions of a cancelled campaign that nobody paid for.
+   *
+   * A top-up still waiting for review is rejected first, with the reason written on it, because an approval of a
+   * payment whose participants were cancelled would charge for nothing. Rows already completed are not touched:
+   * they were paid for and have settlements, and the normal close handles them.
+   */
+  private async cancelUnpaidLateAdditions(tx: Db, campaignId: string) {
+    const rows = await tx
+      .select()
+      .from(schema.invitations)
+      .where(
+        and(
+          eq(schema.invitations.campaignId, campaignId),
+          eq(schema.invitations.lateAddition, true),
+          eq(schema.invitations.status, 'ACCEPTED'),
+        ),
+      );
+    if (rows.length === 0) return;
+    const waiting = await tx
+      .select({ id: schema.campaignPayments.id })
+      .from(schema.campaignPayments)
+      .where(
+        and(
+          eq(schema.campaignPayments.campaignId, campaignId),
+          eq(schema.campaignPayments.kind, 'TOPUP'),
+          eq(schema.campaignPayments.status, 'SUBMITTED'),
+        ),
+      );
+    for (const payment of waiting) {
+      await tx
+        .update(schema.campaignPayments)
+        .set({ status: 'REJECTED', reviewedAt: new Date(), reviewNote: 'الحملة أُلغيت قبل مراجعة هذه الدفعة' })
+        .where(eq(schema.campaignPayments.id, payment.id));
+      await recordAudit(tx, {
+        scope: 'PLATFORM',
+        actorUserId: null,
+        actorKind: 'SYSTEM',
+        action: 'PAYMENT_REJECTED',
+        subjectKind: 'CAMPAIGN_PAYMENT',
+        subjectId: payment.id,
+        from: { paymentStatus: 'SUBMITTED' },
+        to: { paymentStatus: 'REJECTED' },
+        metadata: { campaignId, kind: 'TOPUP', reason: 'CAMPAIGN_CANCELED' },
+      });
+    }
+    for (const row of rows) {
+      await tx
+        .update(schema.invitations)
+        .set({ status: 'CANCELED', topupPaymentId: null, updatedAt: new Date() })
+        .where(and(eq(schema.invitations.id, row.id), eq(schema.invitations.status, 'ACCEPTED')));
+      await recordAudit(tx, {
+        scope: 'PLATFORM',
+        actorUserId: null,
+        actorKind: 'SYSTEM',
+        action: 'INVITATION_CANCELED',
+        subjectKind: 'INVITATION',
+        subjectId: row.id,
+        from: { status: 'ACCEPTED' },
+        to: { status: 'CANCELED' },
+        metadata: { campaignId, reason: 'CAMPAIGN_CANCELED_BEFORE_TOPUP_PAID' },
+      });
+    }
+  }
+
+  /**
    * The release row at close, inside the closing transaction, with its audit row. Every campaign that
    * closes goes through here, and the answer is always written down: a release, or the reason there is
    * none (nothing was ever paid in, or the payment predates the stored budget).
    */
   private async recordRelease(tx: Db, campaignId: string, closedPath: 'BRAND_COMPLETED' | 'ADMIN_COMPLETED' | 'BRAND_CANCELED' | 'ADMIN_CANCELED') {
+    // A campaign that is cancelled owes nothing for a participant who was added late and never paid for: no money
+    // moved and no settlement exists. The agreed row is closed here, in the transaction that closes the campaign,
+    // so it does not sit ACCEPTED on a closed campaign for someone to ask about later.
+    if (closedPath === 'BRAND_CANCELED' || closedPath === 'ADMIN_CANCELED') await this.cancelUnpaidLateAdditions(tx, campaignId);
     // Her statement freezes here, in the transaction that closes the campaign, so the document a brand files and
     // the ledger it came from stop moving together. Written before the release because a close that finds the
     // release already done still owes the snapshot, and idempotent because a close can be reached twice.

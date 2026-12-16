@@ -385,6 +385,37 @@ describe('rejecting a top-up', () => {
   });
 });
 
+describe('a campaign cancelled with late rows unpaid', () => {
+  it('closes the unpaid late rows with it, rejects the waiting top-up, and owes and moves nothing', async () => {
+    const campaign = await newCampaign('ACTIVE');
+    const first = await agreedLate(campaign.id);
+    const filed = await fileTransfer(campaign.id);
+    expect(filed.status).toBe(201);
+    const second = await agreedLate(campaign.id);
+    await campaigns.adminTransition(campaign.id, 'CANCELED');
+    expect(await campaignStatus(campaign.id)).toBe('CANCELED');
+    expect((await invitation(campaign.id, first.influencerId)).status).toBe('CANCELED');
+    expect((await invitation(campaign.id, second.influencerId)).status).toBe('CANCELED');
+    expect((await invitation(campaign.id, first.influencerId)).topupPaymentId).toBeNull();
+    const [payment] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.id, filed.body.id));
+    expect(payment.status).toBe('REJECTED');
+    expect(await ledgerRows(campaign.id)).toHaveLength(0);
+    expect(await settlementRows(campaign.id)).toHaveLength(0);
+    const audit = await ctx.db.select().from(schema.auditEvents).where(and(eq(schema.auditEvents.action, 'INVITATION_CANCELED'), eq(schema.auditEvents.subjectId, first.id)));
+    expect(audit).toHaveLength(1);
+  });
+
+  it('leaves a paid late row alone: it was completed by its top-up and settles like any other', async () => {
+    const campaign = await newCampaign('ACTIVE');
+    const row = await agreedLate(campaign.id);
+    const filed = await fileTransfer(campaign.id);
+    await verify(filed.body.id);
+    await approve(filed.body.id);
+    await campaigns.adminTransition(campaign.id, 'CANCELED');
+    expect((await invitation(campaign.id, row.influencerId)).status).toBe('COMPLETED');
+  });
+});
+
 describe('a top-up paid from the brand balance', () => {
   it('still waits for the platform: nothing moves until approval, and the approval debits once', async () => {
     const campaign = await newCampaign('ACTIVE');
