@@ -20,6 +20,18 @@ const BRAND_HEADER = 'x-brand-id';
 const logger = new Logger('BrandWorkspaceGuard');
 
 /**
+ * How many times a request has named a brand its token's claim disagrees with, since this process started.
+ *
+ * The warning below is unreadable in practice: the platform's log API returns only the running container's
+ * current tail and every deploy restarts it, so a line written twelve hours ago is gone before anyone looks.
+ * A number on /health is the one form of this evidence that survives, and /health is read on every deploy.
+ *
+ * It is process-local on purpose. "Since boot" is the window a reader can reason about, and the counter
+ * resetting on a restart is what tells them a new window started.
+ */
+export const brandHeaderMismatches = { sinceBoot: 0 };
+
+/**
  * Resolves the brand from the caller's claim and enforces membership and role rules.
  *
  * The brand is the token's, and only the token's. A client that still sends `X-Brand-Id` gets the brand
@@ -90,6 +102,7 @@ export class BrandWorkspaceGuard implements CanActivate {
     if (raw === undefined) return;
     const supplied = Array.isArray(raw) ? raw.join(', ') : String(raw);
     if (supplied === claim) return;
+    brandHeaderMismatches.sinceBoot += 1;
     logger.warn(
       {
         event: 'BRAND_HEADER_MISMATCH',

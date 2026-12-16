@@ -39,6 +39,15 @@ export interface PaymentAmounts {
  * yet, and every caller must say so rather than show a total a fee will later change.
  */
 /**
+ * The campaign states a receipt can be submitted from.
+ *
+ * One list, read by both the summary (which decides whether to offer the form) and `submit()` (which
+ * decides whether to accept it). Two lists is how a paused campaign came to be shown a receipt form and
+ * then refused with a 409: the summary only ever checked that a total existed and that a bank was set.
+ */
+export const PAYABLE_STATUSES = ['AWAITING_APPROVAL', 'AWAITING_PAYMENT', 'COLLECTING_RESPONSES', 'PAID_AWAITING_VERIFICATION'];
+
+/**
  * What a campaign costs: the agreed price of its influencers, the platform's fee on that cost, and VAT.
  *
  * The fee is a percentage of the influencer cost and never of the brief's budget - the budget is what a
@@ -487,8 +496,14 @@ export class PaymentsService {
     // completed stores 0, and quoting that 0 back would tell the portal an influencer who agreed 2,850 is
     // owed nothing. After payment the invitation set cannot move - submitting expires every open answer -
     // so reading it live cannot disagree with what was charged.
-    const priced = latest
-      ? {
+    // A rejected receipt is not money and not a charge: the brand has to be able to pay, so a rejection puts
+    // the question back to "what do I owe". The rejected row still travels in `payment` so the portal can say
+    // why the form is back, but it decides no figure - quoting its frozen split would show one number while
+    // `submit()` charges another, and the two must be the same arithmetic.
+    const reopen = latest === undefined || latest.status === 'REJECTED';
+    const priced = reopen
+      ? await this.priceCampaign(campaign)
+      : {
           influencerCost: (await this.influencerCost(campaignId)).influencerCost,
           feeRateBp: latest.feeRateBp,
           feeRateSource: 'stored' as const,
@@ -496,16 +511,17 @@ export class PaymentsService {
           vatRateBp: latest.vatRateBp,
           vatAmount: latest.vatAmount,
           totalDue: latest.amount,
-        }
-      : await this.priceCampaign(campaign);
+        };
     const bankConfigured = Boolean(billing.bank.bankName && billing.bank.accountName && billing.bank.iban);
     return {
       campaignId,
       state: campaign.status as CampaignStatusValue,
       currency: campaign.currency,
       compensation: campaign.compensation,
-      // Which question this answer is: the frozen figures of a receipt that exists, or today's quote.
-      source: latest ? ('payment' as const) : ('provisional' as const),
+      // Which question this answer is: the frozen figures of a receipt that stands, or today's quote. A
+      // rejected receipt answers the quote again, because the brand has to be able to pay and the quote is
+      // what `submit()` will charge.
+      source: reopen ? ('provisional' as const) : ('payment' as const),
       budget: campaign.budget ?? 0,
       influencerCost: priced.influencerCost,
       feeRateBp: priced.feeRateBp,
@@ -519,7 +535,9 @@ export class PaymentsService {
       // A brand must never be shown an amount to transfer that a fee will later change, and a campaign
       // whose receipt is already in must never be offered the form again: `payable` means "a receipt can
       // be submitted now", not "a total exists".
-      payable: latest === undefined && priced.totalDue !== null && bankConfigured,
+      // The form is offered by the same rule that will accept it: `submit()` refuses any other state, so a
+      // paused or finished campaign must not be shown a receipt form that answers 409 the moment it is used.
+      payable: reopen && priced.totalDue !== null && bankConfigured && PAYABLE_STATUSES.includes(campaign.status),
       bank: bankConfigured ? billing.bank : null,
       payment: latest
         ? {
@@ -579,8 +597,23 @@ export class PaymentsService {
       // AWAITING_PAYMENT, which refused the very state the payment page lists.
       // COLLECTING_RESPONSES is where the settled order pays from: the responses are closed and the cost
       // is final at the press. The other two are the legacy states a campaign can be paid from.
-      if (!['AWAITING_APPROVAL', 'AWAITING_PAYMENT', 'COLLECTING_RESPONSES', 'PAID_AWAITING_VERIFICATION'].includes(campaign.status)) {
+      if (!PAYABLE_STATUSES.includes(campaign.status)) {
         throw new ConflictException('This campaign is not waiting for a payment');
+      }
+      // One standing receipt at a time, and a rejection is the only thing that reopens the door - which is
+      // exactly what `payable` promises. Without this a brand could file a second transfer while the first
+      // was still being checked, and two rows would both claim to be the payment for one campaign.
+      const [standing] = await tx
+        .select({ status: schema.campaignPayments.status })
+        .from(schema.campaignPayments)
+        .where(eq(schema.campaignPayments.campaignId, campaignId))
+        .orderBy(desc(schema.campaignPayments.submittedAt))
+        .limit(1);
+      if (standing && standing.status !== 'REJECTED') {
+        throw new ConflictException({
+          code: 'RECEIPT_ALREADY_SUBMITTED',
+          message: 'A receipt is already on file for this campaign, so there is nothing to submit',
+        });
       }
       const [payment] = await tx
         .insert(schema.campaignPayments)

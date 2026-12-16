@@ -10109,10 +10109,16 @@
           "status": {
             "type": "string",
             "const": "ok"
+          },
+          "brandHeaderMismatches": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
-          "status"
+          "status",
+          "brandHeaderMismatches"
         ],
         "additionalProperties": false
       },

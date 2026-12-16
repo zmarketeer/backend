@@ -78,3 +78,53 @@ export function vatAmountFor(base: number, vatRateBp: number | null): number | n
   if (vatRateBp === null) return null;
   return Math.round((base * vatRateBp) / 10_000);
 }
+
+/** The money columns a payment row carries, as they were stored. */
+export type StoredFigures = {
+  influencerCost: number | null;
+  serviceFee: number | null;
+  vatAmount: number | null;
+  feeRateBp: number | null;
+  vatRateBp: number | null;
+};
+
+/**
+ * Whether a stored payment split could have come out of the pricing path.
+ *
+ * `submit()` writes the cost, the fee and the VAT from one `priceCampaign` call, so every row it writes
+ * satisfies fee = rate x cost and VAT = rate x (cost + fee). A row that does not is not a rounding
+ * difference and not an old rule: it was written by something other than the pricing path, and it is the
+ * same class of defect as a stored zero - a figure no rule reproduces, sitting in a column other code
+ * trusts.
+ *
+ * The two amounts it returns are what the row is short of the rule, so a caller can say what the gap is
+ * instead of only that one exists. A shortfall is reported as the rule minus the stored value, so a row
+ * that over-charged answers a negative number rather than being clamped: hiding the sign would hide which
+ * way the money went.
+ *
+ * A payment with no fee rate (a gift campaign, priced by the country's fixed fee) and a payment written
+ * before these columns existed have nothing to reproduce, so they pass. That is deliberate: the test is
+ * for a row that carries the split and contradicts the rule, not for a row that never carried it.
+ */
+export function figuresAreReproducible(figures: StoredFigures): {
+  ok: boolean;
+  fields: string[];
+  feeShortfall: number;
+  vatShortfall: number;
+} {
+  const fields: string[] = [];
+  const cost = figures.influencerCost;
+  if (cost === null || figures.feeRateBp === null) {
+    return { ok: true, fields, feeShortfall: 0, vatShortfall: 0 };
+  }
+  const fee = Math.round((cost * figures.feeRateBp) / 10_000);
+  if (figures.serviceFee !== fee) fields.push('serviceFee');
+  const vat = figures.vatRateBp === null ? null : Math.round(((cost + fee) * figures.vatRateBp) / 10_000);
+  if ((figures.vatAmount ?? null) !== vat) fields.push('vatAmount');
+  return {
+    ok: fields.length === 0,
+    fields,
+    feeShortfall: fee - (figures.serviceFee ?? 0),
+    vatShortfall: (vat ?? 0) - (figures.vatAmount ?? 0),
+  };
+}
