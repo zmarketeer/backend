@@ -24208,7 +24208,19 @@
             "minLength": 3,
             "maxLength": 3
           },
+          "source": {
+            "type": "string",
+            "enum": [
+              "payment",
+              "provisional"
+            ]
+          },
           "budget": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "influencerCost": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
@@ -24226,6 +24238,30 @@
             ]
           },
           "feeAmount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "vatRateBp": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "vatAmount": {
             "anyOf": [
               {
                 "type": "integer",
@@ -24359,9 +24395,13 @@
           "campaignId",
           "state",
           "currency",
+          "source",
           "budget",
+          "influencerCost",
           "feeRateBp",
           "feeAmount",
+          "vatRateBp",
+          "vatAmount",
           "totalDue",
           "payable",
           "bank",

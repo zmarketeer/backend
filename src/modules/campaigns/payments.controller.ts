@@ -18,10 +18,22 @@ const paymentSummarySchema = z.object({
   campaignId: z.string().uuid(),
   state: z.string(),
   currency: z.string().length(3),
+  // Which question this answer is. 'payment' means a receipt exists and the money fields are the frozen
+  // figures it was written with; 'provisional' means nobody has paid and they are today's quote. A screen
+  // that prints money needs this to know whether it is showing what was charged or what is owed.
+  source: z.enum(['payment', 'provisional']),
+  // The campaign's own budget as the brand set it, which is not what an influencer receives.
   budget: z.number().int(),
+  // What the agreed invitations sum to: the influencer's share, and the only one of these figures that is
+  // read from the agreements rather than frozen on a receipt.
+  influencerCost: z.number().int(),
   feeRateBp: z.number().int().nullable(),
   feeAmount: z.number().int().nullable(),
+  vatRateBp: z.number().int().nullable(),
+  vatAmount: z.number().int().nullable(),
   totalDue: z.number().int().nullable(),
+  // Whether a receipt can be submitted right now: a total exists, the transfer account is configured, and
+  // no receipt has been submitted yet. False on a campaign that has already paid.
   payable: z.boolean(),
   bank: bankSchema,
   payment: z

@@ -1,0 +1,118 @@
+import request from 'supertest';
+import { eq } from 'drizzle-orm';
+import { createTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
+import { schema } from '../src/db/db.js';
+import { SettingsService } from '../src/modules/platform/settings.service.js';
+
+/**
+ * `GET /v1/brand/campaigns/:id/payment` answers two different questions behind one shape, and a brand
+ * screen prints money from it. These pin which question it answered and which figures belong to which:
+ *
+ * - before a receipt, today's quote, and a receipt may be submitted;
+ * - after a receipt, the figures that were charged, and no receipt may be submitted again;
+ * - the influencer's share always comes from the agreements, because a receipt written before an
+ *   invitation completed stores a zero that would otherwise be read as "she is owed nothing".
+ *
+ * The portal reads `budget` under a heading that means the influencer's share. `budget` is the campaign's
+ * own budget, so `influencerCost` is the field that answers that question and this is where it is pinned.
+ */
+
+let ctx: TestCtx;
+let seed: Awaited<ReturnType<typeof seededContext>>;
+const brand = () => headers(seed.ownerToken, seed.brandId);
+const billing = () => ctx.app.get(SettingsService);
+
+const BANK = { bankName: 'بنك مصر', accountName: 'ZMarketeer', iban: 'EG380019000500000000263180002' };
+
+beforeAll(async () => {
+  ctx = await createTestApp();
+  seed = await seededContext(ctx, 12);
+}, 120000);
+afterAll(async () => {
+  await ctx.close();
+});
+
+beforeEach(async () => {
+  await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+});
+
+/** A campaign that is ready to pay: submitted, with one influencer who agreed a price. */
+async function readyToPay(name: string, agreed: number) {
+  const created = await request(ctx.http())
+    .post('/v1/brand/campaigns')
+    .set(brand())
+    .send({ name, startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+  expect(created.status).toBe(201);
+  const id = created.body.id as string;
+  const moved = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'AWAITING_APPROVAL' });
+  expect(moved.status).toBe(201);
+  const [influencer] = await ctx.db
+    .select({ id: schema.influencers.id })
+    .from(schema.influencers)
+    .where(eq(schema.influencers.isVisible, true))
+    .limit(1);
+  await ctx.db.insert(schema.invitations).values({ campaignId: id, influencerId: influencer.id, status: 'COMPLETED', offerNet: agreed });
+  return id;
+}
+
+async function pay(id: string) {
+  const submitted = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/paid.pdf' });
+  expect(submitted.status).toBe(201);
+  return submitted.body as { id: string; amount: number };
+}
+
+describe('the payment summary says which question it answered', () => {
+  it('is a provisional quote before a receipt, and payable', async () => {
+    const id = await readyToPay('Provisional', 2000);
+    const res = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+    expect(res.status).toBe(200);
+    expect(res.body.source).toBe('provisional');
+    expect(res.body.payable).toBe(true);
+    expect(res.body.payment).toBeNull();
+    // The influencer's share is the agreed price, and the total is that plus the fee on it.
+    expect(res.body.influencerCost).toBe(2000);
+    expect(res.body.feeAmount).toBe(200);
+    expect(res.body.totalDue).toBe(2000 + 200 + res.body.vatAmount);
+  });
+
+  it('quotes the frozen figures after a receipt, and stops offering the form', async () => {
+    const id = await readyToPay('Paid', 2000);
+    const quoted = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+    const paid = await pay(id);
+    // The platform changes its rate after the brand has transferred: the answer must not move with it.
+    await billing().set('billing', { feeRateBp: 2500, bank: { ...BANK } });
+    const res = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+    expect(res.body.source).toBe('payment');
+    expect(res.body.totalDue).toBe(paid.amount);
+    expect(res.body.totalDue).toBe(quoted.body.totalDue);
+    expect(res.body.feeRateBp).toBe(1000);
+    expect(res.body.feeAmount).toBe(quoted.body.feeAmount);
+    // Paid is not payable: the form must not be offered on money already taken.
+    expect(res.body.payable).toBe(false);
+  });
+
+  it('reads the influencer share from the agreements, not from a receipt that predates them', async () => {
+    const id = await readyToPay('Snapshot was early', 2850);
+    const paid = await pay(id);
+    // A receipt written while no invitation had completed stores zero. That is the state the portal saw:
+    // a campaign that pays an influencer 2,850 with a stored influencer cost of 0.
+    await ctx.db.update(schema.campaignPayments).set({ influencerCost: 0 }).where(eq(schema.campaignPayments.id, paid.id));
+    const res = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+    expect(res.body.source).toBe('payment');
+    expect(res.body.influencerCost).toBe(2850);
+    // The charged figures stay exactly what was charged.
+    expect(res.body.totalDue).toBe(paid.amount);
+  });
+
+  it('returns null rather than zero where the platform has no rate to quote', async () => {
+    await billing().set('billing', { feeRateBp: null, bank: { ...BANK } });
+    const id = await readyToPay('No rate', 1000);
+    const res = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+    expect(res.body.source).toBe('provisional');
+    expect(res.body.feeAmount).toBeNull();
+    expect(res.body.totalDue).toBeNull();
+    expect(res.body.payable).toBe(false);
+    // The share that was agreed is known even when the platform cannot price a fee on it.
+    expect(res.body.influencerCost).toBe(1000);
+  });
+});
