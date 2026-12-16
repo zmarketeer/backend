@@ -991,7 +991,52 @@ export class CampaignsService {
   }
 
   /** Invites influencers to a campaign. Only active campaigns take invitations. */
-  async invite(ctx: BrandContext, campaignId: string, input: z.infer<typeof inviteSchema>) {
+  /**
+   * One audit row for an invitation's own history.
+   *
+   * Invitations change state in six places and none of them left a record, so the audit trail could say
+   * what a brand did to its money but not what happened to the people it invited. The row carries the
+   * brand's organization, the invitation as the subject, and the state before and after, so a reader
+   * does not have to know which writer wrote it.
+   *
+   * The actor is the person whose request caused the change. Where no person is behind it - the worker
+   * expiring an invitation past its window - the row is SYSTEM and says so rather than blaming someone.
+   */
+  private async auditInvitation(
+    exec: Executor,
+    invitation: { id: string; campaignId: string },
+    action: string,
+    actorUserId: string | null,
+    from: unknown,
+    to: unknown,
+    metadata: Record<string, unknown> = {},
+  ) {
+    const [campaign] = await exec
+      .select({ brandId: schema.campaigns.brandId })
+      .from(schema.campaigns)
+      .where(eq(schema.campaigns.id, invitation.campaignId));
+    if (!campaign) return;
+    // Read through the same handle as the write. `organizationOf` uses the pool, and asking the pool for a
+    // second connection while this transaction holds one is how a two-connection pool deadlocks.
+    const [brand] = await exec
+      .select({ organizationId: schema.brands.organizationId })
+      .from(schema.brands)
+      .where(eq(schema.brands.id, campaign.brandId));
+    await recordAudit(exec as never, {
+      scope: 'BRAND',
+      organizationId: brand?.organizationId ?? null,
+      actorUserId,
+      actorKind: actorUserId ? 'USER' : 'SYSTEM',
+      action,
+      subjectKind: 'INVITATION',
+      subjectId: invitation.id,
+      from,
+      to,
+      metadata: { campaignId: invitation.campaignId, ...metadata },
+    });
+  }
+
+  async invite(ctx: BrandContext, campaignId: string, input: z.infer<typeof inviteSchema>, actorUserId: string | null = null) {
     const [campaign] = await this.db
       .select()
       .from(schema.campaigns)
@@ -1191,6 +1236,19 @@ export class CampaignsService {
       .values(rows)
       .onConflictDoNothing()
       .returning();
+    // One row per invitation, not one per batch: the trail is read per person, and a batch row would
+    // make every invitation after the first invisible in her history.
+    for (const invitation of inserted) {
+      await this.auditInvitation(
+        this.db,
+        invitation,
+        'INVITATION_SENT',
+        actorUserId,
+        null,
+        { status: invitation.status, offerNet: invitation.offerNet, expiresAt: invitation.expiresAt },
+        { batchSize: inserted.length },
+      );
+    }
     if (inserted.length > 0) await this.mailInvitations(campaign.name, inserted);
     // The windows the branch was missing come back with the batch, so the brand sees the capacity it
     // now has rather than meeting it later as a booking limit.
@@ -1326,7 +1384,7 @@ export class CampaignsService {
    * two bookings cannot both take the last place. Capacity counts every invitation that still holds
    * a place in that window on that day, whatever stage it has reached since.
    */
-  async bookVisit(invitationId: string, visitAt: Date) {
+  async bookVisit(invitationId: string, visitAt: Date, actorUserId: string | null = null) {
     if (visitAt.getTime() < Date.now() - 86_400_000) throw new ConflictException('Visit date is in the past');
     return this.db.transaction(async (tx) => {
       const [invitation] = await tx.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId)).for('update');
@@ -1387,6 +1445,14 @@ export class CampaignsService {
         })
         .where(eq(schema.invitations.id, invitationId))
         .returning();
+      await this.auditInvitation(
+        tx,
+        updated,
+        'INVITATION_VISIT_BOOKED',
+        actorUserId,
+        { executionStatus: invitation.executionStatus, visitAt: invitation.visitAt },
+        { executionStatus: updated.executionStatus, visitAt: updated.visitAt },
+      );
       return updated;
     });
   }
@@ -1396,7 +1462,7 @@ export class CampaignsService {
    * the price and completes the agreement in one move, so PRICED exists only for a counter-offer: it
    * records the number and the moment it was asked for, and it waits for the brand.
    */
-  async proposePrice(invitationId: string, net: number) {
+  async proposePrice(invitationId: string, net: number, actorUserId: string | null = null) {
     const [invitation] = await this.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
     if (!invitation) throw new NotFoundException('Invitation not found');
     // A counter-offer is a different number than the one offered, so there has to be an offer to differ
@@ -1410,6 +1476,14 @@ export class CampaignsService {
       .where(eq(schema.invitations.id, invitationId))
       .returning();
     await this.notifications.emit(this.db, await priceProposedRows(this.db, invitationId, net));
+    await this.auditInvitation(
+      this.db,
+      invitation,
+      'INVITATION_PRICE_PROPOSED',
+      actorUserId,
+      { status: invitation.status, offerNet: invitation.offerNet },
+      { status: updated.status, proposedNet: updated.proposedNet },
+    );
     return updated;
   }
 
@@ -1540,6 +1614,16 @@ export class CampaignsService {
       // The agreement and the thread it opens are one event: the invitation is accepted and the pair
       // has somewhere to talk, or neither happened.
       if (row) await this.openAgreementThread(tx, invitationId, actorUserId);
+      if (row) {
+        await this.auditInvitation(
+          tx,
+          row,
+          'INVITATION_ACCEPTED',
+          actorUserId,
+          { status: invitation.status },
+          { status: row.status, agreedNet: row.proposedNet ?? row.offerNet },
+        );
+      }
       return row;
     });
     if (!updated) {
@@ -1585,7 +1669,7 @@ export class CampaignsService {
     );
   }
 
-  async setInvitationStatus(invitationId: string, to: 'ACCEPTED' | 'DECLINED' | 'CANCELED' | 'COMPLETED') {
+  async setInvitationStatus(invitationId: string, to: 'ACCEPTED' | 'DECLINED' | 'CANCELED' | 'COMPLETED', actorUserId: string | null = null) {
     const [invitation] = await this.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
     if (!invitation) throw new NotFoundException('Invitation not found');
     assertAgreementTransition(invitation.status as never, to);
@@ -1611,6 +1695,14 @@ export class CampaignsService {
     if (to === 'ACCEPTED' || to === 'DECLINED') {
       await this.notifications.emit(this.db, await invitationAnsweredRows(this.db, invitationId, to));
     }
+    await this.auditInvitation(
+      this.db,
+      invitation,
+      `INVITATION_${to}`,
+      actorUserId,
+      { status: invitation.status, executionStatus: invitation.executionStatus },
+      { status: updated.status, executionStatus: updated.executionStatus },
+    );
     return updated;
   }
 }

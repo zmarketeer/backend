@@ -261,7 +261,7 @@ export class CampaignsController {
   @Post(':id/invitations')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   invite(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(inviteSchema)) body: any) {
-    return this.campaigns.invite(req.brand, id, body);
+    return this.campaigns.invite(req.brand, id, body, req.user.id);
   }
 }
 

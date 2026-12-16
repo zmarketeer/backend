@@ -445,7 +445,7 @@ export class InfluencerInvitationsController {
   async proposePrice(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(z.object({ net: z.number().int().positive() }))) body: any) {
     const me = await this.influencers.requireByUserId(req.user.id);
     const owned = await this.owned(me.id, id);
-    return this.campaigns.proposePrice(owned.id, body.net);
+    return this.campaigns.proposePrice(owned.id, body.net, req.user.id);
   }
 
   @ZodApi({ summary: 'Decline an invitation', response: invitationStateSchema })
@@ -453,7 +453,7 @@ export class InfluencerInvitationsController {
   async decline(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     const me = await this.influencers.requireByUserId(req.user.id);
     const owned = await this.owned(me.id, id);
-    return this.campaigns.setInvitationStatus(owned.id, 'DECLINED');
+    return this.campaigns.setInvitationStatus(owned.id, 'DECLINED', req.user.id);
   }
 
   @ZodApi({
@@ -465,7 +465,7 @@ export class InfluencerInvitationsController {
   async book(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(z.object({ visitAt: z.string().datetime() }))) body: any) {
     const me = await this.influencers.requireByUserId(req.user.id);
     const owned = await this.owned(me.id, id);
-    return this.campaigns.bookVisit(owned.id, new Date(body.visitAt));
+    return this.campaigns.bookVisit(owned.id, new Date(body.visitAt), req.user.id);
   }
 
   /**
