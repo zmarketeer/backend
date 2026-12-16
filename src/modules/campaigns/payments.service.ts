@@ -475,12 +475,21 @@ export class PaymentsService {
       .where(eq(schema.campaignPayments.campaignId, campaignId))
       .orderBy(desc(schema.campaignPayments.submittedAt))
       .limit(1);
-    // The same computation the payment row is written with, so the number on the screen is the number
-    // recorded. Once a receipt exists, the screen quotes the figures stored on it - what the brand was
-    // actually charged - and not today's rates.
+    // Two different questions live behind one endpoint, and the answer says which one it is.
+    //
+    // Before a receipt exists the campaign is asking what it owes, and the answer is today's quote from
+    // `priceCampaign`. Once a receipt exists the question is what was charged, and the money fields are
+    // the figures stored on that row - the brand was charged them, so a later change to the fee rate must
+    // not rewrite them.
+    //
+    // The influencer's share is not one of those frozen figures. It comes from the agreements themselves
+    // (`influencerCost`), because a payment row can predate them: a row written while no invitation had
+    // completed stores 0, and quoting that 0 back would tell the portal an influencer who agreed 2,850 is
+    // owed nothing. After payment the invitation set cannot move - submitting expires every open answer -
+    // so reading it live cannot disagree with what was charged.
     const priced = latest
       ? {
-          influencerCost: latest.influencerCost ?? 0,
+          influencerCost: (await this.influencerCost(campaignId)).influencerCost,
           feeRateBp: latest.feeRateBp,
           feeRateSource: 'stored' as const,
           feeAmount: latest.serviceFee,
@@ -495,6 +504,8 @@ export class PaymentsService {
       state: campaign.status as CampaignStatusValue,
       currency: campaign.currency,
       compensation: campaign.compensation,
+      // Which question this answer is: the frozen figures of a receipt that exists, or today's quote.
+      source: latest ? ('payment' as const) : ('provisional' as const),
       budget: campaign.budget ?? 0,
       influencerCost: priced.influencerCost,
       feeRateBp: priced.feeRateBp,
@@ -505,8 +516,10 @@ export class PaymentsService {
       totalDue: priced.totalDue,
       giftFeeAmount: 'giftFeeAmount' in priced ? priced.giftFeeAmount : null,
       giftParticipants: 'giftParticipants' in priced ? priced.giftParticipants : 0,
-      // A brand must never be shown an amount to transfer that a fee will later change.
-      payable: priced.totalDue !== null && bankConfigured,
+      // A brand must never be shown an amount to transfer that a fee will later change, and a campaign
+      // whose receipt is already in must never be offered the form again: `payable` means "a receipt can
+      // be submitted now", not "a total exists".
+      payable: latest === undefined && priced.totalDue !== null && bankConfigured,
       bank: bankConfigured ? billing.bank : null,
       payment: latest
         ? {
