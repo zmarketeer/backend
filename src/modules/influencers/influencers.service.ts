@@ -95,6 +95,23 @@ export function resolveAvatar(accounts: { platform: string; avatarUrl: string | 
 }
 
 /**
+ * The same rule for the handle: the first verified account in the product's platform order.
+ *
+ * Verified only, because a PENDING row is a handle she typed and nobody checked, and the schema says an
+ * advertiser-facing read never sees one. The profile and the card use this one function so a card cannot
+ * name one channel while the profile it opens names another.
+ */
+export function resolveHandle(accounts: { platform: string; handle: string; status: string }[]): string | null {
+  const rank = (platform: string) => {
+    const index = AVATAR_PLATFORM_ORDER.indexOf(platform as (typeof AVATAR_PLATFORM_ORDER)[number]);
+    return index === -1 ? AVATAR_PLATFORM_ORDER.length : index;
+  };
+  return [...accounts]
+    .filter((account) => account.status === 'VERIFIED')
+    .sort((a, b) => rank(a.platform) - rank(b.platform))[0]?.handle ?? null;
+}
+
+/**
  * The card projection every screen that draws an influencer uses: her name, where she is, how big her
  * largest channel is, her band, her categories and her picture. Exported because the campaign's
  * selection read draws the same card, and a second projection would be a second version of it.
@@ -125,6 +142,11 @@ export const influencerCardColumns = {
   )`.as('views'),
   // Null, never a placeholder: the portal draws initials when no linked account has a picture.
   avatarUrl: sql<string | null>`(select a.avatar_url from influencer_accounts a where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED' and a.avatar_url is not null order by ${avatarRank} limit 1)`.as('avatar_url'),
+  // The handle that goes under her name, chosen by the same platform order as the avatar so the picture and
+  // the handle on one card always describe the same channel - and restricted to VERIFIED accounts for the
+  // reason the column's own comment gives: a handle she typed and nobody checked must not reach a brand.
+  // Null when no verified account exists, which the portal draws as a name alone rather than as "@".
+  handle: sql<string | null>`(select a.handle from influencer_accounts a where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED' order by ${avatarRank} limit 1)`.as('handle'),
 };
 
 export type FollowerBand = { name: string; labelAr: string; minFollowers: number; maxFollowers: number | null };
@@ -403,6 +425,7 @@ export class InfluencersService {
       ...influencer,
       tier: tierForBands(bands, { followers: largest, engagementRate }),
       avatarUrl: resolveAvatar(accounts),
+      handle: resolveHandle(accounts as { platform: string; handle: string; status: string }[]),
       accounts,
       charts,
       lookalikes,
