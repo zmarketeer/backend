@@ -122,10 +122,31 @@ describe('the payment summary says which question it answered', () => {
     // figures of a receipt" - it has never meant "money was taken". The status is what says which.
     await ctx.db.update(schema.campaignPayments).set({ status: 'REJECTED', reviewNote: 'the reference does not match' }).where(eq(schema.campaignPayments.id, paid.id));
     const res = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
-    expect(res.body.source).toBe('payment');
+    // A rejection is not a charge, so the answer goes back to today's quote - which is what a resubmission
+    // will charge - and the rejected row travels so the portal can say why the form is back.
+    expect(res.body.source).toBe('provisional');
     expect(res.body.payment).toMatchObject({ id: paid.id, status: 'REJECTED', reviewNote: 'the reference does not match' });
-    // A receipt that exists is still not a form: nothing offers a second transfer while one is on file.
+    expect(res.body.payable).toBe(true);
+
+    // And the path is genuinely open: a second receipt is accepted, and the newest row decides from then on.
+    const again = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/paid-again.pdf' });
+    expect(again.status).toBe(201);
+    const after = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+    expect(after.body.source).toBe('payment');
+    expect(after.body.payment).toMatchObject({ id: again.body.id, status: 'SUBMITTED' });
+    expect(after.body.payable).toBe(false);
+  });
+
+  it('keeps the form shut while a receipt is being checked', async () => {
+    const id = await readyToPay('Pending receipt', 2000);
+    const paid = await pay(id);
+    await ctx.db.update(schema.campaignPayments).set({ status: 'SUBMITTED' }).where(eq(schema.campaignPayments.id, paid.id));
+    const res = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+    expect(res.body.source).toBe('payment');
     expect(res.body.payable).toBe(false);
+    const second = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/second.pdf' });
+    expect(second.status).toBe(409);
+    expect(second.body.code).toBe('RECEIPT_ALREADY_SUBMITTED');
   });
 
   it('does not offer the form on a campaign whose state submit() refuses', async () => {
