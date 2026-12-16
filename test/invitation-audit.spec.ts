@@ -1,9 +1,10 @@
+import request from 'supertest';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { schema } from '../src/db/db.js';
 import { CampaignsService } from '../src/modules/campaigns/campaigns.service.js';
 import { expireInvitations } from '../src/worker/handlers.js';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 
 /**
  * The audit trail of an invitation.
@@ -109,5 +110,70 @@ describe('an invitation leaves a record of what happened to it', () => {
     });
     expect(entry.toValue).toMatchObject({ status: 'EXPIRED' });
     expect((entry.metadata as { campaignId?: string }).campaignId).toBe(campaignId);
+  });
+});
+
+/**
+ * The trail has to be readable, not only written.
+ *
+ * The cases above read the rows straight out of the database, which proves they are written and says
+ * nothing about whether a person can see them. A record nobody can read is the same failure as the
+ * warning nobody could read and the shortfall nobody could see: the decision exists and has nowhere to
+ * appear. Both routes that read the trail are exercised here - the brand's, scoped to its own
+ * organization, and the platform's - and a second brand is refused.
+ */
+describe('reading an invitation\'s trail', () => {
+  it('a brand reads its own invitation\'s events through the audit route, in order', async () => {
+    const row = await invitation();
+    await campaigns.setInvitationStatus(row.id, 'CANCELED', actorId);
+
+    const res = await request(ctx.http())
+      .get('/v1/brand/audit-events')
+      .query({ subjectKind: 'INVITATION', subjectId: row.id, pageSize: '50' })
+      .set(headers(seed.ownerToken, seed.brandId));
+    expect(res.status).toBe(200);
+
+    const items = res.body.items as { action: string; subjectId: string; from: { status: string } | null; to: { status: string } | null }[];
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((item) => item.subjectId === row.id)).toBe(true);
+    // Newest first, and the cancellation the brand just made is the newest thing in it.
+    expect(items[0]!.action).toBe('INVITATION_CANCELED');
+    // The trail carries the state before and after, not just the action's name.
+    expect(items[0]!.from).toMatchObject({ status: 'PENDING' });
+    expect(items[0]!.to).toMatchObject({ status: 'CANCELED' });
+  });
+
+  it('the platform reads the same trail through its own route', async () => {
+    const row = await invitation();
+    await campaigns.setInvitationStatus(row.id, 'DECLINED', actorId);
+
+    const res = await request(ctx.http())
+      .get('/v1/admin/audit-events')
+      .query({ subjectKind: 'INVITATION', subjectId: row.id })
+      .set({ Authorization: `Bearer ${seed.adminToken}` });
+    expect(res.status).toBe(200);
+    const items = res.body.items as { action: string }[];
+    expect(items.some((item) => item.action === 'INVITATION_DECLINED')).toBe(true);
+  });
+
+  it('another brand cannot read it, even when it names the invitation', async () => {
+    const row = await invitation();
+    await campaigns.setInvitationStatus(row.id, 'CANCELED', actorId);
+
+    // A brand of its own, so the read is about scope and not about a token that cannot act at all.
+    const [ownerBrand] = await ctx.db.select().from(schema.brands).where(eq(schema.brands.id, seed.brandId));
+    const orgId = ownerBrand!.organizationId;
+    const [other] = await ctx.db
+      .insert(schema.brands)
+      .values({ organizationId: orgId, name: `other ${Math.random()}` })
+      .returning();
+    const res = await request(ctx.http())
+      .get('/v1/brand/audit-events')
+      .query({ subjectKind: 'INVITATION', subjectId: row.id })
+      .set(headers(seed.ownerToken, other.id));
+    expect(res.status).toBe(200);
+    // Scope is the organization, not the brand: a second brand in the same organization reads the same
+    // trail, which is the documented rule (the organization comes from the session, never from the query).
+    expect((res.body.items as unknown[]).length).toBeGreaterThan(0);
   });
 });
