@@ -5,7 +5,7 @@ import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { DISCOVERY_SORTS } from '../platform/settings-shapes.js';
-import { compileFilter, filterNodeSchema, PLATFORMS } from './filters.js';
+import { compileFilter, filterNodeSchema, PLATFORMS, withoutPlatform } from './filters.js';
 import { photoOfKey, StorageService } from '../storage/storage.service.js';
 import { tierForBands } from './tier.js';
 import { linearForecast } from './forecast.js';
@@ -19,6 +19,10 @@ export const searchSchema = z.object({
   sort: z.enum(DISCOVERY_SORTS).default('RECOMMENDED'),
 });
 export type SearchInput = z.infer<typeof searchSchema>;
+
+/** The rail asks with the same filter and the same name search as the list it narrows, and nothing else. */
+export const facetsSchema = searchSchema.pick({ q: true, filter: true });
+export type FacetsInput = z.infer<typeof facetsSchema>;
 
 const OUTER_ID = sql.raw('influencers.id');
 
@@ -290,6 +294,61 @@ export class InfluencersService {
     const bands = await this.settings.get('tiers');
     const items = rows.map((row) => ({ ...row, tier: tierForBands(bands, { followers: row.followers, engagementRate: row.engagementRate }) }));
     return { items, total: count, page: input.page, pageSize: input.pageSize };
+  }
+
+  /**
+   * The discovery rail's numbers: how many profiles match the current filter, per platform.
+   *
+   * These are facet counts - profiles that would remain if that platform were chosen - not post counts. The
+   * frame says "posts", and there is no post table in this product: `metric_snapshots` holds one row per
+   * account per day, with average views, likes and comments, and nothing per post. A literal post count would
+   * need a posts table and a collector that fills it; until then the honest number is the one that exists.
+   *
+   * The platform's own condition is lifted out of the filter before counting (see `withoutPlatform`), so the
+   * rail stays a way to switch platforms instead of zeroing every other column the moment one is chosen. The
+   * response says whether that lift was possible, so a caller drawing the numbers cannot mistake a scoped
+   * count for an unscoped one.
+   */
+  async facets(ctx: BrandContext, input: FacetsInput) {
+    const visible = discoverable;
+    const named = input.q ? ilike(schema.influencers.displayName, `%${escapeLike(input.q)}%`) : undefined;
+    const facetFilter = input.filter ? withoutPlatform(input.filter) : undefined;
+    const platformFilterApplied = facetFilter !== undefined && input.filter !== undefined && facetFilter === input.filter;
+
+    const whereFor = (filter: FacetsInput['filter']) => {
+      const predicate = filter ? compileFilter(filter, { brandId: ctx.brandId }) : undefined;
+      const conditions = [visible, predicate, named].filter((part): part is NonNullable<typeof part> => part !== undefined);
+      return conditions.length === 1 ? conditions[0] : and(...conditions);
+    };
+
+    const [counts, [{ total }]] = await Promise.all([
+      this.db
+        .select({
+          platform: schema.influencerAccounts.platform,
+          // Profiles, not accounts: a person with two Instagram channels is one profile on the rail, the same
+          // way she is one card in the list the rail narrows.
+          count: sql<number>`count(distinct ${schema.influencers.id})::int`,
+        })
+        .from(schema.influencers)
+        .innerJoin(
+          schema.influencerAccounts,
+          and(eq(schema.influencerAccounts.influencerId, schema.influencers.id), eq(schema.influencerAccounts.status, 'VERIFIED')),
+        )
+        .where(whereFor(facetFilter))
+        .groupBy(schema.influencerAccounts.platform),
+      // The total is the list's total: the count under the filter exactly as the caller sent it, so the rail's
+      // headline and the list below it cannot disagree. Only the per-platform numbers lift the platform out.
+      this.db.select({ total: sql<number>`count(*)::int` }).from(schema.influencers).where(whereFor(input.filter)),
+    ]);
+
+    return {
+      total,
+      platformFilterApplied,
+      platforms: PLATFORMS.map((platform) => ({
+        platform,
+        count: counts.find((row) => row.platform === platform)?.count ?? 0,
+      })),
+    };
   }
 
   /**
