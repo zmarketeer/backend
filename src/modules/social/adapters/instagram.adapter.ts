@@ -158,9 +158,11 @@ export class InstagramAdapter implements PlatformAdapter {
   }
 
   /** Worker B: one post's engagement, from the shortcode parsed out of the submitted URL. */
-  async fetchPostMetrics(grant: AccountGrant, post: PostRef): Promise<PullResult<{ reading: PostReading }>> {
+  async fetchPostMetrics(grant: AccountGrant, post: PostRef, limits?: PullLimits): Promise<PullResult<{ reading: PostReading }>> {
     const canonicalUrl = `https://www.instagram.com/p/${post.externalId}/`;
-    const run = await this.run({ directUrls: [canonicalUrl], resultsType: 'posts', resultsLimit: 1 }, undefined, 'post-engagement');
+    // The same caps the profile read takes. A post read is a metered call like any other, and a call
+    // that cannot be capped cannot be reserved for.
+    const run = await this.run({ directUrls: [canonicalUrl], resultsType: 'posts', resultsLimit: 1 }, limits, 'post-engagement');
     if (!run.ok) return run;
     const item = run.items.find((row) => row.shortCode === post.externalId) ?? run.items[0];
     if (!item) {

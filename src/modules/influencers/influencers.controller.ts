@@ -7,7 +7,7 @@ import { ZodPipe } from '../../common/zod.js';
 import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
 import { PLATFORMS, filterCatalog } from './filters.js';
 import { GENDERS } from '../platform/settings-shapes.js';
-import { InfluencersService, searchSchema } from './influencers.service.js';
+import { InfluencersService, facetsSchema, searchSchema } from './influencers.service.js';
 
 const ratingSchema = z.object({
   campaignId: z.string().uuid(),
@@ -150,6 +150,23 @@ export class BrandInfluencersController {
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   search(@Req() req: any, @Body(new ZodPipe(searchSchema)) body: any) {
     return this.influencers.search(req.brand, body);
+  }
+
+  @ZodApi({
+    summary: 'Per-platform counts for the discovery rail, as facet counts under the same filter',
+    body: facetsSchema,
+    response: z.object({
+      total: z.number().int(),
+      // True when the platform filter could not be lifted out of the filter (it sits under an `or` or a
+      // `not`), so the counts describe the filtered set rather than what each platform would offer.
+      platformFilterApplied: z.boolean(),
+      platforms: z.array(z.object({ platform: z.enum(PLATFORMS), count: z.number().int() })),
+    }),
+  })
+  @Post('facets')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  facets(@Req() req: any, @Body(new ZodPipe(facetsSchema)) body: any) {
+    return this.influencers.facets(req.brand, body);
   }
 
   @ZodApi({

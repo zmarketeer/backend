@@ -110,6 +110,51 @@ export const filterNodeSchema: z.ZodType<FilterNode> = z.lazy(() =>
   ]),
 );
 
+const mentionsPlatform = (node: FilterNode): boolean =>
+  node.type === 'condition'
+    ? node.field === 'platform'
+    : node.type === 'not'
+      ? mentionsPlatform(node.child)
+      : node.children.some(mentionsPlatform);
+
+/** A platform condition under an `or` or a `not` cannot be lifted out without changing what was asked. */
+const platformOnlyUnderAnd = (node: FilterNode): boolean =>
+  node.type === 'condition'
+    ? true
+    : node.type === 'not'
+      ? !mentionsPlatform(node.child)
+      : node.type === 'or'
+        ? !node.children.some(mentionsPlatform)
+        : node.children.every(platformOnlyUnderAnd);
+
+/**
+ * The same filter with its platform conditions removed, for the rail's per-platform counts.
+ *
+ * A facet count answers "how many would there be if I picked this one", so the field being counted must not
+ * be part of its own count. With the platform filter left in, picking Instagram sets every other platform to
+ * zero and the rail stops being a way to switch between them. Every other condition stays, because a count
+ * that ignored them would offer a platform the rest of the filter excludes.
+ *
+ * Returns the filter unchanged when a platform condition sits under an `or` or a `not`: lifting a branch out
+ * of an `or` would count rows the caller never asked for, and dropping a `not` would count its opposite.
+ * Returns undefined when nothing is left, which means "no filter" - the counts then describe every profile,
+ * which is what a rail that has only a platform chosen should show.
+ */
+export function withoutPlatform(node: FilterNode): FilterNode | undefined {
+  if (!platformOnlyUnderAnd(node)) return node;
+
+  const strip = (current: FilterNode): FilterNode | undefined => {
+    if (current.type === 'condition') return current.field === 'platform' ? undefined : current;
+    if (current.type === 'not') return current;
+    const children = current.children.map(strip).filter((child): child is FilterNode => child !== undefined);
+    if (children.length === 0) return undefined;
+    if (children.length === 1) return children[0];
+    return { type: current.type, children };
+  };
+
+  return strip(node);
+}
+
 /** Qualified reference to the outer row: an unqualified "id" inside a subquery binds to the subquery table. */
 const OUTER_ID = sql.raw('influencers.id');
 const followersExpr = sql<number>`(select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID})`;

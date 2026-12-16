@@ -3844,6 +3844,53 @@
         }
       }
     },
+    "/v1/brand/influencers/facets": {
+      "post": {
+        "operationId": "BrandInfluencersController_facets",
+        "parameters": [
+          {
+            "name": "X-Brand-Id",
+            "in": "header",
+            "description": "Optional restatement of the brand the session is signed in to; the token decides",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandInfluencersController_facets_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "brand"
+        ],
+        "summary": "Per-platform counts for the discovery rail, as facet counts under the same filter",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrandInfluencersController_facets_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/brand/influencers/{id}/channels": {
       "get": {
         "operationId": "BrandInfluencersController_channels",
@@ -18870,6 +18917,67 @@
           "page",
           "pageSize",
           "total"
+        ],
+        "additionalProperties": false
+      },
+      "BrandInfluencersController_facets_Body": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "filter": {
+            "$ref": "#/components/schemas/__schema0"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BrandInfluencersController_facets_Response": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "platformFilterApplied": {
+            "type": "boolean"
+          },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "platform": {
+                  "type": "string",
+                  "enum": [
+                    "INSTAGRAM",
+                    "TIKTOK",
+                    "SNAPCHAT",
+                    "YOUTUBE",
+                    "X",
+                    "FACEBOOK"
+                  ]
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "platform",
+                "count"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "total",
+          "platformFilterApplied",
+          "platforms"
         ],
         "additionalProperties": false
       },

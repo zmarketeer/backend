@@ -131,3 +131,54 @@ describe('the handle on the influencer card', () => {
     expect(row.handle).toBe('fb_handle_1');
   });
 });
+
+/**
+ * The side doors, checked rather than assumed.
+ *
+ * A rule that holds on the card but leaks somewhere else is not a rule. There are three places a person's
+ * name can leave a screen without the card: the campaign's queued selection and invitee list, a file that
+ * leaves the product, and a notification. The selection reads the same projection the card does, so it
+ * inherits the rule; the other two carry no handle at all - the only CSV in the product is the
+ * organizations export, and notifications carry `influencerName` from the display name - so there is
+ * nothing there to leak. This pins the first, and the two absences are recorded here so the next person
+ * adding an export or a notification knows the rule before they add a handle to one.
+ */
+describe('the handle on a campaign\'s queued selection', () => {
+  const campaignWith = async (influencerId: string) => {
+    const [campaign] = await ctx.db
+      .insert(schema.campaigns)
+      .values({ brandId: seed.brandId, name: `handle ${Math.random()}`, status: 'DRAFT', currency: 'EGP', budget: 50_000 })
+      .returning({ id: schema.campaigns.id });
+    // A selection needs somewhere to send her: the campaign's own branches.
+    await ctx.db.insert(schema.campaignBranches).values({ campaignId: campaign.id, branchId: seed.branchIds[0]! });
+    const put = await request(ctx.http())
+      .put(`/v1/brand/campaigns/${campaign.id}/invitees`)
+      .set(h())
+      .send({ invitees: [{ influencerId }] } as never);
+    expect(put.status).toBe(200);
+    return campaign.id;
+  };
+
+  const inviteeRow = async (campaignId: string, influencerId: string) => {
+    const res = await request(ctx.http()).get(`/v1/brand/campaigns/${campaignId}/invitees`).set(h());
+    expect(res.status).toBe(200);
+    return (res.body.items as { influencerId: string; handle: string | null }[]).find((row) => row.influencerId === influencerId)!;
+  };
+
+  it('carries the same verified-only handle the card does', async () => {
+    const id = await influencerWith('مختارة في الحملة', [
+      { platform: 'YOUTUBE', handle: 'yt_pending_pick', status: 'PENDING' },
+      { platform: 'INSTAGRAM', handle: 'ig_verified_pick' },
+    ]);
+    const campaignId = await campaignWith(id);
+    // Same rule, same account as the card: the pending YouTube handle does not reach the brand here either.
+    expect((await inviteeRow(campaignId, id)).handle).toBe('ig_verified_pick');
+    expect((await cardOf(id)).handle).toBe('ig_verified_pick');
+  });
+
+  it('is null in the selection when nothing is verified', async () => {
+    const id = await influencerWith('مختارة بلا تأكيد', [{ platform: 'TIKTOK', handle: 'tt_pending_pick', status: 'PENDING' }]);
+    const campaignId = await campaignWith(id);
+    expect((await inviteeRow(campaignId, id)).handle).toBeNull();
+  });
+});

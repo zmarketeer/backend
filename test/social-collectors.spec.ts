@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccountCollectorService } from '../src/modules/social/account-collector.service.js';
 import { YouTubeAdapter } from '../src/modules/social/adapters/youtube.adapter.js';
+import type { SocialSpendService } from '../src/modules/social/spend.service.js';
 import { PostCollectorService } from '../src/modules/social/post-collector.service.js';
 import type {
   AccountGrant,
@@ -98,7 +99,10 @@ class StubAdapter implements PlatformAdapter {
 
 const registryOf = (...adapters: PlatformAdapter[]) => new PlatformRegistry(adapters);
 const accountsOf = (registry: PlatformRegistry) => new AccountCollectorService(new AdapterOrchestrator(registry), registry);
-const postsOf = (registry: PlatformRegistry) => new PostCollectorService(new AdapterOrchestrator(registry), registry);
+// These adapters are not metered, so the collector never reaches for the ceiling: the metered post read
+// has its own spec, with a provider that bills.
+const postsOf = (registry: PlatformRegistry) =>
+  new PostCollectorService(new AdapterOrchestrator(registry), registry, null as unknown as SocialSpendService);
 
 describe('platform registry', () => {
   it('serves every registered platform to both collectors without either collector naming it', async () => {
