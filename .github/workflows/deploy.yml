@@ -54,6 +54,17 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+      - name: The production environment carries every required variable
+        # Before lint, typecheck and the image: on 14 Dec a required variable existed only in the preview
+        # scope, every check was green, and the api crash-looped for 28 minutes. This asks Coolify what the
+        # production scope actually holds and fails naming the key. It cannot run without the two secrets,
+        # and a gate that cannot run is a failure, not a pass - the script exits 2 for that.
+        env:
+          # The same two the deploy job already uses: the webhook URL carries the application uuid, so this
+          # asks about the application that is about to be deployed and nothing new has to be configured.
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+          COOLIFY_WEBHOOK_URL: ${{ vars.COOLIFY_WEBHOOK_URL }}
+        run: node scripts/check-prod-config.mjs
       - run: pnpm lint
       - run: pnpm typecheck
 
