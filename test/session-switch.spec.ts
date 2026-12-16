@@ -74,14 +74,21 @@ describe('switching the session into another brand', () => {
     expect(res.status).toBe(403);
   });
 
-  it('refuses a spent refresh token', async () => {
+  it('lets a just-rotated token switch exactly once, and not twice', async () => {
     const pair = await login(ctx, 'owner1@zmarketeer.com');
+    // The client refreshes, then switches with the token it was holding. That is the order the portal
+    // actually makes these calls in, and answering 401 there refuses a session that is perfectly valid.
     await request(ctx.http()).post('/v1/auth/refresh').send({ refreshToken: pair.refreshToken });
-    const res = await request(ctx.http())
+    const first = await request(ctx.http())
       .post('/v1/brand/session/switch')
       .send({ refreshToken: pair.refreshToken, brandId: seed.mixedCurrencyBrandId });
-    // The grace window exists to answer a genuine twin refresh, not to let a switch mint a third
-    // session out of a token that was already spent.
-    expect(res.status).toBe(401);
+    expect(first.status).toBe(200);
+    expect(first.body.accessToken).toBeTruthy();
+
+    // Once. The grace is consumed by the switch, so the same token cannot mint a second session.
+    const second = await request(ctx.http())
+      .post('/v1/brand/session/switch')
+      .send({ refreshToken: pair.refreshToken, brandId: seed.brandId });
+    expect(second.status).toBe(401);
   });
 });

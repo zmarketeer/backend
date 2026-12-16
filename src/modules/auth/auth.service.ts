@@ -645,7 +645,21 @@ export class AuthService {
   async switchBrand(refreshToken: string, brandId: string) {
     const tokenHash = sha256(refreshToken);
     const [row] = await this.db.select().from(schema.refreshTokens).where(eq(schema.refreshTokens.tokenHash, tokenHash));
-    if (!row || row.expiresAt < new Date() || row.revokedAt) throw new UnauthorizedException('Invalid refresh token');
+    if (!row || row.expiresAt < new Date()) throw new UnauthorizedException('Invalid refresh token');
+    // The same grace the refresh path keeps, for the same reason. A client that has just rotated its
+    // pair still holds the token it was holding, and the switch is the next call it makes; without
+    // this the switch answers 401 to a valid session that refreshed a moment earlier, which every
+    // client that maps 401 to "not a member" then shows as a membership refusal. Spent once and
+    // allowed once: the grace is cleared here, so the same token cannot switch a second time.
+    if (row.revokedAt) {
+      const now = Date.now();
+      if (!row.graceCipher || !row.graceUntil || row.graceUntil.getTime() < now) throw new UnauthorizedException('Invalid refresh token');
+      if (!openWith(refreshToken, row.graceCipher)) throw new UnauthorizedException('Invalid refresh token');
+      await this.db
+        .update(schema.refreshTokens)
+        .set({ graceCipher: null, graceUntil: null })
+        .where(eq(schema.refreshTokens.id, row.id));
+    }
     const [user] = await this.db.select().from(schema.users).where(eq(schema.users.id, row.userId));
     if (!user || !user.isActive) throw new UnauthorizedException('Invalid refresh token');
     // An influencer's data is invitation-scoped and an admin works across brands: neither has a brand
