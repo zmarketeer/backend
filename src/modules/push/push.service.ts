@@ -4,11 +4,15 @@ import { loadConfig, type AppConfig } from '../../config.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import type { NotificationRow } from '../notifications/notifications.service.js';
 import { FcmClient, type ServiceAccount } from './fcm.js';
+import { WebPushClient, vapidFrom } from './webpush.js';
 
 /** The channel the app creates on Android. FCM files a notification under Miscellaneous without it. */
 export const ANDROID_CHANNEL_ID = 'zmarketeer-default';
 
-export type PushOptions = { client: FcmClient | null; iosEnabled: boolean };
+export type PushOptions = { client: FcmClient | null; iosEnabled: boolean; web: WebPushClient | null };
+
+/** Every device the sender can address. WEB is a browser subscription; the other two are phones. */
+export type DevicePlatform = 'IOS' | 'ANDROID' | 'WEB';
 
 /**
  * The service account, from whichever shape the deployment supplies it in: the whole JSON file's
@@ -40,14 +44,20 @@ export function serviceAccountFrom(cfg: AppConfig): ServiceAccount | null {
 }
 
 export function optionsFromConfig(cfg: AppConfig): PushOptions {
+  // Two senders, because the two kinds of device are addressed differently: a browser subscription
+  // takes an encrypted web push, a phone takes an FCM message. Either one may be absent, and a
+  // deployment missing both is a build without push rather than a crash.
+  const vapid = vapidFrom(cfg);
+  const web = vapid ? new WebPushClient(vapid) : null;
+  if (!web) {
+    new Logger('push').warn('web push disabled: no VAPID pair in configuration (PUSH_VAPID_* are unset)');
+  }
   const account = serviceAccountFrom(cfg);
   if (!account) {
-    // Once, at boot, and not per send: a deployment without credentials is a known state, and the
-    // journal keeps working without it.
-    new Logger('push').warn('push disabled: no FCM service account in configuration (PUSH_FCM_* are unset)');
-    return { client: null, iosEnabled: false };
+    new Logger('push').warn('native push disabled: no FCM service account in configuration (PUSH_FCM_* are unset)');
+    return { client: null, iosEnabled: false, web };
   }
-  return { client: new FcmClient(account), iosEnabled: cfg.PUSH_IOS_ENABLED };
+  return { client: new FcmClient(account), iosEnabled: cfg.PUSH_IOS_ENABLED, web };
 }
 
 /** One journal row that was just written, with the id the insert gave it. */
@@ -61,6 +71,7 @@ export function interpolate(text: string, params: Record<string, string | number
 @Injectable()
 export class PushService {
   private readonly client: FcmClient | null;
+  private readonly web: WebPushClient | null;
   private readonly iosEnabled: boolean;
   private readonly logger = new Logger('push');
 
@@ -70,12 +81,18 @@ export class PushService {
   ) {
     const resolved = options ?? optionsFromConfig(loadConfig());
     this.client = resolved.client;
+    this.web = resolved.web;
     this.iosEnabled = resolved.iosEnabled;
   }
 
-  /** False when no service account is configured, which is a supported state: nothing is sent. */
+  /** False when neither sender is configured, which is a supported state: nothing is sent. */
   get enabled() {
-    return this.client !== null;
+    return this.client !== null || this.web !== null;
+  }
+
+  /** The VAPID public key the client build subscribes with, or null when web push is off. */
+  get webPublicKey() {
+    return this.web?.publicKey ?? null;
   }
 
   /**
@@ -84,7 +101,7 @@ export class PushService {
    * into an error. Every attempt lands in push_deliveries, accepted, failed or skipped.
    */
   async dispatch(rows: PushedRow[]): Promise<void> {
-    if (!this.client || rows.length === 0) return;
+    if ((!this.client && !this.web) || rows.length === 0) return;
     const byUser = new Map<string, PushedRow[]>();
     for (const row of rows) {
       const list = byUser.get(row.row.userId) ?? [];
@@ -119,7 +136,12 @@ export class PushService {
     }
   }
 
-  private async deliver(userId: string, { notificationId, row }: PushedRow, device: typeof schema.deviceTokens.$inferSelect) {
+  private async deliver(userId: string, pushed: PushedRow, device: typeof schema.deviceTokens.$inferSelect) {
+    if (device.platform === 'WEB') {
+      await this.deliverWeb(userId, pushed, device);
+      return;
+    }
+    const { notificationId, row } = pushed;
     // iOS rides FCM too, but FCM only reaches APNs once the project holds an APNs auth key. Until
     // then a send is refused rather than attempted, and the reason is on the row instead of in
     // somebody's memory.
@@ -196,11 +218,88 @@ export class PushService {
     }
   }
 
+  /**
+   * One browser. The payload is what the service worker's `push` handler reads, and it is always a
+   * visible notification: Safari revokes the permission for the whole site when a push arrives and
+   * nothing appears, so there is no silent variant of this call to make.
+   */
+  private async deliverWeb(userId: string, { notificationId, row }: PushedRow, device: typeof schema.deviceTokens.$inferSelect) {
+    if (!this.web) {
+      await this.record({
+        notificationId,
+        userId,
+        deviceId: device.id,
+        platform: 'WEB',
+        status: 'SKIPPED',
+        errorCode: 'WEB_PUSH_NOT_CONFIGURED',
+        errorMessage: 'web push is off until the deployment has a VAPID key pair',
+      });
+      return;
+    }
+    if (!device.p256dh || !device.auth) {
+      // A row without its keys cannot be encrypted to, and re-registering is the only repair: say so
+      // on the row rather than sending something the browser will drop.
+      await this.record({
+        notificationId,
+        userId,
+        deviceId: device.id,
+        platform: 'WEB',
+        status: 'FAILED',
+        errorCode: 'WEB_KEYS_MISSING',
+        errorMessage: 'this subscription was recorded without p256dh/auth, so it cannot be encrypted to',
+      });
+      return;
+    }
+
+    const result = await this.web.send(
+      { endpoint: device.token, keys: { p256dh: device.p256dh, auth: device.auth } },
+      {
+        title: interpolate(row.title, row.bodyParams ?? {}),
+        body: interpolate(row.body, row.bodyParams ?? {}),
+        url: row.actionTarget && row.actionTarget.startsWith('/') ? row.actionTarget : '/',
+        data: {
+          notificationId,
+          category: row.category,
+          subjectType: row.subjectType,
+          subjectId: row.subjectId ?? '',
+        },
+      },
+    );
+
+    if (result.ok) {
+      await this.record({
+        notificationId,
+        userId,
+        deviceId: device.id,
+        platform: 'WEB',
+        status: 'SENT',
+        providerMessageId: `web:${result.status}`,
+      });
+      return;
+    }
+
+    await this.record({
+      notificationId,
+      userId,
+      deviceId: device.id,
+      platform: 'WEB',
+      status: 'FAILED',
+      errorCode: result.code,
+      errorMessage: result.message.slice(0, 300),
+    });
+    if (result.deadSubscription) {
+      await this.db
+        .update(schema.deviceTokens)
+        .set({ revokedAt: new Date(), updatedAt: new Date() })
+        .where(eq(schema.deviceTokens.id, device.id));
+    }
+  }
+
   private async record(input: {
     notificationId: string;
     userId: string;
     deviceId: string;
-    platform: 'IOS' | 'ANDROID';
+    platform: DevicePlatform;
     status: 'SENT' | 'FAILED' | 'SKIPPED';
     providerMessageId?: string | null;
     errorCode?: string;

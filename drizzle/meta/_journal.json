@@ -533,6 +533,13 @@
       "when": 1797220800000,
       "tag": "0075_scraping_pools",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1797418706276,
+      "tag": "0076_web_push_devices",
+      "breakpoints": true
     }
   ]
 }
