@@ -4,6 +4,7 @@ import { NotificationsService } from '../modules/notifications/notifications.ser
 import { PushService } from '../modules/push/push.service.js';
 import { noShowRows } from '../modules/notifications/emitters.js';
 import { schema, type Db } from '../db/db.js';
+import { recordAudit } from '../modules/platform/audit.service.js';
 
 /** Copies the latest snapshot forward with a small deterministic daily drift when today's is missing. */
 export async function runMetricsSnapshot(db: Db, now = new Date()) {
@@ -40,13 +41,46 @@ export async function runMetricsSnapshot(db: Db, now = new Date()) {
   return { day, written };
 }
 
-/** Expires invitations nobody answered before their deadline. */
+/**
+ * Expires invitations nobody answered before their deadline.
+ *
+ * The worker is the only writer on this path and no person asked for it, so each row is recorded as
+ * SYSTEM with the deadline it passed. Without it an invitation that simply disappeared from a brand's
+ * list had no explanation anywhere: the state moved and nothing said why.
+ */
 export async function expireInvitations(db: Db, now = new Date()) {
   const expired = await db
     .update(schema.invitations)
     .set({ status: 'EXPIRED', updatedAt: now })
     .where(and(eq(schema.invitations.status, 'PENDING'), lt(schema.invitations.expiresAt, now)))
-    .returning({ id: schema.invitations.id });
+    .returning({
+      id: schema.invitations.id,
+      campaignId: schema.invitations.campaignId,
+      expiresAt: schema.invitations.expiresAt,
+    });
+  for (const row of expired) {
+    const [campaign] = await db
+      .select({ brandId: schema.campaigns.brandId })
+      .from(schema.campaigns)
+      .where(eq(schema.campaigns.id, row.campaignId));
+    if (!campaign) continue;
+    const [brand] = await db
+      .select({ organizationId: schema.brands.organizationId })
+      .from(schema.brands)
+      .where(eq(schema.brands.id, campaign.brandId));
+    await recordAudit(db, {
+      scope: 'BRAND',
+      organizationId: brand?.organizationId ?? null,
+      actorUserId: null,
+      actorKind: 'SYSTEM',
+      action: 'INVITATION_EXPIRED',
+      subjectKind: 'INVITATION',
+      subjectId: row.id,
+      from: { status: 'PENDING' },
+      to: { status: 'EXPIRED', expiredAt: now },
+      metadata: { campaignId: row.campaignId, expiresAt: row.expiresAt },
+    });
+  }
   return { expired: expired.length };
 }
 
