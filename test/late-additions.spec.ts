@@ -259,6 +259,28 @@ describe('filing a top-up', () => {
     expect(summary.body.payment ?? null).toBeNull();
     const forCampaign = await request(ctx.http()).get(`/v1/admin/campaigns/${campaign.id}/payment`).set(admin());
     expect(forCampaign.body.payment).toBeNull();
+    const cost = await request(ctx.http()).get(`/v1/admin/campaigns/${campaign.id}/cost`).set(admin());
+    expect(cost.body).toMatchObject({ source: 'provisional', paymentId: null });
+  });
+
+  it('lets the campaign still file its own receipt while a top-up exists, and prices it without the late row', async () => {
+    await ctx.app.get(SettingsService).set('billing', { feeRateBp: 1000, bank: { bankName: 'بنك مصر', accountName: 'ZMarketeer', iban: 'EG380019000500000000263180002' } });
+    const campaign = await newCampaign('AWAITING_PAYMENT');
+    await ctx.db.insert(schema.invitations).values({ campaignId: campaign.id, influencerId: influencer(), status: 'COMPLETED', offerNet: 1000 });
+    await agreedLate(campaign.id);
+    const topup = await fileTransfer(campaign.id);
+    expect(topup.status).toBe(201);
+    await verify(topup.body.id);
+    expect((await approve(topup.body.id)).status).toBe(201);
+    // the late row is COMPLETED now, and the campaign's own total is still its own 1,000 plus fee
+    const res = await request(ctx.http()).post(`/v1/brand/campaigns/${campaign.id}/payment`).set(brand()).send({ receiptKey: 'receipts/main.png' });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ kind: 'CAMPAIGN', amount: 1100, influencerCost: 1000 });
+    const cost = await request(ctx.http()).get(`/v1/admin/campaigns/${campaign.id}/cost`).set(admin());
+    expect(cost.body.lines).toHaveLength(1);
+    expect(cost.body.influencerCost).toBe(1000);
+    const summary = await request(ctx.http()).get(`/v1/brand/campaigns/${campaign.id}/payment`).set(brand());
+    expect(summary.body.payment?.id).toBe(res.body.id);
   });
 });
 
@@ -319,6 +341,19 @@ describe('approving a top-up', () => {
     expect(await settlementRows(campaign.id)).toHaveLength(0);
     const rows = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.campaignId, campaign.id));
     expect(rows.map((r) => r.status)).toEqual(['ACCEPTED', 'ACCEPTED']);
+  });
+
+  it('refuses to approve a top-up whose quote no longer matches the agreed amounts', async () => {
+    const campaign = await newCampaign('ACTIVE');
+    const row = await agreedLate(campaign.id);
+    const filed = await fileTransfer(campaign.id);
+    await verify(filed.body.id);
+    await ctx.db.update(schema.invitations).set({ offerNet: OFFER + 100 }).where(eq(schema.invitations.id, row.id));
+    const res = await approve(filed.body.id);
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('TOPUP_OUT_OF_DATE');
+    expect(await ledgerRows(campaign.id)).toHaveLength(0);
+    expect(await settlementRows(campaign.id)).toHaveLength(0);
   });
 
   it('refuses to approve when the campaign is no longer running, and the admin can still reject', async () => {

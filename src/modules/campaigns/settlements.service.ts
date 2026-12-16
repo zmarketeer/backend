@@ -1,5 +1,5 @@
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
 import { rowFee, rowVat } from '../wallet/brand-ledger.service.js';
 import { recordAudit } from '../platform/audit.service.js';

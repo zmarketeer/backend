@@ -5810,6 +5810,162 @@
         }
       }
     },
+    "/v1/brand/campaigns/{id}/topup": {
+      "get": {
+        "operationId": "BrandPaymentsController_topupQuote",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Brand-Id",
+            "in": "header",
+            "description": "Optional restatement of the brand the session is signed in to; the token decides",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandPaymentsController_topupQuote_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "brand"
+        ],
+        "summary": "What a top-up for the participants added late would cost"
+      },
+      "post": {
+        "operationId": "BrandPaymentsController_submitTopup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Brand-Id",
+            "in": "header",
+            "description": "Optional restatement of the brand the session is signed in to; the token decides",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandPaymentsController_submitTopup_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "brand"
+        ],
+        "summary": "Submit a transfer receipt for the participants added late",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrandPaymentsController_submitTopup_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/brand/campaigns/{id}/topup/from-balance": {
+      "post": {
+        "operationId": "BrandPaymentsController_submitTopupFromBalance",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Brand-Id",
+            "in": "header",
+            "description": "Optional restatement of the brand the session is signed in to; the token decides",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandPaymentsController_submitTopupFromBalance_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "brand"
+        ],
+        "summary": "File a top-up for the participants added late, paid from the brand balance. It still waits for the platform to approve it",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrandPaymentsController_submitTopupFromBalance_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/payments": {
       "get": {
         "operationId": "AdminPaymentsController_queue",
@@ -24123,6 +24279,9 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 48
+          },
+          "lateAddition": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -24678,13 +24837,22 @@
             "maximum": 9007199254740991
           },
           "receiptKey": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "reference": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "fundingSource": {
+            "type": "string"
           },
           "status": {
             "type": "string"
@@ -24794,13 +24962,265 @@
             "maximum": 9007199254740991
           },
           "receiptKey": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "reference": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "fundingSource": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "campaignStatus": {
+            "type": "string"
+          },
+          "submittedAt": {},
+          "reviewedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewNote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verifiedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "BrandPaymentsController_topupQuote_Response": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": {}
+      },
+      "BrandPaymentsController_submitTopup_Body": {
+        "type": "object",
+        "properties": {
+          "receiptKey": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reference": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "receiptKey"
+        ],
+        "additionalProperties": false
+      },
+      "BrandPaymentsController_submitTopup_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "campaignId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "campaignName": {
+            "type": "string"
+          },
+          "brandName": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "feeAmount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "feeRateBp": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "receiptKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "fundingSource": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "campaignStatus": {
+            "type": "string"
+          },
+          "submittedAt": {},
+          "reviewedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewNote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verifiedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "BrandPaymentsController_submitTopupFromBalance_Body": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "BrandPaymentsController_submitTopupFromBalance_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "campaignId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "campaignName": {
+            "type": "string"
+          },
+          "brandName": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "feeAmount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "feeRateBp": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "receiptKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "fundingSource": {
+            "type": "string"
           },
           "status": {
             "type": "string"
@@ -24912,13 +25332,22 @@
                   "maximum": 9007199254740991
                 },
                 "receiptKey": {
-                  "type": "string"
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "reference": {
                   "type": [
                     "string",
                     "null"
                   ]
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "fundingSource": {
+                  "type": "string"
                 },
                 "status": {
                   "type": "string"
@@ -24962,6 +25391,8 @@
                 "feeRateBp",
                 "receiptKey",
                 "reference",
+                "kind",
+                "fundingSource",
                 "status",
                 "campaignStatus",
                 "submittedAt",
@@ -25049,13 +25480,22 @@
             "maximum": 9007199254740991
           },
           "receiptKey": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "reference": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "fundingSource": {
+            "type": "string"
           },
           "status": {
             "type": "string"
@@ -25166,6 +25606,8 @@
           "feeRateBp",
           "receiptKey",
           "reference",
+          "kind",
+          "fundingSource",
           "status",
           "campaignStatus",
           "submittedAt",
@@ -25270,13 +25712,22 @@
             "maximum": 9007199254740991
           },
           "receiptKey": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "reference": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "fundingSource": {
+            "type": "string"
           },
           "status": {
             "type": "string"
@@ -25320,6 +25771,8 @@
           "feeRateBp",
           "receiptKey",
           "reference",
+          "kind",
+          "fundingSource",
           "status",
           "campaignStatus",
           "submittedAt",
@@ -25398,13 +25851,22 @@
             "maximum": 9007199254740991
           },
           "receiptKey": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "reference": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "fundingSource": {
+            "type": "string"
           },
           "status": {
             "type": "string"
@@ -25448,6 +25910,8 @@
           "feeRateBp",
           "receiptKey",
           "reference",
+          "kind",
+          "fundingSource",
           "status",
           "campaignStatus",
           "submittedAt",
@@ -25526,13 +25990,22 @@
             "maximum": 9007199254740991
           },
           "receiptKey": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "reference": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "fundingSource": {
+            "type": "string"
           },
           "status": {
             "type": "string"
@@ -25576,6 +26049,8 @@
           "feeRateBp",
           "receiptKey",
           "reference",
+          "kind",
+          "fundingSource",
           "status",
           "campaignStatus",
           "submittedAt",
@@ -25908,13 +26383,22 @@
                     "maximum": 9007199254740991
                   },
                   "receiptKey": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "reference": {
                     "type": [
                       "string",
                       "null"
                     ]
+                  },
+                  "kind": {
+                    "type": "string"
+                  },
+                  "fundingSource": {
+                    "type": "string"
                   },
                   "status": {
                     "type": "string"
@@ -26013,6 +26497,8 @@
                   "feeRateBp",
                   "receiptKey",
                   "reference",
+                  "kind",
+                  "fundingSource",
                   "status",
                   "campaignStatus",
                   "submittedAt",
