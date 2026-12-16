@@ -127,7 +127,7 @@ describe('brand workspace guard and branches', () => {
     // The number that would have shown the outage: a request with no claim, and what happened to it.
     // Before this, the only counter here moved on a header the portal stopped sending, so it read zero
     // while every brand-scoped request in a deployment could be refused.
-    const a = await signup('g1@example.com');
+    await signup('g1@example.com');
     const b = await signup('g2@example.com');
     const http = ctx.app.getHttpServer();
     const [user] = await ctx.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, 'g1@example.com'));
