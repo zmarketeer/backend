@@ -75,6 +75,21 @@ jobs:
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
           COOLIFY_WEBHOOK_URL: ${{ vars.COOLIFY_WEBHOOK_URL }}
         run: node scripts/check-prod-config.mjs
+      - name: Every migration can run, and this change only appends to the journal
+        # Before lint and typecheck, on every pull request and every push to main, because a journal that skips a
+        # migration fails at deploy time and takes the container with it. 0031 never ran (its when was older than
+        # the entry before it) and 0052 never ran (it was inserted into the middle of a journal whose later
+        # entries production had already applied); the second one stopped production for 45 minutes on 15
+        # December when 0074 asked for the table it was supposed to create. Both are fixtures in the spec, and
+        # the failure names the file and both timestamps.
+        #
+        # The base journal is what makes the append rule real: an entry added before the end is skipped forever
+        # if production already applied a later one, and nothing about the file itself shows that.
+        env:
+          JOURNAL_BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'origin/main' }}
+        run: |
+          git fetch --no-tags --depth=1 origin "${JOURNAL_BASE_REF#origin/}"
+          pnpm exec tsx scripts/check-migration-journal.ts
       - run: pnpm lint
       - name: Run pnpm typecheck
         # The heap is set rather than inherited: tsc takes whatever the default is on whatever machine the
