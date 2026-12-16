@@ -41,12 +41,22 @@ permissions:
 jobs:
   quality:
     name: Lint and typecheck
-    runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
+    # Pinned to the ARM64 runners, the same set the shards use and for the same reason: those are the
+    # machines with the record of surviving.
+    #
+    # Bare [self-hosted] was a lottery between two families. On 2026-12-16 the same job was SIGKILLed at
+    # 3m06s on replyableVPS (X64 - the log shows node-cache-Linux-x64) and finished in 105s on an oracle-vm
+    # ARM64 box minutes later, which is also why this job read 93s one run and 539s the next. A deterministic
+    # job on proven hardware beats a lucky job on a bigger pool.
+    runs-on: [self-hosted, Linux, ARM64]
     steps:
-      - name: Refuse a non-ubuntu runner on a public repository
-        if: ${{ github.event.repository.private == false && !startsWith(vars.RUNS_ON || 'ubuntu-latest', 'ubuntu-') }}
+      - name: Refuse a self-hosted runner on a public repository
+        # This job runs on a self-hosted runner unconditionally now, so the only safe state for the
+        # repository is private. A public repository plus a self-hosted runner lets any fork pull request run
+        # code on the host that also runs Coolify and the database.
+        if: ${{ github.event.repository.private == false }}
         run: |
-          echo "::error::This repository is public and the resolved runner is '${{ vars.RUNS_ON || 'ubuntu-latest' }}', which is not an ubuntu- runner. Set RUNS_ON to ubuntu-latest, or make the repository private again."
+          echo "::error::This repository is public and this job runs on a self-hosted runner. Make the repository private again, or move the job to an ubuntu- runner."
           exit 1
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
@@ -66,7 +76,50 @@ jobs:
           COOLIFY_WEBHOOK_URL: ${{ vars.COOLIFY_WEBHOOK_URL }}
         run: node scripts/check-prod-config.mjs
       - run: pnpm lint
-      - run: pnpm typecheck
+      - name: Run pnpm typecheck
+        # The heap is set rather than inherited: tsc takes whatever the default is on whatever machine the
+        # scheduler picked, and a job that dies at exit 137 without a recorded number is a job nobody can
+        # reason about. 4096 MB is above the largest heap this project has needed and inside the memory of
+        # the smallest runner in the pool.
+        #
+        # /usr/bin/time -v is here for the same reason: the OOM on 16 Dec was visible only as "Killed", so
+        # peak RSS is now printed on every run, green or red.
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          # Peak RSS is sampled from `ps` rather than read from `/usr/bin/time -v`, because that binary ships
+          # with the `time` package and a minimal runner image may not have it - and a measurement step that
+          # silently degrades to nothing is worse than no step. `ps` is always there.
+          #
+          # The tree is sampled, not just pnpm's own pid: pnpm spawns node, and it is node's heap that the
+          # OOM killed on 16 Dec. 1s is fine - tsc holds its peak for minutes, not milliseconds.
+          start=$(date +%s)
+          pnpm typecheck &
+          pid=$!
+          peak=0
+          while kill -0 "$pid" 2>/dev/null; do
+            # The whole descendant tree, not just pnpm and its direct children: pnpm spawns sh, which spawns
+            # node, and node is where tsc's heap lives. The first version of this sampled one level and
+            # reported 64 MB, which is the wrapper, not the compiler.
+            rss=$(ps -eo pid=,ppid=,rss= | awk -v root="$pid" '
+              { p[NR]=$1; pp[NR]=$2; r[NR]=$3 }
+              END {
+                want[root]=1; changed=1
+                while (changed) {
+                  changed=0
+                  for (i=1;i<=NR;i++) if (want[pp[i]] && !want[p[i]]) { want[p[i]]=1; changed=1 }
+                }
+                for (i=1;i<=NR;i++) if (want[p[i]]) s+=r[i]
+                print s+0
+              }')
+            [ "${rss:-0}" -gt "$peak" ] && peak=$rss
+            sleep 1
+          done
+          wait "$pid"
+          status=$?
+          echo "typecheck wall time: $(( $(date +%s) - start ))s"
+          echo "typecheck peak RSS across the process tree: $(( peak / 1024 )) MB"
+          exit $status
 
   test:
     name: Test (shard ${{ matrix.shard }}/4)
