@@ -51,6 +51,52 @@ describe('team invites', () => {
     expect(missing.status).toBe(404);
   });
 
+  it('mints the joined brand into the token an accepted invite returns', async () => {
+    // An accepted invite lands a person inside a brand, so the session it hands back has to say so.
+    // A claimless one is refused by every brand route until something switches it, which is the API
+    // answering "no brand" to a request that has one.
+    const created = await request(ctx.http())
+      .post('/v1/brand/team/invites')
+      .set(brand())
+      .send({ email: 'scoped.joiner@example.com', role: 'BRAND_MANAGER' });
+    const accepted = await request(ctx.http())
+      .post(`/v1/auth/invites/${created.body.token}/accept`)
+      .send({ fullName: 'Scoped Joiner', password: 'Password123!' });
+    expect(accepted.status).toBe(200);
+
+    const claims = JSON.parse(Buffer.from(accepted.body.accessToken.split('.')[1], 'base64url').toString()) as {
+      bid?: string;
+      br?: string;
+    };
+    expect(claims.bid).toBe(seed.brandId);
+    // A brand-level member works across the brand, so no branch travels with the session.
+    expect(claims.br).toBeUndefined();
+
+    // The property, not the claim: the token reads the brand's data with nothing else sent.
+    const list = await request(ctx.http())
+      .get('/v1/brand/campaigns')
+      .set({ Authorization: `Bearer ${accepted.body.accessToken}` });
+    expect(list.status).toBe(200);
+  });
+
+  it('carries the branch for a branch staff member invited to exactly one', async () => {
+    const created = await request(ctx.http())
+      .post('/v1/brand/team/invites')
+      .set(brand())
+      .send({ email: 'scoped.staff@example.com', role: 'BRANCH_STAFF', branchIds: [seed.branchIds[0]] });
+    const accepted = await request(ctx.http())
+      .post(`/v1/auth/invites/${created.body.token}/accept`)
+      .send({ fullName: 'Scoped Staff', password: 'Password123!' });
+    expect(accepted.status).toBe(200);
+
+    const claims = JSON.parse(Buffer.from(accepted.body.accessToken.split('.')[1], 'base64url').toString()) as {
+      bid?: string;
+      br?: string;
+    };
+    expect(claims.bid).toBe(seed.brandId);
+    expect(claims.br).toBe(seed.branchIds[0]);
+  });
+
   it('marks an invite used once it is accepted, so a second accept is refused', async () => {
     const created = await request(ctx.http()).post('/v1/brand/team/invites').set(brand()).send({ email: 'joiner@example.com', role: 'BRAND_MANAGER' });
     const accepted = await request(ctx.http()).post(`/v1/auth/invites/${created.body.token}/accept`).send({ fullName: 'Joiner Person', password: 'Password123!' });
