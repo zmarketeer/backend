@@ -66,7 +66,13 @@ describe('the organization behind a campaign', () => {
   it('serves the register number the console records, and says nothing when none is recorded', async () => {
     // The column exists and the console writes it, so the screen must read it rather than print "not
     // available" over a fact the platform holds. Empty stays null: nothing invented, no placeholder.
-    const [org] = await ctx.db.select({ id: schema.organizations.id }).from(schema.organizations).limit(1);
+    // The organization behind THIS invitation, not whichever one the table lists first: an unordered limit(1)
+    // only picked the right row while the seed happened to lay the rows out in one order.
+    const [org] = await ctx.db
+      .select({ id: schema.brands.organizationId })
+      .from(schema.campaigns)
+      .innerJoin(schema.brands, eq(schema.brands.id, schema.campaigns.brandId))
+      .where(eq(schema.campaigns.id, campaignId));
     const setRegister = (value: string | null) =>
       ctx.db.execute(sql`update organizations set commercial_register = ${value} where id = ${org!.id}::uuid`);
 
