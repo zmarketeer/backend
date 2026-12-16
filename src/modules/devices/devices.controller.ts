@@ -4,11 +4,11 @@ import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
-import { DevicesService, registerDeviceSchema, unregisterDeviceSchema } from './devices.service.js';
+import { DevicesService, registerDeviceSchema, registerWebDeviceSchema, unregisterDeviceSchema } from './devices.service.js';
 
 const deviceSchema = z.object({
   id: z.string().uuid(),
-  platform: z.enum(['IOS', 'ANDROID']),
+  platform: z.enum(['IOS', 'ANDROID', 'WEB']),
   registeredAt: z.coerce.date(),
   lastSeenAt: z.coerce.date(),
 });
@@ -35,6 +35,19 @@ export class DevicesController {
     @Body(new ZodPipe(registerDeviceSchema)) body: z.infer<typeof registerDeviceSchema>,
   ) {
     return this.devices.register(req.user.id, body);
+  }
+
+  @Post('web')
+  @ZodApi({
+    summary: 'Register this browser subscription to receive web push',
+    body: registerWebDeviceSchema,
+    response: deviceSchema,
+  })
+  registerWeb(
+    @Req() req: { user: { id: string } },
+    @Body(new ZodPipe(registerWebDeviceSchema)) body: z.infer<typeof registerWebDeviceSchema>,
+  ) {
+    return this.devices.registerWeb(req.user.id, body);
   }
 
   @Post('unregister')

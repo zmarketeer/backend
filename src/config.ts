@@ -87,6 +87,13 @@ const schema = z.object({
   // variables WEB_APP_URL, MOBILE_APP_URL and ADMIN_APP_URL still exist as an override for the case
   // where the stored value is wrong; app-urls.ts reads them from process.env directly and they have
   // no default, so nothing in code restates a host.
+  // Web push: the VAPID pair identifies this server to every browser's push service. The public key
+  // is also shipped to the client build (it is public by design); the private one never leaves the
+  // server. No pair configured is a build without web push, the same known state as no FCM account.
+  PUSH_VAPID_PUBLIC_KEY: z.string().default(''),
+  PUSH_VAPID_PRIVATE_KEY: z.string().default(''),
+  // A URL or mailto: the contact the push service shows if our sends ever misbehave.
+  PUSH_VAPID_SUBJECT: z.string().default('mailto:no-reply@oktomart.com'),
   PUSH_IOS_ENABLED: z
     .string()
     .default('false')

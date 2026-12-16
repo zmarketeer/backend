@@ -93,7 +93,7 @@ describe('a delivery that cannot be recorded is still visible', () => {
         },
       }),
     } as never;
-    const push = new PushService(db, { client: null, iosEnabled: false });
+    const push = new PushService(db, { client: null, iosEnabled: false, web: null });
 
     await (push as unknown as { record: (input: Record<string, unknown>) => Promise<void> }).record({
       notificationId: NOTIFICATION_ID,

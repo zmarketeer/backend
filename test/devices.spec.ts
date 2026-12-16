@@ -97,3 +97,37 @@ describe('device registration', () => {
     expect(short.status).toBe(400);
   });
 });
+
+describe('web push registration', () => {
+  const ENDPOINT = 'https://fcm.googleapis.com/fcm/send/ep-abc123:APA91b-example-endpoint';
+  const webRegister = (token: string, body: Record<string, unknown>) =>
+    request(ctx.http()).post('/v1/devices/web').set({ Authorization: `Bearer ${token}` }).send(body);
+  const keys = { p256dh: 'BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM', auth: 'tBHItJI5svbpez7KI4CCXg' };
+
+  it('registers a browser subscription as a device, with both keys kept', async () => {
+    const res = await webRegister(influencerToken, { endpoint: ENDPOINT, keys });
+    expect(res.status).toBe(201);
+    expect(res.body.platform).toBe('WEB');
+
+    const [row] = await ctx.db.select().from(schema.deviceTokens).where(eq(schema.deviceTokens.token, ENDPOINT));
+    expect(row.platform).toBe('WEB');
+    expect(row.p256dh).toBe(keys.p256dh);
+    expect(row.auth).toBe(keys.auth);
+    expect(row.revokedAt).toBeNull();
+  });
+
+  it('updates the same row when the browser registers again, keys included', async () => {
+    const rotated = { ...keys, auth: 'rotated-auth-value' };
+    const res = await webRegister(influencerToken, { endpoint: ENDPOINT, keys: rotated });
+    expect(res.status).toBe(201);
+    const rows = await ctx.db.select().from(schema.deviceTokens).where(eq(schema.deviceTokens.token, ENDPOINT));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].auth).toBe('rotated-auth-value');
+  });
+
+  it('refuses a body that is not an endpoint with both keys', async () => {
+    expect((await webRegister(influencerToken, { endpoint: 'not-a-url', keys })).status).toBe(400);
+    expect((await webRegister(influencerToken, { endpoint: ENDPOINT, keys: { p256dh: keys.p256dh } })).status).toBe(400);
+    expect((await request(ctx.http()).post('/v1/devices/web').send({ endpoint: ENDPOINT, keys })).status).toBe(401);
+  });
+});
