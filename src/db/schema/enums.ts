@@ -62,7 +62,7 @@ export const notificationActionKind = pgEnum('notification_action_kind', ['prima
 // Where a device can receive an OS-level notification. Both values are addressed through the same
 // FCM project: Android with its own registration token, iOS with the APNs token that FCM forwards
 // once the project holds an APNs auth key.
-export const devicePlatform = pgEnum('device_platform', ['IOS', 'ANDROID']);
+export const devicePlatform = pgEnum('device_platform', ['IOS', 'ANDROID', 'WEB']);
 // What happened to one push, for one device. SKIPPED is a decision rather than a failure: iOS stays
 // off until the Firebase project has an APNs key, and a row that says why beats one that says FAILED.
 export const pushDeliveryStatus = pgEnum('push_delivery_status', ['SENT', 'FAILED', 'SKIPPED']);

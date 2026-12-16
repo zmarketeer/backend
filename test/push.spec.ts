@@ -145,7 +145,7 @@ describe('delivering the journal to a phone', () => {
   it('sends the row the journal just committed, with its placeholders filled in', async () => {
     await devices.register(influencerUserId, { token: 'android-token-a', platform: 'ANDROID', appVersion: '0.1.0' });
     const send = vi.fn(async (_m: SentMessage) => ({ ok: true as const, messageId: 'projects/zmarketeer-push/messages/7' }));
-    const push = new PushService(ctx.db, { client: { send } as unknown as FcmClient, iosEnabled: false });
+    const push = new PushService(ctx.db, { client: { send } as unknown as FcmClient, iosEnabled: false, web: null });
     const notifications = new NotificationsService(ctx.db, push);
 
     const before = (await deliveries()).length;
@@ -168,7 +168,7 @@ describe('delivering the journal to a phone', () => {
   it('skips iOS while the project holds no APNs key, and records the reason instead of pretending', async () => {
     await devices.register(influencerUserId, { token: 'ios-token-a', platform: 'IOS' });
     const send = vi.fn(async (_m: SentMessage) => ({ ok: true as const, messageId: 'unused' }));
-    const push = new PushService(ctx.db, { client: { send } as unknown as FcmClient, iosEnabled: false });
+    const push = new PushService(ctx.db, { client: { send } as unknown as FcmClient, iosEnabled: false, web: null });
 
     await push.dispatch([{ notificationId: (await deliveries())[0].notificationId!, row: row() }]);
 
@@ -189,7 +189,7 @@ describe('delivering the journal to a phone', () => {
       message: 'Requested entity was not found.',
       deadToken: true,
     }));
-    const push = new PushService(ctx.db, { client: { send } as unknown as FcmClient, iosEnabled: false });
+    const push = new PushService(ctx.db, { client: { send } as unknown as FcmClient, iosEnabled: false, web: null });
     const notification = await new NotificationsService(ctx.db).write(ctx.db, [row()]);
 
     await push.dispatch([{ notificationId: notification[0].id, row: row() }]);
@@ -207,7 +207,7 @@ describe('delivering the journal to a phone', () => {
   });
 
   it('sends nothing at all when no service account is configured', async () => {
-    const push = new PushService(ctx.db, { client: null, iosEnabled: false });
+    const push = new PushService(ctx.db, { client: null, iosEnabled: false, web: null });
     expect(push.enabled).toBe(false);
     const before = (await deliveries()).length;
     await push.dispatch([{ notificationId: '00000000-0000-0000-0000-000000000000', row: row() }]);
@@ -222,7 +222,7 @@ describe('delivering the journal to a phone', () => {
     const send = vi.fn(async (_m: SentMessage) => {
       throw new Error('connect ETIMEDOUT fcm.googleapis.com');
     });
-    const push = new PushService(ctx.db, { client: { send } as unknown as FcmClient, iosEnabled: false });
+    const push = new PushService(ctx.db, { client: { send } as unknown as FcmClient, iosEnabled: false, web: null });
     const notification = await new NotificationsService(ctx.db).write(ctx.db, [row()]);
 
     await push.dispatch([{ notificationId: notification[0].id, row: row() }]);

@@ -470,6 +470,13 @@ export const deviceTokens = pgTable('device_tokens', {
   token: text('token').notNull(),
   /** What the app reported about itself, so a token that fails on an old build can be identified. */
   appVersion: text('app_version'),
+  /**
+   * A web subscription's two keys. `token` holds the endpoint for a browser and a device token for a
+   * phone: both are opaque strings the provider issued, and the unique index on them is the same
+   * promise either way. The keys are null on a phone, which needs none.
+   */
+  p256dh: text('p256dh'),
+  auth: text('auth'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
   /** Last time this install registered or refreshed its token. */
