@@ -16105,6 +16105,9 @@
                 },
                 "configured": {
                   "type": "boolean"
+                },
+                "webPushConfigured": {
+                  "type": "boolean"
                 }
               },
               "required": [

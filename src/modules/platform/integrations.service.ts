@@ -24,12 +24,17 @@ export class IntegrationsService {
    * service (the collector, for one) is not in this list: this API cannot see that environment, and
    * answering for it would be a guess.
    */
-  list(): { platform: IntegrationPlatform; configured: boolean }[] {
+  list(): { platform: IntegrationPlatform; configured: boolean; webPushConfigured?: boolean }[] {
     const cfg = loadConfig();
     // YouTube's keys are read straight off the environment by its adapter, so they are read the same way
     // here rather than being given a second home in the config schema.
     const youtubeId = process.env.GOOGLE_CLIENT_ID;
     const youtubeSecret = process.env.GOOGLE_CLIENT_SECRET;
+    // The VAPID pair is read the same way and for the same reason: the web push sender reads it straight
+    // off the environment, and a second home for it in the config schema would be a second answer to
+    // whether the deployment has one.
+    const vapidPublic = process.env.PUSH_VAPID_PUBLIC_KEY;
+    const vapidPrivate = process.env.PUSH_VAPID_PRIVATE_KEY;
 
     // Push accepts the service account whole or as the three values it is made of, which is the shape a
     // secret form collects. Either form is a configured deployment; a partial one is not.
@@ -43,7 +48,16 @@ export class IntegrationsService {
       // The socket layer. A client cannot open a connection without the token secret, so all three
       // values are required before this reads as configured.
       { platform: 'REALTIME', configured: present(cfg.CENTRIFUGO_API_URL, cfg.CENTRIFUGO_API_KEY, cfg.CENTRIFUGO_TOKEN_SECRET) },
-      { platform: 'PUSH', configured: pushWhole || pushParts },
+      // Push has two transports now, and one boolean cannot answer for both: a deployment with a VAPID
+      // pair and no FCM sends to browsers and to no phone, and one with FCM and no pair is the reverse.
+      // `configured` keeps its old meaning - the phone path - so nothing that already reads it changes,
+      // and the browser path answers separately. The alternative, an OR of the two, would report push
+      // configured on a deployment where one of the two is silently dead.
+      {
+        platform: 'PUSH',
+        configured: pushWhole || pushParts,
+        webPushConfigured: present(vapidPublic, vapidPrivate),
+      },
       // Mail. The host alone is not enough to authenticate, so the user and password are part of the
       // answer; a deployment without them is a build that captures mail instead of sending it.
       { platform: 'MAIL', configured: present(cfg.SMTP_HOST, cfg.SMTP_USER, cfg.SMTP_PASSWORD) },

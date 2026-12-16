@@ -13,18 +13,19 @@ let seed: Awaited<ReturnType<typeof seededContext>>;
 const admin = () => ({ Authorization: `Bearer ${seed.adminToken}` });
 
 const S3_KEYS = ['S3_ENDPOINT', 'S3_BUCKET', 'S3_ACCESS_KEY', 'S3_SECRET_KEY'] as const;
+const VAPID_KEYS = ['PUSH_VAPID_PUBLIC_KEY', 'PUSH_VAPID_PRIVATE_KEY'] as const;
 const saved: Record<string, string | undefined> = {};
 
 beforeAll(async () => {
   ctx = await createTestApp();
   seed = await seededContext(ctx, 3);
-  for (const key of S3_KEYS) saved[key] = process.env[key];
+  for (const key of [...S3_KEYS, ...VAPID_KEYS]) saved[key] = process.env[key];
 }, 120000);
 afterAll(async () => {
   await ctx.close();
 });
 afterEach(() => {
-  for (const key of S3_KEYS) {
+  for (const key of [...S3_KEYS, ...VAPID_KEYS]) {
     if (saved[key] === undefined) delete process.env[key];
     else process.env[key] = saved[key];
   }
@@ -43,7 +44,11 @@ describe('the integrations panel read', () => {
       'YOUTUBE',
     ]);
     for (const row of res.body.items) {
-      expect(Object.keys(row).sort()).toEqual(['configured', 'platform']);
+      // The PUSH row carries one extra boolean, and only it: the browser path fails independently of the
+      // phone path, so one answer cannot stand for both. Nothing else may grow a field, and no value
+      // ever travels - these are booleans about the deployment, not the keys themselves.
+      const keys = row.platform === 'PUSH' ? ['configured', 'platform', 'webPushConfigured'] : ['configured', 'platform'];
+      expect(Object.keys(row).sort()).toEqual(keys);
       expect(typeof row.configured).toBe('boolean');
     }
   });
@@ -78,5 +83,41 @@ describe('the integrations panel read', () => {
   it('is closed to a brand session, which is not the console', async () => {
     const asBrand = await request(ctx.http()).get('/v1/admin/integrations').set(headers(seed.ownerToken, seed.brandId));
     expect(asBrand.status).toBe(403);
+  });
+});
+
+describe('the browser push path answers for itself', () => {
+  const pushRow = async () => {
+    const res = await request(ctx.http()).get('/v1/admin/integrations').set(admin());
+    expect(res.status).toBe(200);
+    return (res.body.items as { platform: string; configured: boolean; webPushConfigured?: boolean }[]).find((row) => row.platform === 'PUSH')!;
+  };
+
+  it('is false when the VAPID pair is absent, without pretending the phone path is the answer', async () => {
+    for (const key of VAPID_KEYS) delete process.env[key];
+    const row = await pushRow();
+    expect(row.webPushConfigured).toBe(false);
+  });
+
+  it('is true when both halves of the pair are in the process', async () => {
+    process.env.PUSH_VAPID_PUBLIC_KEY = 'test-public-key';
+    process.env.PUSH_VAPID_PRIVATE_KEY = 'test-private-key';
+    expect((await pushRow()).webPushConfigured).toBe(true);
+  });
+
+  it('is false when only one half is there, because half a pair cannot sign anything', async () => {
+    process.env.PUSH_VAPID_PUBLIC_KEY = 'test-public-key';
+    delete process.env.PUSH_VAPID_PRIVATE_KEY;
+    expect((await pushRow()).webPushConfigured).toBe(false);
+  });
+
+  it('does not move the phone answer either way', async () => {
+    // FCM is absent in the test environment, so `configured` is false; setting the VAPID pair must not
+    // turn the phone path green by association.
+    const before = await pushRow();
+    process.env.PUSH_VAPID_PUBLIC_KEY = 'test-public-key';
+    process.env.PUSH_VAPID_PRIVATE_KEY = 'test-private-key';
+    const after = await pushRow();
+    expect(after.configured).toBe(before.configured);
   });
 });

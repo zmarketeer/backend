@@ -1048,7 +1048,15 @@ export class AdminController {
   @ZodApi({
     summary: 'Which integrations this deployment has credentials for, and nothing about the credentials',
     response: z.object({
-      items: z.array(z.object({ platform: z.string(), configured: z.boolean() })),
+      items: z.array(
+        z.object({
+          platform: z.string(),
+          configured: z.boolean(),
+          // Only the PUSH row carries this: the browser path answers separately from the phone path,
+          // because one boolean cannot be true of two transports that fail independently.
+          webPushConfigured: z.boolean().optional(),
+        }),
+      ),
     }),
   })
   @Get('integrations')
