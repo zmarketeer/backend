@@ -52,3 +52,49 @@ describe('the pre-merge production configuration gate', () => {
     expect(workflow).toContain('scripts/check-prod-config.mjs');
   });
 });
+
+describe('reading the production scope', () => {
+  // The CI token is scoped: Coolify returns the variable rows but blanks their values. Treating a masked
+  // value as an empty one failed every run on a working token, and a gate that cries wolf gets switched off.
+  it('checks presence when the token cannot read values, and emptiness when it can', async () => {
+    const { evaluate } = (await import('../scripts/check-prod-config.mjs')) as {
+      evaluate: (
+        envs: { key: string; value: string | null; is_preview: boolean }[],
+        required: string[],
+      ) => { problems: string[]; valuesReadable: boolean };
+    };
+    const required = ['DATABASE_URL', 'JWT_SECRET'];
+
+    // Values masked: only absence is evidence.
+    const masked = evaluate(
+      [
+        { key: 'DATABASE_URL', value: '', is_preview: false },
+        { key: 'JWT_SECRET', value: '', is_preview: false },
+      ],
+      required,
+    );
+    expect(masked.valuesReadable).toBe(false);
+    expect(masked.problems).toEqual([]);
+
+    // A key in the preview scope only is exactly the 14 December failure, and is still caught.
+    const previewOnly = evaluate(
+      [
+        { key: 'DATABASE_URL', value: '', is_preview: false },
+        { key: 'JWT_SECRET', value: '', is_preview: true },
+      ],
+      required,
+    );
+    expect(previewOnly.problems).toEqual(['JWT_SECRET is not in the production scope']);
+
+    // Values readable: an empty required key is a real empty key.
+    const readable = evaluate(
+      [
+        { key: 'DATABASE_URL', value: 'postgres://x', is_preview: false },
+        { key: 'JWT_SECRET', value: '', is_preview: false },
+      ],
+      required,
+    );
+    expect(readable.valuesReadable).toBe(true);
+    expect(readable.problems).toEqual(['JWT_SECRET is in the production scope but empty']);
+  });
+});
