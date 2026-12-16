@@ -1067,6 +1067,14 @@ export class PaymentsService {
     if (!['ACTIVE', 'AWAITING_PAYMENT'].includes(campaign.status)) {
       throw new ConflictException({ code: 'CAMPAIGN_NOT_PAYABLE', message: 'This campaign cannot take a top-up in its current state' });
     }
+    // Priced before the transaction opens: the pricing reads rates and settings through the shared handle, which
+    // a transaction must not be waiting on. The rows priced are the rows attached below, and the attach refuses
+    // if any of them is no longer agreed and unpaid, so a price can never be written for a different set.
+    const rows = await this.unpaidLateRows(this.db, campaignId);
+    if (rows.length === 0) {
+      throw new ConflictException({ code: 'NO_LATE_ADDITIONS_TO_PAY', message: 'No participant added late has agreed and is waiting to be paid for' });
+    }
+    const priced = await this.priceTopup(campaign, rows);
     const payment = await this.db.transaction(async (tx) => {
       // The campaign row serialises two top-ups filed at the same moment: both would otherwise read the same
       // unpaid rows and both claim them.
@@ -1085,11 +1093,6 @@ export class PaymentsService {
       if (standing) {
         throw new ConflictException({ code: 'TOPUP_ALREADY_SUBMITTED', message: 'A top-up for this campaign is already waiting for review' });
       }
-      const rows = await this.unpaidLateRows(tx as unknown as Db, campaignId);
-      if (rows.length === 0) {
-        throw new ConflictException({ code: 'NO_LATE_ADDITIONS_TO_PAY', message: 'No participant added late has agreed and is waiting to be paid for' });
-      }
-      const priced = await this.priceTopup(campaign, rows);
       if (funding.source === 'BALANCE') {
         const figures = await this.brandLedger.figures(tx as unknown as Db, brand.brandId);
         const available = figures.find((figure) => figure.currency === campaign.currency)?.available ?? 0;
