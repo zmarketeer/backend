@@ -100,6 +100,16 @@ describe('brand workspace guard and branches', () => {
       });
       expect((lines[0][0] as { userId?: string }).userId).toMatch(/^[0-9a-f-]{36}$/);
 
+      // The same fact is counted where it can actually be read: the container's stdout is gone after a
+      // restart, /health is not. Read before and after so the assertion is about this request, not about
+      // whatever else the suite has done.
+      const before = (await request(http).get('/health')).body.brandHeaderMismatches as number;
+      await request(http).get('/v1/brand/branches').set({ Authorization: `Bearer ${a.body.accessToken}`, 'X-Brand-Id': b.body.brandId });
+      const after = await request(http).get('/health');
+      expect(after.status).toBe(200);
+      expect(after.body.status).toBe('ok');
+      expect(after.body.brandHeaderMismatches).toBe(before + 1);
+
       // The control: a header that restates the claim is the ordinary case and records nothing, so the
       // case above is about the disagreement and not about the logger running on every request.
       warn.mockClear();
