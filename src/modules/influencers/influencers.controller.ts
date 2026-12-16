@@ -44,6 +44,10 @@ const influencerCardSchema = z.object({
   rateCurrency: z.string().length(3),
   followers: z.number().int(),
   engagementRate: z.number(),
+  // The handle under the name, from the highest-ranked verified account - the same account the avatar comes
+  // from. Null when she has no verified account, and never a PENDING one: a typed handle nobody checked is
+  // not a fact about her yet.
+  handle: z.string().nullable(),
   // The largest average views across the profile's channels over the last 30 days, or null when no
   // channel has ever been read.
   views: z.number().int().nullable(),
