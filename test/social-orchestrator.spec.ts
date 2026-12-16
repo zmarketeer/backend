@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AccountCollectorService } from '../src/modules/social/account-collector.service.js';
+import type { SocialSpendService } from '../src/modules/social/spend.service.js';
 import { PostCollectorService } from '../src/modules/social/post-collector.service.js';
 import { AdapterOrchestrator } from '../src/modules/social/orchestrator.js';
 import {
@@ -213,7 +214,7 @@ describe('the open door', () => {
     expect(registry.has('TIKTOK')).toBe(true);
 
     const accounts = new AccountCollectorService(orchestratorOf(registry), registry);
-    const posts = new PostCollectorService(orchestratorOf(registry), registry);
+    const posts = new PostCollectorService(orchestratorOf(registry), registry, null as unknown as SocialSpendService);
 
     const account = await accounts.collect(grant('TIKTOK'));
     expect(account).toMatchObject({ platform: 'TIKTOK', ok: true, reading: { followers: 100 } });

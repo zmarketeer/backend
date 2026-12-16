@@ -92,7 +92,16 @@ export type PostRef = { externalId: string };
  */
 export type PullFailure = {
   ok: false;
-  code: 'NOT_CONFIGURED' | 'NOT_AUTHORIZED' | 'TOKEN_EXPIRED' | 'POST_NOT_FOUND' | 'UNSUPPORTED' | 'RATE_LIMITED' | 'PLATFORM_ERROR';
+  code:
+    | 'NOT_CONFIGURED'
+    | 'NOT_AUTHORIZED'
+    | 'TOKEN_EXPIRED'
+    | 'POST_NOT_FOUND'
+    | 'UNSUPPORTED'
+    | 'RATE_LIMITED'
+    | 'PLATFORM_ERROR'
+    /** Refused before the provider was called: the month's money could not be accounted for. */
+    | 'SPEND_BLOCKED';
   detail: string;
   retryable: boolean;
 };
@@ -138,7 +147,7 @@ export interface PlatformAdapter {
   exchangeCode(input: { code: string; redirectUri: string }): Promise<PullResult<{ grant: AccountGrant }>>;
   refresh(grant: AccountGrant): Promise<PullResult<{ grant: AccountGrant }>>;
   fetchAccountMetrics(grant: AccountGrant, limits?: PullLimits): Promise<PullResult<{ reading: AccountReading }>>;
-  fetchPostMetrics(grant: AccountGrant, post: PostRef): Promise<PullResult<{ reading: PostReading }>>;
+  fetchPostMetrics(grant: AccountGrant, post: PostRef, limits?: PullLimits): Promise<PullResult<{ reading: PostReading }>>;
   parsePostUrl(url: string): PostRef | null;
 }
 
@@ -175,6 +184,10 @@ export function refusalOf(failure: PullFailure): Refusal {
     case 'RATE_LIMITED':
     case 'PLATFORM_ERROR':
       return 'TRANSIENT';
+    case 'SPEND_BLOCKED':
+      // The call never reached a provider, so no provider can be blamed or asked next: the month's
+      // money could not be accounted for, and asking the next route would spend without a ceiling too.
+      return 'GONE';
   }
 }
 
