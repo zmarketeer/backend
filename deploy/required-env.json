@@ -1,0 +1,4 @@
+{
+  "//": "Every environment key src/config.ts refuses to boot without. The production scope must carry each one, non-empty, before a merge: on 14 Dec WHATSAPP_CREDENTIAL_KEY existed only in the preview scope and the api crash-looped for 28 minutes. Kept in step with the schema by test/required-env.spec.ts, which parses config.ts and fails when the two disagree.",
+  "keys": ["DATABASE_URL", "JWT_SECRET", "WHATSAPP_CREDENTIAL_KEY"]
+}

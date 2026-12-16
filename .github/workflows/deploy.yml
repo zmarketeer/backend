@@ -54,6 +54,15 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+      - name: The production environment carries every required variable
+        # Before lint, typecheck and the image: on 14 Dec a required variable existed only in the preview
+        # scope, every check was green, and the api crash-looped for 28 minutes. This asks Coolify what the
+        # production scope actually holds and fails naming the key. It cannot run without the two secrets,
+        # and a gate that cannot run is a failure, not a pass - the script exits 2 for that.
+        env:
+          COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+          COOLIFY_APP_UUID: ${{ vars.COOLIFY_APP_UUID }}
+        run: node scripts/check-prod-config.mjs
       - run: pnpm lint
       - run: pnpm typecheck
 
