@@ -66,10 +66,36 @@ export class BrandLedgerService {
     const [payment] = await exec
       .select()
       .from(schema.campaignPayments)
-      .where(and(eq(schema.campaignPayments.campaignId, campaignId), eq(schema.campaignPayments.status, 'APPROVED')))
+      .where(and(eq(schema.campaignPayments.campaignId, campaignId), eq(schema.campaignPayments.status, 'APPROVED'), eq(schema.campaignPayments.kind, 'CAMPAIGN')))
       .orderBy(desc(schema.campaignPayments.submittedAt))
       .limit(1);
     return payment ?? null;
+  }
+
+  /**
+   * The approved payment that covered one invitation: the campaign's own payment, or the top-up a late addition
+   * was attached to. A late row whose top-up is not an approved payment of this campaign is not attributed to
+   * anything, and the caller must stop rather than choose.
+   */
+  async paymentCovering(exec: Executor, campaignId: string, invitationId: string) {
+    const [invitation] = await exec
+      .select({ lateAddition: schema.invitations.lateAddition, topupPaymentId: schema.invitations.topupPaymentId })
+      .from(schema.invitations)
+      .where(eq(schema.invitations.id, invitationId));
+    if (!invitation || !invitation.lateAddition) return this.paidPayment(exec, campaignId);
+    if (!invitation.topupPaymentId) return undefined;
+    const [payment] = await exec
+      .select()
+      .from(schema.campaignPayments)
+      .where(
+        and(
+          eq(schema.campaignPayments.id, invitation.topupPaymentId),
+          eq(schema.campaignPayments.campaignId, campaignId),
+          eq(schema.campaignPayments.status, 'APPROVED'),
+          eq(schema.campaignPayments.kind, 'TOPUP'),
+        ),
+      );
+    return payment ?? undefined;
   }
 
   /**
@@ -183,6 +209,7 @@ export class BrandLedgerService {
       .select({
         id: schema.settlements.id,
         campaignId: schema.settlements.campaignId,
+        invitationId: schema.settlements.invitationId,
         brandId: schema.settlements.brandId,
         amount: schema.settlements.amount,
         currency: schema.settlements.currency,
@@ -190,7 +217,13 @@ export class BrandLedgerService {
       .from(schema.settlements)
       .where(eq(schema.settlements.id, entry.settlementId));
     if (!row) return null;
-    const payment = await this.paidPayment(tx as Executor, row.campaignId);
+    // Netted against the payment that covered this row, at that payment's rates. `undefined` means the row
+    // belongs to a top-up that is not an approved payment of this campaign: returning nothing would quietly
+    // keep the brand's money, and returning at another payment's rates would be a guess, so the void stops.
+    const payment = await this.paymentCovering(tx as Executor, row.campaignId, row.invitationId);
+    if (payment === undefined) {
+      throw new ConflictException({ code: 'PAYMENT_ATTRIBUTION_AMBIGUOUS', message: 'This settlement cannot be matched to one approved payment, so what it returns cannot be worked out' });
+    }
     if (!payment) return null;
     const amount = row.amount + rowFee(row.amount, payment.feeRateBp) + rowVat(row.amount, payment.feeRateBp, payment.vatRateBp);
     return this.write(tx, {

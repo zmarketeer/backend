@@ -370,153 +370,213 @@ export class SettlementsService {
   }
 
   /**
-   * The influencer cost of a campaign as the agreements state it, read inside the caller's transaction.
+   * The influencer cost of the agreements one payment covered, read inside the caller's transaction.
    *
-   * At close the invitation set is frozen - the release runs after `freezeStatements` and after the
-   * invitations reached their final state - so this is the same number the settlements were accrued from,
-   * and it is the number the pricing path would have produced for these agreements.
+   * `scope` names the payment: the campaign's own payment covers every row that is not a late addition, and a
+   * top-up covers exactly the late rows attached to it. Two payments therefore never read the same agreement.
    */
-  private async agreedCost(tx: Handle, campaignId: string): Promise<number> {
+  private async agreedCost(tx: Handle, campaignId: string, scope: { topupPaymentId: string | null }): Promise<number> {
     const rows = await tx
       .select({
         offerNet: schema.invitations.offerNet,
         proposedNet: schema.invitations.proposedNet,
         priceApprovedAt: schema.invitations.priceApprovedAt,
         status: schema.invitations.status,
+        lateAddition: schema.invitations.lateAddition,
+        topupPaymentId: schema.invitations.topupPaymentId,
       })
       .from(schema.invitations)
       .where(eq(schema.invitations.campaignId, campaignId));
     return rows
+      .filter((row) => (scope.topupPaymentId === null ? !row.lateAddition : row.topupPaymentId === scope.topupPaymentId))
       .filter((row) => row.status === 'COMPLETED')
       .map((row) => agreedAmount(row))
       .filter((agreed): agreed is AgreedAmount => agreed !== null)
       .reduce((total, agreed) => total + agreed.amount, 0);
   }
 
+  /**
+   * What a closing campaign gives back, netted payment by payment.
+   *
+   * A campaign has one payment that started it and, after #329, can have top-ups for participants added later.
+   * Each settlement row is netted against the payment that actually covered it, at that payment's own stored
+   * rates, and the totals are the sums: a rate that moved between two payments is never re-applied to the
+   * earlier one, and a row is never netted against money that did not pay for it.
+   *
+   * If a row cannot be attributed to exactly one approved payment the close writes nothing and says why. An
+   * ambiguous refund is worse than a late one, so no rule picks a payment for it.
+   */
   async release(tx: Handle, campaignId: string, closedPath: 'BRAND_COMPLETED' | 'ADMIN_COMPLETED' | 'BRAND_CANCELED' | 'ADMIN_CANCELED', returned = 0) {
-    const [payment] = await tx
+    const approved = await tx
       .select()
       .from(schema.campaignPayments)
       .where(and(eq(schema.campaignPayments.campaignId, campaignId), eq(schema.campaignPayments.status, 'APPROVED')))
-      .orderBy(desc(schema.campaignPayments.submittedAt))
-      .limit(1);
-    if (!payment) return { kind: 'NO_PAYMENT' as const };
+      .orderBy(asc(schema.campaignPayments.submittedAt));
+    if (approved.length === 0) return { kind: 'NO_PAYMENT' as const };
+    const campaignPayments = approved.filter((payment) => payment.kind === 'CAMPAIGN');
+    // The campaign's own payment is the latest one, as it always was; a campaign cancelled before its own payment
+    // was made has only top-ups, and the first of them names the release row.
+    const payment = campaignPayments.length > 0 ? campaignPayments[campaignPayments.length - 1] : approved[0];
     // A payment from before the budget was stored cannot be netted without guessing it.
-    if (payment.budget === null) return { kind: 'NO_BUDGET' as const, paymentId: payment.id };
+    const noBudget = approved.find((candidate) => candidate.budget === null);
+    if (noBudget) return { kind: 'NO_BUDGET' as const, paymentId: noBudget.id };
     // A gift payment carries no percentage, because the percentage never priced it: the country's gift fee
     // did. There is no budget-and-fee split to make, so the release says so by name instead of dividing by
     // a rate that does not exist.
-    if (payment.feeRateBp === null) return { kind: 'GIFT_PAYMENT' as const, paymentId: payment.id };
+    if (approved.some((candidate) => candidate.feeRateBp === null)) return { kind: 'GIFT_PAYMENT' as const, paymentId: payment.id };
     const rows = await tx
-      .select({ amount: schema.settlements.amount, status: schema.settlements.status })
+      .select({
+        amount: schema.settlements.amount,
+        status: schema.settlements.status,
+        lateAddition: schema.invitations.lateAddition,
+        topupPaymentId: schema.invitations.topupPaymentId,
+      })
       .from(schema.settlements)
+      .innerJoin(schema.invitations, eq(schema.invitations.id, schema.settlements.invitationId))
       .where(and(eq(schema.settlements.campaignId, campaignId), isNull(schema.settlements.reversalOfId), inArray(schema.settlements.status, ['ACCRUED', 'PAYABLE', 'PAID'])));
-    const sum = (list: { amount: number }[]) => list.reduce((total, row) => total + row.amount, 0);
-    const settledRows = rows.filter((row) => row.status === 'PAYABLE' || row.status === 'PAID');
-    const accruedRows = rows.filter((row) => row.status === 'ACCRUED');
-    const settled = sum(settledRows);
-    const accruedAtClose = sum(accruedRows);
-    // Whether this row's split could have come out of the pricing path at all. A stored figure no rule
-    // reproduces is not a refund or statement input: it is a data incident, and it is named as one below
-    // instead of being netted quietly. The class is real - a payment row on this platform carries
-    // 2,850 / 250 / 35, where the fee is not the rate times the cost and the VAT is not the rate times
-    // cost plus fee, and no version of the pricing code has ever produced that shape.
-    const stored = figuresAreReproducible({
-      influencerCost: payment.influencerCost,
-      serviceFee: payment.serviceFee,
-      vatAmount: payment.vatAmount,
-      feeRateBp: payment.feeRateBp,
-      vatRateBp: payment.vatRateBp,
-    });
-    // What the brand was charged for influencer cost on this payment, and the fee and VAT that went with
-    // it. A reproducible row answers from its own columns: the stored cost is the answer and the stored
-    // budget is only the fallback for a payment written before that column existed. A row that fails the
-    // test answers from the agreements and the rate in force instead, because the stored split is exactly
-    // what cannot be trusted - netting against it told a brand it had 350 unused on a campaign that
-    // consumed every pound it paid, and hid the VAT that was never collected.
-    const costPaid = stored.ok ? (payment.influencerCost ?? payment.budget) : await this.agreedCost(tx, campaignId);
-    // The fee the brand actually paid, never `amount - budget`: that subtraction folds VAT into the fee the
-    // moment a payment carries any, which would report VAT as platform revenue and hand it back as a fee
-    // difference. The stored service fee is the answer; the subtraction is only the fallback for a payment
-    // written before that column existed.
-    const feePaid = stored.ok
-      ? (payment.serviceFee ?? payment.amount - costPaid - (payment.vatAmount ?? 0))
-      : Math.round((costPaid * payment.feeRateBp) / 10_000);
-    const vatPaid = stored.ok
-      ? (payment.vatAmount ?? 0)
-      : payment.vatRateBp === null
-        ? 0
-        : Math.round(((costPaid + feePaid) * payment.vatRateBp) / 10_000);
-    // The incident is recorded, not swallowed: the row, the figures it stored, the figures the rule gives
-    // and the size of each gap. A number nobody can see is how this survived in the first place, so the
-    // shortfall is stated in the audit row rather than clamped away.
-    if (!stored.ok) {
-      await recordAudit(tx, {
-        scope: 'PLATFORM',
-        actorUserId: null,
-        actorKind: 'SYSTEM',
-        action: 'PAYMENT_FIGURES_UNREPRODUCIBLE',
-        subjectKind: 'PAYMENT',
-        subjectId: payment.id,
-        from: {
-          influencerCost: payment.influencerCost,
-          serviceFee: payment.serviceFee,
-          vatAmount: payment.vatAmount,
-        },
-        to: { influencerCost: costPaid, serviceFee: feePaid, vatAmount: vatPaid },
-        metadata: {
-          campaignId,
-          fields: stored.fields,
-          feeShortfall: stored.feeShortfall,
-          vatShortfall: stored.vatShortfall,
-          amount: payment.amount,
-          feeRateBp: payment.feeRateBp,
-          vatRateBp: payment.vatRateBp,
-        },
-      });
+    // Which approved payment covered each row. Anything that is not exactly one payment stops the close.
+    const covering = (row: { lateAddition: boolean; topupPaymentId: string | null }) => {
+      if (!row.lateAddition) return campaignPayments.length > 0 ? campaignPayments[campaignPayments.length - 1].id : null;
+      return approved.some((candidate) => candidate.id === row.topupPaymentId && candidate.kind === 'TOPUP') ? row.topupPaymentId : null;
+    };
+    const unattributed = rows.filter((row) => covering(row) === null);
+    if (unattributed.length > 0) {
+      return { kind: 'AMBIGUOUS_ATTRIBUTION' as const, paymentId: payment.id, rows: unattributed.length };
     }
-    // The fee and the VAT are taken per row and then summed, not worked out on the campaign total. A row is
-    // the unit that can be voided, and a void has to give back exactly what that row carried, so the two
-    // have to be the same arithmetic or a voided campaign and a closed one would disagree by the rounding.
-    const feeOnSettled = settledRows.reduce((total, row) => total + rowFee(row.amount, payment.feeRateBp), 0);
-    const vatOnSettled = settledRows.reduce((total, row) => total + rowVat(row.amount, payment.feeRateBp, payment.vatRateBp), 0);
-    const unusedBudget = Math.max(0, costPaid - settled - accruedAtClose);
-    const feeDifference = Math.max(0, feePaid - feeOnSettled);
-    // VAT was charged on cost plus fee, so the money a campaign never spent carries VAT the brand does not
-    // owe either. Leaving it out was wrong, and it was wrong in the platform's favour.
-    const vatDifference = Math.max(0, vatPaid - vatOnSettled);
-    // The money the brand gets back is what it paid minus what this campaign actually consumed minus what a
-    // void already gave back. Written as that subtraction rather than as the three components added up,
-    // because the components are a picture of an untouched campaign: once a settlement is voided its fee and
-    // VAT have already been returned, and adding the components would hand that share over twice.
-    const charged = settled + feeOnSettled + vatOnSettled + accruedAtClose;
-    const released = Math.max(0, payment.amount - charged - returned);
+    const sum = (list: { amount: number }[]) => list.reduce((total, row) => total + row.amount, 0);
+    // The figures are summed over the payments; every clamp is taken per payment so that one payment that was
+    // consumed past its size cannot hide another one's unused money.
+    const total = { costPaid: 0, feePaid: 0, vatPaid: 0, settled: 0, accruedAtClose: 0, feeOnSettled: 0, vatOnSettled: 0, unusedBudget: 0, feeDifference: 0, vatDifference: 0, refundable: 0, budget: 0 };
+    for (const paid of approved) {
+      const own = rows.filter((row) => covering(row) === paid.id);
+      const settledRows = own.filter((row) => row.status === 'PAYABLE' || row.status === 'PAID');
+      const accruedRows = own.filter((row) => row.status === 'ACCRUED');
+      const settled = sum(settledRows);
+      const accruedAtClose = sum(accruedRows);
+      // Whether this row's split could have come out of the pricing path at all. A stored figure no rule
+      // reproduces is not a refund or statement input: it is a data incident, and it is named as one below
+      // instead of being netted quietly. The class is real - a payment row on this platform carries
+      // 2,850 / 250 / 35, where the fee is not the rate times the cost and the VAT is not the rate times
+      // cost plus fee, and no version of the pricing code has ever produced that shape.
+      const stored = figuresAreReproducible({
+        influencerCost: paid.influencerCost,
+        serviceFee: paid.serviceFee,
+        vatAmount: paid.vatAmount,
+        feeRateBp: paid.feeRateBp,
+        vatRateBp: paid.vatRateBp,
+      });
+      // What the brand was charged for influencer cost on this payment, and the fee and VAT that went with
+      // it. A reproducible row answers from its own columns: the stored cost is the answer and the stored
+      // budget is only the fallback for a payment written before that column existed. A row that fails the
+      // test answers from the agreements and the rate in force instead, because the stored split is exactly
+      // what cannot be trusted - netting against it told a brand it had 350 unused on a campaign that
+      // consumed every pound it paid, and hid the VAT that was never collected.
+      const costPaid = stored.ok
+        ? (paid.influencerCost ?? paid.budget!)
+        : await this.agreedCost(tx, campaignId, { topupPaymentId: paid.kind === 'TOPUP' ? paid.id : null });
+      // The fee the brand actually paid, never `amount - budget`: that subtraction folds VAT into the fee the
+      // moment a payment carries any, which would report VAT as platform revenue and hand it back as a fee
+      // difference. The stored service fee is the answer; the subtraction is only the fallback for a payment
+      // written before that column existed.
+      const feePaid = stored.ok
+        ? (paid.serviceFee ?? paid.amount - costPaid - (paid.vatAmount ?? 0))
+        : Math.round((costPaid * paid.feeRateBp!) / 10_000);
+      const vatPaid = stored.ok
+        ? (paid.vatAmount ?? 0)
+        : paid.vatRateBp === null
+          ? 0
+          : Math.round(((costPaid + feePaid) * paid.vatRateBp) / 10_000);
+      // The incident is recorded, not swallowed: the row, the figures it stored, the figures the rule gives
+      // and the size of each gap. A number nobody can see is how this survived in the first place, so the
+      // shortfall is stated in the audit row rather than clamped away.
+      if (!stored.ok) {
+        await recordAudit(tx, {
+          scope: 'PLATFORM',
+          actorUserId: null,
+          actorKind: 'SYSTEM',
+          action: 'PAYMENT_FIGURES_UNREPRODUCIBLE',
+          subjectKind: 'PAYMENT',
+          subjectId: paid.id,
+          from: {
+            influencerCost: paid.influencerCost,
+            serviceFee: paid.serviceFee,
+            vatAmount: paid.vatAmount,
+          },
+          to: { influencerCost: costPaid, serviceFee: feePaid, vatAmount: vatPaid },
+          metadata: {
+            campaignId,
+            fields: stored.fields,
+            feeShortfall: stored.feeShortfall,
+            vatShortfall: stored.vatShortfall,
+            amount: paid.amount,
+            feeRateBp: paid.feeRateBp,
+            vatRateBp: paid.vatRateBp,
+          },
+        });
+      }
+      // The fee and the VAT are taken per row and then summed, not worked out on the campaign total. A row is
+      // the unit that can be voided, and a void has to give back exactly what that row carried, so the two
+      // have to be the same arithmetic or a voided campaign and a closed one would disagree by the rounding.
+      const feeOnSettled = settledRows.reduce((acc, row) => acc + rowFee(row.amount, paid.feeRateBp), 0);
+      const vatOnSettled = settledRows.reduce((acc, row) => acc + rowVat(row.amount, paid.feeRateBp, paid.vatRateBp), 0);
+      // The money the brand gets back is what it paid minus what the payment's participants actually consumed.
+      // Written as that subtraction rather than as the three components added up, because the components are a
+      // picture of an untouched campaign: once a settlement is voided its fee and VAT have already been
+      // returned, and adding the components would hand that share over twice. What a void already gave back
+      // is taken off the sum below.
+      const charged = settled + feeOnSettled + vatOnSettled + accruedAtClose;
+      total.costPaid += costPaid;
+      total.feePaid += feePaid;
+      total.vatPaid += vatPaid;
+      total.settled += settled;
+      total.accruedAtClose += accruedAtClose;
+      total.feeOnSettled += feeOnSettled;
+      total.vatOnSettled += vatOnSettled;
+      total.unusedBudget += Math.max(0, costPaid - settled - accruedAtClose);
+      total.feeDifference += Math.max(0, feePaid - feeOnSettled);
+      // VAT was charged on cost plus fee, so the money a campaign never spent carries VAT the brand does not
+      // owe either. Leaving it out was wrong, and it was wrong in the platform's favour.
+      total.vatDifference += Math.max(0, vatPaid - vatOnSettled);
+      total.refundable += Math.max(0, paid.amount - charged);
+      total.budget += paid.budget!;
+    }
+    const released = Math.max(0, total.refundable - returned);
     const [row] = await tx
       .insert(schema.campaignReleases)
       .values({
         campaignId,
         paymentId: payment.id,
         currency: payment.currency,
-        budget: payment.budget,
-        feeRateBp: payment.feeRateBp,
-        feePaid,
-        settled,
-        feeOnSettled,
-        unusedBudget,
-        feeDifference,
+        budget: total.budget,
+        feeRateBp: payment.feeRateBp!,
+        feePaid: total.feePaid,
+        settled: total.settled,
+        feeOnSettled: total.feeOnSettled,
+        unusedBudget: total.unusedBudget,
+        feeDifference: total.feeDifference,
         vatRateBp: payment.vatRateBp,
-        vatPaid,
-        vatOnSettled,
-        vatDifference,
+        vatPaid: total.vatPaid,
+        vatOnSettled: total.vatOnSettled,
+        vatDifference: total.vatDifference,
         returned,
         released,
-        accruedAtClose,
+        accruedAtClose: total.accruedAtClose,
         closedPath,
       })
       .onConflictDoNothing()
       .returning();
+    const everyFigureStored = approved.every(
+      (paid) =>
+        figuresAreReproducible({
+          influencerCost: paid.influencerCost,
+          serviceFee: paid.serviceFee,
+          vatAmount: paid.vatAmount,
+          feeRateBp: paid.feeRateBp,
+          vatRateBp: paid.vatRateBp,
+        }).ok,
+    );
     return row
-      ? { kind: 'RELEASED' as const, row, figures: stored.ok ? ('STORED' as const) : ('DERIVED' as const) }
+      ? { kind: 'RELEASED' as const, row, figures: everyFigureStored ? ('STORED' as const) : ('DERIVED' as const) }
       : { kind: 'ALREADY_RELEASED' as const };
   }
 

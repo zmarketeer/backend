@@ -736,6 +736,24 @@ export class CampaignsService {
       });
       return;
     }
+    if (result.kind === 'AMBIGUOUS_ATTRIBUTION') {
+      await recordAudit(tx, {
+        scope: 'PLATFORM',
+        actorUserId: null,
+        actorKind: 'SYSTEM',
+        action: 'CAMPAIGN_RELEASE_SKIPPED',
+        subjectKind: 'CAMPAIGN',
+        subjectId: campaignId,
+        from: {},
+        to: {
+          code: 'PAYMENT_ATTRIBUTION_AMBIGUOUS',
+          message:
+            'No release row was written: a settlement on this campaign cannot be matched to exactly one approved payment, so the refund cannot be split without guessing. Nothing was released.',
+        },
+        metadata: { paymentId: result.paymentId, closedPath, unattributedRows: result.rows },
+      });
+      return;
+    }
     if (result.kind === 'NO_BUDGET') {
       await recordAudit(tx, {
         scope: 'PLATFORM',
