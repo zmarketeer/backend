@@ -104,8 +104,7 @@ describe('the payment summary says which question it answered', () => {
     expect(res.body.totalDue).toBe(paid.amount);
   });
 
-  it('returns null rather than zero where the platform has no rate to quote', async () => {
-    await billing().set('billing', { feeRateBp: null, bank: { ...BANK } });
+  it('returns null rather than zero where the platform has no rate to quote', async () => {    await billing().set('billing', { feeRateBp: null, bank: { ...BANK } });
     const id = await readyToPay('No rate', 1000);
     const res = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
     expect(res.body.source).toBe('provisional');
@@ -114,5 +113,34 @@ describe('the payment summary says which question it answered', () => {
     expect(res.body.payable).toBe(false);
     // The share that was agreed is known even when the platform cannot price a fee on it.
     expect(res.body.influencerCost).toBe(1000);
+  });
+
+  it('says a receipt exists and hands back its own status, so a rejected one is not read as paid', async () => {
+    const id = await readyToPay('Rejected receipt', 2000);
+    const paid = await pay(id);
+    // The platform rejects the transfer. The row stays, and `source` keeps meaning "these are the frozen
+    // figures of a receipt" - it has never meant "money was taken". The status is what says which.
+    await ctx.db.update(schema.campaignPayments).set({ status: 'REJECTED', reviewNote: 'the reference does not match' }).where(eq(schema.campaignPayments.id, paid.id));
+    const res = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+    expect(res.body.source).toBe('payment');
+    expect(res.body.payment).toMatchObject({ id: paid.id, status: 'REJECTED', reviewNote: 'the reference does not match' });
+    // A receipt that exists is still not a form: nothing offers a second transfer while one is on file.
+    expect(res.body.payable).toBe(false);
+  });
+
+  it('does not offer the form on a campaign whose state submit() refuses', async () => {
+    const id = await readyToPay('Paused', 102_000);
+    // Paused after the quote: the total is still known and the bank is still configured, so the only thing
+    // standing between the brand and a form it cannot use is the state. It has no receipt, which is what the
+    // portal keys its figures on, so without this the card renders a receipt form and the submit answers 409.
+    await ctx.db.update(schema.campaigns).set({ status: 'PAUSED' }).where(eq(schema.campaigns.id, id));
+    const res = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+    expect(res.body.source).toBe('provisional');
+    expect(res.body.totalDue).not.toBeNull();
+    expect(res.body.payable).toBe(false);
+
+    // And the submit agrees, which is the whole point of one list read by both.
+    const submitted = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/paused.pdf' });
+    expect(submitted.status).toBe(409);
   });
 });

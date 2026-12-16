@@ -32,8 +32,9 @@ const paymentSummarySchema = z.object({
   vatRateBp: z.number().int().nullable(),
   vatAmount: z.number().int().nullable(),
   totalDue: z.number().int().nullable(),
-  // Whether a receipt can be submitted right now: a total exists, the transfer account is configured, and
-  // no receipt has been submitted yet. False on a campaign that has already paid.
+  // Whether a receipt can be submitted right now: a total exists, the transfer account is configured, the
+  // campaign is in a state `submit()` accepts, and no receipt has been submitted yet. False on a campaign
+  // that has already paid, and false on one that is paused or finished.
   payable: z.boolean(),
   bank: bankSchema,
   payment: z
@@ -42,6 +43,9 @@ const paymentSummarySchema = z.object({
       amount: z.number().int(),
       currency: z.string().length(3),
       feeRateBp: z.number().int().nullable(),
+      // The receipt's own state, and the reason `source` is not the whole answer: a row exists as soon as
+      // anything is submitted, including a receipt the platform later rejected. A reader that needs to know
+      // whether money was taken must read this, not `source`.
       status: z.string(),
       reference: z.string().nullable(),
       submittedAt: z.coerce.date(),

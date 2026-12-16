@@ -39,6 +39,15 @@ export interface PaymentAmounts {
  * yet, and every caller must say so rather than show a total a fee will later change.
  */
 /**
+ * The campaign states a receipt can be submitted from.
+ *
+ * One list, read by both the summary (which decides whether to offer the form) and `submit()` (which
+ * decides whether to accept it). Two lists is how a paused campaign came to be shown a receipt form and
+ * then refused with a 409: the summary only ever checked that a total existed and that a bank was set.
+ */
+export const PAYABLE_STATUSES = ['AWAITING_APPROVAL', 'AWAITING_PAYMENT', 'COLLECTING_RESPONSES', 'PAID_AWAITING_VERIFICATION'];
+
+/**
  * What a campaign costs: the agreed price of its influencers, the platform's fee on that cost, and VAT.
  *
  * The fee is a percentage of the influencer cost and never of the brief's budget - the budget is what a
@@ -519,7 +528,9 @@ export class PaymentsService {
       // A brand must never be shown an amount to transfer that a fee will later change, and a campaign
       // whose receipt is already in must never be offered the form again: `payable` means "a receipt can
       // be submitted now", not "a total exists".
-      payable: latest === undefined && priced.totalDue !== null && bankConfigured,
+      // The form is offered by the same rule that will accept it: `submit()` refuses any other state, so a
+      // paused or finished campaign must not be shown a receipt form that answers 409 the moment it is used.
+      payable: latest === undefined && priced.totalDue !== null && bankConfigured && PAYABLE_STATUSES.includes(campaign.status),
       bank: bankConfigured ? billing.bank : null,
       payment: latest
         ? {
@@ -579,7 +590,7 @@ export class PaymentsService {
       // AWAITING_PAYMENT, which refused the very state the payment page lists.
       // COLLECTING_RESPONSES is where the settled order pays from: the responses are closed and the cost
       // is final at the press. The other two are the legacy states a campaign can be paid from.
-      if (!['AWAITING_APPROVAL', 'AWAITING_PAYMENT', 'COLLECTING_RESPONSES', 'PAID_AWAITING_VERIFICATION'].includes(campaign.status)) {
+      if (!PAYABLE_STATUSES.includes(campaign.status)) {
         throw new ConflictException('This campaign is not waiting for a payment');
       }
       const [payment] = await tx
