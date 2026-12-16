@@ -60,8 +60,10 @@ jobs:
         # production scope actually holds and fails naming the key. It cannot run without the two secrets,
         # and a gate that cannot run is a failure, not a pass - the script exits 2 for that.
         env:
-          COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
-          COOLIFY_APP_UUID: ${{ vars.COOLIFY_APP_UUID }}
+          # The same two the deploy job already uses: the webhook URL carries the application uuid, so this
+          # asks about the application that is about to be deployed and nothing new has to be configured.
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+          COOLIFY_WEBHOOK_URL: ${{ vars.COOLIFY_WEBHOOK_URL }}
         run: node scripts/check-prod-config.mjs
       - run: pnpm lint
       - run: pnpm typecheck

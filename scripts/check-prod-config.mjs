@@ -10,8 +10,11 @@
  * production ones, and fails naming every key from deploy/required-env.json that is absent or empty
  * there. It never prints a value - only key names and whether they are present.
  *
- * Env: COOLIFY_API_TOKEN, COOLIFY_APP_UUID. Without them it exits 2 and says it could not check,
- * which the workflow turns into a failure: an unverified gate that reports success is the outage again.
+ * Env: the two the deploy job already uses - COOLIFY_TOKEN and COOLIFY_WEBHOOK_URL. The webhook URL
+ * carries the application uuid and the host, so nothing new has to be configured for this: if the
+ * deploy can authenticate and read its own deployment, this can read the variables too. Without them it
+ * exits 2 and says it could not check, because an unverified gate that reports success is the outage
+ * again.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -20,17 +23,32 @@ import { dirname, join } from 'node:path';
 const here = dirname(fileURLToPath(import.meta.url));
 const listPath = join(here, '..', 'deploy', 'required-env.json');
 
-const token = process.env.COOLIFY_API_TOKEN;
-const appUuid = process.env.COOLIFY_APP_UUID;
-const base = process.env.COOLIFY_BASE_URL || 'https://console.hizidan.com/api/v1';
+const token = process.env.COOLIFY_TOKEN;
+const webhook = process.env.COOLIFY_WEBHOOK_URL;
 
-if (!token || !appUuid) {
+if (!token || !webhook) {
   console.error(
-    'Cannot verify the production configuration: COOLIFY_API_TOKEN and COOLIFY_APP_UUID must be set as ' +
-      'repository secrets. A gate that cannot run is not a passing gate.',
+    'Cannot verify the production configuration: COOLIFY_TOKEN and COOLIFY_WEBHOOK_URL must be set for this ' +
+      'repository. A gate that cannot run is not a passing gate.',
   );
   process.exit(2);
 }
+
+// The deploy webhook is https://<host>/api/v1/deploy?uuid=<application uuid>: the same host and the same
+// application the deploy job uses, so the gate cannot check a different environment than the one deployed.
+let url;
+try {
+  url = new URL(webhook);
+} catch {
+  console.error('COOLIFY_WEBHOOK_URL is not a URL, so the application cannot be identified.');
+  process.exit(2);
+}
+const appUuid = url.searchParams.get('uuid');
+if (!appUuid) {
+  console.error('COOLIFY_WEBHOOK_URL carries no uuid, so the application cannot be identified.');
+  process.exit(2);
+}
+const base = `${url.origin}/api/v1`;
 
 const required = JSON.parse(readFileSync(listPath, 'utf8')).keys;
 
