@@ -490,7 +490,7 @@ describe('invitation, check-in and coverage flow', () => {
       .set(influencer())
       .send({ visitAt: now.toISOString() });
     expect(noWindows.status).toBe(409);
-    expect(noWindows.body.message).toMatch(/no visit windows/i);
+    expect(noWindows.body.message).toMatch(/لم ينشر المعلن مواعيد الزيارة/);
 
     // A window that does not cover the requested time refuses too, rather than taking the booking.
     const tomorrow = new Date(now.getTime() + 24 * 3600_000);
