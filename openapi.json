@@ -13754,6 +13754,12 @@
           "engagementRate": {
             "type": "number"
           },
+          "handle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "views": {
             "anyOf": [
               {
@@ -14081,6 +14087,7 @@
           "rateCurrency",
           "followers",
           "engagementRate",
+          "handle",
           "views",
           "avatarUrl",
           "userId",
@@ -18795,6 +18802,12 @@
                 "engagementRate": {
                   "type": "number"
                 },
+                "handle": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "views": {
                   "anyOf": [
                     {
@@ -18829,6 +18842,7 @@
                 "rateCurrency",
                 "followers",
                 "engagementRate",
+                "handle",
                 "views",
                 "avatarUrl"
               ],
@@ -19105,6 +19119,12 @@
           },
           "engagementRate": {
             "type": "number"
+          },
+          "handle": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "views": {
             "anyOf": [
@@ -19433,6 +19453,7 @@
           "rateCurrency",
           "followers",
           "engagementRate",
+          "handle",
           "views",
           "avatarUrl",
           "userId",
