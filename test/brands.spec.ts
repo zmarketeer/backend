@@ -123,6 +123,38 @@ describe('brand workspace guard and branches', () => {
     }
   });
 
+  it('counts a brand-scoped request that arrived with no brand in its token', async () => {
+    // The number that would have shown the outage: a request with no claim, and what happened to it.
+    // Before this, the only counter here moved on a header the portal stopped sending, so it read zero
+    // while every brand-scoped request in a deployment could be refused.
+    await signup('g1@example.com');
+    const b = await signup('g2@example.com');
+    const http = ctx.app.getHttpServer();
+    const [user] = await ctx.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, 'g1@example.com'));
+    // A second brand for the same person: sign-in now mints no claim on purpose, because guessing
+    // would put their next request in a brand they did not choose.
+    await ctx.db.insert(schema.brandMembers).values({ userId: user.id, brandId: b.body.brandId, role: 'ORG_OWNER' });
+    const pair = await request(http).post('/v1/auth/login').send({ email: 'g1@example.com', password: 'password123' });
+    expect(pair.status).toBe(200);
+
+    const before = (await request(http).get('/health')).body.brandScope as Record<string, number>;
+    const refused = await request(http).get('/v1/brand/branches').set({ Authorization: `Bearer ${pair.body.accessToken}` });
+    expect(refused.status).toBe(400);
+    const after = (await request(http).get('/health')).body.brandScope as Record<string, number>;
+    expect(after.noClaim).toBe(before.noClaim + 1);
+    expect(after.refusedAmbiguous).toBe(before.refusedAmbiguous + 1);
+    expect(after.resolvedFromMembership).toBe(before.resolvedFromMembership);
+
+    // The control: a session that carries its brand never enters the counter, so the number above is
+    // about the missing claim and not about brand requests in general.
+    const single = await signup('g3@example.com');
+    const beforeSingle = (await request(http).get('/health')).body.brandScope as Record<string, number>;
+    const ok = await request(http).get('/v1/brand/branches').set({ Authorization: `Bearer ${single.body.accessToken}` });
+    expect(ok.status).toBe(200);
+    const afterSingle = (await request(http).get('/health')).body.brandScope as Record<string, number>;
+    expect(afterSingle.noClaim).toBe(beforeSingle.noClaim);
+  });
+
   it('derives branch currency from the country and keeps totals per currency', async () => {
     const a = await signup('f@example.com');
     const h = { Authorization: `Bearer ${a.body.accessToken}`, 'X-Brand-Id': a.body.brandId };

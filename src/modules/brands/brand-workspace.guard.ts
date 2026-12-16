@@ -20,16 +20,31 @@ const BRAND_HEADER = 'x-brand-id';
 const logger = new Logger('BrandWorkspaceGuard');
 
 /**
- * How many times a request has named a brand its token's claim disagrees with, since this process started.
+ * What the brand guard saw, since this process started.
  *
- * The warning below is unreadable in practice: the platform's log API returns only the running container's
- * current tail and every deploy restarts it, so a line written twelve hours ago is gone before anyone looks.
- * A number on /health is the one form of this evidence that survives, and /health is read on every deploy.
+ * The number that matters is `noClaim`: a brand-scoped request that arrived with no brand in its
+ * token. Before this existed, the only counter here counted a client restating a brand the claim
+ * disagreed with, and the portal stopped sending that header on 14 Dec - so it read zero for a
+ * deployment in which every brand request was being refused, and a zero like that is worse than no
+ * field at all because it is a number people trust. `headerMismatches` stays because it still means
+ * something specific (a stale client, or a caller reaching across brands), but it is no longer the
+ * headline.
  *
- * It is process-local on purpose. "Since boot" is the window a reader can reason about, and the counter
- * resetting on a restart is what tells them a new window started.
+ * Process-local on purpose: "since boot" is the window a reader can reason about, and a counter
+ * resetting on restart is what tells them a new window started.
  */
-export const brandHeaderMismatches = { sinceBoot: 0 };
+export const brandScopeCounters = {
+  /** Brand-scoped requests that arrived with no brand in the token. */
+  noClaim: 0,
+  /** Of those, answered by resolving the caller's single membership - the fallback that keeps one-brand accounts working. */
+  resolvedFromMembership: 0,
+  /** Of those, refused because the account belongs to no brand at all. */
+  refusedNoMembership: 0,
+  /** Of those, refused because the account belongs to more than one brand and has not switched. */
+  refusedAmbiguous: 0,
+  /** Requests that supplied a brand header disagreeing with the claim; the claim was used either way. */
+  headerMismatches: 0,
+};
 
 /**
  * Resolves the brand from the caller's claim and enforces membership and role rules.
@@ -52,15 +67,24 @@ export class BrandWorkspaceGuard implements CanActivate {
     // the switch is what mints a claim, and reading a brand off the request is the thing being removed.
     let brandId = user.brandId;
     if (!brandId) {
+      brandScopeCounters.noClaim += 1;
       const memberships = await this.db
         .select({ brandId: schema.brandMembers.brandId })
         .from(schema.brandMembers)
         .where(eq(schema.brandMembers.userId, user.id));
-      if (memberships.length === 1) brandId = memberships[0].brandId;
+      if (memberships.length === 1) {
+        brandId = memberships[0].brandId;
+        brandScopeCounters.resolvedFromMembership += 1;
+      }
       // Belonging to no brand is a refusal, not a malformed request: an influencer calling a brand route
       // is not asking a question the guard can answer with "choose one". Several brands is a question.
-      else if (memberships.length === 0) throw new ForbiddenException('This account belongs to no brand');
-      else throw new BadRequestException('This session is signed in to more than one brand; choose one first');
+      else if (memberships.length === 0) {
+        brandScopeCounters.refusedNoMembership += 1;
+        throw new ForbiddenException('This account belongs to no brand');
+      } else {
+        brandScopeCounters.refusedAmbiguous += 1;
+        throw new BadRequestException('This session is signed in to more than one brand; choose one first');
+      }
     }
 
     this.recordSuppliedBrand(req, user, brandId);
@@ -102,7 +126,7 @@ export class BrandWorkspaceGuard implements CanActivate {
     if (raw === undefined) return;
     const supplied = Array.isArray(raw) ? raw.join(', ') : String(raw);
     if (supplied === claim) return;
-    brandHeaderMismatches.sinceBoot += 1;
+    brandScopeCounters.headerMismatches += 1;
     logger.warn(
       {
         event: 'BRAND_HEADER_MISMATCH',

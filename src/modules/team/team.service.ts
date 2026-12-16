@@ -389,7 +389,17 @@ export class TeamService {
     });
 
     const [user] = await this.db.select().from(schema.users).where(eq(schema.users.id, userId));
-    return { ...(await this.auth.issueTokens(user.id, user.role)), brandId: invite.brandId };
+    // The token is minted for the brand the invite just joined. An accepted invite lands a person
+    // inside a brand, so a session that came back claimless would be refused by every brand route
+    // until something switched it - the API's own contract answering "no brand" to a request that
+    // has one. The branch follows the rule the switch already uses: a branch staff member in exactly
+    // one branch carries it, and anyone else carries none.
+    const branchIds = invite.branchIds ?? [];
+    const branchId = invite.role === 'BRANCH_STAFF' && branchIds.length === 1 ? branchIds[0] : null;
+    return {
+      ...(await this.auth.issueTokens(user.id, user.role, { brandId: invite.brandId, branchId })),
+      brandId: invite.brandId,
+    };
   }
 
   /**
