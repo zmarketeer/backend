@@ -2,6 +2,8 @@ import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
 import { rowFee, rowVat } from '../wallet/brand-ledger.service.js';
+import { recordAudit } from '../platform/audit.service.js';
+import { figuresAreReproducible } from './rates.js';
 import { invoiceNumber, taxOf } from '../wallet/statement.js';
 
 /** A database handle, so every write here can join the transaction that moved the agreement. */
@@ -367,6 +369,30 @@ export class SettlementsService {
     return { countryCode: countries[0], rateBp: country?.rateBp ?? null };
   }
 
+  /**
+   * The influencer cost of a campaign as the agreements state it, read inside the caller's transaction.
+   *
+   * At close the invitation set is frozen - the release runs after `freezeStatements` and after the
+   * invitations reached their final state - so this is the same number the settlements were accrued from,
+   * and it is the number the pricing path would have produced for these agreements.
+   */
+  private async agreedCost(tx: Handle, campaignId: string): Promise<number> {
+    const rows = await tx
+      .select({
+        offerNet: schema.invitations.offerNet,
+        proposedNet: schema.invitations.proposedNet,
+        priceApprovedAt: schema.invitations.priceApprovedAt,
+        status: schema.invitations.status,
+      })
+      .from(schema.invitations)
+      .where(eq(schema.invitations.campaignId, campaignId));
+    return rows
+      .filter((row) => row.status === 'COMPLETED')
+      .map((row) => agreedAmount(row))
+      .filter((agreed): agreed is AgreedAmount => agreed !== null)
+      .reduce((total, agreed) => total + agreed.amount, 0);
+  }
+
   async release(tx: Handle, campaignId: string, closedPath: 'BRAND_COMPLETED' | 'ADMIN_COMPLETED' | 'BRAND_CANCELED' | 'ADMIN_CANCELED', returned = 0) {
     const [payment] = await tx
       .select()
@@ -390,18 +416,65 @@ export class SettlementsService {
     const accruedRows = rows.filter((row) => row.status === 'ACCRUED');
     const settled = sum(settledRows);
     const accruedAtClose = sum(accruedRows);
-    const vatPaid = payment.vatAmount ?? 0;
-    // What the brand was charged for influencer cost on this payment. The stored influencer cost is the
-    // answer and the stored budget is only the fallback for a payment written before that column existed:
-    // a payment whose budget column reads zero while it charged 2,500 of influencer cost is a real row on
-    // this platform, and netting against the budget there reported a campaign that spent nothing as having
-    // nothing to give back.
-    const costPaid = payment.influencerCost ?? payment.budget;
+    // Whether this row's split could have come out of the pricing path at all. A stored figure no rule
+    // reproduces is not a refund or statement input: it is a data incident, and it is named as one below
+    // instead of being netted quietly. The class is real - a payment row on this platform carries
+    // 2,850 / 250 / 35, where the fee is not the rate times the cost and the VAT is not the rate times
+    // cost plus fee, and no version of the pricing code has ever produced that shape.
+    const stored = figuresAreReproducible({
+      influencerCost: payment.influencerCost,
+      serviceFee: payment.serviceFee,
+      vatAmount: payment.vatAmount,
+      feeRateBp: payment.feeRateBp,
+      vatRateBp: payment.vatRateBp,
+    });
+    // What the brand was charged for influencer cost on this payment, and the fee and VAT that went with
+    // it. A reproducible row answers from its own columns: the stored cost is the answer and the stored
+    // budget is only the fallback for a payment written before that column existed. A row that fails the
+    // test answers from the agreements and the rate in force instead, because the stored split is exactly
+    // what cannot be trusted - netting against it told a brand it had 350 unused on a campaign that
+    // consumed every pound it paid, and hid the VAT that was never collected.
+    const costPaid = stored.ok ? (payment.influencerCost ?? payment.budget) : await this.agreedCost(tx, campaignId);
     // The fee the brand actually paid, never `amount - budget`: that subtraction folds VAT into the fee the
     // moment a payment carries any, which would report VAT as platform revenue and hand it back as a fee
     // difference. The stored service fee is the answer; the subtraction is only the fallback for a payment
     // written before that column existed.
-    const feePaid = payment.serviceFee ?? (payment.amount - costPaid - vatPaid);
+    const feePaid = stored.ok
+      ? (payment.serviceFee ?? payment.amount - costPaid - (payment.vatAmount ?? 0))
+      : Math.round((costPaid * payment.feeRateBp) / 10_000);
+    const vatPaid = stored.ok
+      ? (payment.vatAmount ?? 0)
+      : payment.vatRateBp === null
+        ? 0
+        : Math.round(((costPaid + feePaid) * payment.vatRateBp) / 10_000);
+    // The incident is recorded, not swallowed: the row, the figures it stored, the figures the rule gives
+    // and the size of each gap. A number nobody can see is how this survived in the first place, so the
+    // shortfall is stated in the audit row rather than clamped away.
+    if (!stored.ok) {
+      await recordAudit(tx, {
+        scope: 'PLATFORM',
+        actorUserId: null,
+        actorKind: 'SYSTEM',
+        action: 'PAYMENT_FIGURES_UNREPRODUCIBLE',
+        subjectKind: 'PAYMENT',
+        subjectId: payment.id,
+        from: {
+          influencerCost: payment.influencerCost,
+          serviceFee: payment.serviceFee,
+          vatAmount: payment.vatAmount,
+        },
+        to: { influencerCost: costPaid, serviceFee: feePaid, vatAmount: vatPaid },
+        metadata: {
+          campaignId,
+          fields: stored.fields,
+          feeShortfall: stored.feeShortfall,
+          vatShortfall: stored.vatShortfall,
+          amount: payment.amount,
+          feeRateBp: payment.feeRateBp,
+          vatRateBp: payment.vatRateBp,
+        },
+      });
+    }
     // The fee and the VAT are taken per row and then summed, not worked out on the campaign total. A row is
     // the unit that can be voided, and a void has to give back exactly what that row carried, so the two
     // have to be the same arithmetic or a voided campaign and a closed one would disagree by the rounding.
@@ -442,7 +515,9 @@ export class SettlementsService {
       })
       .onConflictDoNothing()
       .returning();
-    return row ? { kind: 'RELEASED' as const, row } : { kind: 'ALREADY_RELEASED' as const };
+    return row
+      ? { kind: 'RELEASED' as const, row, figures: stored.ok ? ('STORED' as const) : ('DERIVED' as const) }
+      : { kind: 'ALREADY_RELEASED' as const };
   }
 
   /**
