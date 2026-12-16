@@ -3,6 +3,7 @@ import request from 'supertest';
 import { and, eq } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
 import { createTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
+import { CampaignsService } from '../src/modules/campaigns/campaigns.service.js';
 
 /**
  * Sending an invitation is the fourth door that has to answer the visit-window question.
@@ -135,21 +136,28 @@ describe('visit windows derived when an invitation is sent', () => {
     expect(stored[0].maxVisitors).toBe(6);
   });
 
-  it('refuses the invitation for a branch that prints no open visit hours, and says what to set', async () => {
-    // A branch with no open visit hours has nothing to book, so the invitation can never become a
-    // visit: check-in needs a booked slot and the coverage waits on check-in. Refusing it here is what
-    // keeps a brand from sending work an influencer cannot carry out.
+  it('sends the invitation for a branch with no open visit hours, and booking is where it is answered', async () => {
+    // Ahmed's answer on the card «إرسال دعوة بدون موعد زيارة متاح» (14 Dec): the invitation may be
+    // sent, and what waits for the slots is the campaign's start, not the invitation. An earlier rule
+    // refused it here; this pins the newer one, so the next reader does not tighten it back.
     await setHours([{ kind: 'OPENING', dayOfWeek: 0, isClosed: false, opensAt: '10:00', closesAt: '23:00' }]);
     const campaignId = await liveCampaign('حملة بلا مواعيد زيارة');
-    const [branch] = await ctx.db.select({ name: schema.branches.name }).from(schema.branches).where(eq(schema.branches.id, branchId()));
 
-    const refused = await invite(campaignId, [await anApprovedInfluencer()]);
-    expect(refused.status).toBe(409);
-    // The branch is named, and the message says what to set rather than only that something is wrong.
-    expect(String(refused.body.message)).toContain(branch.name);
-    expect(String(refused.body.message)).toContain('مواعيد الزيارة');
-    // Nothing was written: no invitation to a branch nobody can book, no window invented for it.
-    expect(await invitationsOf(campaignId)).toHaveLength(0);
+    const sent = await invite(campaignId, [await anApprovedInfluencer()]);
+    expect(sent.status, JSON.stringify(sent.body)).toBe(201);
+    expect(await invitationsOf(campaignId)).toHaveLength(1);
+    // No window was invented for a branch that promises none.
     expect(await windowsOfBranch()).toHaveLength(0);
+
+    // And the missing calendar is answered where it is real: at the booking, in her words, not as a
+    // bare error that reads like the app is broken.
+    const [invitation] = await invitationsOf(campaignId);
+    // She can accept it, which is the whole point of sending it: the acceptance is not blocked by the
+    // missing calendar.
+    const campaigns = ctx.app.get(CampaignsService);
+    await campaigns.acceptInvitation(invitation.id);
+    await expect(campaigns.bookVisit(invitation.id, new Date(Date.now() + 86_400_000))).rejects.toThrow(
+      /لم ينشر المعلن مواعيد الزيارة/,
+    );
   });
 });

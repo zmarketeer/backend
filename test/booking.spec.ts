@@ -91,7 +91,7 @@ describe('booking a visit', () => {
     const closed = [0, 1, 2, 3, 4, 5, 6].find((day) => !open.has(day));
     expect(closed, 'every day of the week has a window, so this case cannot be shown').toBeDefined();
     const invitationId = await openInvitation(branchId);
-    await expect(bookings.bookVisit(invitationId, instant(country, closed as number, '17:00'))).rejects.toThrow(/no visit windows/);
+    await expect(bookings.bookVisit(invitationId, instant(country, closed as number, '17:00'))).rejects.toThrow(/لم ينشر المعلن مواعيد الزيارة/);
   });
 
   it('counts a visit at the window start against capacity, so the next one is refused', async () => {

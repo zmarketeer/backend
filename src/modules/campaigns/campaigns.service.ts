@@ -1133,24 +1133,17 @@ export class CampaignsService {
     const derivedVisitWindows = invitationBranch
       ? await ensureBranchVisitWindows(this.db, invitationBranch)
       : [];
-    // A branch that prints no open visit hours cannot be booked at all, so an invitation to it can
-    // never become a visit: check-in needs a slot booked for today, and the coverage waits on
-    // check-in. Sending it anyway leaves the influencer holding a campaign she cannot carry out, which
-    // reads as a broken app rather than as a branch that has not been set up. Ahmed's call: refuse it,
-    // name the branch and say what to set. A branch that does print open hours never reaches this:
-    // the derivation above has either filled its windows or refused with the days it prints as closed.
-    if (invitationBranch) {
-      const [window] = await this.db
-        .select({ id: schema.visitWindows.id })
-        .from(schema.visitWindows)
-        .where(eq(schema.visitWindows.branchId, invitationBranch.id))
-        .limit(1);
-      if (!window) {
-        throw new ConflictException(
-          `الفرع ${invitationBranch.name} لا يعرض مواعيد زيارة مفتوحة، فلا يمكن حجز زيارة فيه ولن يتمكن المؤثر من تنفيذ المشاركة. اضبط مواعيد الزيارة للفرع ثم أعد إرسال الدعوة.`,
-        );
-      }
-    }
+    // A branch with no bookable window does NOT refuse the invitation, and that is a decision with a
+    // history: on 10 Dec this block refused it, on Ahmed's call, so that nobody would be sent work they
+    // could not carry out. On 14 Dec he answered the same question the other way, on the card «إرسال
+    // دعوة بدون موعد زيارة متاح»: the invitation may be sent, and what waits for the slots is the
+    // campaign's start, not the invitation. The later answer wins - refusing here made the invitation
+    // depend on a precondition he deliberately put later in the flow, and stopped a brand from inviting
+    // while it sorted its branch hours.
+    //
+    // What still holds: the derivation above fills a branch's windows from the hours it prints, and
+    // activation refuses a campaign whose branches print hours that cannot become a window. Booking is
+    // where the missing calendar is answered now, with a sentence rather than an error - see bookVisit.
 
     // What each invitation offers. Her posted rate for this campaign's post type in this campaign's
     // currency comes first, because that number is hers: she set it in her profile, and a campaign pays
@@ -1354,7 +1347,14 @@ export class CampaignsService {
         .select()
         .from(schema.visitWindows)
         .where(and(eq(schema.visitWindows.branchId, invitation.branchId), eq(schema.visitWindows.dayOfWeek, slot.dayOfWeek)));
-      if (!windows.length) throw new ConflictException('This branch has no visit windows, so no visit can be booked');
+      // No window yet is not a failure of hers: it is the brand's branch not having published visit
+      // times. Said as that, in the language she reads, because she accepted an invitation the platform
+      // allowed her to accept (see `invite`) and the app must not answer her with a bare error.
+      if (!windows.length) {
+        throw new ConflictException(
+          'لم ينشر المعلن مواعيد الزيارة لهذا الفرع بعد. ستظهر المواعيد هنا فور إتاحتها، ويمكنك قبول الدعوة والانتظار دون أن تفقدي المشاركة.',
+        );
+      }
       const window = windows.find((row) => asHHMM(row.startsAt) <= slot.hhmm && slot.hhmm < asHHMM(row.endsAt));
       if (!window) throw new ConflictException('The requested time is outside this branch visit windows');
       // Lock the window itself: the capacity check and the write below must not interleave with
