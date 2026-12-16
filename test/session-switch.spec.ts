@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
+import { Logger } from '@nestjs/common';
+import { vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
 import { createTestApp, headers, login, seededContext, type TestCtx } from './helpers.js';
@@ -58,12 +60,27 @@ describe('switching the session into another brand', () => {
     expect(replay.status).toBe(401);
   });
 
-  it('refuses a brand the person does not belong to', async () => {
+  it('refuses a brand the person does not belong to, and says which check refused it', async () => {
     const pair = await login(ctx, 'owner1@zmarketeer.com');
-    const res = await request(ctx.http())
-      .post('/v1/brand/session/switch')
-      .send({ refreshToken: pair.refreshToken, brandId: '11111111-1111-4111-8111-111111111111' });
-    expect(res.status).toBe(403);
+    const warn = vi.spyOn(Logger.prototype, 'warn');
+    try {
+      const res = await request(ctx.http())
+        .post('/v1/brand/session/switch')
+        .send({ refreshToken: pair.refreshToken, brandId: '11111111-1111-4111-8111-111111111111' });
+      expect(res.status).toBe(403);
+      // The refusal is on the record. On 16 Dec a switch failed repeatedly in production and left no
+      // trace in the portal, in its action, or in the API, which is why this line exists at warn level
+      // on the ordinary path rather than behind a debug flag.
+      const lines = warn.mock.calls.filter(([payload]) => (payload as { event?: string } | undefined)?.event === 'SWITCH_REFUSED');
+      expect(lines).toHaveLength(1);
+      expect(lines[0][0]).toMatchObject({ event: 'SWITCH_REFUSED', reason: 'not-a-member' });
+      // What it carries: which check fired and whose session it was. Never the credential.
+      const logged = JSON.stringify(lines[0][0]);
+      expect(logged).not.toContain(pair.refreshToken);
+      expect(logged).not.toContain(pair.accessToken);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('refuses an influencer session, which has no brand to switch into', async () => {

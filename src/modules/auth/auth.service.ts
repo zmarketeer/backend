@@ -645,7 +645,8 @@ export class AuthService {
   async switchBrand(refreshToken: string, brandId: string) {
     const tokenHash = sha256(refreshToken);
     const [row] = await this.db.select().from(schema.refreshTokens).where(eq(schema.refreshTokens.tokenHash, tokenHash));
-    if (!row || row.expiresAt < new Date()) throw new UnauthorizedException('Invalid refresh token');
+    if (!row) this.refuseSwitch('no-row');
+    if (row.expiresAt < new Date()) this.refuseSwitch('expired', row.userId);
     // The same grace the refresh path keeps, for the same reason. A client that has just rotated its
     // pair still holds the token it was holding, and the switch is the next call it makes; without
     // this the switch answers 401 to a valid session that refreshed a moment earlier, which every
@@ -653,39 +654,57 @@ export class AuthService {
     // allowed once: the grace is cleared here, so the same token cannot switch a second time.
     if (row.revokedAt) {
       const now = Date.now();
-      if (!row.graceCipher || !row.graceUntil || row.graceUntil.getTime() < now) throw new UnauthorizedException('Invalid refresh token');
-      if (!openWith(refreshToken, row.graceCipher)) throw new UnauthorizedException('Invalid refresh token');
+      if (!row.graceCipher || !row.graceUntil || row.graceUntil.getTime() < now) this.refuseSwitch('revoked', row.userId);
+      if (!openWith(refreshToken, row.graceCipher)) this.refuseSwitch('grace-miss', row.userId);
       await this.db
         .update(schema.refreshTokens)
         .set({ graceCipher: null, graceUntil: null })
         .where(eq(schema.refreshTokens.id, row.id));
     }
     const [user] = await this.db.select().from(schema.users).where(eq(schema.users.id, row.userId));
-    if (!user || !user.isActive) throw new UnauthorizedException('Invalid refresh token');
+    if (!user || !user.isActive) this.refuseSwitch('inactive-user', row.userId);
     // An influencer's data is invitation-scoped and an admin works across brands: neither has a brand
     // to switch into, and pretending otherwise would mint a claim their routes never read.
     if (user.role === 'INFLUENCER' || user.role === 'PLATFORM_ADMIN') {
-      throw new ForbiddenException('This session has no brand to switch');
+      this.refuseSwitchForbidden('no-brand-role', user.id, 'This session has no brand to switch');
     }
-    if (await this.organizationSuspended(user.id)) throw new UnauthorizedException('حساب المنظمة موقوف. تواصل مع مسؤول المنصة.');
+    if (await this.organizationSuspended(user.id)) this.refuseSwitch('suspended-org', user.id);
     const [member] = await this.db
       .select()
       .from(schema.brandMembers)
       .where(and(eq(schema.brandMembers.userId, user.id), eq(schema.brandMembers.brandId, brandId)));
-    if (!member) throw new ForbiddenException('Not a member of this brand');
+    if (!member) this.refuseSwitchForbidden('not-a-member', user.id);
     let branchId: string | null = null;
     if (member.role === 'BRANCH_STAFF') {
       const branches = await this.db
         .select({ branchId: schema.brandMemberBranches.branchId })
         .from(schema.brandMemberBranches)
         .where(eq(schema.brandMemberBranches.memberId, member.id));
-      if (branches.length === 0) throw new ForbiddenException('No branch assigned');
+      if (branches.length === 0) this.refuseSwitchForbidden('no-branch', user.id, 'No branch assigned');
       branchId = branches.length === 1 ? branches[0].branchId : null;
     }
     // The token that carried the old scope is spent here: two live refresh tokens for one person is
     // two sessions, and the one they left would keep working after they switched away from it.
     await this.db.update(schema.refreshTokens).set({ revokedAt: new Date() }).where(eq(schema.refreshTokens.id, row.id));
     return this.issueTokens(user.id, member.role, { brandId, branchId });
+  }
+
+  /**
+   * A refused switch, said out loud.
+   *
+   * The 16 Dec outage took an hour and three lanes because a credential exchange failed repeatedly and
+   * left no trace: the portal swallowed the outcome, its action collapsed 401 and 403 into one sentence,
+   * and the API logged neither the request nor the refusal. Nothing here identifies the credential - no
+   * token, no hash - only which check refused it and who the session belonged to.
+   */
+  private refuseSwitch(reason: string, userId?: string): never {
+    new Logger('Auth').warn({ event: 'SWITCH_REFUSED', reason, userId: userId ?? null }, 'brand session switch refused');
+    throw new UnauthorizedException('Invalid refresh token');
+  }
+
+  private refuseSwitchForbidden(reason: string, userId?: string, message = 'Not a member of this brand'): never {
+    new Logger('Auth').warn({ event: 'SWITCH_REFUSED', reason, userId: userId ?? null }, 'brand session switch refused');
+    throw new ForbiddenException(message);
   }
 
   /**

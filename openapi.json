@@ -10198,11 +10198,44 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "brandScope": {
+            "type": "object",
+            "properties": {
+              "noClaim": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "resolvedFromMembership": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "refusedNoMembership": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "refusedAmbiguous": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "noClaim",
+              "resolvedFromMembership",
+              "refusedNoMembership",
+              "refusedAmbiguous"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
           "status",
-          "brandHeaderMismatches"
+          "brandHeaderMismatches",
+          "brandScope"
         ],
         "additionalProperties": false
       },
