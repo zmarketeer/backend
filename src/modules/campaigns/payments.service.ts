@@ -685,7 +685,13 @@ export class PaymentsService {
       return payment;
     });
     // Written after the money is recorded, best effort: see NotificationsService.emit.
-    await this.notifications.emit(this.db, await paymentSubmittedRows(this.db, campaignId, payment.id));
+    // The receipt is recorded and committed, so the journal row cannot be allowed to turn that into a 500: the
+    // brand would retry and be told a receipt is already on file, which reads as the platform losing their payment.
+    try {
+      await this.notifications.emit(this.db, await paymentSubmittedRows(this.db, campaignId, payment.id));
+    } catch (err) {
+      new Logger('Payments').error(`PAYMENT_NOTIFICATION_FAILED ${payment.id} :: ${(err as Error).message}`);
+    }
     return payment;
   }
 
@@ -1394,9 +1400,14 @@ export class PaymentsService {
       return { ...updated, derivedVisitWindows: released?.derivedVisitWindows ?? [] };
     });
     // Committed, so the invitations can be pushed; the review row itself is written outside a
-    // transaction and pushes itself.
+    // transaction and pushes itself. `push` never throws by design; the emit below is the one that reads
+    // before it writes, so it is the one that needs the guard.
     await this.notifications.push(staged);
-    await this.notifications.emit(this.db, await paymentReviewedRows(this.db, paymentId, decision, note ?? null));
+    try {
+      await this.notifications.emit(this.db, await paymentReviewedRows(this.db, paymentId, decision, note ?? null));
+    } catch (err) {
+      new Logger('Payments').error(`PAYMENT_NOTIFICATION_FAILED ${paymentId} :: ${(err as Error).message}`);
+    }
     return decided;
   }
 }
