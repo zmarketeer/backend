@@ -1,10 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq, notExists } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { schema } from '../src/db/db.js';
 import { NotificationsService } from '../src/modules/notifications/notifications.service.js';
 import { coverageReviewedRows, invitationAnsweredRows } from '../src/modules/notifications/emitters.js';
 import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
+
+const successor = alias(schema.coverages, 'successor');
 
 let ctx: TestCtx;
 let seed: Awaited<ReturnType<typeof seededContext>>;
@@ -156,7 +159,26 @@ describe('the coverage emitters', () => {
   });
 
   it('tells the influencer and only the influencer what the brand decided', async () => {
-    const [coverage] = await ctx.db.select().from(schema.coverages).where(eq(schema.coverages.invitationId, invitationId));
+    // The live row for this deliverable, not merely a row for this invitation: a resubmission leaves
+    // the rejected row behind and points at it, so an unordered read here could pick history and ask
+    // the brand to decide a coverage the service refuses with 409.
+    const [coverage] = await ctx.db
+      .select()
+      .from(schema.coverages)
+      .where(
+        and(
+          eq(schema.coverages.invitationId, invitationId),
+          notExists(
+            ctx.db
+              .select({ id: successor.id })
+              .from(successor)
+              .where(eq(successor.supersedesId, schema.coverages.id)),
+          ),
+        ),
+      )
+      .orderBy(desc(schema.coverages.createdAt))
+      .limit(1);
+    expect(coverage).toBeTruthy();
     const before = (await rowsFor(brandUserIds[0], 'coverages')).length;
 
     const res = await request(ctx.http())
