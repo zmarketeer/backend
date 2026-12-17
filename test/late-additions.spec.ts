@@ -3,6 +3,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { schema } from '../src/db/db.js';
 import { CampaignsService } from '../src/modules/campaigns/campaigns.service.js';
+import { PaymentsService } from '../src/modules/campaigns/payments.service.js';
 import { SettlementsService } from '../src/modules/campaigns/settlements.service.js';
 import { BrandLedgerService } from '../src/modules/wallet/brand-ledger.service.js';
 import { SettingsService } from '../src/modules/platform/settings.service.js';
@@ -413,6 +414,89 @@ describe('a campaign cancelled with late rows unpaid', () => {
     await approve(filed.body.id);
     await campaigns.adminTransition(campaign.id, 'CANCELED');
     expect((await invitation(campaign.id, row.influencerId)).status).toBe('COMPLETED');
+  });
+});
+
+describe('the close, on the two doors a late row can be left behind', () => {
+  it('closes an unpaid late row when the campaign completes, not only when it is cancelled', async () => {
+    const campaign = await newCampaign('ACTIVE');
+    const row = await agreedLate(campaign.id);
+    const filed = await fileTransfer(campaign.id);
+    expect(filed.status).toBe(201);
+    await campaigns.adminTransition(campaign.id, 'COMPLETED');
+    expect(await campaignStatus(campaign.id)).toBe('COMPLETED');
+    const closed = await invitation(campaign.id, row.influencerId);
+    expect(closed.status).toBe('CANCELED');
+    expect(closed.topupPaymentId).toBeNull();
+    const [payment] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.id, filed.body.id));
+    // The top-up could never be approved against a completed campaign, so it is rejected rather than left waiting.
+    expect(payment.status).toBe('REJECTED');
+    expect(await settlementRows(campaign.id)).toHaveLength(0);
+    expect(await ledgerRows(campaign.id)).toHaveLength(0);
+    const audit = await ctx.db
+      .select()
+      .from(schema.auditEvents)
+      .where(and(eq(schema.auditEvents.action, 'INVITATION_CANCELED'), eq(schema.auditEvents.subjectId, row.id)));
+    expect(audit).toHaveLength(1);
+    expect(audit[0].metadata).toMatchObject({ reason: 'CAMPAIGN_COMPLETED_BEFORE_TOPUP_PAID' });
+  });
+
+  it('refuses to split a refund when a campaign has two approved payments, and says which code', async () => {
+    const campaign = await newCampaign('ACTIVE');
+    const influencerId = influencer();
+    const [agreed] = await ctx.db
+      .insert(schema.invitations)
+      .values({ campaignId: campaign.id, influencerId, branchId, status: 'COMPLETED', offerNet: OFFER, priceApprovedAt: new Date() })
+      .returning();
+    await ctx.db.transaction((tx) => settlementsService.accrue(tx as never, agreed.id));
+    expect(await settlementRows(campaign.id)).toHaveLength(1);
+    // Two approved payments of the campaign's own kind. `submit` and `payFromBalance` refuse to create the second,
+    // so this is the shape a rule living only in those two callers would let through.
+    for (const amount of [550, 600]) {
+      await ctx.db.insert(schema.campaignPayments).values({
+        campaignId: campaign.id,
+        amount,
+        budget: 500,
+        currency: 'EGP',
+        feeRateBp: 1000,
+        influencerCost: 500,
+        serviceFee: 50,
+        vatAmount: 0,
+        vatRateBp: 0,
+        receiptKey: `k-${amount}`,
+        submittedByUserId: ownerUserId,
+        status: 'APPROVED',
+        kind: 'CAMPAIGN',
+      });
+    }
+    await campaigns.adminTransition(campaign.id, 'CANCELED');
+    expect(await ctx.db.select().from(schema.campaignReleases).where(eq(schema.campaignReleases.campaignId, campaign.id))).toHaveLength(0);
+    const [skipped] = await ctx.db
+      .select()
+      .from(schema.auditEvents)
+      .where(and(eq(schema.auditEvents.action, 'CAMPAIGN_RELEASE_SKIPPED'), eq(schema.auditEvents.subjectId, campaign.id)));
+    expect(skipped?.toValue).toMatchObject({ code: 'PAYMENT_ATTRIBUTION_AMBIGUOUS' });
+  });
+
+  it('approves a top-up even when the notification after the commit fails', async () => {
+    const campaign = await newCampaign('ACTIVE');
+    await agreedLate(campaign.id);
+    const filed = await fileTransfer(campaign.id);
+    await verify(filed.body.id);
+    const payments = ctx.app.get(PaymentsService);
+    const notifications = (payments as unknown as { notifications: { emit: (...args: unknown[]) => Promise<unknown> } }).notifications;
+    const real = notifications.emit;
+    notifications.emit = vi.fn().mockRejectedValue(new Error('journal down'));
+    try {
+      const approved = await approve(filed.body.id);
+      // The money moved and the agreements completed; a bell that failed is logged, not returned as a 500.
+      expect(approved.status).toBeLessThan(300);
+      const [payment] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.id, filed.body.id));
+      expect(payment.status).toBe('APPROVED');
+      expect(await settlementRows(campaign.id)).toHaveLength(1);
+    } finally {
+      notifications.emit = real;
+    }
   });
 });
 
