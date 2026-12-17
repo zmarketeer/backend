@@ -13,6 +13,7 @@ import { GuaranteeService, hoursInForceAt } from '../platform/guarantee.service.
 import { SettingsService } from '../platform/settings.service.js';
 import type {
   CurrencyWallet,
+  addPayoutMethodSchema,
   approveWithdrawalSchema,
   rejectWithdrawalSchema,
   requestWithdrawalSchema,
@@ -276,6 +277,24 @@ export class WalletService {
   async request(userId: string, body: z.infer<typeof requestWithdrawalSchema>) {
     const me = await this.influencers.requireByUserId(userId);
     const currency = body.currency.toUpperCase();
+    // A saved method is the rail: the row it names is read here, so a request can never carry a rail that
+    // belongs to someone else, and the form does not have to retype what she already saved.
+    const saved = body.payoutMethodId ? await this.requirePayoutMethod(me.id, body.payoutMethodId) : null;
+    const rail = saved
+      ? {
+          method: saved.method,
+          iban: saved.method === 'BANK_TRANSFER' ? saved.iban : null,
+          instapayAddress: saved.method === 'INSTAPAY' ? saved.instapayAddress : null,
+          walletProvider: saved.method === 'WALLET' ? saved.walletProvider : null,
+          walletPhone: saved.method === 'WALLET' ? saved.walletPhone : null,
+        }
+      : {
+          method: body.method as (typeof schema.withdrawalMethod.enumValues)[number],
+          iban: body.method === 'BANK_TRANSFER' ? (body.iban ?? null) : null,
+          instapayAddress: body.method === 'INSTAPAY' ? (body.instapayAddress ?? null) : null,
+          walletProvider: body.method === 'WALLET' ? (body.walletProvider ?? null) : null,
+          walletPhone: body.method === 'WALLET' ? (body.walletPhone ?? null) : null,
+        };
     const { minimumWithdrawal } = await this.settings.get('wallet');
 
     const created = await this.db.transaction(async (tx) => {
@@ -317,11 +336,11 @@ export class WalletService {
           influencerId: me.id,
           currency,
           amount: body.amount,
-          method: body.method,
-          iban: body.method === 'BANK_TRANSFER' ? (body.iban ?? null) : null,
-          instapayAddress: body.method === 'INSTAPAY' ? (body.instapayAddress ?? null) : null,
-          walletProvider: body.method === 'WALLET' ? (body.walletProvider ?? null) : null,
-          walletPhone: body.method === 'WALLET' ? (body.walletPhone ?? null) : null,
+          method: rail.method,
+          iban: rail.iban,
+          instapayAddress: rail.instapayAddress,
+          walletProvider: rail.walletProvider,
+          walletPhone: rail.walletPhone,
         })
         .returning();
       await recordAudit(tx as unknown as Db, {
@@ -618,6 +637,130 @@ export class WalletService {
       if (items.length === limits.savedDestinations) break;
     }
     return { items };
+  }
+
+  /** Her saved payout methods, default first: what the withdraw form fills itself from. */
+  async payoutMethods(userId: string) {
+    const me = await this.influencers.requireByUserId(userId);
+    const rows = await this.db
+      .select()
+      .from(schema.influencerPayoutMethods)
+      .where(eq(schema.influencerPayoutMethods.influencerId, me.id))
+      .orderBy(desc(schema.influencerPayoutMethods.isDefault), asc(schema.influencerPayoutMethods.createdAt));
+    return {
+      items: rows.map((row) => ({
+        id: row.id,
+        method: row.method,
+        label: row.label,
+        display: maskedDestination(row),
+        isDefault: row.isDefault,
+        createdAt: row.createdAt.toISOString(),
+      })),
+    };
+  }
+
+  /**
+   * Saving a method. The first one she saves becomes the default by itself, because a saved method nobody
+   * uses is a row she has to think about; marking another default unsets the old one in the same statement
+   * pair, since the partial unique index allows only one.
+   */
+  async addPayoutMethod(userId: string, body: z.infer<typeof addPayoutMethodSchema>) {
+    const me = await this.influencers.requireByUserId(userId);
+    const created = await this.db.transaction(async (tx) => {
+      const existing = await tx
+        .select({ id: schema.influencerPayoutMethods.id, isDefault: schema.influencerPayoutMethods.isDefault })
+        .from(schema.influencerPayoutMethods)
+        .where(eq(schema.influencerPayoutMethods.influencerId, me.id));
+      const makeDefault = body.isDefault === true || existing.length === 0;
+      if (makeDefault) {
+        await tx
+          .update(schema.influencerPayoutMethods)
+          .set({ isDefault: false })
+          .where(and(eq(schema.influencerPayoutMethods.influencerId, me.id), eq(schema.influencerPayoutMethods.isDefault, true)));
+      }
+      const [row] = await tx
+        .insert(schema.influencerPayoutMethods)
+        .values({
+          influencerId: me.id,
+          method: body.method,
+          label: body.label ?? null,
+          iban: body.method === 'BANK_TRANSFER' ? (body.iban ?? null) : null,
+          instapayAddress: body.method === 'INSTAPAY' ? (body.instapayAddress ?? null) : null,
+          walletProvider: body.method === 'WALLET' ? (body.walletProvider ?? null) : null,
+          walletPhone: body.method === 'WALLET' ? (body.walletPhone ?? null) : null,
+          isDefault: makeDefault,
+        })
+        .returning();
+      return row;
+    });
+    return {
+      id: created.id,
+      method: created.method,
+      label: created.label,
+      display: maskedDestination(created),
+      isDefault: created.isDefault,
+      createdAt: created.createdAt.toISOString(),
+    };
+  }
+
+  /** Removing one. Removing the default leaves none, and the form goes back to asking - it does not promote. */
+  async removePayoutMethod(userId: string, id: string) {
+    const me = await this.influencers.requireByUserId(userId);
+    const [gone] = await this.db
+      .delete(schema.influencerPayoutMethods)
+      .where(and(eq(schema.influencerPayoutMethods.influencerId, me.id), eq(schema.influencerPayoutMethods.id, id)))
+      .returning({ id: schema.influencerPayoutMethods.id });
+    if (!gone) {
+      throw new NotFoundException({
+        code: 'PAYOUT_METHOD_NOT_FOUND',
+        message: 'الطريقة دي مش موجودة عندك.',
+      });
+    }
+    return { id: gone.id, removed: true };
+  }
+
+  /** Making one the default, in one transaction so the old default is off before the new one is on. */
+  async setDefaultPayoutMethod(userId: string, id: string) {
+    const me = await this.influencers.requireByUserId(userId);
+    const row = await this.db.transaction(async (tx) => {
+      const [target] = await tx
+        .select()
+        .from(schema.influencerPayoutMethods)
+        .where(and(eq(schema.influencerPayoutMethods.influencerId, me.id), eq(schema.influencerPayoutMethods.id, id)));
+      if (!target) {
+        throw new NotFoundException({ code: 'PAYOUT_METHOD_NOT_FOUND', message: 'الطريقة دي مش موجودة عندك.' });
+      }
+      await tx
+        .update(schema.influencerPayoutMethods)
+        .set({ isDefault: false })
+        .where(and(eq(schema.influencerPayoutMethods.influencerId, me.id), eq(schema.influencerPayoutMethods.isDefault, true)));
+      const [updated] = await tx
+        .update(schema.influencerPayoutMethods)
+        .set({ isDefault: true, updatedAt: new Date() })
+        .where(eq(schema.influencerPayoutMethods.id, id))
+        .returning();
+      return updated;
+    });
+    return {
+      id: row.id,
+      method: row.method,
+      label: row.label,
+      display: maskedDestination(row),
+      isDefault: row.isDefault,
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+
+  /** One saved method, read only through the owner, so an id from elsewhere finds nothing. */
+  private async requirePayoutMethod(influencerId: string, id: string) {
+    const [row] = await this.db
+      .select()
+      .from(schema.influencerPayoutMethods)
+      .where(and(eq(schema.influencerPayoutMethods.influencerId, influencerId), eq(schema.influencerPayoutMethods.id, id)));
+    if (!row) {
+      throw new NotFoundException({ code: 'PAYOUT_METHOD_NOT_FOUND', message: 'الطريقة دي مش موجودة عندك.' });
+    }
+    return row;
   }
 
   /** The console's queue: every request in one state, with the destination in front of the decider. */

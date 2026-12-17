@@ -267,25 +267,14 @@ export function instapayShapeOk(address: string): boolean {
 }
 
 /**
- * A withdrawal request. The amount is hers to type; the destination belongs to the method, so a
- * request that carries two rails' fields is refused rather than silently half-used.
- *
- * The order is the order she meets them: the amount, then the field her chosen rail needs, then a
- * refusal for the other rail's field. A shape error comes before the checksum, because a number of the
- * wrong length cannot have a checksum worth computing.
+ * The three rails, validated once. A withdrawal typed by hand and a saved payout method are the same claim
+ * about where money goes, so they are refused for the same reasons.
  */
-export const requestWithdrawalSchema = z
-  .object({
-    amount: z.number().int().positive(),
-    currency: z.string().trim().length(3),
-    method: z.enum(WITHDRAWAL_METHODS),
-    iban: z.string().transform(normalizeIban).optional(),
-    instapayAddress: z.string().trim().min(1).max(120).optional(),
-    walletProvider: z.enum(WALLET_PROVIDERS).optional(),
-    walletPhone: z.string().transform(normalizeWalletPhone).optional(),
-  })
-  .superRefine((value, ctx) => {
-    const has = (key: 'iban' | 'instapayAddress' | 'walletProvider' | 'walletPhone') => value[key] !== undefined;
+function railIssues(
+  value: { method?: (typeof WITHDRAWAL_METHODS)[number]; iban?: string; instapayAddress?: string; walletProvider?: string; walletPhone?: string },
+  ctx: z.RefinementCtx,
+) {
+  const has = (key: 'iban' | 'instapayAddress' | 'walletProvider' | 'walletPhone') => value[key] !== undefined;
     if (value.method === 'BANK_TRANSFER') {
       if (!has('iban')) {
         ctx.addIssue({ code: 'custom', path: ['iban'], message: 'اكتب رقم الآيبان اللي هنحوّل عليه' });
@@ -313,6 +302,42 @@ export const requestWithdrawalSchema = z
       if (has('iban')) ctx.addIssue({ code: 'custom', path: ['iban'], message: 'الآيبان للتحويل البنكي بس' });
       if (has('instapayAddress')) ctx.addIssue({ code: 'custom', path: ['instapayAddress'], message: 'عنوان إنستاباي مش للمحفظة' });
     }
+}
+
+/**
+ * A withdrawal request. The amount is hers to type; the destination belongs to the method, so a
+ * request that carries two rails' fields is refused rather than silently half-used.
+ *
+ * The order is the order she meets them: the amount, then the field her chosen rail needs, then a
+ * refusal for the other rail's field. A shape error comes before the checksum, because a number of the
+ * wrong length cannot have a checksum worth computing.
+ */
+export const requestWithdrawalSchema = z
+  .object({
+    amount: z.number().int().positive(),
+    currency: z.string().trim().length(3),
+    method: z.enum(WITHDRAWAL_METHODS).optional(),
+    // A saved method, chosen instead of retyping its rail. When it is given the rail fields below are read
+    // from the row, and the method comes with it.
+    payoutMethodId: z.string().uuid().optional(),
+    iban: z.string().transform(normalizeIban).optional(),
+    instapayAddress: z.string().trim().min(1).max(120).optional(),
+    walletProvider: z.enum(WALLET_PROVIDERS).optional(),
+    walletPhone: z.string().transform(normalizeWalletPhone).optional(),
+  })
+  .superRefine((value, ctx) => {
+    // A saved method carries its own rail, so the rail rules below only apply when she is typing one in.
+    if (value.payoutMethodId) {
+      if (value.method !== undefined) {
+        ctx.addIssue({ code: 'custom', path: ['method'], message: 'اختاري طريقة محفوظة أو اكتبي تفاصيلها، مش الاتنين' });
+      }
+      return;
+    }
+    if (value.method === undefined) {
+      ctx.addIssue({ code: 'custom', path: ['method'], message: 'اختاري طريقة السحب' });
+      return;
+    }
+    railIssues(value, ctx);
   });
 
 /** Approving is the transfer's own reference: an approval with no reference is a payout nobody can trace. */
@@ -322,3 +347,29 @@ export const approveWithdrawalSchema = z.object({ transferReference: z.string().
 export const rejectWithdrawalSchema = z.object({ reason: z.string().trim().min(1).max(500) });
 
 export const withdrawalQueueQuerySchema = z.object({ status: z.enum(WITHDRAWAL_STATES).optional() });
+
+/** A saved payout method as she sees it: the rail masked, and which one the form will prefill from. */
+export const payoutMethodSchema = z.object({
+  id: z.string(),
+  method: z.enum(WITHDRAWAL_METHODS),
+  label: z.string().nullable(),
+  display: z.string(),
+  isDefault: z.boolean(),
+  createdAt: z.string(),
+});
+
+export const payoutMethodListSchema = z.object({ items: z.array(payoutMethodSchema) });
+
+export const addPayoutMethodSchema = z
+  .object({
+    method: z.enum(WITHDRAWAL_METHODS),
+    label: z.string().trim().min(1).max(60).optional(),
+    iban: z.string().transform(normalizeIban).optional(),
+    instapayAddress: z.string().trim().min(1).max(120).optional(),
+    walletProvider: z.enum(WALLET_PROVIDERS).optional(),
+    walletPhone: z.string().transform(normalizeWalletPhone).optional(),
+    isDefault: z.boolean().optional(),
+  })
+  .superRefine((value, ctx) => railIssues(value, ctx));
+
+export const payoutMethodRemovedSchema = z.object({ id: z.string(), removed: z.boolean() });

@@ -7104,6 +7104,142 @@
         "summary": "The destinations she has already used, masked for display, so she does not retype an IBAN"
       }
     },
+    "/v1/influencer/wallet/payout-methods": {
+      "get": {
+        "operationId": "InfluencerWalletController_payoutMethods",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerWalletController_payoutMethods_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "influencer"
+        ],
+        "summary": "The payout methods she saved, default first, so the form fills itself instead of asking again"
+      },
+      "post": {
+        "operationId": "InfluencerWalletController_addPayoutMethod",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerWalletController_addPayoutMethod_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "influencer"
+        ],
+        "summary": "Save a payout method; the first one she saves becomes the default by itself",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InfluencerWalletController_addPayoutMethod_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/influencer/wallet/payout-methods/{id}": {
+      "delete": {
+        "operationId": "InfluencerWalletController_removePayoutMethod",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerWalletController_removePayoutMethod_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "influencer"
+        ],
+        "summary": "Remove a saved payout method; removing the default leaves none rather than promoting another"
+      }
+    },
+    "/v1/influencer/wallet/payout-methods/{id}/default": {
+      "post": {
+        "operationId": "InfluencerWalletController_setDefaultPayoutMethod",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerWalletController_setDefaultPayoutMethod_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "influencer"
+        ],
+        "summary": "Make one saved method the default, in one transaction so there is never a moment with two"
+      }
+    },
     "/v1/brand/wallet": {
       "get": {
         "operationId": "BrandWalletController_read",
@@ -13956,6 +14092,54 @@
                     "null"
                   ]
                 },
+                "licenseIssuer": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "licenseExpiresOn": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "licenseDocumentKey": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "hasLicense": {
+                  "type": "boolean"
+                },
+                "licenseCategory": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "hasRate": {
+                  "type": "boolean"
+                },
+                "minVoucherValue": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "collaborationTypes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "isVerified": {
                   "type": "boolean"
                 },
@@ -14047,6 +14231,14 @@
                 "tier",
                 "licenseStatus",
                 "licenseNumber",
+                "licenseIssuer",
+                "licenseExpiresOn",
+                "licenseDocumentKey",
+                "hasLicense",
+                "licenseCategory",
+                "hasRate",
+                "minVoucherValue",
+                "collaborationTypes",
                 "isVerified",
                 "isVisible",
                 "approvalStatus",
@@ -14591,6 +14783,54 @@
               "null"
             ]
           },
+          "licenseIssuer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseExpiresOn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseDocumentKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasLicense": {
+            "type": "boolean"
+          },
+          "licenseCategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasRate": {
+            "type": "boolean"
+          },
+          "minVoucherValue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collaborationTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "isVerified": {
             "type": "boolean"
           },
@@ -14682,6 +14922,14 @@
           "tier",
           "licenseStatus",
           "licenseNumber",
+          "licenseIssuer",
+          "licenseExpiresOn",
+          "licenseDocumentKey",
+          "hasLicense",
+          "licenseCategory",
+          "hasRate",
+          "minVoucherValue",
+          "collaborationTypes",
           "isVerified",
           "isVisible",
           "approvalStatus",
@@ -14724,6 +14972,85 @@
                 "type": "null"
               }
             ]
+          },
+          "licenseIssuer": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "licenseExpiresOn": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "licenseDocumentKey": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hasLicense": {
+            "type": "boolean"
+          },
+          "licenseCategory": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "TRUSTED_INDIVIDUAL_A",
+                  "ADVERTISING_COMPANY",
+                  "INDEPENDENT_CONTENT"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hasRate": {
+            "type": "boolean"
+          },
+          "minVoucherValue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collaborationTypes": {
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "PAID_CAMPAIGNS",
+                "FIELD_VISITS",
+                "PRODUCT_SHIPPING",
+                "VOUCHERS"
+              ]
+            }
           },
           "isActive": {
             "type": "boolean"
@@ -14810,6 +15137,54 @@
               "null"
             ]
           },
+          "licenseIssuer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseExpiresOn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseDocumentKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasLicense": {
+            "type": "boolean"
+          },
+          "licenseCategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasRate": {
+            "type": "boolean"
+          },
+          "minVoucherValue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collaborationTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "isVerified": {
             "type": "boolean"
           },
@@ -14901,6 +15276,14 @@
           "tier",
           "licenseStatus",
           "licenseNumber",
+          "licenseIssuer",
+          "licenseExpiresOn",
+          "licenseDocumentKey",
+          "hasLicense",
+          "licenseCategory",
+          "hasRate",
+          "minVoucherValue",
+          "collaborationTypes",
           "isVerified",
           "isVisible",
           "approvalStatus",
@@ -14993,6 +15376,54 @@
               "null"
             ]
           },
+          "licenseIssuer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseExpiresOn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseDocumentKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasLicense": {
+            "type": "boolean"
+          },
+          "licenseCategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasRate": {
+            "type": "boolean"
+          },
+          "minVoucherValue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collaborationTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "isVerified": {
             "type": "boolean"
           },
@@ -15084,6 +15515,14 @@
           "tier",
           "licenseStatus",
           "licenseNumber",
+          "licenseIssuer",
+          "licenseExpiresOn",
+          "licenseDocumentKey",
+          "hasLicense",
+          "licenseCategory",
+          "hasRate",
+          "minVoucherValue",
+          "collaborationTypes",
           "isVerified",
           "isVisible",
           "approvalStatus",
@@ -15187,6 +15626,54 @@
               "null"
             ]
           },
+          "licenseIssuer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseExpiresOn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseDocumentKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasLicense": {
+            "type": "boolean"
+          },
+          "licenseCategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasRate": {
+            "type": "boolean"
+          },
+          "minVoucherValue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collaborationTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "isVerified": {
             "type": "boolean"
           },
@@ -15278,6 +15765,14 @@
           "tier",
           "licenseStatus",
           "licenseNumber",
+          "licenseIssuer",
+          "licenseExpiresOn",
+          "licenseDocumentKey",
+          "hasLicense",
+          "licenseCategory",
+          "hasRate",
+          "minVoucherValue",
+          "collaborationTypes",
           "isVerified",
           "isVisible",
           "approvalStatus",
@@ -22936,6 +23431,48 @@
             "type": "string",
             "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
           },
+          "invitationDeadline": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "deliverables": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                },
+                "platform": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 30
+                },
+                "format": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 30
+                },
+                "quantity": {
+                  "default": 1,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 20
+                }
+              },
+              "required": [
+                "key",
+                "platform",
+                "format",
+                "quantity"
+              ],
+              "additionalProperties": false
+            }
+          },
           "budget": {
             "type": "integer",
             "minimum": 0,
@@ -24434,6 +24971,44 @@
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             }
           },
+          "deliverables": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                },
+                "platform": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 30
+                },
+                "format": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 30
+                },
+                "quantity": {
+                  "default": 1,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 20
+                }
+              },
+              "required": [
+                "key",
+                "platform",
+                "format",
+                "quantity"
+              ],
+              "additionalProperties": false
+            }
+          },
           "groupId": {
             "type": "string",
             "format": "uuid",
@@ -25022,6 +25597,24 @@
               "null"
             ]
           },
+          "instapayAddress": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "walletProvider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "walletPhone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "kind": {
             "type": "string"
           },
@@ -25070,10 +25663,40 @@
           "reference": {
             "type": "string",
             "maxLength": 120
+          },
+          "method": {
+            "default": "TRANSFER",
+            "type": "string",
+            "enum": [
+              "TRANSFER",
+              "INSTAPAY",
+              "DIGITAL_WALLET"
+            ]
+          },
+          "instapayAddress": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 120
+          },
+          "walletProvider": {
+            "type": "string",
+            "enum": [
+              "VODAFONE_CASH",
+              "ORANGE_CASH",
+              "WE_PAY",
+              "ETISALAT_CASH",
+              "BANK_WALLET"
+            ]
+          },
+          "walletPhone": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 20
           }
         },
         "required": [
-          "receiptKey"
+          "receiptKey",
+          "method"
         ],
         "additionalProperties": false
       },
@@ -25147,6 +25770,24 @@
               "null"
             ]
           },
+          "instapayAddress": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "walletProvider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "walletPhone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "kind": {
             "type": "string"
           },
@@ -25200,10 +25841,40 @@
           "reference": {
             "type": "string",
             "maxLength": 120
+          },
+          "method": {
+            "default": "TRANSFER",
+            "type": "string",
+            "enum": [
+              "TRANSFER",
+              "INSTAPAY",
+              "DIGITAL_WALLET"
+            ]
+          },
+          "instapayAddress": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 120
+          },
+          "walletProvider": {
+            "type": "string",
+            "enum": [
+              "VODAFONE_CASH",
+              "ORANGE_CASH",
+              "WE_PAY",
+              "ETISALAT_CASH",
+              "BANK_WALLET"
+            ]
+          },
+          "walletPhone": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 20
           }
         },
         "required": [
-          "receiptKey"
+          "receiptKey",
+          "method"
         ],
         "additionalProperties": false
       },
@@ -25272,6 +25943,24 @@
             ]
           },
           "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "instapayAddress": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "walletProvider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "walletPhone": {
             "type": [
               "string",
               "null"
@@ -25385,6 +26074,24 @@
             ]
           },
           "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "instapayAddress": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "walletProvider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "walletPhone": {
             "type": [
               "string",
               "null"
@@ -25517,6 +26224,24 @@
                     "null"
                   ]
                 },
+                "instapayAddress": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "walletProvider": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "walletPhone": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "kind": {
                   "type": "string"
                 },
@@ -25565,6 +26290,9 @@
                 "feeRateBp",
                 "receiptKey",
                 "reference",
+                "instapayAddress",
+                "walletProvider",
+                "walletPhone",
                 "kind",
                 "fundingSource",
                 "status",
@@ -25660,6 +26388,24 @@
             ]
           },
           "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "instapayAddress": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "walletProvider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "walletPhone": {
             "type": [
               "string",
               "null"
@@ -25780,6 +26526,9 @@
           "feeRateBp",
           "receiptKey",
           "reference",
+          "instapayAddress",
+          "walletProvider",
+          "walletPhone",
           "kind",
           "fundingSource",
           "status",
@@ -25897,6 +26646,24 @@
               "null"
             ]
           },
+          "instapayAddress": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "walletProvider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "walletPhone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "kind": {
             "type": "string"
           },
@@ -25945,6 +26712,9 @@
           "feeRateBp",
           "receiptKey",
           "reference",
+          "instapayAddress",
+          "walletProvider",
+          "walletPhone",
           "kind",
           "fundingSource",
           "status",
@@ -26036,6 +26806,24 @@
               "null"
             ]
           },
+          "instapayAddress": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "walletProvider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "walletPhone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "kind": {
             "type": "string"
           },
@@ -26084,6 +26872,9 @@
           "feeRateBp",
           "receiptKey",
           "reference",
+          "instapayAddress",
+          "walletProvider",
+          "walletPhone",
           "kind",
           "fundingSource",
           "status",
@@ -26175,6 +26966,24 @@
               "null"
             ]
           },
+          "instapayAddress": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "walletProvider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "walletPhone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "kind": {
             "type": "string"
           },
@@ -26223,6 +27032,9 @@
           "feeRateBp",
           "receiptKey",
           "reference",
+          "instapayAddress",
+          "walletProvider",
+          "walletPhone",
           "kind",
           "fundingSource",
           "status",
@@ -26568,6 +27380,24 @@
                       "null"
                     ]
                   },
+                  "instapayAddress": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "walletProvider": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "walletPhone": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "kind": {
                     "type": "string"
                   },
@@ -26671,6 +27501,9 @@
                   "feeRateBp",
                   "receiptKey",
                   "reference",
+                  "instapayAddress",
+                  "walletProvider",
+                  "walletPhone",
                   "kind",
                   "fundingSource",
                   "status",
@@ -29078,6 +29911,196 @@
         ],
         "additionalProperties": false
       },
+      "InfluencerWalletController_payoutMethods_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "method": {
+                  "type": "string",
+                  "enum": [
+                    "BANK_TRANSFER",
+                    "INSTAPAY",
+                    "WALLET"
+                  ]
+                },
+                "label": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "display": {
+                  "type": "string"
+                },
+                "isDefault": {
+                  "type": "boolean"
+                },
+                "createdAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "method",
+                "label",
+                "display",
+                "isDefault",
+                "createdAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerWalletController_addPayoutMethod_Body": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "BANK_TRANSFER",
+              "INSTAPAY",
+              "WALLET"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "iban": {},
+          "instapayAddress": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "walletProvider": {
+            "type": "string",
+            "enum": [
+              "VODAFONE_CASH",
+              "ORANGE_CASH",
+              "WE_PAY",
+              "ETISALAT_CASH",
+              "BANK_WALLET"
+            ]
+          },
+          "walletPhone": {},
+          "isDefault": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "method"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerWalletController_addPayoutMethod_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "BANK_TRANSFER",
+              "INSTAPAY",
+              "WALLET"
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "display": {
+            "type": "string"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "method",
+          "label",
+          "display",
+          "isDefault",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerWalletController_removePayoutMethod_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "removed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "removed"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerWalletController_setDefaultPayoutMethod_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "BANK_TRANSFER",
+              "INSTAPAY",
+              "WALLET"
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "display": {
+            "type": "string"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "method",
+          "label",
+          "display",
+          "isDefault",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
       "InfluencerWalletController_request_Body": {
         "type": "object",
         "properties": {
@@ -29099,6 +30122,11 @@
               "WALLET"
             ]
           },
+          "payoutMethodId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
           "iban": {},
           "instapayAddress": {
             "type": "string",
@@ -29119,8 +30147,7 @@
         },
         "required": [
           "amount",
-          "currency",
-          "method"
+          "currency"
         ],
         "additionalProperties": false
       },

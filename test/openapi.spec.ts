@@ -14,6 +14,8 @@ type Op = Record<string, any>;
 // there is nothing for the caller to send and nothing for it to disagree with.
 const BODYLESS_POSTS = new Set([
   'post /v1/influencer/invitations/{id}/accept',
+  // Making a saved payout method the default names the row in the path; the call is the whole choice.
+  'post /v1/influencer/wallet/payout-methods/{id}/default',
   'post /v1/influencer/invitations/{id}/decline',
   'post /v1/brand/campaigns/{id}/invitations/{invitationId}/approve-price',
   // Approving a self-signed-up influencer carries no argument either: the profile being approved is
