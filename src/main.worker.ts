@@ -19,6 +19,7 @@ import { ScraperClient } from './modules/social/scraper.client.js';
 import { createAdapters } from './modules/social/social.module.js';
 import { WhatsAppSessionService } from './modules/whatsapp/whatsapp-session.service.js';
 import { WhatsAppSocket, whatsappSocketEnabled, type WhatsAppSocketLike } from './modules/whatsapp/whatsapp-socket.js';
+import { WhatsAppOutbox } from './modules/whatsapp/whatsapp-outbox.js';
 import { SocialSpendService } from './modules/social/spend.service.js';
 import { SocialSweepService } from './modules/social/sweep.service.js';
 
@@ -34,6 +35,8 @@ async function startWhatsAppSocket(databaseUrl: string, db: any): Promise<WhatsA
   const socket = new WhatsAppSocket({
     pool: new Pool({ connectionString: databaseUrl, max: 1 }),
     sessions: new WhatsAppSessionService(db),
+    // The api writes a row here when a code has to go out; this process is the only one that can send it.
+    outbox: new WhatsAppOutbox(db),
     connect: (auth) => makeWASocket({ auth, printQRInTerminal: false }) as unknown as WhatsAppSocketLike,
     qrToDataUrl: (payload) => QRCode.toDataURL(payload),
   });

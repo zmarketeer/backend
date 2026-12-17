@@ -13,6 +13,7 @@ import { appUrl } from '../platform/app-urls.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { deliverOtp, describeAttempts, OtpUndeliverableError } from './otp/channels.js';
 import { EmailOtpSender, SmsOtpSender, WhatsAppOtpSender } from './otp/senders.js';
+import { WhatsAppOutbox, WhatsAppOutboxTransport } from '../whatsapp/whatsapp-outbox.js';
 
 export const signupSchema = z.object({
   email: z.string().email(),
@@ -496,7 +497,7 @@ export class AuthService {
   async requestLoginCode(email: string) {
     const settings = await this.settings.get('otp');
     const [user] = await this.db
-      .select({ id: schema.users.id, email: schema.users.email, isActive: schema.users.isActive })
+      .select({ id: schema.users.id, email: schema.users.email, isActive: schema.users.isActive, mobile: schema.users.mobile })
       .from(schema.users)
       .where(sql`lower(${schema.users.email}) = lower(${email})`);
 
@@ -528,10 +529,13 @@ export class AuthService {
     // The hash carries the user id, so a code hash from one account can never match another's.
     const codeHash = sha256(`${user.id}:${code}`);
 
-    const senders = [new WhatsAppOtpSender(null), new EmailOtpSender(this.mail), new SmsOtpSender(null)];
+    // WhatsApp first, over the linked session: the transport queues the message for the worker that owns the
+    // socket and answers only when the library accepted it, so a code that was not delivered falls through to
+    // email instead of being counted as sent.
+    const senders = [new WhatsAppOtpSender(new WhatsAppOutboxTransport(new WhatsAppOutbox(this.db))), new EmailOtpSender(this.mail), new SmsOtpSender(null)];
     let delivered;
     try {
-      delivered = await deliverOtp(senders, settings.channels, { email: user.email, phone: null }, code, settings.lifetimeMinutes);
+      delivered = await deliverOtp(senders, settings.channels, { email: user.email, phone: user.mobile ?? null }, code, settings.lifetimeMinutes);
     } catch (err) {
       // Nothing was sent, so nothing is recorded: a row with no delivery behind it would let the next
       // request think a code is in flight when nobody ever received one.

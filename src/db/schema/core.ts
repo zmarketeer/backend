@@ -1094,6 +1094,27 @@ export const whatsappSession = pgTable('whatsapp_session', {
 }, (t) => [uniqueIndex('whatsapp_session_singleton_uq').on(t.singleton)]);
 
 /**
+ * What the api asks the WhatsApp socket to send.
+ *
+ * The socket lives in the worker process and holds the advisory lock on the link, so the api cannot call it:
+ * a message is a row, the worker sends it and writes the outcome. The row is the proof that a code left, which
+ * is why `sentAt` is written only after the library accepted the send, and a failure carries the library's own
+ * words rather than a generic "did not send".
+ */
+export const whatsappOutbox = pgTable('whatsapp_outbox', {
+  id: id(),
+  /** Digits only, as the caller gave them. The JID is built at send time so a formatting fix needs no backfill. */
+  toPhone: text('to_phone').notNull(),
+  body: text('body').notNull(),
+  status: varchar('status', { length: 10 }).notNull().default('QUEUED'),
+  attempts: integer('attempts').notNull().default(0),
+  failureCode: text('failure_code'),
+  failureDetail: text('failure_detail'),
+  createdAt: createdAt(),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+}, (t) => [index('whatsapp_outbox_status_idx').on(t.status, t.createdAt)]);
+
+/**
  * One app install that can receive an OS-level notification. The token is the platform's own: an FCM
  * registration token on Android, an APNs device token on iOS.
  *

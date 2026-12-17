@@ -2,6 +2,7 @@ import type { Pool, PoolClient } from 'pg';
 import type { AuthenticationState } from '@whiskeysockets/baileys';
 import type { WhatsAppSessionService } from './whatsapp-session.service.js';
 import { DbAuthState } from './whatsapp-auth-state.js';
+import { whatsappJid, type WhatsAppOutbox } from './whatsapp-outbox.js';
 
 /**
  * The one process that holds the WhatsApp link.
@@ -43,6 +44,12 @@ export const WHATSAPP_PAIR_POLL_MS = 3_000;
 /** How long a code the socket produced is drawn before the console should ask for another. */
 export const WHATSAPP_QR_TTL_MS = 60_000;
 
+/** How often the worker looks for a queued message. */
+export const WHATSAPP_OUTBOX_POLL_MS = 3_000;
+
+/** How many queued messages one poll sends, so a backlog cannot hold the loop. */
+const WHATSAPP_OUTBOX_BATCH = 5;
+
 /** Reconnect backoff after a drop that was not a logout: fast at first, then patient. */
 export const WHATSAPP_RECONNECT_DELAYS_MS = [2_000, 5_000, 15_000, 30_000, 60_000];
 
@@ -52,6 +59,8 @@ export type WhatsAppSocketLike = {
   logout: (message?: string) => Promise<void>;
   end: (error?: Error) => void;
   ws?: { close: () => void };
+  /** Present on the real library and on the stand-in the tests use: this is how a message leaves. */
+  sendMessage?: (jid: string, content: { text: string }) => Promise<unknown>;
 };
 
 /** What a connection update carries, narrowed to the fields this file acts on. */
@@ -71,6 +80,10 @@ export type WhatsAppSocketDeps = {
   qrToDataUrl: (payload: string) => Promise<string>;
   heartbeatEveryMs?: number;
   pairPollMs?: number;
+  /** How often the worker looks for a message the api queued. */
+  outboxPollMs?: number;
+  /** The queue the api writes to. Absent in a test that only exercises the link. */
+  outbox?: WhatsAppOutbox;
   qrTtlMs?: number;
   reconnectDelaysMs?: number[];
   log?: (event: string, detail?: Record<string, unknown>) => void;
@@ -93,6 +106,9 @@ export class WhatsAppSocket {
   private generation = 0;
   private heartbeat: NodeJS.Timeout | null = null;
   private pairPoll: NodeJS.Timeout | null = null;
+  private outboxPoll: NodeJS.Timeout | null = null;
+  /** Whether the library has told us the link is open. Messages are only sent while it is. */
+  private linked = false;
   private reconnectTimer: NodeJS.Timeout | null = null;
   private reconnectAttempt = 0;
   private stopping = false;
@@ -246,6 +262,7 @@ export class WhatsAppSocket {
         // The number comes from the credentials the library just registered, never from configuration:
         // a link is to the number WhatsApp paired, and that is the only number the console may show.
         const phone = this.auth?.registeredPhone() ?? null;
+        this.linked = true;
         await this.deps.sessions.markLinked(this.auth?.currentCreds() ?? null, phone ?? '', new Date());
         this.log('whatsapp.linked', { phoneNumber: phone });
         return;
@@ -255,6 +272,7 @@ export class WhatsAppSocket {
         const loggedOut = statusCode === 401 || statusCode === 403;
         this.log('whatsapp.closed', { statusCode: statusCode ?? null, loggedOut });
         this.socket = null;
+        this.linked = false;
         if (loggedOut) {
           // WhatsApp has ended the link; the stored credentials are dead weight and the console must say
           // the number needs pairing again rather than drawing a link that no longer exists.
@@ -284,14 +302,23 @@ export class WhatsAppSocket {
       void this.pollPairRequest();
     }, pairEvery);
     this.pairPoll.unref?.();
+
+    const outboxEvery = this.deps.outboxPollMs ?? WHATSAPP_OUTBOX_POLL_MS;
+    this.outboxPoll = setInterval(() => {
+      if (this.stopping) return;
+      void this.drainOutbox();
+    }, outboxEvery);
+    this.outboxPoll.unref?.();
   }
 
   private stopTimers(): void {
     if (this.heartbeat) clearInterval(this.heartbeat);
     if (this.pairPoll) clearInterval(this.pairPoll);
+    if (this.outboxPoll) clearInterval(this.outboxPoll);
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.heartbeat = null;
     this.pairPoll = null;
+    this.outboxPoll = null;
     this.reconnectTimer = null;
   }
 
@@ -326,6 +353,37 @@ export class WhatsAppSocket {
       await this.open();
     } catch (error) {
       this.log('whatsapp.pair_poll_failed', { message: (error as Error).message });
+    }
+  }
+
+  /**
+   * Send what the api queued, one row at a time.
+   *
+   * Only while the link is open: a row claimed and not sent would have to be handed back, and a queue that
+   * quietly loses a code is worse than one that waits. So a closed link leaves the rows QUEUED, the api's
+   * waiter times out, and the dispatcher falls back to email - which is the honest outcome, not a pretend send.
+   */
+  private async drainOutbox(): Promise<void> {
+    const outbox = this.deps.outbox;
+    if (!outbox || !this.linked || !this.socket) return;
+    for (let sent = 0; sent < WHATSAPP_OUTBOX_BATCH; sent += 1) {
+      const row = await outbox.claimNext();
+      if (!row) return;
+      const jid = whatsappJid(row.toPhone);
+      if (!jid) {
+        await outbox.markFailed(row.id, 'BAD_ADDRESS', 'this phone number cannot be turned into a WhatsApp address');
+        continue;
+      }
+      try {
+        if (!this.socket.sendMessage) throw new Error('this socket cannot send messages');
+        await this.socket.sendMessage(jid, { text: row.body });
+        await outbox.markSent(row.id);
+        this.log('whatsapp.sent', { outboxId: row.id });
+      } catch (error) {
+        const message = (error as Error).message;
+        await outbox.markFailed(row.id, 'SEND_FAILED', message);
+        this.log('whatsapp.send_failed', { outboxId: row.id, message });
+      }
     }
   }
 
