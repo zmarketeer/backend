@@ -672,13 +672,21 @@ export class CampaignsService {
   }
 
   /**
-   * Closes the late additions of a cancelled campaign that nobody paid for.
+   * Closes the late additions of a closed campaign that nobody paid for.
    *
    * A top-up still waiting for review is rejected first, with the reason written on it, because an approval of a
-   * payment whose participants were cancelled would charge for nothing. Rows already completed are not touched:
-   * they were paid for and have settlements, and the normal close handles them.
+   * payment whose participants are no longer payable would charge for nothing. Rows already completed are not
+   * touched: they were paid for and have settlements, and the normal close handles them.
+   *
+   * Runs on every close, not only a cancellation. A campaign that completes with a late row still ACCEPTED and
+   * unpaid leaves that row dangling exactly as a cancellation would, and it can never be paid afterwards: the
+   * approval of a top-up requires a campaign that is running or awaiting payment. Closing it here is what keeps
+   * the promise that a closed campaign has no agreed row nobody settled.
    */
-  private async cancelUnpaidLateAdditions(tx: Db, campaignId: string) {
+  private async cancelUnpaidLateAdditions(tx: Db, campaignId: string, closedPath: 'BRAND_COMPLETED' | 'ADMIN_COMPLETED' | 'BRAND_CANCELED' | 'ADMIN_CANCELED') {
+    const cancelled = closedPath === 'BRAND_CANCELED' || closedPath === 'ADMIN_CANCELED';
+    const note = cancelled ? 'الحملة أُلغيت قبل مراجعة هذه الدفعة' : 'أُغلقت الحملة قبل مراجعة هذه الدفعة';
+    const reason = cancelled ? 'CAMPAIGN_CANCELED_BEFORE_TOPUP_PAID' : 'CAMPAIGN_COMPLETED_BEFORE_TOPUP_PAID';
     const rows = await tx
       .select()
       .from(schema.invitations)
@@ -703,7 +711,7 @@ export class CampaignsService {
     for (const payment of waiting) {
       await tx
         .update(schema.campaignPayments)
-        .set({ status: 'REJECTED', reviewedAt: new Date(), reviewNote: 'الحملة أُلغيت قبل مراجعة هذه الدفعة' })
+        .set({ status: 'REJECTED', reviewedAt: new Date(), reviewNote: note })
         .where(eq(schema.campaignPayments.id, payment.id));
       await recordAudit(tx, {
         scope: 'PLATFORM',
@@ -714,7 +722,7 @@ export class CampaignsService {
         subjectId: payment.id,
         from: { paymentStatus: 'SUBMITTED' },
         to: { paymentStatus: 'REJECTED' },
-        metadata: { campaignId, kind: 'TOPUP', reason: 'CAMPAIGN_CANCELED' },
+        metadata: { campaignId, kind: 'TOPUP', reason: closedPath },
       });
     }
     for (const row of rows) {
@@ -731,7 +739,7 @@ export class CampaignsService {
         subjectId: row.id,
         from: { status: 'ACCEPTED' },
         to: { status: 'CANCELED' },
-        metadata: { campaignId, reason: 'CAMPAIGN_CANCELED_BEFORE_TOPUP_PAID' },
+        metadata: { campaignId, reason },
       });
     }
   }
@@ -742,10 +750,11 @@ export class CampaignsService {
    * none (nothing was ever paid in, or the payment predates the stored budget).
    */
   private async recordRelease(tx: Db, campaignId: string, closedPath: 'BRAND_COMPLETED' | 'ADMIN_COMPLETED' | 'BRAND_CANCELED' | 'ADMIN_CANCELED') {
-    // A campaign that is cancelled owes nothing for a participant who was added late and never paid for: no money
-    // moved and no settlement exists. The agreed row is closed here, in the transaction that closes the campaign,
-    // so it does not sit ACCEPTED on a closed campaign for someone to ask about later.
-    if (closedPath === 'BRAND_CANCELED' || closedPath === 'ADMIN_CANCELED') await this.cancelUnpaidLateAdditions(tx, campaignId);
+    // A campaign that closes owes nothing for a participant who was added late and never paid for: no money moved
+    // and no settlement exists. The agreed row is closed here, in the transaction that closes the campaign, so it
+    // does not sit ACCEPTED on a closed campaign for someone to ask about later. Every path that closes a campaign
+    // comes through here, which is why this is not limited to a cancellation.
+    await this.cancelUnpaidLateAdditions(tx, campaignId, closedPath);
     // Her statement freezes here, in the transaction that closes the campaign, so the document a brand files and
     // the ledger it came from stop moving together. Written before the release because a close that finds the
     // release already done still owes the snapshot, and idempotent because a close can be reached twice.
