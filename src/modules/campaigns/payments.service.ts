@@ -1,7 +1,7 @@
 import { releaseQueuedInvitees } from './campaigns.service.js';
 
 import { resolveRates, singleCountry, vatAmountFor, vatBase, type ResolvedRates } from './rates.js';
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
@@ -1151,7 +1151,13 @@ export class PaymentsService {
       });
       return row;
     });
-    await this.notifications.emit(this.db, await paymentSubmittedRows(this.db, campaignId, payment.id));
+    // Same rule as the review below: the top-up is filed and committed, so a failed journal row is logged rather
+    // than turned into a 500 that reads as "nothing was filed".
+    try {
+      await this.notifications.emit(this.db, await paymentSubmittedRows(this.db, campaignId, payment.id));
+    } catch (err) {
+      new Logger('Payments').error(`TOPUP_NOTIFICATION_FAILED ${payment.id} :: ${(err as Error).message}`);
+    }
     return payment;
   }
 
@@ -1298,7 +1304,14 @@ export class PaymentsService {
       });
       return updated;
     });
-    await this.notifications.emit(this.db, await paymentReviewedRows(this.db, paymentId, decision, note ?? null));
+    // After the commit, and it must not be able to undo it: the money has moved and the agreements are complete, so
+    // a failed journal row is logged and the admin gets the answer they earned. A 500 here would send them to a
+    // retry that reads "this payment was already reviewed", which is a worse answer than a missing bell.
+    try {
+      await this.notifications.emit(this.db, await paymentReviewedRows(this.db, paymentId, decision, note ?? null));
+    } catch (err) {
+      new Logger('Payments').error(`TOPUP_NOTIFICATION_FAILED ${paymentId} :: ${(err as Error).message}`);
+    }
     return decided;
   }
 
