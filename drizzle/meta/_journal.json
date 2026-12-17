@@ -554,6 +554,13 @@
       "when": 1797470000000,
       "tag": "0078_payment_methods",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1797480000000,
+      "tag": "0079_payment_method_details",
+      "breakpoints": true
     }
   ]
 }

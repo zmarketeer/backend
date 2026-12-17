@@ -750,6 +750,12 @@ export const campaignPayments = pgTable('campaign_payments', {
   // receipt to point at, and a made-up key would be a receipt nobody can open.
   receiptKey: text('receipt_key'),
   reference: text('reference'),
+  // Where the money came from, for the methods that are not a plain bank transfer. A receipt alone cannot be
+  // matched to a statement without the address the brand sent it from, which is the thing an admin looks for.
+  // Exactly one set is filled according to the method; all three stay null for a bank transfer and a balance.
+  instapayAddress: text('instapay_address'),
+  walletProvider: walletProvider('wallet_provider'),
+  walletPhone: text('wallet_phone'),
   status: paymentStatus('status').notNull().default('SUBMITTED'),
   // Which door the money came through: a bank transfer the platform received, or the brand's own balance.
   fundingSource: paymentFundingSource('funding_source').notNull().default('TRANSFER'),

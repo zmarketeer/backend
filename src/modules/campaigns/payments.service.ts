@@ -29,14 +29,31 @@ export const QUEUE_LIMIT = 200;
  */
 export const receiptMethodSchema = z.enum(['TRANSFER', 'INSTAPAY', 'DIGITAL_WALLET']);
 
-export const submitReceiptSchema = z.object({
-  // The receipt itself goes up through POST /v1/brand/uploads/object; this is the key it returned.
-  receiptKey: z.string().min(1),
-  reference: z.string().max(120).optional(),
-  // Where the money landed. Defaulted rather than required so an older client that only ever had a bank
-  // transfer keeps working, and the row still says which method it was.
-  method: receiptMethodSchema.default('TRANSFER'),
-});
+export const submitReceiptSchema = z
+  .object({
+    // The receipt itself goes up through POST /v1/brand/uploads/object; this is the key it returned.
+    receiptKey: z.string().min(1),
+    reference: z.string().max(120).optional(),
+    // Where the money landed. Defaulted rather than required so an older client that only ever had a bank
+    // transfer keeps working, and the row still says which method it was.
+    method: receiptMethodSchema.default('TRANSFER'),
+    // The address an InstaPay transfer came from. Required for that method: without it an admin holding the
+    // receipt cannot find the transfer on a statement, which is the only thing the receipt is for.
+    instapayAddress: z.string().min(3).max(120).optional(),
+    // The wallet the money went to, and the number it came from. Both, or the row cannot be matched.
+    walletProvider: z.enum(['VODAFONE_CASH', 'ORANGE_CASH', 'WE_PAY', 'ETISALAT_CASH', 'BANK_WALLET']).optional(),
+    walletPhone: z.string().min(6).max(20).optional(),
+  })
+  .superRefine((body, ctx) => {
+    // The method decides which fact the row must carry. Checked here rather than in each screen so a new
+    // client cannot file a method with the fields of another one.
+    if (body.method === 'INSTAPAY' && !body.instapayAddress) {
+      ctx.addIssue({ code: 'custom', path: ['instapayAddress'], message: 'An InstaPay transfer needs the address it was sent from' });
+    }
+    if (body.method === 'DIGITAL_WALLET' && (!body.walletProvider || !body.walletPhone)) {
+      ctx.addIssue({ code: 'custom', path: ['walletProvider'], message: 'A wallet transfer needs the provider and the number it came from' });
+    }
+  });
 
 export const reviewSchema = z.object({ note: z.string().max(1000).optional() });
 
@@ -654,6 +671,9 @@ export class PaymentsService {
           receiptKey: body.receiptKey,
           reference: body.reference ?? null,
           fundingSource: body.method,
+          instapayAddress: body.method === 'INSTAPAY' ? (body.instapayAddress ?? null) : null,
+          walletProvider: body.method === 'DIGITAL_WALLET' ? (body.walletProvider ?? null) : null,
+          walletPhone: body.method === 'DIGITAL_WALLET' ? (body.walletPhone ?? null) : null,
           submittedByUserId: userId,
         })
         .returning();

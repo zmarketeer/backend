@@ -322,7 +322,7 @@ describe('reviewing a receipt', () => {
     const filed = await request(ctx.http())
       .post(`/v1/brand/campaigns/${instapay}/payment`)
       .set(brand())
-      .send({ receiptKey: 'receipts/instapay.pdf', method: 'INSTAPAY' });
+      .send({ receiptKey: 'receipts/instapay.pdf', method: 'INSTAPAY', instapayAddress: 'brand@instapay' });
     expect(filed.status).toBe(201);
     const [row] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.campaignId, instapay));
     expect(row.fundingSource).toBe('INSTAPAY');
@@ -341,6 +341,47 @@ describe('reviewing a receipt', () => {
       .set(brand())
       .send({ receiptKey: 'receipts/balance.pdf', method: 'BALANCE' });
     expect(refused.status).toBe(400);
+  });
+
+  it('refuses an InstaPay or wallet transfer that cannot be matched to a statement', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+
+    // The address is what an admin finds the transfer by, so a method without it is a receipt nobody can check.
+    const bare = await awaitingPayment('Method instapay no address');
+    const refused = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${bare}/payment`)
+      .set(brand())
+      .send({ receiptKey: 'receipts/instapay-bare.pdf', method: 'INSTAPAY' });
+    expect(refused.status).toBe(400);
+
+    const full = await awaitingPayment('Method instapay address');
+    const filed = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${full}/payment`)
+      .set(brand())
+      .send({ receiptKey: 'receipts/instapay-full.pdf', method: 'INSTAPAY', instapayAddress: 'ahmed@instapay' });
+    expect(filed.status).toBe(201);
+    const [instapay] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.campaignId, full));
+    expect(instapay.instapayAddress).toBe('ahmed@instapay');
+    expect(instapay.walletProvider).toBeNull();
+
+    // A wallet needs both the provider and the number; either alone leaves the row unmatchable.
+    const walletHalf = await awaitingPayment('Method wallet half');
+    const half = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${walletHalf}/payment`)
+      .set(brand())
+      .send({ receiptKey: 'receipts/wallet-half.pdf', method: 'DIGITAL_WALLET', walletProvider: 'VODAFONE_CASH' });
+    expect(half.status).toBe(400);
+
+    const walletFull = await awaitingPayment('Method wallet full');
+    const ok = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${walletFull}/payment`)
+      .set(brand())
+      .send({ receiptKey: 'receipts/wallet-full.pdf', method: 'DIGITAL_WALLET', walletProvider: 'VODAFONE_CASH', walletPhone: '01012345678' });
+    expect(ok.status).toBe(201);
+    const [wallet] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.campaignId, walletFull));
+    expect(wallet.walletProvider).toBe('VODAFONE_CASH');
+    expect(wallet.walletPhone).toBe('01012345678');
+    expect(wallet.instapayAddress).toBeNull();
   });
 
   it('signs a link to the receipt, and refuses an unknown payment', async () => {
