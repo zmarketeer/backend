@@ -150,18 +150,29 @@ describe('the payment summary says which question it answered', () => {
   });
 
   it('does not offer the form on a campaign whose state submit() refuses', async () => {
-    const id = await readyToPay('Paused', 102_000);
-    // Paused after the quote: the total is still known and the bank is still configured, so the only thing
-    // standing between the brand and a form it cannot use is the state. It has no receipt, which is what the
-    // portal keys its figures on, so without this the card renders a receipt form and the submit answers 409.
-    await ctx.db.update(schema.campaigns).set({ status: 'PAUSED' }).where(eq(schema.campaigns.id, id));
+    const id = await readyToPay('Draft', 102_000);
+    // A draft is the one state a bill cannot be paid from - influencers, prices and deliverables can still
+    // change - while the total is known and the bank is configured. Without the state the card would render
+    // a receipt form whose submit answers 409, so this is the check that the two agree.
+    await ctx.db.update(schema.campaigns).set({ status: 'DRAFT' }).where(eq(schema.campaigns.id, id));
     const res = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
     expect(res.body.source).toBe('provisional');
     expect(res.body.totalDue).not.toBeNull();
     expect(res.body.payable).toBe(false);
 
-    // And the submit agrees, which is the whole point of one list read by both.
-    const submitted = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/paused.pdf' });
+    // And the submit agrees, which is the whole point of one rule read by both.
+    const submitted = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/draft.pdf' });
     expect(submitted.status).toBe(409);
+  });
+
+  it('offers the form on a paused campaign that still owes money', async () => {
+    const id = await readyToPay('Paused', 102_000);
+    // Paused is not a reason to hide a bill: the work is on hold, the money is not paid. A state list used
+    // to exclude it, which left the brand with a bill and no way to settle it.
+    await ctx.db.update(schema.campaigns).set({ status: 'PAUSED' }).where(eq(schema.campaigns.id, id));
+    const res = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+    expect(res.body.payable).toBe(true);
+    const submitted = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/paused.pdf' });
+    expect(submitted.status).toBe(201);
   });
 });
