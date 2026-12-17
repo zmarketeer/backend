@@ -40,8 +40,23 @@ export const WHATSAPP_HEARTBEAT_INTERVAL_MS = 15_000;
 /** How often the row is read for a pairing request the console left there. */
 export const WHATSAPP_PAIR_POLL_MS = 3_000;
 
-/** How long a code the socket produced is drawn before the console should ask for another. */
-export const WHATSAPP_QR_TTL_MS = 60_000;
+/**
+ * How long a code the socket produced is drawn before the console should ask for another.
+ *
+ * Twenty seconds, not a minute: the library emits a fresh code every twenty seconds and the previous one
+ * stops working when it does, so a row that claimed sixty would tell the console a code is live for forty
+ * seconds after WhatsApp stopped accepting it.
+ */
+export const WHATSAPP_QR_TTL_MS = 20_000;
+
+/**
+ * The status a QR cycle ends with when nobody scanned in time: the library gave up on its refs.
+ *
+ * It is not a failed connection - the link was never made - so it must not be paid for out of the
+ * reconnect backoff, or the console sits on a dead code for a minute waiting for a delay meant for a
+ * dropped link.
+ */
+export const WHATSAPP_QR_CYCLE_ENDED_STATUS = 408;
 
 /** Reconnect backoff after a drop that was not a logout: fast at first, then patient. */
 export const WHATSAPP_RECONNECT_DELAYS_MS = [2_000, 5_000, 15_000, 30_000, 60_000];
@@ -253,7 +268,12 @@ export class WhatsAppSocket {
       if (update.connection === 'close') {
         const statusCode = update.lastDisconnect?.error?.output?.statusCode;
         const loggedOut = statusCode === 401 || statusCode === 403;
-        this.log('whatsapp.closed', { statusCode: statusCode ?? null, loggedOut });
+        // A cycle that ended because nobody scanned is the normal state of an unpaired number, not a
+        // failure: resetting the backoff means the next code arrives in two seconds rather than up to a
+        // minute, which is the window the console would otherwise be showing an expired code through.
+        const cycleEnded = statusCode === WHATSAPP_QR_CYCLE_ENDED_STATUS;
+        if (cycleEnded) this.reconnectAttempt = 0;
+        this.log('whatsapp.closed', { statusCode: statusCode ?? null, loggedOut, cycleEnded });
         this.socket = null;
         if (loggedOut) {
           // WhatsApp has ended the link; the stored credentials are dead weight and the console must say
