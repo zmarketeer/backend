@@ -141,6 +141,6 @@ export class BrandSessionController {
   })
   @Public() @Post('switch') @HttpCode(200)
   switchBrand(@Body(new ZodPipe(switchBrandSchema)) body: any) {
-    return this.auth.switchBrand(body.refreshToken, body.brandId);
+    return this.auth.switchBrand(body.refreshToken, body.brandId, body.branchId);
   }
 }
