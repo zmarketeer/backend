@@ -137,7 +137,7 @@ export class BrandPaymentsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodPipe(submitReceiptSchema)) body: z.infer<typeof submitReceiptSchema>,
   ) {
-    return this.payments.submitTopup(id, req.brand, req.user.id, { source: 'TRANSFER', receiptKey: body.receiptKey, reference: body.reference });
+    return this.payments.submitTopup(id, req.brand, req.user.id, { source: body.method, receiptKey: body.receiptKey, reference: body.reference });
   }
 
   @ZodApi({

@@ -20,10 +20,22 @@ import { recordAudit } from '../platform/audit.service.js';
 /** How many transfers the queue draws at once. The total is counted separately and is not capped. */
 export const QUEUE_LIMIT = 200;
 
+/**
+ * The methods that arrive with a receipt.
+ *
+ * Card is not among them: the platform takes no card, so a screen must not offer one. The platform wallet
+ * balance is not among them either - it pays without a receipt and has its own endpoint, so accepting it
+ * here would file a transfer row for money that never transferred.
+ */
+export const receiptMethodSchema = z.enum(['TRANSFER', 'INSTAPAY', 'DIGITAL_WALLET']);
+
 export const submitReceiptSchema = z.object({
   // The receipt itself goes up through POST /v1/brand/uploads/object; this is the key it returned.
   receiptKey: z.string().min(1),
   reference: z.string().max(120).optional(),
+  // Where the money landed. Defaulted rather than required so an older client that only ever had a bank
+  // transfer keeps working, and the row still says which method it was.
+  method: receiptMethodSchema.default('TRANSFER'),
 });
 
 export const reviewSchema = z.object({ note: z.string().max(1000).optional() });
@@ -641,6 +653,7 @@ export class PaymentsService {
           vatRateBp: amounts.vatRateBp,
           receiptKey: body.receiptKey,
           reference: body.reference ?? null,
+          fundingSource: body.method,
           submittedByUserId: userId,
         })
         .returning();
@@ -1067,7 +1080,9 @@ export class PaymentsService {
     campaignId: string,
     brand: BrandContext,
     userId: string,
-    funding: { source: 'TRANSFER'; receiptKey: string; reference?: string } | { source: 'BALANCE' },
+    funding:
+      | { source: 'TRANSFER' | 'INSTAPAY' | 'DIGITAL_WALLET'; receiptKey: string; reference?: string }
+      | { source: 'BALANCE' },
   ) {
     const campaign = await this.campaign(campaignId, brand);
     if (!['ACTIVE', 'AWAITING_PAYMENT'].includes(campaign.status)) {

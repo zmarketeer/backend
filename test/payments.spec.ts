@@ -316,6 +316,33 @@ describe('reviewing a receipt', () => {
     expect(row.receiptKey).toBe('receipts/review.pdf');
   });
 
+  it('records where the money landed, so an admin knows which transfer to look for', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    const instapay = await awaitingPayment('Method instapay');
+    const filed = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${instapay}/payment`)
+      .set(brand())
+      .send({ receiptKey: 'receipts/instapay.pdf', method: 'INSTAPAY' });
+    expect(filed.status).toBe(201);
+    const [row] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.campaignId, instapay));
+    expect(row.fundingSource).toBe('INSTAPAY');
+
+    // A client that only ever had a bank transfer sends no method, and the row still says which one it was.
+    const plain = await awaitingPayment('Method default');
+    await request(ctx.http()).post(`/v1/brand/campaigns/${plain}/payment`).set(brand()).send({ receiptKey: 'receipts/plain.pdf' });
+    const [fallback] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.campaignId, plain));
+    expect(fallback.fundingSource).toBe('TRANSFER');
+
+    // The wallet balance pays without a receipt, so it cannot be filed through the receipt door: a row here
+    // would say money arrived from outside when nothing did.
+    const wallet = await awaitingPayment('Method balance refused');
+    const refused = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${wallet}/payment`)
+      .set(brand())
+      .send({ receiptKey: 'receipts/balance.pdf', method: 'BALANCE' });
+    expect(refused.status).toBe(400);
+  });
+
   it('signs a link to the receipt, and refuses an unknown payment', async () => {
     const { paymentId } = await submitted('Receipt link');
     const res = await request(ctx.http()).get(`/v1/admin/payments/${paymentId}/receipt`).set(admin());

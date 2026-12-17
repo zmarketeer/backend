@@ -136,4 +136,9 @@ export const brandLedgerKind = pgEnum('brand_ledger_kind', ['TRANSFER_IN', 'SPEN
 // What paid for a campaign. A TRANSFER is money the platform received and approved; a BALANCE is the
 // brand's own wallet money, spent without a transfer. The wallet needs the difference: a transfer credits
 // the balance before it is spent, a balance payment does not credit anything.
-export const paymentFundingSource = pgEnum('payment_funding_source', ['TRANSFER', 'BALANCE']);
+// The transfer-like methods are the ones that arrive with a receipt and are reviewed: a bank transfer, an
+// InstaPay transfer, and a transfer into a digital wallet. They differ in where the money landed, which is a
+// fact an admin checking the receipt needs, so each is its own value rather than one TRANSFER with a note.
+// BALANCE stays the odd one out: nothing arrives from outside, the brand's own wallet pays, and there is no
+// receipt to check.
+export const paymentFundingSource = pgEnum('payment_funding_source', ['TRANSFER', 'BALANCE', 'INSTAPAY', 'DIGITAL_WALLET']);
