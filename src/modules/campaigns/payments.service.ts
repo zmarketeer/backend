@@ -846,6 +846,11 @@ export class PaymentsService {
         receiptKey: schema.campaignPayments.receiptKey,
         kind: schema.campaignPayments.kind,
         fundingSource: schema.campaignPayments.fundingSource,
+        // The three facts that let an admin match the receipt to a statement. They travel with the payment
+        // rather than behind a second read, because checking the transfer is the whole job of this screen.
+        instapayAddress: schema.campaignPayments.instapayAddress,
+        walletProvider: schema.campaignPayments.walletProvider,
+        walletPhone: schema.campaignPayments.walletPhone,
         submittedAt: schema.campaignPayments.submittedAt,
         reviewedAt: schema.campaignPayments.reviewedAt,
         reviewNote: schema.campaignPayments.reviewNote,

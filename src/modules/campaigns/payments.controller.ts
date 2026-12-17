@@ -70,6 +70,12 @@ const paymentRowSchema = z.object({
   // Null for a payment made from the brand balance: nothing was transferred, so there is no receipt.
   receiptKey: z.string().nullable(),
   reference: z.string().nullable(),
+  // Where the money came from, for the methods that are not a plain bank transfer: an admin checking a
+  // statement finds an InstaPay transfer by this address and a wallet transfer by the provider and number.
+  // All three are null for a bank transfer and for a balance payment, which transferred nothing.
+  instapayAddress: z.string().nullable(),
+  walletProvider: z.string().nullable(),
+  walletPhone: z.string().nullable(),
   // CAMPAIGN pays the campaign and starts it; TOPUP pays only for participants added after the cost was fixed.
   kind: z.string(),
   fundingSource: z.string(),

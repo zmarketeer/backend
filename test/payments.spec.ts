@@ -363,6 +363,11 @@ describe('reviewing a receipt', () => {
     const [instapay] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.campaignId, full));
     expect(instapay.instapayAddress).toBe('ahmed@instapay');
     expect(instapay.walletProvider).toBeNull();
+    // The admin is the person who has to find it, so the address travels in the answer they read.
+    const seen = await request(ctx.http()).get(`/v1/admin/payments/${filed.body.id}`).set(admin());
+    expect(seen.status).toBe(200);
+    expect(seen.body.instapayAddress).toBe('ahmed@instapay');
+    expect(seen.body.fundingSource).toBe('INSTAPAY');
 
     // A wallet needs both the provider and the number; either alone leaves the row unmatchable.
     const walletHalf = await awaitingPayment('Method wallet half');
