@@ -583,6 +583,11 @@ export const campaigns = pgTable('campaigns', {
   decisionReason: text('decision_reason'),
   startsOn: date('starts_on'),
   endsOn: date('ends_on'),
+  // The last day an invitation to this campaign can be accepted. Null on every campaign written before the
+  // field existed, which is the truth about them: they never had a deadline, and inventing one would expire
+  // invitations nobody had been told about. When it is set and the day passes, a PENDING invitation is no
+  // longer accepted - the answer is computed from this date and the clock, never from a background job.
+  invitationDeadline: date('invitation_deadline'),
   // Budget is stored in the currency of the campaign's branches; a campaign targets one currency.
   currency: varchar('currency', { length: 3 }).notNull(),
   budget: integer('budget'),
