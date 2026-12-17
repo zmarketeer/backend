@@ -188,6 +188,41 @@ describe('the WhatsApp socket', () => {
     await socket.stop();
   });
 
+  it('opens the next code cycle at once when a QR cycle ends, instead of paying the reconnect backoff', async () => {
+    // A cycle that ends because nobody scanned is the normal state of an unpaired number. If it were paid
+    // for out of the backoff meant for a dropped link, the console would sit on an expired code for a
+    // minute: the delays here are 1ms then 60s, so the third socket only opens if the 408 resets the count.
+    const { socket, created } = socketFor({ reconnectDelaysMs: [1, 60_000] });
+    await socket.start();
+    created[0]!.emit('connection.update', {
+      connection: 'close',
+      lastDisconnect: { error: { output: { statusCode: 428 } } },
+    } as ConnectionUpdate);
+    await tick(60);
+    expect(created.length).toBe(2);
+
+    created[1]!.emit('connection.update', {
+      connection: 'close',
+      lastDisconnect: { error: { output: { statusCode: 408 } } },
+    } as ConnectionUpdate);
+    await tick(60);
+    expect(created.length).toBe(3);
+    await socket.stop();
+  });
+
+  it('draws a code as live for the twenty seconds the library keeps it, not for a minute', async () => {
+    // The library emits a fresh code every twenty seconds and the previous one stops working when it does.
+    // A row that claimed a minute would tell the console a dead code is still worth scanning.
+    const { socket, created } = socketFor({});
+    await socket.start();
+    created[0]!.emit('connection.update', { qr: 'live-code' } as ConnectionUpdate);
+    await tick(60);
+    const left = (await sessions.state()).qr!.expiresAt.getTime() - Date.now();
+    expect(left).toBeGreaterThan(15_000);
+    expect(left).toBeLessThanOrEqual(20_000);
+    await socket.stop();
+  });
+
   it('ignores an event from a socket that has already been replaced', async () => {
     const qrCalls: string[] = [];
     const { socket, created } = socketFor({ reconnectDelaysMs: [1], qrCalls });
