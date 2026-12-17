@@ -534,7 +534,13 @@ export class InfluencersService {
     // sits in a private store. What she gets is a short-lived signed URL, and null when she has not uploaded one.
     const { photoKey, licenseDocumentKey, ...profile } = row;
     const photo = photoKey ? await this.storage.downloadForInfluencerPhoto(row.id, photoKey) : null;
-    const licence = licenseDocumentKey ? await this.storage.downloadForInfluencerLicence(row.id, licenseDocumentKey) : null;
+    // Only a key that names her is signed. An operator may record a document the platform already holds
+    // under some other prefix, and that must leave her read working with no link rather than answering 404
+    // on the whole profile.
+    const licence =
+      licenseDocumentKey && licenceOfKey(licenseDocumentKey) === row.id.toLowerCase()
+        ? await this.storage.downloadForInfluencerLicence(row.id, licenseDocumentKey)
+        : null;
     return {
       ...profile,
       avatarUrl: photo?.url ?? null,

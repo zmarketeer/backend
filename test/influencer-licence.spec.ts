@@ -93,3 +93,49 @@ describe('her licence document', () => {
     expect(patched.body.licenseIssuer).toBeNull();
   });
 });
+
+describe("an operator's licence record, read back by her", () => {
+  it('is what her own profile returns, document link included', async () => {
+    // The verification path is only real if the person being verified sees the result: an operator records
+    // the issuer, the number, the expiry and the category, and her read answers with them.
+    const uploaded = await upload(Buffer.alloc(80, 5), 'application/pdf').expect(201);
+    await submit(uploaded.body.key).expect(200);
+
+    const admin = await request(ctx.http())
+      .patch(`/v1/admin/influencers/${seed.influencerProfileId}`)
+      .set({ Authorization: `Bearer ${seed.adminToken}` })
+      .send({
+        hasLicense: true,
+        licenseCategory: 'TRUSTED_INDIVIDUAL_A',
+        licenseIssuer: 'نقابة المهن التمثيلية',
+        licenseNumber: 'EG-99887',
+        licenseExpiresOn: '2029-03-31',
+      })
+      .expect(200);
+    expect(admin.body.licenseIssuer).toBe('نقابة المهن التمثيلية');
+
+    const mine = await request(ctx.http()).get('/v1/influencer/me').set(asHer()).expect(200);
+    expect(mine.body).toMatchObject({
+      hasLicense: true,
+      licenseCategory: 'TRUSTED_INDIVIDUAL_A',
+      licenseIssuer: 'نقابة المهن التمثيلية',
+      licenseNumber: 'EG-99887',
+      licenseExpiresOn: '2029-03-31',
+    });
+    expect(mine.body.licenseDocumentUrl).toBeTruthy();
+  });
+
+  it('leaves her profile readable when the recorded key is not under her own prefix', async () => {
+    // A document the platform already holds elsewhere is a legitimate record, and it must not turn her whole
+    // profile into a 404 because the signed read cannot name it.
+    await request(ctx.http())
+      .patch(`/v1/admin/influencers/${seed.influencerProfileId}`)
+      .set({ Authorization: `Bearer ${seed.adminToken}` })
+      .send({ licenseDocumentKey: 'influencers/licence/eg-12345.pdf' })
+      .expect(200);
+
+    const mine = await request(ctx.http()).get('/v1/influencer/me').set(asHer()).expect(200);
+    expect(mine.body.licenseDocumentUrl).toBeNull();
+    expect(mine.body).not.toHaveProperty('licenseDocumentKey');
+  });
+});
