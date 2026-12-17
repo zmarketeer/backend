@@ -3,7 +3,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
 import { Public } from '../auth/jwt-auth.guard.js';
-import { brandScopeCounters } from '../brands/brand-workspace.guard.js';
+import { brandScopeCounters, branchScopeCounters } from '../brands/brand-workspace.guard.js';
 
 const healthSchema = z.object({
   status: z.literal('ok'),
@@ -19,6 +19,14 @@ const healthSchema = z.object({
     resolvedFromMembership: z.number().int(),
     refusedNoMembership: z.number().int(),
     refusedAmbiguous: z.number().int(),
+  }),
+  // The same measurement for branch staff: a request that arrived with a brand and no branch. `brandNoBranch`
+  // is the headline; the rest say what became of those requests.
+  branchScope: z.object({
+    brandNoBranch: z.number().int(),
+    resolvedFromMembership: z.number().int(),
+    refusedChoiceRequired: z.number().int(),
+    refusedNotAssigned: z.number().int(),
   }),
 });
 
@@ -36,6 +44,12 @@ export class HealthController {
         resolvedFromMembership: brandScopeCounters.resolvedFromMembership,
         refusedNoMembership: brandScopeCounters.refusedNoMembership,
         refusedAmbiguous: brandScopeCounters.refusedAmbiguous,
+      },
+      branchScope: {
+        brandNoBranch: branchScopeCounters.brandNoBranch,
+        resolvedFromMembership: branchScopeCounters.resolvedFromMembership,
+        refusedChoiceRequired: branchScopeCounters.refusedChoiceRequired,
+        refusedNotAssigned: branchScopeCounters.refusedNotAssigned,
       },
     };
   }

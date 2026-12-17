@@ -81,7 +81,13 @@ export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1),
   newPassword: z.string().min(8),
 });
-export const switchBrandSchema = z.object({ refreshToken: z.string().min(20), brandId: z.string().uuid() });
+export const switchBrandSchema = z.object({
+  refreshToken: z.string().min(20),
+  brandId: z.string().uuid(),
+  // The branch a branch staff member works in, for one assigned to several. Switching to the same brand with a
+  // different branch is how they move between their branches.
+  branchId: z.string().uuid().optional(),
+});
 
 export const refreshSchema = z.object({ refreshToken: z.string().min(1) });
 
@@ -642,7 +648,7 @@ export class AuthService {
    * membership row rather than the token: a person who was demoted since signing in switches into
    * their current role, not the one their old token still claims.
    */
-  async switchBrand(refreshToken: string, brandId: string) {
+  async switchBrand(refreshToken: string, brandId: string, requestedBranchId?: string) {
     const tokenHash = sha256(refreshToken);
     const [row] = await this.db.select().from(schema.refreshTokens).where(eq(schema.refreshTokens.tokenHash, tokenHash));
     if (!row) this.refuseSwitch('no-row');
@@ -681,7 +687,20 @@ export class AuthService {
         .from(schema.brandMemberBranches)
         .where(eq(schema.brandMemberBranches.memberId, member.id));
       if (branches.length === 0) this.refuseSwitchForbidden('no-branch', user.id, 'No branch assigned');
-      branchId = branches.length === 1 ? branches[0].branchId : null;
+      if (requestedBranchId) {
+        // The branch is chosen from the ones this person is assigned to, never taken on the caller's word.
+        if (!branches.some((row) => row.branchId === requestedBranchId)) {
+          this.refuseSwitchForbidden('branch-not-assigned', user.id, 'Not assigned to this branch');
+        }
+        branchId = requestedBranchId;
+      } else {
+        // One branch is unambiguous. Several get no branch claim: guessing would put the next check-in in a
+        // branch they did not choose, and the guard answers such a session with BRANCH_CHOICE_REQUIRED.
+        branchId = branches.length === 1 ? branches[0].branchId : null;
+      }
+    } else if (requestedBranchId) {
+      // Only branch staff work in one branch. A claim minted for anyone else would be one no route reads.
+      this.refuseSwitchForbidden('branch-for-non-staff', user.id, 'This role has no branch to choose');
     }
     // The token that carried the old scope is spent here: two live refresh tokens for one person is
     // two sessions, and the one they left would keep working after they switched away from it.

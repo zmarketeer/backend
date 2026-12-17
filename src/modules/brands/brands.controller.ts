@@ -54,6 +54,10 @@ const myBrandSchema = z.object({
   organizationName: z.string(),
   role: z.enum(['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'INFLUENCER', 'PLATFORM_ADMIN']),
   currencies: z.array(z.string().length(3)),
+  // What `branchCount` counts for a branch staff member, and the list a branch picker offers them: the branches
+  // they are assigned to, not the branches the brand has. Absent for a brand-level member, who works across the
+  // brand and is not scoped to a branch; a client that does not read it behaves exactly as it does today.
+  branches: z.array(z.object({ id: z.string().uuid(), name: z.string() })).optional(),
   branchCount: z.number().int(),
   defaultBranchId: z.string().uuid().nullable(),
 });

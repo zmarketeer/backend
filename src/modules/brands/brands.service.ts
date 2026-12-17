@@ -483,6 +483,7 @@ export class BrandsService {
         industry: schema.brands.industry,
         socialHandle: schema.brands.socialHandle,
         role: schema.brandMembers.role,
+        memberId: schema.brandMembers.id,
         organizationId: schema.organizations.id,
         organizationName: schema.organizations.name,
       })
@@ -494,14 +495,34 @@ export class BrandsService {
     return Promise.all(
       rows.map(async (row) => {
         const branches = await this.db
-          .select({ id: schema.branches.id, currency: schema.branches.currency, isDefault: schema.branches.isDefault })
+          .select({ id: schema.branches.id, name: schema.branches.name, currency: schema.branches.currency, isDefault: schema.branches.isDefault })
           .from(schema.branches)
           .where(eq(schema.branches.brandId, row.id));
+        // A branch staff member works in the branches they are assigned to, so that is their count and their
+        // list. Reporting the brand's branch count to them said "three" to somebody who can open one of them,
+        // which left a picker unable to tell one assignment from several and unable to name either.
+        const assigned =
+          row.role === 'BRANCH_STAFF'
+            ? await this.db
+                .select({ id: schema.branches.id, name: schema.branches.name })
+                .from(schema.brandMemberBranches)
+                .innerJoin(schema.branches, eq(schema.branches.id, schema.brandMemberBranches.branchId))
+                .where(eq(schema.brandMemberBranches.memberId, row.memberId))
+                .orderBy(asc(schema.branches.name))
+            : undefined;
         const industries = await this.settings.get('industries');
         return {
-          ...row,
+          // Listed rather than spread: the membership id is read for the query above and is not part of the shape.
+          id: row.id,
+          name: row.name,
+          industry: row.industry,
+          socialHandle: row.socialHandle,
+          role: row.role,
+          organizationId: row.organizationId,
+          organizationName: row.organizationName,
           industryLabelAr: industries.find((i) => i.code === row.industry)?.labelAr ?? null,
-          branchCount: branches.length,
+          ...(assigned ? { branches: assigned } : {}),
+          branchCount: assigned ? assigned.length : branches.length,
           currencies: [...new Set(branches.map((b) => b.currency))].sort(),
           defaultBranchId: branches.find((b) => b.isDefault)?.id ?? branches[0]?.id ?? null,
         };

@@ -47,6 +47,24 @@ export const brandScopeCounters = {
 };
 
 /**
+ * The same measurement one level down: what the guard saw from branch staff, since this process started.
+ *
+ * `brandNoBranch` is the number asked for: a request that arrived with a brand in its token and no branch.
+ * Only branch staff are counted, because a brand-level member carries no branch by design and counting them
+ * would make the number permanently large and therefore ignored.
+ */
+export const branchScopeCounters = {
+  /** Branch staff requests that arrived with a brand and no branch in the token. */
+  brandNoBranch: 0,
+  /** Of those, answered from the person's single assigned branch (an older token, or a session minted before the claim). */
+  resolvedFromMembership: 0,
+  /** Of those, refused because the person has several branches and has not chosen one. */
+  refusedChoiceRequired: 0,
+  /** Requests whose branch claim named a branch the person is not assigned to (a stale token after a reassignment). */
+  refusedNotAssigned: 0,
+};
+
+/**
  * Resolves the brand from the caller's claim and enforces membership and role rules.
  *
  * The brand is the token's, and only the token's. A client that still sends `X-Brand-Id` gets the brand
@@ -60,7 +78,7 @@ export class BrandWorkspaceGuard implements CanActivate {
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const req = ctx.switchToHttp().getRequest();
-    const user = req.user as { id: string; role: Role; brandId?: string } | undefined;
+    const user = req.user as { id: string; role: Role; brandId?: string; branchId?: string } | undefined;
     if (!user) throw new ForbiddenException();
     // No claim: the person's only brand is the answer, and a person in more than one has to say which -
     // guessing would put their request in a brand they did not choose. A header is not a way to say it:
@@ -80,9 +98,11 @@ export class BrandWorkspaceGuard implements CanActivate {
       // is not asking a question the guard can answer with "choose one". Several brands is a question.
       else if (memberships.length === 0) {
         brandScopeCounters.refusedNoMembership += 1;
+        this.warnClaimless(req, user.id, 'refused-no-membership', memberships.length);
         throw new ForbiddenException('This account belongs to no brand');
       } else {
         brandScopeCounters.refusedAmbiguous += 1;
+        this.warnClaimless(req, user.id, 'refused-ambiguous', memberships.length);
         throw new BadRequestException('This session is signed in to more than one brand; choose one first');
       }
     }
@@ -104,12 +124,65 @@ export class BrandWorkspaceGuard implements CanActivate {
       .select({ branchId: schema.brandMemberBranches.branchId })
       .from(schema.brandMemberBranches)
       .where(eq(schema.brandMemberBranches.memberId, member.id));
-    const branchIds = rows.map((r) => r.branchId);
+    let branchIds = rows.map((r) => r.branchId);
     // Branch staff must be scoped to at least one branch.
     if (member.role === 'BRANCH_STAFF' && branchIds.length === 0) throw new ForbiddenException('No branch assigned');
+    if (member.role === 'BRANCH_STAFF') {
+      if (user.branchId) {
+        // The branch is the token's, as the brand is. It is still checked against the assignment, because the
+        // token outlives a reassignment and a claim for a branch the person was moved out of must not work.
+        if (!branchIds.includes(user.branchId)) {
+          branchScopeCounters.refusedNotAssigned += 1;
+          throw new ForbiddenException('Not assigned to this branch');
+        }
+        branchIds = [user.branchId];
+      } else {
+        branchScopeCounters.brandNoBranch += 1;
+        if (branchIds.length === 1) {
+          branchScopeCounters.resolvedFromMembership += 1;
+        } else {
+          // Several branches and no choice: the answer is a question, as it is for brands. The switch mints the
+          // claim, and a person's whole set of branches is not a scope they were ever asked to work in.
+          branchScopeCounters.refusedChoiceRequired += 1;
+          throw new BadRequestException({
+            code: 'BRANCH_CHOICE_REQUIRED',
+            message: 'This session is signed in to a brand with several of your branches; choose a branch first',
+            branchIds,
+          });
+        }
+      }
+    }
 
     req.brand = { brandId, role: member.role, branchIds } satisfies BrandContext;
     return true;
+  }
+
+  /**
+   * A claimless brand-scoped request that was refused, with the route that sent it.
+   *
+   * The counters say a number moved; they cannot say which flow moved it, and the last time this number was
+   * read the honest answer was "some multi-brand session, we cannot tell you which page". A route and a method
+   * cost nothing here and turn the next move of that number into a named flow. Only refusals are logged: a
+   * claimless request that resolves from a single membership is the fallback working, not an incident, and
+   * logging it would bury the ones that matter.
+   */
+  private warnClaimless(
+    req: { method?: string; originalUrl?: string; url?: string },
+    userId: string,
+    outcome: 'refused-no-membership' | 'refused-ambiguous',
+    memberships: number,
+  ): void {
+    logger.warn(
+      {
+        event: 'BRAND_CLAIM_MISSING',
+        userId,
+        outcome,
+        memberships,
+        method: req.method,
+        route: req.originalUrl ?? req.url,
+      },
+      'a brand-scoped request arrived with no brand in the token and was refused',
+    );
   }
 
   /**
