@@ -38,6 +38,13 @@ beforeEach(async () => {
       languages: [],
       profession: null,
       socialSinceYear: null,
+      // The professional information has its own cases below; clearing it here keeps a value from one of them
+      // from being read back as if this case had saved it.
+      hasRate: false,
+      minVoucherValue: null,
+      collaborationTypes: [],
+      hasLicense: false,
+      licenseCategory: null,
     })
     .where(eq(schema.influencers.id, seed.influencerProfileId));
 });
@@ -116,5 +123,48 @@ describe('her profile details', () => {
     expect(nationality.body.issues[0].message).toContain('كود الدولة');
     const year = await patch({ socialSinceYear: new Date().getUTCFullYear() + 1 }).expect(400);
     expect(year.body.issues[0].message).toContain('ما جاتش');
+  });
+});
+
+describe('her own pricing and visibility', () => {
+  it('lets her set whether she prices, her floor and the work she takes, and reads them back', async () => {
+    const saved = await patch({
+      hasRate: true,
+      minVoucherValue: 2500,
+      collaborationTypes: ['PAID_CAMPAIGNS', 'VOUCHERS'],
+    }).expect(200);
+    expect(saved.body).toMatchObject({ hasRate: true, minVoucherValue: 2500, collaborationTypes: ['PAID_CAMPAIGNS', 'VOUCHERS'] });
+
+    // The read she actually sees, not only the write's echo: the same three answers come back from /me.
+    const profile = await me().expect(200);
+    expect(profile.body).toMatchObject({ hasRate: true, minVoucherValue: 2500, collaborationTypes: ['PAID_CAMPAIGNS', 'VOUCHERS'] });
+  });
+
+  it('refuses a floor below zero and a collaboration type that is not one of the four', async () => {
+    const negative = await patch({ minVoucherValue: -1 });
+    expect(negative.status).toBe(400);
+    const unknown = await patch({ collaborationTypes: ['PAID_CAMPAIGNS', 'SOMETHING_ELSE'] });
+    expect(unknown.status).toBe(400);
+
+    // Neither refusal wrote anything: a rejected field must not leave the previous value overwritten.
+    const profile = await me().expect(200);
+    expect(profile.body).toMatchObject({ minVoucherValue: null, collaborationTypes: [] });
+  });
+
+  it('ignores a licence she declares about herself, because a licence is verified rather than claimed', async () => {
+    await ctx.db
+      .update(schema.influencers)
+      .set({ hasLicense: false, licenseCategory: null })
+      .where(eq(schema.influencers.id, seed.influencerProfileId));
+
+    const saved = await patch({ hasLicense: true, licenseCategory: 'ADVERTISING_COMPANY', hasRate: true }).expect(200);
+    // The field she may set took effect; the two she may not stayed exactly as the operator left them.
+    expect(saved.body.hasRate).toBe(true);
+    expect(saved.body.hasLicense).toBe(false);
+    expect(saved.body.licenseCategory).toBeNull();
+
+    const [row] = await ctx.db.select().from(schema.influencers).where(eq(schema.influencers.id, seed.influencerProfileId));
+    expect(row.hasLicense).toBe(false);
+    expect(row.licenseCategory).toBeNull();
   });
 });
