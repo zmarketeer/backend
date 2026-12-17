@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNotNull } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
 import { CampaignsService } from '../src/modules/campaigns/campaigns.service.js';
 import { createTestApp, seededContext, type TestCtx } from './helpers.js';
@@ -12,12 +12,32 @@ let brandUserIds: string[];
 
 const brand = (brandId: string): BrandContext => ({ brandId, role: 'ORG_OWNER' as never, branchIds: [] });
 
-/** One invitation of this brand's campaign, reset to PENDING so each case starts level. */
+/**
+ * One invitation of this brand's campaign, reset to PENDING so each case starts level.
+ *
+ * The row has to belong to an influencer who has a login: only the seed's first eight do, and the rest are
+ * profiles without an account. A notification to an influencer with no user has nowhere to go, so the
+ * emitter writes nothing - correctly - and a case that grabbed one of those rows would be measuring the
+ * seed's ordering rather than the emitter. Ordered by id for the same reason: the read must be the same
+ * row on every run.
+ */
 async function pendingInvitation(brandId: string) {
-  const [campaign] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.brandId, brandId));
+  const [campaign] = await ctx.db
+    .select()
+    .from(schema.campaigns)
+    .where(eq(schema.campaigns.brandId, brandId))
+    .orderBy(schema.campaigns.id)
+    .limit(1);
   if (!campaign) throw new Error('the seed left this brand without a campaign');
-  const [invitation] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.campaignId, campaign.id));
-  if (!invitation) throw new Error('the seeded campaign has no invitations');
+  const [invitation] = await ctx.db
+    .select({ invitation: schema.invitations })
+    .from(schema.invitations)
+    .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
+    .where(and(eq(schema.invitations.campaignId, campaign.id), isNotNull(schema.influencers.userId)))
+    .orderBy(schema.invitations.id)
+    .limit(1)
+    .then((rows) => rows.map((r) => r.invitation));
+  if (!invitation) throw new Error('the seeded campaign has no invitation to an influencer with a login');
   await ctx.db
     .update(schema.invitations)
     .set({ status: 'PENDING', executionStatus: 'NOT_BOOKED', visitAt: null, proposedNet: null, proposedAt: null, priceApprovedAt: null })
