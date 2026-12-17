@@ -347,6 +347,14 @@ const myProfileSchema = z.object({
   tier: z.string().nullable(),
   licenseStatus: z.string(),
   licenseNumber: z.string().nullable(),
+  // The professional information the profile screen draws. They arrive in the response because the service
+  // selects the row and spreads it; declaring them is what stops the published contract from reading as if
+  // they were absent, and what keeps the next regeneration from hiding them again.
+  hasLicense: z.boolean(),
+  licenseCategory: z.string().nullable(),
+  hasRate: z.boolean(),
+  minVoucherValue: z.number().int().nullable(),
+  collaborationTypes: z.array(z.string()),
   ratePerCampaignNet: z.number().int().nullable(),
   rateCurrency: z.string().length(3),
   createdAt: z.coerce.date(),
