@@ -880,6 +880,40 @@ export const settlements = pgTable('settlements', {
 // it. The row is the reservation: while it is REQUESTED its amount is held against her wallet, so the
 // same money cannot be requested twice. Nothing here pays out by itself: an admin makes the transfer
 // and approves with its reference, and that approval is what pays the settlement rows behind it.
+/**
+ * Where an influencer's money goes, saved once instead of typed on every request.
+ *
+ * The withdrawal row already carries the destination it was paid to, and it has to: a request is a record of
+ * where money went, not a pointer to a setting that can change afterwards. This table is the other half - what
+ * she uses next time - so the withdraw screen fills the form instead of asking again. One default per
+ * influencer, enforced by a partial unique index rather than by a convention.
+ */
+export const influencerPayoutMethods = pgTable('influencer_payout_methods', {
+  id: id(),
+  influencerId: uuid('influencer_id').notNull().references(() => influencers.id, { onDelete: 'cascade' }),
+  method: withdrawalMethod('method').notNull(),
+  // The same three rails as a withdrawal, and the same rule: exactly one set is filled, which the check
+  // constraint below enforces so no writer can save a bank row that carries a wallet number.
+  iban: text('iban'),
+  instapayAddress: text('instapay_address'),
+  walletProvider: walletProvider('wallet_provider'),
+  walletPhone: text('wallet_phone'),
+  // What she calls it, so two bank accounts can be told apart without reading the IBAN.
+  label: text('label'),
+  isDefault: boolean('is_default').notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index('influencer_payout_methods_influencer_idx').on(t.influencerId),
+  uniqueIndex('influencer_payout_methods_default_uq').on(t.influencerId).where(sql`${t.isDefault}`),
+  check(
+    'influencer_payout_methods_rail_ck',
+    sql`(${t.method} = 'BANK_TRANSFER' and ${t.iban} is not null and ${t.instapayAddress} is null and ${t.walletPhone} is null)
+      or (${t.method} = 'INSTAPAY' and ${t.instapayAddress} is not null and ${t.iban} is null and ${t.walletPhone} is null)
+      or (${t.method} = 'WALLET' and ${t.walletProvider} is not null and ${t.walletPhone} is not null and ${t.iban} is null and ${t.instapayAddress} is null)`,
+  ),
+]);
+
 export const withdrawals = pgTable('withdrawals', {
   id: id(),
   influencerId: uuid('influencer_id').notNull().references(() => influencers.id, { onDelete: 'cascade' }),

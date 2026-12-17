@@ -589,6 +589,13 @@
       "when": 1797520000000,
       "tag": "0083_license_details",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1797530000000,
+      "tag": "0084_influencer_payout_methods",
+      "breakpoints": true
     }
   ]
 }
