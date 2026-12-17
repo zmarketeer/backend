@@ -142,3 +142,9 @@ export const brandLedgerKind = pgEnum('brand_ledger_kind', ['TRANSFER_IN', 'SPEN
 // BALANCE stays the odd one out: nothing arrives from outside, the brand's own wallet pays, and there is no
 // receipt to check.
 export const paymentFundingSource = pgEnum('payment_funding_source', ['TRANSFER', 'BALANCE', 'INSTAPAY', 'DIGITAL_WALLET']);
+
+// The kinds of cooperation a profile says she prefers. Codes, not free text, so a filter can use them later.
+export const collaborationType = pgEnum('collaboration_type', ['PAID_CAMPAIGNS', 'FIELD_VISITS', 'PRODUCT_SHIPPING', 'VOUCHERS']);
+// The licence categories the frames name, in their own words: a trusted-licence individual (category A), an
+// advertising licence for companies, and an independent content-creation permit.
+export const licenseCategory = pgEnum('license_category', ['TRUSTED_INDIVIDUAL_A', 'ADVERTISING_COMPANY', 'INDEPENDENT_CONTENT']);

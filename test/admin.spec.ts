@@ -292,6 +292,11 @@ describe('platform admin console API', () => {
       licenseIssuer: 'نقابة المهن التمثيلية',
       licenseExpiresOn: '2027-06-30',
       licenseDocumentKey: 'influencers/licence/eg-12345.pdf',
+      hasLicense: true,
+      licenseCategory: 'TRUSTED_INDIVIDUAL_A',
+      hasRate: true,
+      minVoucherValue: 25000,
+      collaborationTypes: ['PAID_CAMPAIGNS', 'VOUCHERS'],
     });
     expect(verified.status).toBe(200);
     expect(verified.body).toMatchObject({
@@ -303,6 +308,13 @@ describe('platform admin console API', () => {
       licenseIssuer: 'نقابة المهن التمثيلية',
       licenseExpiresOn: '2027-06-30',
       licenseDocumentKey: 'influencers/licence/eg-12345.pdf',
+      // The two switches and the codes the frames draw: a profile with no rate is not a profile with a rate of
+      // zero, so the switch is the fact and the number is what it gates.
+      hasLicense: true,
+      licenseCategory: 'TRUSTED_INDIVIDUAL_A',
+      hasRate: true,
+      minVoucherValue: 25000,
+      collaborationTypes: ['PAID_CAMPAIGNS', 'VOUCHERS'],
     });
 
     const hidden = await request(ctx.http()).patch(`/v1/admin/influencers/${id}`).set(admin()).send({ isVisible: false });

@@ -3,7 +3,7 @@ import {
   boolean, check, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { auditActorKind, auditScope, brandLedgerKind, brandMemberEventAction, paymentFundingSource, campaignCompensation, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus } from './enums.js';
+import { auditActorKind, auditScope, brandLedgerKind, brandMemberEventAction, collaborationType, licenseCategory, paymentFundingSource, campaignCompensation, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -280,12 +280,23 @@ export const influencers = pgTable('influencers', {
   licenseNumber: text('license_number'),
   // Who issued the licence and when it stops being one. A number alone cannot be checked, and a licence that
   // expired is not a licence: the status stays the operator's decision, and the expiry is the fact it rests on.
+  // Whether she has a licence at all, as a switch the screen toggles. Separate from the status, which is the
+  // operator's decision: a profile can say it has one before anybody has checked it.
+  hasLicense: boolean('has_license').notNull().default(false),
+  licenseCategory: licenseCategory('license_category'),
   licenseIssuer: text('license_issuer'),
   licenseExpiresOn: date('license_expires_on'),
   // The document itself, as a key into the private store - the same rule as the photo: never a public URL, a
   // signed link per read, so removing the document removes it everywhere it was shown.
   licenseDocumentKey: text('license_document_key'),
+  // Whether she sets a floor at all. A profile with no rate is not a profile with a rate of zero, and the
+  // screen gates the two fields below on this switch rather than on a null.
+  hasRate: boolean('has_rate').notNull().default(false),
   ratePerCampaignNet: integer('rate_per_campaign_net'),
+  // The floor she will take on a voucher, in the same currency as the rate.
+  minVoucherValue: integer('min_voucher_value'),
+  // What she wants to be invited to. Codes, so a campaign can be matched against them later.
+  collaborationTypes: collaborationType('collaboration_types').array().notNull().default([]),
   rateCurrency: varchar('rate_currency', { length: 3 }),
   isVisible: boolean('is_visible').notNull().default(true),
   // The platform's gate on a self-signed-up profile: PENDING until an operator approves it, and no

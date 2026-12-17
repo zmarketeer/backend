@@ -45,6 +45,11 @@ export const influencerPatchSchema = z
   licenseIssuer: z.string().max(120).nullable().optional(),
   licenseExpiresOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   licenseDocumentKey: z.string().max(300).nullable().optional(),
+  hasLicense: z.boolean().optional(),
+  licenseCategory: z.enum(['TRUSTED_INDIVIDUAL_A', 'ADVERTISING_COMPANY', 'INDEPENDENT_CONTENT']).nullable().optional(),
+  hasRate: z.boolean().optional(),
+  minVoucherValue: z.number().int().min(0).nullable().optional(),
+  collaborationTypes: z.array(z.enum(['PAID_CAMPAIGNS', 'FIELD_VISITS', 'PRODUCT_SHIPPING', 'VOUCHERS'])).max(4).optional(),
     // The login account behind the profile. Kept on the profile's patch rather than on a second route
     // because the console's row is the profile: one switch, one row, one truth in users.is_active.
     isActive: z.boolean().optional(),
@@ -883,6 +888,16 @@ export class AdminService {
     if (patch.licenseIssuer !== undefined) sets.push(sql`license_issuer = ${patch.licenseIssuer}`);
     if (patch.licenseExpiresOn !== undefined) sets.push(sql`license_expires_on = ${patch.licenseExpiresOn}`);
     if (patch.licenseDocumentKey !== undefined) sets.push(sql`license_document_key = ${patch.licenseDocumentKey}`);
+    if (patch.hasLicense !== undefined) sets.push(sql`has_license = ${patch.hasLicense}`);
+    if (patch.licenseCategory !== undefined) sets.push(sql`license_category = ${patch.licenseCategory}::license_category`);
+    if (patch.hasRate !== undefined) sets.push(sql`has_rate = ${patch.hasRate}`);
+    if (patch.minVoucherValue !== undefined) sets.push(sql`min_voucher_value = ${patch.minVoucherValue}`);
+    if (patch.collaborationTypes !== undefined) {
+      // Interpolating the array directly produces a record cast - ($1, $2)::collaboration_type[] - which
+      // Postgres refuses. Each value is cast on its own and the array is built explicitly.
+      const values = patch.collaborationTypes.map((value) => sql`${value}::collaboration_type`);
+      sets.push(sql`collaboration_types = ARRAY[${sql.join(values, sql`, `)}]::collaboration_type[]`);
+    }
     if (sets.length === 0 && patch.isActive === undefined) throw new BadRequestException('Nothing to update');
     // Suspending her is a change to the account that signs in, not to the profile row: the token guard
     // already refuses a request from an inactive account, so the switch and the enforcement are one
@@ -914,7 +929,10 @@ export class AdminService {
             select id, display_name as "displayName", is_verified as "isVerified", is_visible as "isVisible",
               license_status as "licenseStatus", license_number as "licenseNumber",
               license_issuer as "licenseIssuer", license_expires_on as "licenseExpiresOn",
-              license_document_key as "licenseDocumentKey", tier
+              license_document_key as "licenseDocumentKey",
+              has_license as "hasLicense", license_category as "licenseCategory",
+              has_rate as "hasRate", min_voucher_value as "minVoucherValue",
+              collaboration_types as "collaborationTypes", tier
             from influencers where id = ${id}::uuid
           `),
         )
@@ -925,7 +943,10 @@ export class AdminService {
             returning id, display_name as "displayName", is_verified as "isVerified", is_visible as "isVisible",
               license_status as "licenseStatus", license_number as "licenseNumber",
               license_issuer as "licenseIssuer", license_expires_on as "licenseExpiresOn",
-              license_document_key as "licenseDocumentKey", tier
+              license_document_key as "licenseDocumentKey",
+              has_license as "hasLicense", license_category as "licenseCategory",
+              has_rate as "hasRate", min_voucher_value as "minVoucherValue",
+              collaboration_types as "collaborationTypes", tier
           `),
         );
     if (updated.length === 0) throw new NotFoundException('Influencer not found');
@@ -955,7 +976,15 @@ export class AdminService {
     if (patch.licenseStatus !== undefined) {
       await this.notifications.emit(this.db, await influencerLicenceRows(this.db, id, patch.licenseStatus));
     }
-    return { ...updated[0], ...(accountActive === undefined ? {} : { isActive: accountActive }) };
+    // A raw sql read returns a Postgres array as its literal - {A,B} - and the console expects a list. Parsed
+    // here rather than left to the screen: a caller should never have to know how the driver encodes an array.
+    const row = updated[0] as Record<string, unknown> | undefined;
+    const collaborationTypes = Array.isArray(row?.collaborationTypes)
+      ? (row?.collaborationTypes as string[])
+      : typeof row?.collaborationTypes === 'string'
+        ? (row.collaborationTypes as string).replace(/^\{|\}$/g, '').split(',').filter(Boolean)
+        : [];
+    return { ...row, collaborationTypes, ...(accountActive === undefined ? {} : { isActive: accountActive }) };
   }
 
   /**
