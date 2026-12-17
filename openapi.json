@@ -10488,12 +10488,45 @@
               "refusedAmbiguous"
             ],
             "additionalProperties": false
+          },
+          "branchScope": {
+            "type": "object",
+            "properties": {
+              "brandNoBranch": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "resolvedFromMembership": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "refusedChoiceRequired": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "refusedNotAssigned": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "brandNoBranch",
+              "resolvedFromMembership",
+              "refusedChoiceRequired",
+              "refusedNotAssigned"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
           "status",
           "brandHeaderMismatches",
-          "brandScope"
+          "brandScope",
+          "branchScope"
         ],
         "additionalProperties": false
       },
@@ -36563,6 +36596,11 @@
             "minLength": 20
           },
           "brandId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "branchId": {
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
