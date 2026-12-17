@@ -1,8 +1,8 @@
 import { releaseQueuedInvitees } from './campaigns.service.js';
 
 import { resolveRates, singleCountry, vatAmountFor, vatBase, type ResolvedRates } from './rates.js';
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -10,6 +10,8 @@ import { agreedAmount, type AgreedAmount } from './settlements.service.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { BrandLedgerService } from '../wallet/brand-ledger.service.js';
+import { ChatService } from '../chat/chat.service.js';
+import { SettlementsService } from './settlements.service.js';
 import { NotificationsService, type StagedPush } from '../notifications/notifications.service.js';
 import { paymentReviewedRows, paymentSubmittedRows } from '../notifications/emitters.js';
 import { assertCampaignTransition, type CampaignStatusValue } from './state.js';
@@ -107,6 +109,8 @@ export class PaymentsService {
     private readonly storage: StorageService,
     private readonly notifications: NotificationsService,
     private readonly brandLedger: BrandLedgerService,
+    private readonly settlementsService: SettlementsService,
+    private readonly chat: ChatService,
   ) {}
 
   /**
@@ -151,7 +155,8 @@ export class PaymentsService {
     const rows = await this.db
       .select({ status: schema.invitations.status, expiresAt: schema.invitations.expiresAt })
       .from(schema.invitations)
-      .where(eq(schema.invitations.campaignId, campaignId));
+      // A late addition is paid by its own top-up and never holds the campaign's responses open.
+      .where(and(eq(schema.invitations.campaignId, campaignId), eq(schema.invitations.lateAddition, false)));
     const now = Date.now();
     const answering = rows.filter((row) => !['COMPLETED', 'DECLINED', 'EXPIRED', 'CANCELED'].includes(row.status));
     const stillOpen = answering.filter((row) => !row.expiresAt || row.expiresAt.getTime() > now);
@@ -201,7 +206,9 @@ export class PaymentsService {
         status: schema.invitations.status,
       })
       .from(schema.invitations)
-      .where(eq(schema.invitations.campaignId, campaignId));
+      // The campaign's own cost: late additions are priced by their top-up, so counting them here would
+      // charge the same person twice once the top-up is approved.
+      .where(and(eq(schema.invitations.campaignId, campaignId), eq(schema.invitations.lateAddition, false)));
     const agreed = rows
       .filter((row) => row.status === 'COMPLETED')
       .map((row) => agreedAmount(row))
@@ -239,7 +246,7 @@ export class PaymentsService {
       })
       .from(schema.invitations)
       .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
-      .where(eq(schema.invitations.campaignId, campaignId));
+      .where(and(eq(schema.invitations.campaignId, campaignId), eq(schema.invitations.lateAddition, false)));
     return rows
       // Exactly the set the cost sums: an invitation that reached an agreement. Not everyone invited,
       // and not everyone who accepted - a decline or a still-open offer changes neither list nor total.
@@ -287,7 +294,7 @@ export class PaymentsService {
     const [latest] = await this.db
       .select()
       .from(schema.campaignPayments)
-      .where(eq(schema.campaignPayments.campaignId, campaignId))
+      .where(and(eq(schema.campaignPayments.campaignId, campaignId), eq(schema.campaignPayments.kind, 'CAMPAIGN')))
       .orderBy(desc(schema.campaignPayments.submittedAt))
       .limit(1);
 
@@ -412,9 +419,14 @@ export class PaymentsService {
    * number and the platform records another - the worst defect this path can carry. So this is the only
    * place the total is built, and `summary()` and `submit()` both read it.
    */
-  private async priceCampaign(campaign: { id: string; budget: number | null; currency: string; compensation: string }) {
+  private async priceCampaign(
+    campaign: { id: string; budget: number | null; currency: string; compensation: string },
+    // A top-up prices a different set of invitations with this same arithmetic: it hands in the cost of
+    // that set instead of the campaign's own, and nothing else about the computation changes.
+    costOverride?: { influencerCost: number; completedInvitations: number },
+  ) {
     const rates = await this.campaignRates(campaign.id);
-    const cost = await this.influencerCost(campaign.id);
+    const cost = costOverride ?? (await this.influencerCost(campaign.id));
     if (campaign.compensation === 'GIFT') {
       // The fixed fee per participating influencer, VAT on that fee alone, and no influencer cost at all:
       // the gift is her value and no money moves to her.
@@ -481,7 +493,7 @@ export class PaymentsService {
     const [latest] = await this.db
       .select()
       .from(schema.campaignPayments)
-      .where(eq(schema.campaignPayments.campaignId, campaignId))
+      .where(and(eq(schema.campaignPayments.campaignId, campaignId), eq(schema.campaignPayments.kind, 'CAMPAIGN')))
       .orderBy(desc(schema.campaignPayments.submittedAt))
       .limit(1);
     // Two different questions live behind one endpoint, and the answer says which one it is.
@@ -606,7 +618,7 @@ export class PaymentsService {
       const [standing] = await tx
         .select({ status: schema.campaignPayments.status })
         .from(schema.campaignPayments)
-        .where(eq(schema.campaignPayments.campaignId, campaignId))
+        .where(and(eq(schema.campaignPayments.campaignId, campaignId), eq(schema.campaignPayments.kind, 'CAMPAIGN')))
         .orderBy(desc(schema.campaignPayments.submittedAt))
         .limit(1);
       if (standing && standing.status !== 'REJECTED') {
@@ -646,6 +658,9 @@ export class PaymentsService {
         .where(
           and(
             eq(schema.invitations.campaignId, campaignId),
+            // A late addition answers to its own top-up, not to this receipt: expiring it here would kill an
+            // agreement the influencer already made.
+            eq(schema.invitations.lateAddition, false),
             inArray(schema.invitations.status, ['PENDING', 'PRICED', 'ACCEPTED']),
           ),
         );
@@ -670,7 +685,13 @@ export class PaymentsService {
       return payment;
     });
     // Written after the money is recorded, best effort: see NotificationsService.emit.
-    await this.notifications.emit(this.db, await paymentSubmittedRows(this.db, campaignId, payment.id));
+    // The receipt is recorded and committed, so the journal row cannot be allowed to turn that into a 500: the
+    // brand would retry and be told a receipt is already on file, which reads as the platform losing their payment.
+    try {
+      await this.notifications.emit(this.db, await paymentSubmittedRows(this.db, campaignId, payment.id));
+    } catch (err) {
+      new Logger('Payments').error(`PAYMENT_NOTIFICATION_FAILED ${payment.id} :: ${(err as Error).message}`);
+    }
     return payment;
   }
 
@@ -749,6 +770,8 @@ export class PaymentsService {
         currency: schema.campaignPayments.currency,
         feeRateBp: schema.campaignPayments.feeRateBp,
         receiptKey: schema.campaignPayments.receiptKey,
+        kind: schema.campaignPayments.kind,
+        fundingSource: schema.campaignPayments.fundingSource,
         reference: schema.campaignPayments.reference,
         status: schema.campaignPayments.status,
         campaignStatus: schema.campaigns.status,
@@ -788,6 +811,8 @@ export class PaymentsService {
         feeRateBp: schema.campaignPayments.feeRateBp,
         reference: schema.campaignPayments.reference,
         receiptKey: schema.campaignPayments.receiptKey,
+        kind: schema.campaignPayments.kind,
+        fundingSource: schema.campaignPayments.fundingSource,
         submittedAt: schema.campaignPayments.submittedAt,
         reviewedAt: schema.campaignPayments.reviewedAt,
         reviewNote: schema.campaignPayments.reviewNote,
@@ -852,7 +877,7 @@ export class PaymentsService {
     const [latest] = await this.db
       .select({ id: schema.campaignPayments.id })
       .from(schema.campaignPayments)
-      .where(eq(schema.campaignPayments.campaignId, campaignId))
+      .where(and(eq(schema.campaignPayments.campaignId, campaignId), eq(schema.campaignPayments.kind, 'CAMPAIGN')))
       .orderBy(desc(schema.campaignPayments.submittedAt))
       .limit(1);
     return {
@@ -960,7 +985,347 @@ export class PaymentsService {
     return paid;
   }
 
+  /**
+   * The late additions a top-up would pay for: agreed by the influencer, not yet covered by any top-up.
+   * Rows already attached to a payment in review are not listed again, so a second top-up cannot claim them.
+   */
+  private async unpaidLateRows(exec: Db, campaignId: string) {
+    return exec
+      .select({
+        id: schema.invitations.id,
+        influencerId: schema.invitations.influencerId,
+        displayName: schema.influencers.displayName,
+        offerNet: schema.invitations.offerNet,
+        proposedNet: schema.invitations.proposedNet,
+        priceApprovedAt: schema.invitations.priceApprovedAt,
+      })
+      .from(schema.invitations)
+      .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
+      .where(
+        and(
+          eq(schema.invitations.campaignId, campaignId),
+          eq(schema.invitations.lateAddition, true),
+          eq(schema.invitations.status, 'ACCEPTED'),
+          isNull(schema.invitations.topupPaymentId),
+        ),
+      );
+  }
+
+  /** The figures a top-up for these rows carries: the same arithmetic as the campaign's own payment. */
+  private async priceTopup(
+    campaign: { id: string; budget: number | null; currency: string; compensation: string },
+    rows: Array<{ offerNet: number | null; proposedNet: number | null; priceApprovedAt: Date | null }>,
+  ) {
+    const amounts = rows.map((row) => agreedAmount(row));
+    // A cash campaign whose late row carries no amount cannot be priced: charging zero for her would be
+    // a decision nobody made, and the settlement that follows would owe her nothing.
+    if (campaign.compensation !== 'GIFT' && amounts.some((amount) => amount === null)) {
+      throw new ConflictException({
+        code: 'LATE_ROW_HAS_NO_PRICE',
+        message: 'A participant added late has no agreed amount, so there is nothing to charge for',
+      });
+    }
+    const influencerCost = amounts.reduce((total, amount) => total + (amount?.amount ?? 0), 0);
+    const priced = await this.priceCampaign(campaign, { influencerCost, completedInvitations: rows.length });
+    if (campaign.compensation === 'GIFT' && priced.giftFeeAmount === null) {
+      throw new BadRequestException({
+        code: 'GIFT_FEE_NOT_SET',
+        message: 'This country has no gift fee set, so a gift campaign cannot be priced here',
+      });
+    }
+    if (priced.totalDue === null) throw new BadRequestException('The payment amount is not configured yet');
+    return { ...priced, influencerCost };
+  }
+
+  /** What a top-up for this campaign's unpaid late additions would cost, as the brand reads it. */
+  async topupQuote(campaignId: string, brand: BrandContext) {
+    const campaign = await this.campaign(campaignId, brand);
+    const rows = await this.unpaidLateRows(this.db, campaignId);
+    if (rows.length === 0) return { campaignId, rows: [], totalDue: null, currency: campaign.currency };
+    const priced = await this.priceTopup(campaign, rows);
+    return {
+      campaignId,
+      currency: campaign.currency,
+      rows: rows.map((row) => ({ invitationId: row.id, influencerId: row.influencerId, displayName: row.displayName })),
+      influencerCost: priced.influencerCost,
+      feeRateBp: priced.feeRateBp,
+      feeAmount: priced.feeAmount,
+      vatRateBp: priced.vatRateBp,
+      vatAmount: priced.vatAmount,
+      totalDue: priced.totalDue,
+    };
+  }
+
+  /**
+   * File a top-up for the campaign's agreed late additions, from a transfer receipt or from the brand balance.
+   *
+   * Nothing is charged here and nothing is completed. The row is SUBMITTED and the invitations are only
+   * attached to it; money moves, and the agreements complete, in the one transaction of `reviewTopup`. A
+   * balance-funded top-up waits for the platform exactly as a transfer does, as the decision says.
+   */
+  async submitTopup(
+    campaignId: string,
+    brand: BrandContext,
+    userId: string,
+    funding: { source: 'TRANSFER'; receiptKey: string; reference?: string } | { source: 'BALANCE' },
+  ) {
+    const campaign = await this.campaign(campaignId, brand);
+    if (!['ACTIVE', 'AWAITING_PAYMENT'].includes(campaign.status)) {
+      throw new ConflictException({ code: 'CAMPAIGN_NOT_PAYABLE', message: 'This campaign cannot take a top-up in its current state' });
+    }
+    // Priced before the transaction opens: the pricing reads rates and settings through the shared handle, which
+    // a transaction must not be waiting on. The rows priced are the rows attached below, and the attach refuses
+    // if any of them is no longer agreed and unpaid, so a price can never be written for a different set.
+    const rows = await this.unpaidLateRows(this.db, campaignId);
+    if (rows.length === 0) {
+      throw new ConflictException({ code: 'NO_LATE_ADDITIONS_TO_PAY', message: 'No participant added late has agreed and is waiting to be paid for' });
+    }
+    const priced = await this.priceTopup(campaign, rows);
+    const payment = await this.db.transaction(async (tx) => {
+      // The campaign row serialises two top-ups filed at the same moment: both would otherwise read the same
+      // unpaid rows and both claim them.
+      await tx.select({ id: schema.campaigns.id }).from(schema.campaigns).where(eq(schema.campaigns.id, campaignId)).for('update');
+      const [standing] = await tx
+        .select({ id: schema.campaignPayments.id })
+        .from(schema.campaignPayments)
+        .where(
+          and(
+            eq(schema.campaignPayments.campaignId, campaignId),
+            eq(schema.campaignPayments.kind, 'TOPUP'),
+            eq(schema.campaignPayments.status, 'SUBMITTED'),
+          ),
+        )
+        .limit(1);
+      if (standing) {
+        throw new ConflictException({ code: 'TOPUP_ALREADY_SUBMITTED', message: 'A top-up for this campaign is already waiting for review' });
+      }
+      if (funding.source === 'BALANCE') {
+        const figures = await this.brandLedger.figures(tx as unknown as Db, brand.brandId);
+        const available = figures.find((figure) => figure.currency === campaign.currency)?.available ?? 0;
+        if (priced.totalDue! > available) {
+          throw new ConflictException({
+            code: 'BRAND_BALANCE_SHORT',
+            message: `The brand's ${campaign.currency} balance is ${available} and this top-up costs ${priced.totalDue}`,
+            available,
+            totalDue: priced.totalDue,
+            currency: campaign.currency,
+          });
+        }
+      }
+      const [row] = await tx
+        .insert(schema.campaignPayments)
+        .values({
+          campaignId,
+          kind: 'TOPUP',
+          amount: priced.totalDue as number,
+          budget: priced.influencerCost,
+          currency: campaign.currency,
+          feeRateBp: priced.feeRateBp,
+          influencerCost: priced.influencerCost,
+          serviceFee: priced.feeAmount,
+          vatAmount: priced.vatAmount,
+          vatRateBp: priced.vatRateBp,
+          receiptKey: funding.source === 'TRANSFER' ? funding.receiptKey : null,
+          reference: funding.source === 'TRANSFER' ? (funding.reference ?? null) : null,
+          fundingSource: funding.source,
+          submittedByUserId: userId,
+        })
+        .returning();
+      const attached = await tx
+        .update(schema.invitations)
+        .set({ topupPaymentId: row.id, updatedAt: new Date() })
+        .where(
+          and(
+            inArray(schema.invitations.id, rows.map((r) => r.id)),
+            eq(schema.invitations.status, 'ACCEPTED'),
+            isNull(schema.invitations.topupPaymentId),
+          ),
+        )
+        .returning({ id: schema.invitations.id });
+      if (attached.length !== rows.length) {
+        throw new ConflictException({ code: 'LATE_ROWS_CHANGED', message: 'The participants changed while the top-up was being filed, so nothing was filed' });
+      }
+      await recordAudit(tx as unknown as Db, {
+        scope: 'PLATFORM',
+        actorUserId: userId,
+        action: 'PAYMENT_TOPUP_SUBMITTED',
+        subjectKind: 'CAMPAIGN_PAYMENT',
+        subjectId: row.id,
+        from: { campaignStatus: campaign.status },
+        to: { paymentStatus: row.status, amount: row.amount, currency: row.currency, fundingSource: funding.source },
+        metadata: { campaignId, invitationIds: rows.map((r) => r.id) },
+      });
+      return row;
+    });
+    // Same rule as the review below: the top-up is filed and committed, so a failed journal row is logged rather
+    // than turned into a 500 that reads as "nothing was filed".
+    try {
+      await this.notifications.emit(this.db, await paymentSubmittedRows(this.db, campaignId, payment.id));
+    } catch (err) {
+      new Logger('Payments').error(`TOPUP_NOTIFICATION_FAILED ${payment.id} :: ${(err as Error).message}`);
+    }
+    return payment;
+  }
+
+  /**
+   * Decide a top-up. One transaction, and the order inside it is the whole point.
+   *
+   * Approve: the payment is approved, the money moves, every covered agreement completes and its settlement
+   * accrues, all together or none. So the two states this path exists to rule out cannot be reached: the brand
+   * charged with no completed invitation, and a settlement accrued for money nobody took.
+   *
+   * Reject: the payment is closed and the invitations are detached from it. They go back to "agreed, unpaid"
+   * rather than being cancelled, because the influencer did agree, and the brand can file again.
+   */
+  private async reviewTopup(paymentId: string, adminUserId: string, decision: 'APPROVED' | 'REJECTED', note?: string) {
+    const decided = await this.db.transaction(async (tx) => {
+      const [payment] = await tx.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.id, paymentId)).for('update');
+      if (!payment) throw new NotFoundException('Payment not found');
+      if (payment.status !== 'SUBMITTED') throw new ConflictException('This payment was already reviewed');
+      const [campaign] = await tx.select().from(schema.campaigns).where(eq(schema.campaigns.id, payment.campaignId));
+      if (!campaign) throw new NotFoundException('Campaign not found');
+      const covered = await tx
+        .select()
+        .from(schema.invitations)
+        .where(eq(schema.invitations.topupPaymentId, paymentId))
+        .for('update');
+
+      if (decision === 'REJECTED') {
+        const [updated] = await tx
+          .update(schema.campaignPayments)
+          .set({ status: 'REJECTED', reviewedByUserId: adminUserId, reviewedAt: new Date(), reviewNote: note ?? null })
+          .where(eq(schema.campaignPayments.id, paymentId))
+          .returning();
+        await tx
+          .update(schema.invitations)
+          .set({ topupPaymentId: null, updatedAt: new Date() })
+          .where(and(eq(schema.invitations.topupPaymentId, paymentId), eq(schema.invitations.status, 'ACCEPTED')));
+        await recordAudit(tx as unknown as Db, {
+          scope: 'PLATFORM',
+          actorUserId: adminUserId,
+          action: 'PAYMENT_REJECTED',
+          subjectKind: 'CAMPAIGN_PAYMENT',
+          subjectId: paymentId,
+          from: { paymentStatus: payment.status },
+          to: { paymentStatus: 'REJECTED' },
+          metadata: { campaignId: payment.campaignId, kind: 'TOPUP', amount: payment.amount, currency: payment.currency, note: note ?? null, invitationIds: covered.map((r) => r.id) },
+        });
+        return updated;
+      }
+
+      // Approval from here on.
+      if (payment.fundingSource === 'TRANSFER' && (!payment.verifiedByUserId || !payment.verifiedAt)) {
+        throw new ConflictException('The transfer has not been verified yet, so it cannot be approved');
+      }
+      if (!['ACTIVE', 'AWAITING_PAYMENT'].includes(campaign.status)) {
+        throw new ConflictException({
+          code: 'CAMPAIGN_NOT_PAYABLE',
+          message: 'The campaign is no longer running or waiting for payment, so this top-up cannot be approved; reject it instead',
+        });
+      }
+      if (covered.length === 0 || covered.some((row) => row.status !== 'ACCEPTED' || !row.lateAddition)) {
+        throw new ConflictException({ code: 'LATE_ROWS_CHANGED', message: 'The participants this top-up covers are no longer agreed and unpaid; reject it instead' });
+      }
+      // The quote must still be the cost of exactly these agreements: a price that moved after filing would
+      // otherwise be approved against a total it no longer matches.
+      const cost = covered.reduce((total, row) => total + (agreedAmount(row)?.amount ?? 0), 0);
+      if (campaign.compensation !== 'GIFT' && cost !== payment.influencerCost) {
+        throw new ConflictException({ code: 'TOPUP_OUT_OF_DATE', message: 'The agreed amounts changed after this top-up was filed; reject it so the brand can file again' });
+      }
+
+      const [updated] = await tx
+        .update(schema.campaignPayments)
+        .set({ status: 'APPROVED', reviewedByUserId: adminUserId, reviewedAt: new Date(), reviewNote: note ?? null })
+        .where(eq(schema.campaignPayments.id, paymentId))
+        .returning();
+      // The brand row is the lock, as in payFromBalance: two approvals cannot both read one balance.
+      const [locked] = await tx.select({ id: schema.brands.id }).from(schema.brands).where(eq(schema.brands.id, campaign.brandId)).for('update');
+      if (!locked) throw new NotFoundException('Brand not found');
+      if (payment.fundingSource === 'TRANSFER') {
+        await this.brandLedger.creditTransfer(tx as unknown as Db, {
+          brandId: campaign.brandId,
+          currency: payment.currency,
+          amount: payment.amount,
+          campaignId: payment.campaignId,
+          paymentId,
+          reason: 'تحويل بنكي معتمد لإضافة مؤثرين إلى الحملة',
+          externalRef: payment.reference,
+          actorUserId: adminUserId,
+        });
+      } else {
+        const figures = await this.brandLedger.figures(tx as unknown as Db, campaign.brandId);
+        const available = figures.find((figure) => figure.currency === payment.currency)?.available ?? 0;
+        if (payment.amount > available) {
+          throw new ConflictException({
+            code: 'BRAND_BALANCE_SHORT',
+            message: `The brand's ${payment.currency} balance is ${available} and this top-up costs ${payment.amount}`,
+            available,
+            totalDue: payment.amount,
+            currency: payment.currency,
+          });
+        }
+      }
+      await this.brandLedger.debitSpend(tx as unknown as Db, {
+        brandId: campaign.brandId,
+        currency: payment.currency,
+        amount: payment.amount,
+        campaignId: payment.campaignId,
+        paymentId,
+        reason: 'دفع إضافة مؤثرين من رصيد البراند',
+      });
+      // The agreements complete here and only here, each with its settlement and its thread, so a completed
+      // late row always has money behind it.
+      for (const row of covered) {
+        const [done] = await tx
+          .update(schema.invitations)
+          .set({ status: 'COMPLETED', acceptedAt: sql`coalesce(${schema.invitations.acceptedAt}, now())`, updatedAt: new Date() })
+          .where(and(eq(schema.invitations.id, row.id), eq(schema.invitations.status, 'ACCEPTED')))
+          .returning();
+        if (!done) throw new ConflictException({ code: 'LATE_ROWS_CHANGED', message: 'A participant changed while the top-up was being approved' });
+        await this.settlementsService.accrue(tx as never, row.id);
+        await this.chat.ensureBrandInfluencerThread(
+          { brandId: campaign.brandId, influencerId: row.influencerId, createdByUserId: payment.submittedByUserId },
+          tx as never,
+        );
+        await recordAudit(tx as unknown as Db, {
+          scope: 'PLATFORM',
+          actorUserId: adminUserId,
+          action: 'INVITATION_ACCEPTED',
+          subjectKind: 'INVITATION',
+          subjectId: row.id,
+          from: { status: 'ACCEPTED' },
+          to: { status: 'COMPLETED', agreedNet: row.proposedNet ?? row.offerNet },
+          metadata: { campaignId: payment.campaignId, topupPaymentId: paymentId },
+        });
+      }
+      await recordAudit(tx as unknown as Db, {
+        scope: 'PLATFORM',
+        actorUserId: adminUserId,
+        action: 'PAYMENT_APPROVED',
+        subjectKind: 'CAMPAIGN_PAYMENT',
+        subjectId: paymentId,
+        from: { paymentStatus: payment.status, campaignStatus: campaign.status },
+        to: { paymentStatus: 'APPROVED', campaignStatus: campaign.status },
+        metadata: { campaignId: payment.campaignId, kind: 'TOPUP', amount: payment.amount, currency: payment.currency, fundingSource: payment.fundingSource, invitationIds: covered.map((r) => r.id) },
+      });
+      return updated;
+    });
+    // After the commit, and it must not be able to undo it: the money has moved and the agreements are complete, so
+    // a failed journal row is logged and the admin gets the answer they earned. A 500 here would send them to a
+    // retry that reads "this payment was already reviewed", which is a worse answer than a missing bell.
+    try {
+      await this.notifications.emit(this.db, await paymentReviewedRows(this.db, paymentId, decision, note ?? null));
+    } catch (err) {
+      new Logger('Payments').error(`TOPUP_NOTIFICATION_FAILED ${paymentId} :: ${(err as Error).message}`);
+    }
+    return decided;
+  }
+
   async review(paymentId: string, adminUserId: string, decision: 'APPROVED' | 'REJECTED', note?: string) {
+    // A top-up is decided by its own path: it never moves the campaign's state, and it completes the late
+    // agreements it covers. Everything below is the campaign payment's review, unchanged.
+    const [kindRow] = await this.db.select({ kind: schema.campaignPayments.kind }).from(schema.campaignPayments).where(eq(schema.campaignPayments.id, paymentId));
+    if (kindRow?.kind === 'TOPUP') return this.reviewTopup(paymentId, adminUserId, decision, note);
     const staged: StagedPush[] = [];
     const decided = await this.db.transaction(async (tx) => {
       const [payment] = await tx
@@ -1035,9 +1400,14 @@ export class PaymentsService {
       return { ...updated, derivedVisitWindows: released?.derivedVisitWindows ?? [] };
     });
     // Committed, so the invitations can be pushed; the review row itself is written outside a
-    // transaction and pushes itself.
+    // transaction and pushes itself. `push` never throws by design; the emit below is the one that reads
+    // before it writes, so it is the one that needs the guard.
     await this.notifications.push(staged);
-    await this.notifications.emit(this.db, await paymentReviewedRows(this.db, paymentId, decision, note ?? null));
+    try {
+      await this.notifications.emit(this.db, await paymentReviewedRows(this.db, paymentId, decision, note ?? null));
+    } catch (err) {
+      new Logger('Payments').error(`PAYMENT_NOTIFICATION_FAILED ${paymentId} :: ${(err as Error).message}`);
+    }
     return decided;
   }
 }

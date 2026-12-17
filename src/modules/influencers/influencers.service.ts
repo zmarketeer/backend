@@ -297,9 +297,12 @@ export class InfluencersService {
   }
 
   /**
-   * The discovery rail's numbers: how many profiles match the current filter, per platform.
+   * The discovery rail's numbers: how many influencers match the current filter, per platform.
    *
-   * These are facet counts - profiles that would remain if that platform were chosen - not post counts. The
+   * Each count is people, not accounts: the influencers with a verified account on that platform who would
+   * remain if it were chosen. An influencer with accounts on two platforms is counted once in each, so the
+   * per-platform counts add up to more than the total, and the difference is exactly the people on two. These
+   * are not post counts. The
    * frame says "posts", and there is no post table in this product: `metric_snapshots` holds one row per
    * account per day, with average views, likes and comments, and nothing per post. A literal post count would
    * need a posts table and a collector that fills it; until then the honest number is the one that exists.
@@ -325,7 +328,7 @@ export class InfluencersService {
       this.db
         .select({
           platform: schema.influencerAccounts.platform,
-          // Profiles, not accounts: a person with two Instagram channels is one profile on the rail, the same
+          // People, not accounts: a person with two Instagram channels is counted once on the rail, the same
           // way she is one card in the list the rail narrows.
           count: sql<number>`count(distinct ${schema.influencers.id})::int`,
         })

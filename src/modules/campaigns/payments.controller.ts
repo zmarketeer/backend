@@ -67,8 +67,12 @@ const paymentRowSchema = z.object({
   currency: z.string().length(3),
   feeRateBp: z.number().int(),
   // The stored object key. An admin needs it to open the receipt they are being asked to approve.
-  receiptKey: z.string(),
+  // Null for a payment made from the brand balance: nothing was transferred, so there is no receipt.
+  receiptKey: z.string().nullable(),
   reference: z.string().nullable(),
+  // CAMPAIGN pays the campaign and starts it; TOPUP pays only for participants added after the cost was fixed.
+  kind: z.string(),
+  fundingSource: z.string(),
   status: z.string(),
   campaignStatus: z.string(),
   submittedAt: z.coerce.date(),
@@ -116,6 +120,35 @@ export class BrandPaymentsController {
     @Body(new ZodPipe(submitReceiptSchema)) body: z.infer<typeof submitReceiptSchema>,
   ) {
     return this.payments.submit(id, req.brand, req.user.id, body);
+  }
+
+  @ZodApi({ summary: 'What a top-up for the participants added late would cost', response: z.object({}).passthrough() })
+  @Get(':id/topup')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  topupQuote(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.payments.topupQuote(id, req.brand);
+  }
+
+  @ZodApi({ summary: 'Submit a transfer receipt for the participants added late', body: submitReceiptSchema, response: paymentRowSchema.partial() })
+  @Post(':id/topup')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  submitTopup(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(submitReceiptSchema)) body: z.infer<typeof submitReceiptSchema>,
+  ) {
+    return this.payments.submitTopup(id, req.brand, req.user.id, { source: 'TRANSFER', receiptKey: body.receiptKey, reference: body.reference });
+  }
+
+  @ZodApi({
+    summary: 'File a top-up for the participants added late, paid from the brand balance. It still waits for the platform to approve it',
+    body: z.object({}),
+    response: paymentRowSchema.partial(),
+  })
+  @Post(':id/topup/from-balance')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  submitTopupFromBalance(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.payments.submitTopup(id, req.brand, req.user.id, { source: 'BALANCE' });
   }
 }
 

@@ -188,6 +188,10 @@ export const inviteSchema = z.object({
   // Left out, the window is whatever the platform setting says it is, so the console's number is the
   // one that reaches the invitation instead of a second default living here.
   expiresInHours: z.number().int().min(1).max(48).optional(),
+  // Adding to a campaign whose cost is already fixed, or that is running. The invitation goes out, but the
+  // agreement is not final until a top-up payment covers it and the platform approves that payment (#329).
+  // Without this flag the campaign's cost-fixed refusal below is exactly what it was.
+  lateAddition: z.boolean().optional(),
 }).refine((value) => Boolean(value.influencerIds) !== Boolean(value.groupId), {
   message: 'Send either influencerIds or groupId, not both',
 });
@@ -668,11 +672,89 @@ export class CampaignsService {
   }
 
   /**
+   * Closes the late additions of a closed campaign that nobody paid for.
+   *
+   * A top-up still waiting for review is rejected first, with the reason written on it, because an approval of a
+   * payment whose participants are no longer payable would charge for nothing. Rows already completed are not
+   * touched: they were paid for and have settlements, and the normal close handles them.
+   *
+   * Runs on every close, not only a cancellation. A campaign that completes with a late row still ACCEPTED and
+   * unpaid leaves that row dangling exactly as a cancellation would, and it can never be paid afterwards: the
+   * approval of a top-up requires a campaign that is running or awaiting payment. Closing it here is what keeps
+   * the promise that a closed campaign has no agreed row nobody settled.
+   */
+  private async cancelUnpaidLateAdditions(tx: Db, campaignId: string, closedPath: 'BRAND_COMPLETED' | 'ADMIN_COMPLETED' | 'BRAND_CANCELED' | 'ADMIN_CANCELED') {
+    const cancelled = closedPath === 'BRAND_CANCELED' || closedPath === 'ADMIN_CANCELED';
+    const note = cancelled ? 'الحملة أُلغيت قبل مراجعة هذه الدفعة' : 'أُغلقت الحملة قبل مراجعة هذه الدفعة';
+    const reason = cancelled ? 'CAMPAIGN_CANCELED_BEFORE_TOPUP_PAID' : 'CAMPAIGN_COMPLETED_BEFORE_TOPUP_PAID';
+    const rows = await tx
+      .select()
+      .from(schema.invitations)
+      .where(
+        and(
+          eq(schema.invitations.campaignId, campaignId),
+          eq(schema.invitations.lateAddition, true),
+          eq(schema.invitations.status, 'ACCEPTED'),
+        ),
+      );
+    if (rows.length === 0) return;
+    const waiting = await tx
+      .select({ id: schema.campaignPayments.id })
+      .from(schema.campaignPayments)
+      .where(
+        and(
+          eq(schema.campaignPayments.campaignId, campaignId),
+          eq(schema.campaignPayments.kind, 'TOPUP'),
+          eq(schema.campaignPayments.status, 'SUBMITTED'),
+        ),
+      );
+    for (const payment of waiting) {
+      await tx
+        .update(schema.campaignPayments)
+        .set({ status: 'REJECTED', reviewedAt: new Date(), reviewNote: note })
+        .where(eq(schema.campaignPayments.id, payment.id));
+      await recordAudit(tx, {
+        scope: 'PLATFORM',
+        actorUserId: null,
+        actorKind: 'SYSTEM',
+        action: 'PAYMENT_REJECTED',
+        subjectKind: 'CAMPAIGN_PAYMENT',
+        subjectId: payment.id,
+        from: { paymentStatus: 'SUBMITTED' },
+        to: { paymentStatus: 'REJECTED' },
+        metadata: { campaignId, kind: 'TOPUP', reason: closedPath },
+      });
+    }
+    for (const row of rows) {
+      await tx
+        .update(schema.invitations)
+        .set({ status: 'CANCELED', topupPaymentId: null, updatedAt: new Date() })
+        .where(and(eq(schema.invitations.id, row.id), eq(schema.invitations.status, 'ACCEPTED')));
+      await recordAudit(tx, {
+        scope: 'PLATFORM',
+        actorUserId: null,
+        actorKind: 'SYSTEM',
+        action: 'INVITATION_CANCELED',
+        subjectKind: 'INVITATION',
+        subjectId: row.id,
+        from: { status: 'ACCEPTED' },
+        to: { status: 'CANCELED' },
+        metadata: { campaignId, reason },
+      });
+    }
+  }
+
+  /**
    * The release row at close, inside the closing transaction, with its audit row. Every campaign that
    * closes goes through here, and the answer is always written down: a release, or the reason there is
    * none (nothing was ever paid in, or the payment predates the stored budget).
    */
   private async recordRelease(tx: Db, campaignId: string, closedPath: 'BRAND_COMPLETED' | 'ADMIN_COMPLETED' | 'BRAND_CANCELED' | 'ADMIN_CANCELED') {
+    // A campaign that closes owes nothing for a participant who was added late and never paid for: no money moved
+    // and no settlement exists. The agreed row is closed here, in the transaction that closes the campaign, so it
+    // does not sit ACCEPTED on a closed campaign for someone to ask about later. Every path that closes a campaign
+    // comes through here, which is why this is not limited to a cancellation.
+    await this.cancelUnpaidLateAdditions(tx, campaignId, closedPath);
     // Her statement freezes here, in the transaction that closes the campaign, so the document a brand files and
     // the ledger it came from stop moving together. Written before the release because a close that finds the
     // release already done still owes the snapshot, and idempotent because a close can be reached twice.
@@ -729,6 +811,24 @@ export class CampaignsService {
           paymentId: result.paymentId,
         },
         metadata: { closedPath },
+      });
+      return;
+    }
+    if (result.kind === 'AMBIGUOUS_ATTRIBUTION') {
+      await recordAudit(tx, {
+        scope: 'PLATFORM',
+        actorUserId: null,
+        actorKind: 'SYSTEM',
+        action: 'CAMPAIGN_RELEASE_SKIPPED',
+        subjectKind: 'CAMPAIGN',
+        subjectId: campaignId,
+        from: {},
+        to: {
+          code: 'PAYMENT_ATTRIBUTION_AMBIGUOUS',
+          message:
+            'No release row was written: a settlement on this campaign cannot be matched to exactly one approved payment, so the refund cannot be split without guessing. Nothing was released.',
+        },
+        metadata: { paymentId: result.paymentId, closedPath, unattributedRows: result.rows },
       });
       return;
     }
@@ -1048,13 +1148,43 @@ export class CampaignsService {
     // what it costs. ACTIVE is the worst case rather than the exception: an influencer invited to a
     // campaign that is already paid for is someone nobody was charged for, and she still accrues a
     // settlement, which is a liability the platform created by accepting the request.
-    if (campaign.status !== 'COLLECTING_RESPONSES') {
+    const late = input.lateAddition === true;
+    if (late) {
+      // The one path that may invite after the cost is fixed, and only into a state where a top-up can follow.
+      if (!['ACTIVE', 'AWAITING_PAYMENT'].includes(campaign.status)) {
+        throw new ConflictException({
+          code: 'CAMPAIGN_NOT_INVITABLE',
+          message: 'A participant can be added only while the campaign is running or waiting for payment',
+        });
+      }
+      // The only case where the two rules genuinely conflict: a receipt for the quoted total is waiting for the
+      // platform. Adding someone now would change what that receipt was quoted against.
+      const [inFlight] = await this.db
+        .select({ id: schema.campaignPayments.id })
+        .from(schema.campaignPayments)
+        .where(
+          and(
+            eq(schema.campaignPayments.campaignId, campaignId),
+            eq(schema.campaignPayments.kind, 'CAMPAIGN'),
+            eq(schema.campaignPayments.status, 'SUBMITTED'),
+          ),
+        )
+        .limit(1);
+      if (inFlight) {
+        throw new ConflictException({
+          code: 'CAMPAIGN_TOTAL_BEING_PAID',
+          message: 'The campaign\'s total is being paid, so adding a participant now would change what was quoted',
+        });
+      }
+    } else if (campaign.status !== 'COLLECTING_RESPONSES') {
       const costFixed = ['AWAITING_PAYMENT', 'PAID_AWAITING_VERIFICATION', 'ACTIVE'].includes(campaign.status);
       throw new ConflictException({
         code: costFixed ? 'CAMPAIGN_COST_FIXED' : 'CAMPAIGN_NOT_INVITABLE',
         message: costFixed
           ? 'The campaign\'s cost is already fixed, so no more influencers can be invited'
           : 'Campaign must be active to invite influencers',
+        // Said so the screen can offer the path that exists instead of a bare refusal.
+        ...(costFixed && ['ACTIVE', 'AWAITING_PAYMENT'].includes(campaign.status) ? { lateAdditionAvailable: true } : {}),
       });
     }
 
@@ -1159,7 +1289,8 @@ export class CampaignsService {
     const now = new Date();
     const validityHours = input.expiresInHours ?? (await this.settings.get('invitations')).defaultValidityHours;
     const windowEnd = new Date(now.getTime() + validityHours * 60 * 60 * 1000);
-    const campaignStart = campaign.startsOn ? startOfDayOn(invitationBranch?.countryCode, campaign.startsOn) : null;
+    // A late addition joins a campaign that is already under way, so its start date bounds nothing.
+    const campaignStart = !late && campaign.startsOn ? startOfDayOn(invitationBranch?.countryCode, campaign.startsOn) : null;
     const expiresAt = campaignStart && campaignStart < windowEnd ? campaignStart : windowEnd;
     // A campaign that has already started has no invitation to give: refusing here says why, where
     // writing the row and letting it expire on arrival would look like a bug to both sides.
@@ -1228,6 +1359,7 @@ export class CampaignsService {
             ? ((await postedRate(influencerId)) ?? campaign.amountPerInfluencer)
             : null),
         expiresAt,
+        lateAddition: late,
       })),
     );
 
@@ -1246,7 +1378,7 @@ export class CampaignsService {
         actorUserId,
         null,
         { status: invitation.status, offerNet: invitation.offerNet, expiresAt: invitation.expiresAt },
-        { batchSize: inserted.length },
+        { batchSize: inserted.length, ...(late ? { lateAddition: true } : {}) },
       );
     }
     if (inserted.length > 0) await this.mailInvitations(campaign.name, inserted);
@@ -1469,6 +1601,14 @@ export class CampaignsService {
     // from. Without this an invitation that carries no amount at all could acquire a cash price nobody
     // offered - on a gift campaign, and equally on a budget campaign that never set a budget.
     await this.assertCounterOfferIsMeaningful(invitation.campaignId, invitation.offerNet);
+    // A late addition is paid for by a top-up quoted at the offered price. A counter-offer would change the
+    // quote after the brand was told the cost, and that is the conflict the whole path exists to avoid.
+    if (invitation.lateAddition) {
+      throw new ConflictException({
+        code: 'LATE_ADDITION_FIXED_PRICE',
+        message: 'This participant was added after the cost was fixed, so the offered price is the price',
+      });
+    }
     assertAgreementTransition(invitation.status as never, 'PRICED');
     const [updated] = await this.db
       .update(schema.invitations)
@@ -1532,6 +1672,9 @@ export class CampaignsService {
     // Approving is only meaningful against a number someone proposed. PENDING can reach COMPLETED by
     // the influencer accepting the offer, but a brand cannot complete an agreement by itself.
     if (invitation.status !== 'PRICED') throw new ConflictException('This invitation carries no proposed price to approve');
+    if (invitation.lateAddition) {
+      throw new ConflictException({ code: 'LATE_ADDITION_FIXED_PRICE', message: 'A late addition completes only when its top-up is approved' });
+    }
     // Checked again here rather than trusted from the propose step: an approval is what creates the amount,
     // so this is the last gate before money exists.
     await this.assertCounterOfferIsMeaningful(campaignId, invitation.offerNet);
@@ -1586,7 +1729,10 @@ export class CampaignsService {
   async acceptInvitation(invitationId: string, actorUserId: string | null = null) {
     const [invitation] = await this.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
     if (!invitation) throw new NotFoundException('Invitation not found');
-    assertAgreementTransition(invitation.status as never, 'COMPLETED');
+    // A late addition agrees but does not complete: it waits, with no settlement, for the top-up that pays
+    // for it (see releaseLateAdditions). Everything below that makes the agreement final is therefore skipped.
+    const late = invitation.lateAddition;
+    assertAgreementTransition(invitation.status as never, late ? 'ACCEPTED' : 'COMPLETED');
     // The agreement and the money it creates land together: a completed agreement with no settlement row
     // would be a promise the platform cannot pay, and a settlement with no completed agreement a debt
     // nobody agreed to.
@@ -1594,8 +1740,8 @@ export class CampaignsService {
       const [row] = await tx
         .update(schema.invitations)
         .set({
-          status: 'COMPLETED',
-          acceptedAt: sql`coalesce(${schema.invitations.acceptedAt}, now())`,
+          status: late ? 'ACCEPTED' : 'COMPLETED',
+          ...(late ? {} : { acceptedAt: sql`coalesce(${schema.invitations.acceptedAt}, now())` }),
           updatedAt: new Date(),
         })
         .where(
@@ -1606,14 +1752,14 @@ export class CampaignsService {
             // the old order sits, and its invitations went out at activation, so its influencers may still
             // be answering. Requiring ACTIVE alone deadlocked every new campaign: the invitations were out,
             // nobody could accept one, no price was agreed, and the cost could never be built.
-            sql`exists (select 1 from ${schema.campaigns} c where c.id = ${schema.invitations.campaignId} and c.status in ('COLLECTING_RESPONSES', 'ACTIVE'))`,
+            sql`exists (select 1 from ${schema.campaigns} c where c.id = ${schema.invitations.campaignId} and c.status in (${sql.raw(late ? "'ACTIVE', 'AWAITING_PAYMENT'" : "'COLLECTING_RESPONSES', 'ACTIVE'")}))`,
           ),
         )
         .returning();
-      if (row) await this.settlements.accrue(tx as never, invitationId);
+      if (row && !late) await this.settlements.accrue(tx as never, invitationId);
       // The agreement and the thread it opens are one event: the invitation is accepted and the pair
       // has somewhere to talk, or neither happened.
-      if (row) await this.openAgreementThread(tx, invitationId, actorUserId);
+      if (row && !late) await this.openAgreementThread(tx, invitationId, actorUserId);
       if (row) {
         await this.auditInvitation(
           tx,
@@ -1621,7 +1767,7 @@ export class CampaignsService {
           'INVITATION_ACCEPTED',
           actorUserId,
           { status: invitation.status },
-          { status: row.status, agreedNet: row.proposedNet ?? row.offerNet },
+          { status: row.status, agreedNet: row.proposedNet ?? row.offerNet, ...(late ? { awaitingTopup: true } : {}) },
         );
       }
       return row;
@@ -1673,6 +1819,15 @@ export class CampaignsService {
     const [invitation] = await this.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
     if (!invitation) throw new NotFoundException('Invitation not found');
     assertAgreementTransition(invitation.status as never, to);
+    // A late addition is completed by exactly one thing: the approval of the top-up that covers it. Any other
+    // route to COMPLETED would start a settlement nobody was charged for, which is what this path forbids.
+    if (invitation.lateAddition && to === 'COMPLETED' && invitation.status !== 'COMPLETED') {
+      throw new ConflictException({ code: 'LATE_ADDITION_NOT_PAID', message: 'This participant was added late and is completed only by an approved top-up' });
+    }
+    // And a late row that a top-up is waiting on cannot be cancelled underneath it.
+    if (invitation.lateAddition && invitation.topupPaymentId && to === 'CANCELED') {
+      throw new ConflictException({ code: 'LATE_ADDITION_IN_PAYMENT', message: 'A top-up covering this participant is awaiting review' });
+    }
     // Cancelling the agreement gives back the slot its booking was holding; leaving the booking in
     // place would keep a visit that can no longer happen on the branch's calendar.
     const cancelExecution = to === 'CANCELED' && OCCUPYING_EXECUTION.includes(invitation.executionStatus as never);

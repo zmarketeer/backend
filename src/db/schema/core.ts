@@ -670,6 +670,12 @@ export const invitations = pgTable('invitations', {
   // screens have to say when a thread opened its relationship and a state cannot answer that. Null on
   // every row that reached COMPLETED before this column existed, which is the truth about them.
   acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+  // True for an influencer added after the campaign's cost was fixed or while it runs. Such a row is not part
+  // of the campaign's own payment: it agrees (ACCEPTED, no settlement), a top-up payment covers it, and only
+  // the approval of that top-up completes the agreement and accrues the settlement.
+  lateAddition: boolean('late_addition').notNull().default(false),
+  // The top-up payment that covers this late row, set while one is awaiting review and cleared if it is rejected.
+  topupPaymentId: uuid('topup_payment_id'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [uniqueIndex('invitations_campaign_influencer_uq').on(t.campaignId, t.influencerId), uniqueIndex('invitations_qr_uq').on(t.qrToken)]);
@@ -747,6 +753,9 @@ export const campaignPayments = pgTable('campaign_payments', {
   status: paymentStatus('status').notNull().default('SUBMITTED'),
   // Which door the money came through: a bank transfer the platform received, or the brand's own balance.
   fundingSource: paymentFundingSource('funding_source').notNull().default('TRANSFER'),
+  // CAMPAIGN is the payment that starts the campaign: one per campaign, and the one every campaign-level read
+  // means. TOPUP pays only for influencers added later and never changes the campaign's state.
+  kind: varchar('kind', { length: 10 }).notNull().default('CAMPAIGN'),
   submittedByUserId: uuid('submitted_by_user_id').notNull().references(() => users.id),
   submittedAt: timestamp('submitted_at', { withTimezone: true }).notNull().defaultNow(),
   reviewedByUserId: uuid('reviewed_by_user_id').references(() => users.id),

@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
+import { vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { createTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { computePayment } from '../src/modules/campaigns/payments.service.js';
 import { SettingsService } from '../src/modules/platform/settings.service.js';
+import { NotificationsService } from '../src/modules/notifications/notifications.service.js';
 
 let ctx: TestCtx;
 let seed: Awaited<ReturnType<typeof seededContext>>;
@@ -837,5 +839,47 @@ describe('the console reads a campaign\'s payment', () => {
     expect(res.body.payment.submittedAt).toBeTruthy();
     // The console links to the receipt with the payment id, so the id has to be the one it can use.
     expect(res.body.payment.id).toBe(submitted.body.id);
+  });
+});
+
+describe('a notification that fails after the money was recorded', () => {
+  /** Runs `body` with the journal write failing, then puts the real one back. */
+  async function withBrokenJournal(body: () => Promise<void>) {
+    const notifications = ctx.app.get(NotificationsService) as unknown as { emit: (...args: unknown[]) => Promise<unknown> };
+    const real = notifications.emit;
+    notifications.emit = vi.fn().mockRejectedValue(new Error('journal down'));
+    try {
+      await body();
+    } finally {
+      notifications.emit = real;
+    }
+  }
+
+  it('answers a filed receipt with the payment, not with a 500 the brand would retry', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    const id = await awaitingPayment('Broken journal on submit');
+    await withBrokenJournal(async () => {
+      const res = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/broken.pdf' });
+      expect(res.status).toBe(201);
+      expect(res.body).toMatchObject({ status: 'SUBMITTED' });
+    });
+    // The receipt is on file, which is what the brand would otherwise retry into a refusal about.
+    const [row] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.campaignId, id));
+    expect(row.status).toBe('SUBMITTED');
+    expect(await campaignStatus(id)).toBe('PAID_AWAITING_VERIFICATION');
+  });
+
+  it('answers an approval with the approved payment, not with "already reviewed" on the retry', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    const id = await awaitingPayment('Broken journal on approve');
+    const filed = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/broken-2.pdf' });
+    expect(filed.status).toBe(201);
+    await request(ctx.http()).post(`/v1/admin/payments/${filed.body.id}/verify`).set(admin());
+    await withBrokenJournal(async () => {
+      const res = await request(ctx.http()).post(`/v1/admin/payments/${filed.body.id}/approve`).set(admin()).send({ note: 'وصل التحويل' });
+      expect(res.status).toBe(201);
+      expect(res.body).toMatchObject({ status: 'APPROVED' });
+    });
+    expect(await campaignStatus(id)).toBe('ACTIVE');
   });
 });
