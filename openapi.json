@@ -4650,6 +4650,89 @@
         "summary": "Remove her profile photo"
       }
     },
+    "/v1/influencer/me/licence/object": {
+      "post": {
+        "operationId": "InfluencerMeController_licenceObject",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerMeController_licenceObject_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "influencer"
+        ],
+        "summary": "Upload her licence document; the server writes it to object storage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/influencer/me/licence": {
+      "put": {
+        "operationId": "InfluencerMeController_setLicenceDocument",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerMeController_setLicenceDocument_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "influencer"
+        ],
+        "summary": "Put the licence document she uploaded on her profile",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InfluencerMeController_setLicenceDocument_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/influencer/me/rates": {
       "get": {
         "operationId": "InfluencerMeController_rates",
@@ -21194,6 +21277,30 @@
               "null"
             ]
           },
+          "licenseIssuer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseExpiresOn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseDocumentUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseDocumentExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "hasRate": {
             "type": "boolean"
           },
@@ -21327,6 +21434,10 @@
           "licenseNumber",
           "hasLicense",
           "licenseCategory",
+          "licenseIssuer",
+          "licenseExpiresOn",
+          "licenseDocumentUrl",
+          "licenseDocumentExpiresAt",
           "hasRate",
           "minVoucherValue",
           "collaborationTypes",
@@ -21618,6 +21729,30 @@
               "null"
             ]
           },
+          "licenseIssuer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseExpiresOn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseDocumentUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseDocumentExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "hasRate": {
             "type": "boolean"
           },
@@ -21751,6 +21886,10 @@
           "licenseNumber",
           "hasLicense",
           "licenseCategory",
+          "licenseIssuer",
+          "licenseExpiresOn",
+          "licenseDocumentUrl",
+          "licenseDocumentExpiresAt",
           "hasRate",
           "minVoucherValue",
           "collaborationTypes",
@@ -21952,6 +22091,30 @@
               "null"
             ]
           },
+          "licenseIssuer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseExpiresOn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseDocumentUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseDocumentExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "hasRate": {
             "type": "boolean"
           },
@@ -22085,6 +22248,404 @@
           "licenseNumber",
           "hasLicense",
           "licenseCategory",
+          "licenseIssuer",
+          "licenseExpiresOn",
+          "licenseDocumentUrl",
+          "licenseDocumentExpiresAt",
+          "hasRate",
+          "minVoucherValue",
+          "collaborationTypes",
+          "ratePerCampaignNet",
+          "rateCurrency",
+          "createdAt",
+          "updatedAt",
+          "avatarUrl",
+          "avatarExpiresAt",
+          "accounts"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerMeController_licenceObject_Response": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "key",
+          "bytes"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerMeController_setLicenceDocument_Body": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerMeController_setLicenceDocument_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "userId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "countryCode": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gender": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "birthYear": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "birthDate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "maritalStatus": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "religion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "childrenCount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nationalities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "profession": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "socialSinceYear": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "contentProfile": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "isVerified": {
+            "type": "boolean"
+          },
+          "isVisible": {
+            "type": "boolean"
+          },
+          "approvalStatus": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED"
+            ]
+          },
+          "reviewedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rejectionReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tier": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseStatus": {
+            "type": "string"
+          },
+          "licenseNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasLicense": {
+            "type": "boolean"
+          },
+          "licenseCategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseIssuer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseExpiresOn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseDocumentUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseDocumentExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasRate": {
+            "type": "boolean"
+          },
+          "minVoucherValue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collaborationTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ratePerCampaignNet": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rateCurrency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "createdAt": {},
+          "updatedAt": {},
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "avatarExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "influencerId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "platform": {
+                  "type": "string"
+                },
+                "handle": {
+                  "type": "string"
+                },
+                "followers": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "engagementRate": {
+                  "type": "number"
+                },
+                "avatarUrl": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "createdAt": {}
+              },
+              "required": [
+                "id",
+                "influencerId",
+                "platform",
+                "handle",
+                "followers",
+                "engagementRate",
+                "avatarUrl",
+                "createdAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "userId",
+          "displayName",
+          "countryCode",
+          "city",
+          "gender",
+          "bio",
+          "birthYear",
+          "birthDate",
+          "address",
+          "maritalStatus",
+          "religion",
+          "childrenCount",
+          "nationalities",
+          "languages",
+          "profession",
+          "socialSinceYear",
+          "categories",
+          "contentProfile",
+          "isVerified",
+          "isVisible",
+          "approvalStatus",
+          "reviewedAt",
+          "rejectionReason",
+          "tier",
+          "licenseStatus",
+          "licenseNumber",
+          "hasLicense",
+          "licenseCategory",
+          "licenseIssuer",
+          "licenseExpiresOn",
+          "licenseDocumentUrl",
+          "licenseDocumentExpiresAt",
           "hasRate",
           "minVoucherValue",
           "collaborationTypes",
@@ -22413,6 +22974,30 @@
               "null"
             ]
           },
+          "licenseIssuer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseExpiresOn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseDocumentUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseDocumentExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "hasRate": {
             "type": "boolean"
           },
@@ -22546,6 +23131,10 @@
           "licenseNumber",
           "hasLicense",
           "licenseCategory",
+          "licenseIssuer",
+          "licenseExpiresOn",
+          "licenseDocumentUrl",
+          "licenseDocumentExpiresAt",
           "hasRate",
           "minVoucherValue",
           "collaborationTypes",

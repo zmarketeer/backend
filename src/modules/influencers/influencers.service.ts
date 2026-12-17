@@ -6,7 +6,7 @@ import { DB, schema, type Db } from '../../db/db.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { DISCOVERY_SORTS } from '../platform/settings-shapes.js';
 import { compileFilter, filterNodeSchema, PLATFORMS, withoutPlatform } from './filters.js';
-import { photoOfKey, StorageService } from '../storage/storage.service.js';
+import { licenceOfKey, photoOfKey, StorageService } from '../storage/storage.service.js';
 import { tierForBands } from './tier.js';
 import { linearForecast } from './forecast.js';
 
@@ -530,12 +530,17 @@ export class InfluencersService {
     // The photo she chose, signed for this read. The key itself never leaves the server: a key is not a link,
     // and the app has nothing to do with one. A person without a photo gets null here and keeps the avatar her
     // linked account already gives her.
-    const { photoKey, ...profile } = row;
+    // The licence key is held back for the same reason the photo's is: a key is not a link, and the document
+    // sits in a private store. What she gets is a short-lived signed URL, and null when she has not uploaded one.
+    const { photoKey, licenseDocumentKey, ...profile } = row;
     const photo = photoKey ? await this.storage.downloadForInfluencerPhoto(row.id, photoKey) : null;
+    const licence = licenseDocumentKey ? await this.storage.downloadForInfluencerLicence(row.id, licenseDocumentKey) : null;
     return {
       ...profile,
       avatarUrl: photo?.url ?? null,
       avatarExpiresAt: photo ? new Date(photo.expiresAt as string | number).toISOString() : null,
+      licenseDocumentUrl: licence?.url ?? null,
+      licenseDocumentExpiresAt: licence ? new Date(licence.expiresAt as string | number).toISOString() : null,
       accounts,
     };
   }
@@ -590,6 +595,42 @@ export class InfluencersService {
     await this.db
       .update(schema.influencers)
       .set({ photoKey: null, updatedAt: new Date() })
+      .where(eq(schema.influencers.id, me.id));
+    return this.me(userId);
+  }
+
+  /**
+   * Her licence document, posted here and written by the server.
+   *
+   * The same door her photo has, for the same reason: the browser cannot write at the private bucket. The
+   * key comes back to her, and `setLicenceDocument` is what puts it on her profile - so an upload nobody
+   * submitted is an object in the store, not a claim on her row.
+   */
+  async licenceObject(userId: string, input: { contentType: string; bytes: Buffer }) {
+    const me = await this.requireByUserId(userId);
+    return this.storage.putForInfluencerLicence(me.id, input);
+  }
+
+  /**
+   * The licence document she uploaded, once the object behind it is really there.
+   *
+   * Only the document. The issuer, the number and the expiry are the operator's to record, because a
+   * licence is a claim somebody verifies: a self-declared expiry would be a document saying when it
+   * expires, and the whole point of the field is that somebody checked. What she can do is show the
+   * paper, which is what makes the verification possible at all.
+   */
+  async setLicenceDocument(userId: string, key: string) {
+    const me = await this.requireByUserId(userId);
+    if (licenceOfKey(key) !== me.id.toLowerCase()) {
+      throw new BadRequestException({ code: 'LICENCE_INVALID_KEY', message: 'الملف ده مش بتاعك. ارفعي ترخيصك من حسابك.' });
+    }
+    const object = await this.storage.statObject(key);
+    if (!object) {
+      throw new NotFoundException({ code: 'LICENCE_KEY_NOT_FOUND', message: 'مفيش ملف مرفوع بالرابط ده. جرّبي ترفعيه تاني.' });
+    }
+    await this.db
+      .update(schema.influencers)
+      .set({ licenseDocumentKey: key, updatedAt: new Date() })
       .where(eq(schema.influencers.id, me.id));
     return this.me(userId);
   }

@@ -370,6 +370,12 @@ const myProfileSchema = z.object({
   // they were absent, and what keeps the next regeneration from hiding them again.
   hasLicense: z.boolean(),
   licenseCategory: z.string().nullable(),
+  // What an operator verified about the licence, and the document itself as a short-lived signed link. The
+  // stored key never appears in a response, exactly like the photo's.
+  licenseIssuer: z.string().nullable(),
+  licenseExpiresOn: z.string().nullable(),
+  licenseDocumentUrl: z.string().nullable(),
+  licenseDocumentExpiresAt: z.string().nullable(),
   hasRate: z.boolean(),
   minVoucherValue: z.number().int().nullable(),
   collaborationTypes: z.array(z.string()),
@@ -401,6 +407,9 @@ const photoTicketSchema = z.object({
   maxBytes: z.number().int(),
   allowedTypes: z.array(z.string()),
 });
+
+/** The key the app got back from the licence upload, once the bytes are actually in the store. */
+const licenceSubmitBody = z.object({ key: z.string().min(1).max(400) });
 
 /** The key the app got back from the ticket, once the bytes are actually in the store. */
 const photoSubmitBody = z.object({ key: z.string().min(1).max(400) });
@@ -486,6 +495,34 @@ export class InfluencerMeController {
   @Delete('me/photo')
   clearPhoto(@Req() req: any) {
     return this.influencers.clearPhoto(req.user.id);
+  }
+
+  /**
+   * The licence document itself, posted here and written by the server.
+   *
+   * The same door her profile photo has, for the same reason: a browser cannot PUT at the private bucket.
+   * A scan is a PDF as often as a photo, so the allowlist is the licence's own.
+   */
+  @ZodApi({
+    summary: 'Upload her licence document; the server writes it to object storage',
+    multipart: { field: 'file' },
+    response: z.object({ key: z.string(), bytes: z.number().int() }),
+  })
+  @Post('me/licence/object')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: UPLOAD_BODY_CEILING_BYTES } }))
+  licenceObject(@Req() req: any, @UploadedFile() file: any) {
+    if (!file?.buffer?.length) throw new BadRequestException('No file was sent in the "file" field');
+    return this.influencers.licenceObject(req.user.id, {
+      contentType: String(file.mimetype ?? 'application/octet-stream'),
+      bytes: file.buffer,
+    });
+  }
+
+  @ZodApi({ summary: 'Put the licence document she uploaded on her profile', body: licenceSubmitBody, response: myProfileSchema })
+  @HttpCode(200)
+  @Put('me/licence')
+  setLicenceDocument(@Req() req: any, @Body(new ZodPipe(licenceSubmitBody)) body: z.infer<typeof licenceSubmitBody>) {
+    return this.influencers.setLicenceDocument(req.user.id, body.key);
   }
 
   @ZodApi({ summary: 'Update the signed-in influencer profile', body: profilePatch, response: myProfileSchema })
