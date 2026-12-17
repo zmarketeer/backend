@@ -285,9 +285,25 @@ describe('platform admin console API', () => {
     const list = await request(ctx.http()).get('/v1/admin/influencers?pageSize=1').set(admin());
     const id = list.body.items[0].id;
 
-    const verified = await request(ctx.http()).patch(`/v1/admin/influencers/${id}`).set(admin()).send({ isVerified: true, licenseStatus: 'VERIFIED', licenseNumber: 'EG-12345' });
+    const verified = await request(ctx.http()).patch(`/v1/admin/influencers/${id}`).set(admin()).send({
+      isVerified: true,
+      licenseStatus: 'VERIFIED',
+      licenseNumber: 'EG-12345',
+      licenseIssuer: 'نقابة المهن التمثيلية',
+      licenseExpiresOn: '2027-06-30',
+      licenseDocumentKey: 'influencers/licence/eg-12345.pdf',
+    });
     expect(verified.status).toBe(200);
-    expect(verified.body).toMatchObject({ isVerified: true, licenseStatus: 'VERIFIED', licenseNumber: 'EG-12345' });
+    expect(verified.body).toMatchObject({
+      isVerified: true,
+      licenseStatus: 'VERIFIED',
+      licenseNumber: 'EG-12345',
+      // The three facts that make the number checkable: who issued it, when it stops being one, and the
+      // document itself. A number alone is a claim nobody can verify.
+      licenseIssuer: 'نقابة المهن التمثيلية',
+      licenseExpiresOn: '2027-06-30',
+      licenseDocumentKey: 'influencers/licence/eg-12345.pdf',
+    });
 
     const hidden = await request(ctx.http()).patch(`/v1/admin/influencers/${id}`).set(admin()).send({ isVisible: false });
     expect(hidden.body.isVisible).toBe(false);

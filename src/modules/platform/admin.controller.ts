@@ -295,6 +295,10 @@ const adminInfluencerRow = z.object({
   tier: z.string().nullable(),
   licenseStatus: z.string(),
   licenseNumber: z.string().nullable(),
+  // Who issued it, when it stops being one, and the document itself: the number alone cannot be checked.
+  licenseIssuer: z.string().nullable(),
+  licenseExpiresOn: z.string().nullable(),
+  licenseDocumentKey: z.string().nullable(),
   isVerified: z.boolean(),
   isVisible: z.boolean(),
   approvalStatus: z.enum(['PENDING', 'APPROVED', 'REJECTED']),

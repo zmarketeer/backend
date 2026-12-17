@@ -582,6 +582,13 @@
       "when": 1797510000000,
       "tag": "0082_campaign_deliverables",
       "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1797520000000,
+      "tag": "0083_license_details",
+      "breakpoints": true
     }
   ]
 }

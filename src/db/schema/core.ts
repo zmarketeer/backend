@@ -278,6 +278,13 @@ export const influencers = pgTable('influencers', {
   photoKey: text('photo_key'),
   licenseStatus: licenseStatus('license_status').notNull().default('NONE'),
   licenseNumber: text('license_number'),
+  // Who issued the licence and when it stops being one. A number alone cannot be checked, and a licence that
+  // expired is not a licence: the status stays the operator's decision, and the expiry is the fact it rests on.
+  licenseIssuer: text('license_issuer'),
+  licenseExpiresOn: date('license_expires_on'),
+  // The document itself, as a key into the private store - the same rule as the photo: never a public URL, a
+  // signed link per read, so removing the document removes it everywhere it was shown.
+  licenseDocumentKey: text('license_document_key'),
   ratePerCampaignNet: integer('rate_per_campaign_net'),
   rateCurrency: varchar('rate_currency', { length: 3 }),
   isVisible: boolean('is_visible').notNull().default(true),

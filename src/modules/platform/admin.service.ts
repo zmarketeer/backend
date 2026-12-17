@@ -42,6 +42,9 @@ export const influencerPatchSchema = z
     isVisible: z.boolean().optional(),
     licenseStatus: z.enum(LICENSE_STATUSES).optional(),
     licenseNumber: z.string().max(64).nullable().optional(),
+  licenseIssuer: z.string().max(120).nullable().optional(),
+  licenseExpiresOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  licenseDocumentKey: z.string().max(300).nullable().optional(),
     // The login account behind the profile. Kept on the profile's patch rather than on a second route
     // because the console's row is the profile: one switch, one row, one truth in users.is_active.
     isActive: z.boolean().optional(),
@@ -877,6 +880,9 @@ export class AdminService {
     if (patch.isVisible !== undefined) sets.push(sql`is_visible = ${patch.isVisible}`);
     if (patch.licenseStatus !== undefined) sets.push(sql`license_status = ${patch.licenseStatus}::license_status`);
     if (patch.licenseNumber !== undefined) sets.push(sql`license_number = ${patch.licenseNumber}`);
+    if (patch.licenseIssuer !== undefined) sets.push(sql`license_issuer = ${patch.licenseIssuer}`);
+    if (patch.licenseExpiresOn !== undefined) sets.push(sql`license_expires_on = ${patch.licenseExpiresOn}`);
+    if (patch.licenseDocumentKey !== undefined) sets.push(sql`license_document_key = ${patch.licenseDocumentKey}`);
     if (sets.length === 0 && patch.isActive === undefined) throw new BadRequestException('Nothing to update');
     // Suspending her is a change to the account that signs in, not to the profile row: the token guard
     // already refuses a request from an inactive account, so the switch and the enforcement are one
@@ -895,7 +901,8 @@ export class AdminService {
     const before = rows<Record<string, unknown>>(
       await this.db.execute(sql`
         select is_verified as "isVerified", is_visible as "isVisible", license_status as "licenseStatus",
-          license_number as "licenseNumber", tier
+          license_number as "licenseNumber", license_issuer as "licenseIssuer",
+          license_expires_on as "licenseExpiresOn", license_document_key as "licenseDocumentKey", tier
         from influencers where id = ${id}::uuid
       `),
     )[0];
@@ -905,7 +912,9 @@ export class AdminService {
       ? rows<Record<string, unknown>>(
           await this.db.execute(sql`
             select id, display_name as "displayName", is_verified as "isVerified", is_visible as "isVisible",
-              license_status as "licenseStatus", license_number as "licenseNumber", tier
+              license_status as "licenseStatus", license_number as "licenseNumber",
+              license_issuer as "licenseIssuer", license_expires_on as "licenseExpiresOn",
+              license_document_key as "licenseDocumentKey", tier
             from influencers where id = ${id}::uuid
           `),
         )
@@ -914,7 +923,9 @@ export class AdminService {
             update influencers set ${sql.join(sets, sql`, `)}, updated_at = now()
             where id = ${id}::uuid
             returning id, display_name as "displayName", is_verified as "isVerified", is_visible as "isVisible",
-              license_status as "licenseStatus", license_number as "licenseNumber", tier
+              license_status as "licenseStatus", license_number as "licenseNumber",
+              license_issuer as "licenseIssuer", license_expires_on as "licenseExpiresOn",
+              license_document_key as "licenseDocumentKey", tier
           `),
         );
     if (updated.length === 0) throw new NotFoundException('Influencer not found');
