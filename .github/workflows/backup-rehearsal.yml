@@ -11,9 +11,14 @@ name: Backup rehearsal
 # dump is a red job, not a green one that skipped.
 
 on:
-  schedule:
-    # After the 01:00 UTC backup, with room for a slow night.
-    - cron: '30 4 * * *'
+  # Dispatch only, on purpose, until the bucket credential exists.
+  #
+  # A schedule or a pull_request trigger would make this job red every day and on every PR for a missing
+  # secret, and a pipeline that is red for a known reason is a pipeline nobody reads. Once the credential is
+  # in place the cron line below is the intended trigger: after the 01:00 UTC backup, with room for a slow
+  # night.
+  #   schedule:
+  #     - cron: '30 4 * * *'
   workflow_dispatch:
 
 permissions:
