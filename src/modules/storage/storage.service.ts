@@ -477,6 +477,37 @@ export class StorageService {
   }
 
   /**
+   * Her own photo, posted to the API rather than PUT at the bucket.
+   *
+   * The same reason the coverage door exists: a browser has no CORS rule to write with, so the bytes
+   * come through the API and the server writes them. The checks and the sentence are the ticket's own,
+   * and the key is named the same way, so `setPhoto`'s ownership check and the signed read that follows
+   * are unchanged. The ceiling is the uploads one, like the other door that carries bytes.
+   */
+  async putForInfluencerPhoto(influencerId: string, input: { contentType: string; bytes: Buffer }) {
+    if (!PHOTO_ALLOWED.includes(input.contentType)) {
+      throw new UnsupportedMediaTypeException({
+        code: 'PHOTO_TYPE_NOT_ALLOWED',
+        message: 'الصورة لازم تكون JPG أو PNG أو WebP.',
+      });
+    }
+    if (!input.bytes.length) {
+      throw new BadRequestException({ code: 'PHOTO_SIZE_INVALID', message: 'حجم الصورة مش مقروء. جرّبي ترفعيها تاني.' });
+    }
+    const { uploadBytes } = await uploadCeilings(this.settings);
+    if (input.bytes.length > uploadBytes) {
+      throw new PayloadTooLargeException({
+        code: 'PHOTO_TOO_LARGE',
+        message: `الصورة أكبر من المسموح. أقصى حجم ${Math.round(uploadBytes / MB)} ميجابايت.`,
+      });
+    }
+    const ext = input.contentType === 'image/jpeg' ? 'jpg' : (input.contentType.split('/')[1] ?? 'bin');
+    const key = `influencers/${influencerId.toLowerCase()}/photo/${randomUUID()}.${ext}`;
+    await this.writeObject(this.storeFor('private'), key, input.contentType, input.bytes);
+    return { key, bytes: input.bytes.length };
+  }
+
+  /**
    * A short-lived link to her own photo, and always a signed one.
    *
    * The key has to name her: a key is not a permission, and the store this lives in is private, so a photo

@@ -4542,6 +4542,52 @@
         }
       }
     },
+    "/v1/influencer/profile/photo/object": {
+      "post": {
+        "operationId": "InfluencerMeController_photoObject",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerMeController_photoObject_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "influencer"
+        ],
+        "summary": "Upload her profile photo; the server writes it to object storage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/influencer/me/photo": {
       "put": {
         "operationId": "InfluencerMeController_setPhoto",
@@ -20609,6 +20655,24 @@
           "expiresAt",
           "maxBytes",
           "allowedTypes"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerMeController_photoObject_Response": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "key",
+          "bytes"
         ],
         "additionalProperties": false
       },

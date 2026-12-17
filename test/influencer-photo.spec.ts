@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { localWrite } from '../src/modules/storage/local-storage.js';
@@ -106,5 +106,49 @@ describe('setting and removing her photo', () => {
   it('answers plainly when there is no photo to remove', async () => {
     const res = await request(ctx.http()).delete('/v1/influencer/me/photo').set(asHer()).expect(404);
     expect(res.body.code).toBe('PROFILE_PHOTO_MISSING');
+  });
+});
+
+/**
+ * The door the web app uses: the bytes posted to the API, written by the server.
+ *
+ * A browser cannot PUT at the private bucket - it answers a preflight from the app's origin with "CORS
+ * not configured for this bucket" - so the same checks run here and the server writes the object.
+ */
+const UPLOAD_BYTES = DEFAULT_SETTINGS.uploads.maxUploadMb * 1024 * 1024;
+const uploadObject = (buffer: Buffer, contentType: string) =>
+  request(ctx.http())
+    .post('/v1/influencer/profile/photo/object')
+    .set(asHer())
+    .attach('file', buffer, { filename: 'me.jpg', contentType });
+
+describe('the photo door that carries the bytes itself', () => {
+  it('writes the photo and answers with a key the submit accepts', async () => {
+    const bytes = Buffer.alloc(96, 4);
+    const res = await uploadObject(bytes, 'image/jpeg').expect(201);
+    expect(res.body.key.startsWith(`influencers/${seed.influencerProfileId}/photo/`)).toBe(true);
+    expect(res.body.key.endsWith('.jpg')).toBe(true);
+    expect(res.body.bytes).toBe(bytes.length);
+    // Really written: setPhoto looks the object up in the store rather than trusting the key.
+    expect((await readFile(join(photoRoot, res.body.key))).length).toBe(bytes.length);
+    const set = await submitKey(res.body.key).expect(200);
+    expect(set.body.avatarUrl).toBeTruthy();
+  });
+
+  it('refuses a type that is not a picture, in the sentence the ticket uses', async () => {
+    const res = await uploadObject(Buffer.alloc(64, 1), 'image/gif').expect(415);
+    expect(res.body.code).toBe('PHOTO_TYPE_NOT_ALLOWED');
+    expect(res.body.message).toContain('JPG');
+  });
+
+  it('refuses one over the ceiling the API writes with, and names that number', async () => {
+    const res = await uploadObject(Buffer.alloc(UPLOAD_BYTES + 1, 1), 'image/jpeg').expect(413);
+    expect(res.body.code).toBe('PHOTO_TOO_LARGE');
+    expect(res.body.message).toContain(String(Math.round(UPLOAD_BYTES / (1024 * 1024))));
+  });
+
+  it('refuses a request with no file in it', async () => {
+    const res = await request(ctx.http()).post('/v1/influencer/profile/photo/object').set(asHer()).expect(400);
+    expect(res.body.message).toContain('No file');
   });
 });

@@ -1,4 +1,5 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards, Put } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Req, UploadedFile, UseGuards, UseInterceptors, Put } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
@@ -8,6 +9,7 @@ import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard
 import { PLATFORMS, filterCatalog } from './filters.js';
 import { GENDERS } from '../platform/settings-shapes.js';
 import { InfluencersService, facetsSchema, searchSchema } from './influencers.service.js';
+import { UPLOAD_BODY_CEILING_BYTES } from '../storage/storage.service.js';
 
 const ratingSchema = z.object({
   campaignId: z.string().uuid(),
@@ -421,6 +423,29 @@ export class InfluencerMeController {
   @Post('profile/photo/ticket')
   photoTicket(@Req() req: any, @Body(new ZodPipe(photoTicketBody)) body: z.infer<typeof photoTicketBody>) {
     return this.influencers.photoTicket(req.user.id, body);
+  }
+
+  /**
+   * The photo itself, posted here and written by the server.
+   *
+   * The door the web app uses, for the same reason the coverage one exists: a browser cannot PUT at the
+   * private bucket, which has no CORS rule. The ticket above stays for a native client.
+   */
+  @ZodApi({
+    summary: 'Upload her profile photo; the server writes it to object storage',
+    multipart: { field: 'file' },
+    response: z.object({ key: z.string(), bytes: z.number().int() }),
+  })
+  @Post('profile/photo/object')
+  // The body guard is the schema's ceiling, not the current setting: multer's limit is fixed when the
+  // route is built, and the setting itself is enforced in the service, with the sentence that names it.
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: UPLOAD_BODY_CEILING_BYTES } }))
+  photoObject(@Req() req: any, @UploadedFile() file: any) {
+    if (!file?.buffer?.length) throw new BadRequestException('No file was sent in the "file" field');
+    return this.influencers.photoObject(req.user.id, {
+      contentType: String(file.mimetype ?? 'application/octet-stream'),
+      bytes: file.buffer,
+    });
   }
 
   @ZodApi({ summary: 'Set her profile photo to the key she uploaded', body: photoSubmitBody, response: myProfileSchema })

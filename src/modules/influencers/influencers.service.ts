@@ -544,6 +544,17 @@ export class InfluencersService {
   }
 
   /**
+   * The same door for a browser, which cannot PUT at the bucket.
+   *
+   * The bytes are posted here and the server writes them; the key that comes back is the one `setPhoto`
+   * expects, checked against her own id exactly as before.
+   */
+  async photoObject(userId: string, input: { contentType: string; bytes: Buffer }) {
+    const me = await this.requireByUserId(userId);
+    return this.storage.putForInfluencerPhoto(me.id, input);
+  }
+
+  /**
    * The key she submitted, once the object behind it is really there.
    *
    * The key is checked against her own id and not merely its shape: a ticket names one prefix, and a key from
