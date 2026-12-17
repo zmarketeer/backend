@@ -436,7 +436,11 @@ export class SettlementsService {
       .where(and(eq(schema.settlements.campaignId, campaignId), isNull(schema.settlements.reversalOfId), inArray(schema.settlements.status, ['ACCRUED', 'PAYABLE', 'PAID'])));
     // Which approved payment covered each row. Anything that is not exactly one payment stops the close.
     const covering = (row: { lateAddition: boolean; topupPaymentId: string | null }) => {
-      if (!row.lateAddition) return campaignPayments.length > 0 ? campaignPayments[campaignPayments.length - 1].id : null;
+      // Exactly one, for the campaign's own payment too. `submit` and `payFromBalance` both refuse to create a
+      // second approved payment, but a rule that lives only in those two callers is the same kind of assumption
+      // this change exists to stop trusting: two approved campaign payments are answered as ambiguous rather
+      // than silently resolved to the newest, because that is a refund decided by sort order.
+      if (!row.lateAddition) return campaignPayments.length === 1 ? campaignPayments[0].id : null;
       return approved.some((candidate) => candidate.id === row.topupPaymentId && candidate.kind === 'TOPUP') ? row.topupPaymentId : null;
     };
     const unattributed = rows.filter((row) => covering(row) === null);
