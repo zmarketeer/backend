@@ -112,6 +112,19 @@ export const createCampaignSchema = z
      * outlives the campaign can only ever expire invitations for work that is already over.
      */
     invitationDeadline: isoDate.optional(),
+    /** What the campaign asks for. Copied onto every invitation it sends. */
+    deliverables: z
+      .array(
+        z.object({
+          key: z.string().trim().min(1).max(60),
+          platform: z.string().trim().min(1).max(30),
+          format: z.string().trim().min(1).max(30),
+          quantity: z.number().int().min(1).max(20).default(1),
+        }),
+      )
+      .min(1)
+      .max(20)
+      .optional(),
     budget: z.number().int().min(0).optional(),
     branchIds: z.array(z.string().uuid()).min(1).optional(),
     /**
@@ -382,6 +395,7 @@ export class CampaignsService {
           startsOn: input.startsOn,
           endsOn: input.endsOn,
           invitationDeadline: input.invitationDeadline ?? null,
+          deliverables: input.deliverables ?? null,
           budget: input.budget,
           currency,
           paymentModel,
@@ -1390,7 +1404,9 @@ export class CampaignsService {
             : null),
         expiresAt,
         lateAddition: late,
-        deliverables: input.deliverables ?? null,
+        // The campaign's ask, unless this invitation was given its own list. Copied rather than joined, so the
+        // invitation stays the record of what she was asked for even after the campaign's list is edited.
+        deliverables: input.deliverables ?? campaign.deliverables ?? null,
       })),
     );
 

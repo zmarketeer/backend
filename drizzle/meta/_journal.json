@@ -575,6 +575,13 @@
       "when": 1797500000000,
       "tag": "0081_invitation_deliverables",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1797510000000,
+      "tag": "0082_campaign_deliverables",
+      "breakpoints": true
     }
   ]
 }

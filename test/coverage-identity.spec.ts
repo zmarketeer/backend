@@ -85,6 +85,43 @@ describe('coverage deliverable identity', () => {
       url: 'https://example.com/reel',
     });
     expect(reel.deliverableKey).toBe('INSTAGRAM:REEL');
+
+    // The fixture is shared, so the ask is cleared before the next case reads the same invitation.
+    await ctx.db.update(schema.invitations).set({ deliverables: null }).where(eq(schema.invitations.id, invitation.id));
+  });
+
+  it('does not close on one of three stories, and closes when every slot is approved', async () => {
+    // Three Stories are three slots, because a resubmission replaces the row it supersedes: the count has to
+    // live in the key or three rows with one key could never exist. The gate counts slots, not rows.
+    const invitation = await freshInvitation(5);
+    await ctx.db
+      .update(schema.invitations)
+      .set({ deliverables: [{ key: 'INSTAGRAM:STORY', platform: 'INSTAGRAM', format: 'STORY', quantity: 3 }] })
+      .where(eq(schema.invitations.id, invitation.id));
+
+    const keys = ['INSTAGRAM:STORY#1', 'INSTAGRAM:STORY#2', 'INSTAGRAM:STORY#3'];
+    try {
+    for (const [index, key] of keys.entries()) {
+      const row = await coverages.submit(invitation.influencerId, invitation.id, {
+        platform: 'INSTAGRAM',
+        format: 'STORY',
+        url: `https://example.com/story-${index + 1}`,
+        deliverableKey: key,
+      });
+      await coverages.review(brand, row.id, { status: 'APPROVED' });
+      const [after] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitation.id));
+      if (index < keys.length - 1) {
+        // One or two approved stories is not the three the campaign asked for.
+        expect(after.executionStatus).toBe('CONTENT_SUBMITTED');
+      } else {
+        expect(after.executionStatus).toBe('CONTENT_APPROVED');
+      }
+    }
+    } finally {
+      // The fixture is shared: an invitation left asking for three stories would make every later case's
+      // single-deliverable submission fail the slot check for a reason that has nothing to do with it.
+      await ctx.db.update(schema.invitations).set({ deliverables: null }).where(eq(schema.invitations.id, invitation.id));
+    }
   });
 
   it('refuses to replace a row the brand is still reading', async () => {

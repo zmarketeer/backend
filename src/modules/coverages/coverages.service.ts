@@ -48,6 +48,23 @@ export const reviewSchema = z
     message: 'A rejection has to carry the reason',
   });
 
+/**
+ * The slots an invitation's ask creates.
+ *
+ * One deliverable of quantity one is its own key. Three Stories are three slots, because a resubmission
+ * replaces the row it supersedes: three rows with one key cannot exist, so the count has to live in the key.
+ * An invitation with no list has no slots, and the coverage's own key is the answer, which is what every
+ * invitation written before the field meant.
+ */
+export function deliverableSlots(deliverables: { key: string; quantity: number }[] | null | undefined): string[] | null {
+  if (!deliverables || deliverables.length === 0) return null;
+  return deliverables.flatMap((deliverable) =>
+    Array.from({ length: Math.max(1, deliverable.quantity) }, (_, index) =>
+      deliverable.quantity > 1 ? `${deliverable.key}#${index + 1}` : deliverable.key,
+    ),
+  );
+}
+
 @Injectable()
 export class CoveragesService {
   constructor(
@@ -79,10 +96,10 @@ export class CoveragesService {
     // campaign that asked for a Reel and three Stories would accept a Post and read as complete, and the
     // publish gate would count it. Invitations written before the field existed carry null, and for them the
     // coverage's own key stays the answer, which is exactly what those rows already meant.
-    const asked = invitation.deliverables ?? null;
-    if (asked && asked.length > 0 && !asked.some((deliverable) => deliverable.key === deliverableKey)) {
+    const slots = deliverableSlots(invitation.deliverables ?? null);
+    if (slots && !slots.includes(deliverableKey)) {
       throw new BadRequestException(
-        `This invitation asked for ${asked.map((deliverable) => deliverable.key).join(', ')}, and ${deliverableKey} is not one of them`,
+        `This invitation asked for ${slots.join(', ')}, and ${deliverableKey} is not one of them`,
       );
     }
     // A resubmission replaces the row it answers. Only a row the brand sent back can be replaced: a
@@ -348,7 +365,12 @@ export class CoveragesService {
    */
   private async publishIfEveryCoverageApproved(invitationId: string) {
     const rows = await this.db
-      .select({ id: schema.coverages.id, status: schema.coverages.status, supersedesId: schema.coverages.supersedesId })
+      .select({
+        id: schema.coverages.id,
+        status: schema.coverages.status,
+        supersedesId: schema.coverages.supersedesId,
+        deliverableKey: schema.coverages.deliverableKey,
+      })
       .from(schema.coverages)
       .where(eq(schema.coverages.invitationId, invitationId));
     // Only the newest row per deliverable decides. A row that a resubmission replaced is history, so a
@@ -358,10 +380,17 @@ export class CoveragesService {
     const current = rows.filter((row) => !replaced.has(row.id));
     if (!current.length || current.some((row) => row.status !== 'APPROVED')) return;
     const [invitation] = await this.db
-      .select({ executionStatus: schema.invitations.executionStatus })
+      .select({ executionStatus: schema.invitations.executionStatus, deliverables: schema.invitations.deliverables })
       .from(schema.invitations)
       .where(eq(schema.invitations.id, invitationId));
     if (invitation?.executionStatus !== 'CONTENT_SUBMITTED') return;
+    // Every slot the invitation asked for, not merely every row that happens to exist: a campaign that asked
+    // for three Stories does not close on one, and the rows that are approved have to cover the whole ask.
+    const slots = deliverableSlots(invitation.deliverables ?? null);
+    if (slots) {
+      const approved = new Set(current.filter((row) => row.status === 'APPROVED').map((row) => row.deliverableKey));
+      if (!slots.every((slot) => approved.has(slot))) return;
+    }
     assertExecutionTransition('CONTENT_SUBMITTED', 'CONTENT_APPROVED');
     // Approving the content is what releases the money, so the execution change and the settlement's move
     // to PAYABLE land in one transaction: a payable row behind no approval would be money released by a

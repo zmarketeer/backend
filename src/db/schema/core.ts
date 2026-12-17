@@ -588,6 +588,11 @@ export const campaigns = pgTable('campaigns', {
   // invitations nobody had been told about. When it is set and the day passes, a PENDING invitation is no
   // longer accepted - the answer is computed from this date and the clock, never from a background job.
   invitationDeadline: date('invitation_deadline'),
+  // What the campaign asks its influencers for, as the wizard wrote it: a Reel, a Post, three Stories, a Maps
+  // rating. Copied onto each invitation when it is sent, so the invitation is the thing she answers and the
+  // campaign is where the ask is authored. Null means the campaign predates the field and asks for one
+  // deliverable, named by the coverage.
+  deliverables: jsonb('deliverables').$type<InvitationDeliverable[]>(),
   // Budget is stored in the currency of the campaign's branches; a campaign targets one currency.
   currency: varchar('currency', { length: 3 }).notNull(),
   budget: integer('budget'),
