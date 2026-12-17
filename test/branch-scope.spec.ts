@@ -150,3 +150,46 @@ describe('/health', () => {
     expect(res.body.branchScope.brandNoBranch).toBeGreaterThan(0);
   });
 });
+
+describe('the workspace switcher tells a staff member which branches are theirs', () => {
+  it('lists the branches they are assigned to, and counts those rather than the brand\'s', async () => {
+    // A third branch on the brand that this person is not assigned to: the old count reported it to them.
+    const [other] = await ctx.db
+      .select({ countryCode: schema.branches.countryCode, currency: schema.branches.currency })
+      .from(schema.branches)
+      .where(eq(schema.branches.id, branchA));
+    await ctx.db.insert(schema.branches).values({ brandId: seed.brandId, name: 'Branch Not Assigned', countryCode: other.countryCode, currency: other.currency });
+    const pair = await auth.issueTokens(multi.userId, 'BRANCH_STAFF', { brandId: seed.brandId });
+    const res = await request(ctx.http()).get('/v1/me/brands').set(bearer(pair.accessToken));
+    expect(res.status).toBe(200);
+    const mine = res.body.find((b: any) => b.id === seed.brandId);
+    const names = await ctx.db
+      .select({ id: schema.branches.id, name: schema.branches.name })
+      .from(schema.branches)
+      .where(eq(schema.branches.brandId, seed.brandId));
+    const assigned = names.filter((b) => b.id === branchA || b.id === branchB).sort((a, b) => a.name.localeCompare(b.name));
+    expect(mine.branches).toEqual(assigned);
+    expect(mine.branchCount).toBe(2);
+    // the brand has more than two, so the old count is what this is not
+    expect(names.length).toBeGreaterThan(2);
+  });
+
+  it('counts one for a staff member assigned to one branch', async () => {
+    const pair = await auth.issueTokens(single.userId, 'BRANCH_STAFF', { brandId: seed.brandId });
+    const res = await request(ctx.http()).get('/v1/me/brands').set(bearer(pair.accessToken));
+    const mine = res.body.find((b: any) => b.id === seed.brandId);
+    expect(mine.branchCount).toBe(1);
+    expect(mine.branches).toHaveLength(1);
+  });
+
+  it('leaves the shape alone for a brand-level member, who is not scoped to a branch', async () => {
+    const [owner] = await ctx.db.select().from(schema.users).where(eq(schema.users.email, 'owner1@zmarketeer.com'));
+    const pair = await auth.issueTokens(owner.id, 'ORG_OWNER', { brandId: seed.brandId });
+    const res = await request(ctx.http()).get('/v1/me/brands').set(bearer(pair.accessToken));
+    const mine = res.body.find((b: any) => b.id === seed.brandId);
+    expect(mine.branches).toBeUndefined();
+    const all = await ctx.db.select({ id: schema.branches.id }).from(schema.branches).where(eq(schema.branches.brandId, seed.brandId));
+    expect(mine.branchCount).toBe(all.length);
+    expect(mine.memberId).toBeUndefined();
+  });
+});
