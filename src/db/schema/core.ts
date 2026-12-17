@@ -3,7 +3,7 @@ import {
   boolean, check, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { auditActorKind, auditScope, brandLedgerKind, brandMemberEventAction, paymentFundingSource, campaignCompensation, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus } from './enums.js';
+import { auditActorKind, auditScope, brandLedgerKind, brandMemberEventAction, collaborationType, licenseCategory, paymentFundingSource, campaignCompensation, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -278,7 +278,25 @@ export const influencers = pgTable('influencers', {
   photoKey: text('photo_key'),
   licenseStatus: licenseStatus('license_status').notNull().default('NONE'),
   licenseNumber: text('license_number'),
+  // Who issued the licence and when it stops being one. A number alone cannot be checked, and a licence that
+  // expired is not a licence: the status stays the operator's decision, and the expiry is the fact it rests on.
+  // Whether she has a licence at all, as a switch the screen toggles. Separate from the status, which is the
+  // operator's decision: a profile can say it has one before anybody has checked it.
+  hasLicense: boolean('has_license').notNull().default(false),
+  licenseCategory: licenseCategory('license_category'),
+  licenseIssuer: text('license_issuer'),
+  licenseExpiresOn: date('license_expires_on'),
+  // The document itself, as a key into the private store - the same rule as the photo: never a public URL, a
+  // signed link per read, so removing the document removes it everywhere it was shown.
+  licenseDocumentKey: text('license_document_key'),
+  // Whether she sets a floor at all. A profile with no rate is not a profile with a rate of zero, and the
+  // screen gates the two fields below on this switch rather than on a null.
+  hasRate: boolean('has_rate').notNull().default(false),
   ratePerCampaignNet: integer('rate_per_campaign_net'),
+  // The floor she will take on a voucher, in the same currency as the rate.
+  minVoucherValue: integer('min_voucher_value'),
+  // What she wants to be invited to. Codes, so a campaign can be matched against them later.
+  collaborationTypes: collaborationType('collaboration_types').array().notNull().default([]),
   rateCurrency: varchar('rate_currency', { length: 3 }),
   isVisible: boolean('is_visible').notNull().default(true),
   // The platform's gate on a self-signed-up profile: PENDING until an operator approves it, and no
@@ -583,6 +601,16 @@ export const campaigns = pgTable('campaigns', {
   decisionReason: text('decision_reason'),
   startsOn: date('starts_on'),
   endsOn: date('ends_on'),
+  // The last day an invitation to this campaign can be accepted. Null on every campaign written before the
+  // field existed, which is the truth about them: they never had a deadline, and inventing one would expire
+  // invitations nobody had been told about. When it is set and the day passes, a PENDING invitation is no
+  // longer accepted - the answer is computed from this date and the clock, never from a background job.
+  invitationDeadline: date('invitation_deadline'),
+  // What the campaign asks its influencers for, as the wizard wrote it: a Reel, a Post, three Stories, a Maps
+  // rating. Copied onto each invitation when it is sent, so the invitation is the thing she answers and the
+  // campaign is where the ask is authored. Null means the campaign predates the field and asks for one
+  // deliverable, named by the coverage.
+  deliverables: jsonb('deliverables').$type<InvitationDeliverable[]>(),
   // Budget is stored in the currency of the campaign's branches; a campaign targets one currency.
   currency: varchar('currency', { length: 3 }).notNull(),
   budget: integer('budget'),
@@ -639,6 +667,15 @@ export const campaignGifts = pgTable('campaign_gifts', {
   updatedAt: updatedAt(),
 }, (t) => [index('campaign_gifts_campaign_idx').on(t.campaignId)]);
 
+/** One piece of work an invitation asks for. The key is what a coverage answers with. */
+export type InvitationDeliverable = {
+  key: string;
+  platform: string;
+  format: string;
+  /** How many of this shape, so "3 Stories" is one row with a count rather than three rows. */
+  quantity: number;
+};
+
 export const invitations = pgTable('invitations', {
   id: id(),
   campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
@@ -674,6 +711,10 @@ export const invitations = pgTable('invitations', {
   // of the campaign's own payment: it agrees (ACCEPTED, no settlement), a top-up payment covers it, and only
   // the approval of that top-up completes the agreement and accrues the settlement.
   lateAddition: boolean('late_addition').notNull().default(false),
+  // What this invitation asks her for, as a list: a Reel, a Post, three Stories, a Maps rating. Null on every
+  // invitation written before the field existed, which means "one deliverable, named by the coverage itself"
+  // - the behaviour those rows already had. An empty array is not the same thing and is refused on write.
+  deliverables: jsonb('deliverables').$type<InvitationDeliverable[]>(),
   // The top-up payment that covers this late row, set while one is awaiting review and cleared if it is rejected.
   topupPaymentId: uuid('topup_payment_id'),
   createdAt: createdAt(),
@@ -750,6 +791,12 @@ export const campaignPayments = pgTable('campaign_payments', {
   // receipt to point at, and a made-up key would be a receipt nobody can open.
   receiptKey: text('receipt_key'),
   reference: text('reference'),
+  // Where the money came from, for the methods that are not a plain bank transfer. A receipt alone cannot be
+  // matched to a statement without the address the brand sent it from, which is the thing an admin looks for.
+  // Exactly one set is filled according to the method; all three stay null for a bank transfer and a balance.
+  instapayAddress: text('instapay_address'),
+  walletProvider: walletProvider('wallet_provider'),
+  walletPhone: text('wallet_phone'),
   status: paymentStatus('status').notNull().default('SUBMITTED'),
   // Which door the money came through: a bank transfer the platform received, or the brand's own balance.
   fundingSource: paymentFundingSource('funding_source').notNull().default('TRANSFER'),
@@ -844,6 +891,40 @@ export const settlements = pgTable('settlements', {
 // it. The row is the reservation: while it is REQUESTED its amount is held against her wallet, so the
 // same money cannot be requested twice. Nothing here pays out by itself: an admin makes the transfer
 // and approves with its reference, and that approval is what pays the settlement rows behind it.
+/**
+ * Where an influencer's money goes, saved once instead of typed on every request.
+ *
+ * The withdrawal row already carries the destination it was paid to, and it has to: a request is a record of
+ * where money went, not a pointer to a setting that can change afterwards. This table is the other half - what
+ * she uses next time - so the withdraw screen fills the form instead of asking again. One default per
+ * influencer, enforced by a partial unique index rather than by a convention.
+ */
+export const influencerPayoutMethods = pgTable('influencer_payout_methods', {
+  id: id(),
+  influencerId: uuid('influencer_id').notNull().references(() => influencers.id, { onDelete: 'cascade' }),
+  method: withdrawalMethod('method').notNull(),
+  // The same three rails as a withdrawal, and the same rule: exactly one set is filled, which the check
+  // constraint below enforces so no writer can save a bank row that carries a wallet number.
+  iban: text('iban'),
+  instapayAddress: text('instapay_address'),
+  walletProvider: walletProvider('wallet_provider'),
+  walletPhone: text('wallet_phone'),
+  // What she calls it, so two bank accounts can be told apart without reading the IBAN.
+  label: text('label'),
+  isDefault: boolean('is_default').notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index('influencer_payout_methods_influencer_idx').on(t.influencerId),
+  uniqueIndex('influencer_payout_methods_default_uq').on(t.influencerId).where(sql`${t.isDefault}`),
+  check(
+    'influencer_payout_methods_rail_ck',
+    sql`(${t.method} = 'BANK_TRANSFER' and ${t.iban} is not null and ${t.instapayAddress} is null and ${t.walletPhone} is null)
+      or (${t.method} = 'INSTAPAY' and ${t.instapayAddress} is not null and ${t.iban} is null and ${t.walletPhone} is null)
+      or (${t.method} = 'WALLET' and ${t.walletProvider} is not null and ${t.walletPhone} is not null and ${t.iban} is null and ${t.instapayAddress} is null)`,
+  ),
+]);
+
 export const withdrawals = pgTable('withdrawals', {
   id: id(),
   influencerId: uuid('influencer_id').notNull().references(() => influencers.id, { onDelete: 'cascade' }),

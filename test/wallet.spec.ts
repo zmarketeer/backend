@@ -111,6 +111,8 @@ beforeAll(async () => {
 }, 180000);
 
 beforeEach(async () => {
+  // Saved payout methods outlive a withdrawal, so they are cleared here rather than left to the cascade.
+  await ctx.db.delete(schema.influencerPayoutMethods);
   await ctx.db.delete(schema.withdrawals);
   await ctx.db.delete(schema.settlements);
   await ctx.db.delete(schema.campaigns);
@@ -939,5 +941,91 @@ describe('the destination constraint after the provider became free', () => {
       .returning();
     expect(row.walletPhone).toBe('01012345678');
     expect(row.walletProvider).toBeNull();
+  });
+});
+
+describe('the payout methods she saved', () => {
+  const iban = 'EG380019000500000000263180002';
+  const instapay = 'ahmed.zidan@instapay';
+  const methods = () => request(ctx.http()).get('/v1/influencer/wallet/payout-methods').set(influencer());
+  const add = (body: Record<string, unknown>) =>
+    request(ctx.http()).post('/v1/influencer/wallet/payout-methods').set(influencer()).send(body as never);
+  const makeDefault = (id: string) =>
+    request(ctx.http()).post(`/v1/influencer/wallet/payout-methods/${id}/default`).set(influencer());
+  const remove = (id: string) =>
+    request(ctx.http()).delete(`/v1/influencer/wallet/payout-methods/${id}`).set(influencer());
+
+  it('makes the first saved method the default by itself, and shows it masked', async () => {
+    const created = await add({ method: 'BANK_TRANSFER', iban, label: 'بنك مصر' }).expect(201);
+    expect(created.body).toMatchObject({ method: 'BANK_TRANSFER', label: 'بنك مصر', isDefault: true });
+    expect(created.body.display).not.toBe(iban);
+    expect(created.body.display.endsWith('0002')).toBe(true);
+
+    const list = await methods().expect(200);
+    expect(list.body.items).toHaveLength(1);
+    expect(list.body.items[0].id).toBe(created.body.id);
+  });
+
+  it('keeps exactly one default when another is chosen, and moves it with set-default', async () => {
+    const bank = await add({ method: 'BANK_TRANSFER', iban }).expect(201);
+    const wallet = await add({ method: 'INSTAPAY', instapayAddress: instapay }).expect(201);
+    // Saving a second method does not steal the default from the first.
+    expect(wallet.body.isDefault).toBe(false);
+
+    const chosen = await makeDefault(wallet.body.id).expect(201);
+    expect(chosen.body.isDefault).toBe(true);
+
+    const rows = await ctx.db.select().from(schema.influencerPayoutMethods);
+    expect(rows.filter((row) => row.isDefault)).toHaveLength(1);
+    const list = await methods().expect(200);
+    expect(list.body.items.map((item: any) => [item.id, item.isDefault])).toEqual([
+      [wallet.body.id, true],
+      [bank.body.id, false],
+    ]);
+  });
+
+  it('takes the rail from the saved method, so a request names the method instead of retyping it', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const saved = await add({ method: 'BANK_TRANSFER', iban }).expect(201);
+
+    const asked = await ask({ amount: 500, currency: 'EGP', payoutMethodId: saved.body.id }).expect(201);
+    expect(asked.body.method).toBe('BANK_TRANSFER');
+
+    const [row] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, asked.body.id));
+    expect(row.iban).toBe(iban);
+    expect(row.instapayAddress).toBeNull();
+  });
+
+  it('refuses a request that names a method and types a rail at the same time', async () => {
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+    const saved = await add({ method: 'BANK_TRANSFER', iban }).expect(201);
+    const res = await ask({ amount: 500, currency: 'EGP', payoutMethodId: saved.body.id, method: 'INSTAPAY', instapayAddress: instapay }).expect(400);
+    // The refusal lands on the field she would have to clear, not on the saved id she chose.
+    expect(res.body.issues[0].path).toEqual(['method']);
+  });
+
+  it('finds nothing for a method id that is not hers', async () => {
+    const other = await ctx.db.insert(schema.influencers).values({ displayName: `payout-other-${Math.random().toString(36).slice(2, 8)}`, userId: ownerUserId }).returning();
+    const [theirs] = await ctx.db
+      .insert(schema.influencerPayoutMethods)
+      .values({ influencerId: other[0].id, method: 'BANK_TRANSFER', iban, isDefault: true })
+      .returning();
+    await ledgerRow(await campaign({ brandPaid: true }), { amount: 3000 });
+
+    await makeDefault(theirs.id).expect(404);
+    await remove(theirs.id).expect(404);
+    await ask({ amount: 500, currency: 'EGP', payoutMethodId: theirs.id }).expect(404);
+    // And her own list never carries it.
+    expect((await methods().expect(200)).body.items).toEqual([]);
+  });
+
+  it('leaves no default when the default is removed, rather than promoting another', async () => {
+    const bank = await add({ method: 'BANK_TRANSFER', iban }).expect(201);
+    await add({ method: 'INSTAPAY', instapayAddress: instapay }).expect(201);
+    await remove(bank.body.id).expect(200);
+
+    const list = await methods().expect(200);
+    expect(list.body.items).toHaveLength(1);
+    expect(list.body.items[0].isDefault).toBe(false);
   });
 });

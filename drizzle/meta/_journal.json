@@ -547,6 +547,62 @@
       "when": 1797460000000,
       "tag": "0077_late_addition_topup",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1797470000000,
+      "tag": "0078_payment_methods",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1797480000000,
+      "tag": "0079_payment_method_details",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1797490000000,
+      "tag": "0080_campaign_invitation_deadline",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1797500000000,
+      "tag": "0081_invitation_deliverables",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1797510000000,
+      "tag": "0082_campaign_deliverables",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1797520000000,
+      "tag": "0083_license_details",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1797530000000,
+      "tag": "0084_influencer_payout_methods",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1797540000000,
+      "tag": "0085_profile_visibility_and_license",
+      "breakpoints": true
     }
   ]
 }

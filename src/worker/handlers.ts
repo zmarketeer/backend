@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, eq, inArray, lt, or, sql } from 'drizzle-orm';
 import { endOfDayInZone } from '../common/local-day.js';
 import { NotificationsService } from '../modules/notifications/notifications.service.js';
 import { PushService } from '../modules/push/push.service.js';
@@ -49,10 +49,28 @@ export async function runMetricsSnapshot(db: Db, now = new Date()) {
  * list had no explanation anywhere: the state moved and nothing said why.
  */
 export async function expireInvitations(db: Db, now = new Date()) {
+  // Two clocks expire an invitation, and either is enough: the invitation's own expiry, and the campaign's
+  // last day for accepting one. The campaign deadline is read here rather than copied onto every invitation
+  // when it is created, so a brand that moves its deadline moves every pending invitation with it instead of
+  // leaving rows carrying a date the campaign no longer means.
+  const today = now.toISOString().slice(0, 10);
   const expired = await db
     .update(schema.invitations)
     .set({ status: 'EXPIRED', updatedAt: now })
-    .where(and(eq(schema.invitations.status, 'PENDING'), lt(schema.invitations.expiresAt, now)))
+    .where(
+      and(
+        eq(schema.invitations.status, 'PENDING'),
+        or(
+          lt(schema.invitations.expiresAt, now),
+          sql`exists (
+            select 1 from ${schema.campaigns}
+            where ${schema.campaigns.id} = ${schema.invitations.campaignId}
+              and ${schema.campaigns.invitationDeadline} is not null
+              and ${schema.campaigns.invitationDeadline} < ${today}::date
+          )`,
+        ),
+      ),
+    )
     .returning({
       id: schema.invitations.id,
       campaignId: schema.invitations.campaignId,

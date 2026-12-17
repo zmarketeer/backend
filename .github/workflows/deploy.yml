@@ -5,6 +5,10 @@ on:
     branches: [main]
     tags: ['v*.*.*']
   pull_request:
+    # ready_for_review is not a default type, and without it a pull request that leaves draft would never
+    # run the pipeline the draft guard just skipped: the jobs would stay skipped and the PR could be merged
+    # on a check that never ran.
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
       verify_expected_digest_selftest:
@@ -41,6 +45,12 @@ permissions:
 jobs:
   quality:
     name: Lint and typecheck
+    # A draft pull request is work in progress, not a claim that it is ready. Running the pipeline on every
+    # draft push spends runners to prove something nobody asked yet, and a red draft check teaches the
+    # reader to skim the list. The job is skipped, not failed, and GitHub re-runs it when the pull request
+    # leaves draft. Guarded here at the job level rather than with a step that exits early: a step that
+    # exits still occupies a runner and still leaves a green tick behind it.
+    if: github.event.pull_request.draft == false || github.event_name != 'pull_request'
     # Pinned to the ARM64 runners, the same set the shards use and for the same reason: those are the
     # machines with the record of surviving.
     #
@@ -138,6 +148,8 @@ jobs:
 
   test:
     name: Test (shard ${{ matrix.shard }}/4)
+    # The same draft rule as quality: a draft does not occupy the shards.
+    if: github.event.pull_request.draft == false || github.event_name != 'pull_request'
     # Pinned to the ARM64 runners, because the X64 boxes are the ones that die.
     #
     # On 2026-12-14, at two workers per shard, shards 1 and 3 passed on an ARM64 runner while shards 2 and 4
@@ -189,6 +201,9 @@ jobs:
   image:
     name: Build multi-arch image
     needs: [quality, test]
+    # A draft cannot build an image: the build is what a deploy pulls, and a draft that produced one would
+    # be one tag away from production.
+    if: github.event.pull_request.draft == false || github.event_name != 'pull_request'
     # Pinned to the ARM64 runners on purpose, and this is the only job that is.
     #
     # The image is built for linux/arm64 because the deployed host is aarch64. On an ARM64 runner that is a

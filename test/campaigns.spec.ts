@@ -870,6 +870,61 @@ describe('invitation, check-in and coverage flow', () => {
     expect(res.status).toBe(403);
   });
 
+  it('stops accepting an invitation once the campaign deadline has passed, and sweeps it to EXPIRED', async () => {
+    // The campaign's own last day for accepting an invitation, which is not the invitation's expiry: a
+    // brand that stops taking answers on a date stops them on that date, whatever each invitation says.
+    const [pending] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.status, 'PENDING')).limit(1);
+    expect(pending).toBeDefined();
+    const campaignId = pending.campaignId;
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    await ctx.db.update(schema.campaigns).set({ invitationDeadline: yesterday }).where(eq(schema.campaigns.id, campaignId));
+    try {
+      // The refusal does not wait for the sweep: a clock that has passed is enough, so there is no window in
+      // which the date has gone and the answer still lands.
+      // Through the service rather than the route: the route is scoped to her own invitations, and the guard
+      // being proved here is the deadline, not the ownership check the route already has tests for.
+      const { CampaignsService } = await import('../src/modules/campaigns/campaigns.service.js');
+      const campaigns = ctx.app.get(CampaignsService);
+      await expect(campaigns.acceptInvitation(pending.id)).rejects.toMatchObject({ response: { code: 'INVITATION_DEADLINE_PASSED' } });
+
+      const { expireInvitations } = await import('../src/worker/handlers.js');
+      const result = await expireInvitations(ctx.db);
+      expect(result.expired).toBeGreaterThanOrEqual(1);
+      const [after] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.id, pending.id));
+      expect(after.status).toBe('EXPIRED');
+    } finally {
+      await ctx.db.update(schema.campaigns).set({ invitationDeadline: null }).where(eq(schema.campaigns.id, campaignId));
+    }
+  });
+
+  it('shows a pending invitation as expired on the list the day the campaign stops taking answers', async () => {
+    // Her own pending invitation, read from the list itself, so this cannot pass on a row that was never on
+    // the list: the assertion below is about the same row the screen draws.
+    const before = await request(ctx.http()).get('/v1/influencer/invitations').set(influencer());
+    expect(before.status).toBe(200);
+    const mine = before.body.find((row: any) => row.status === 'PENDING');
+    expect(mine, 'the seed left this influencer without a pending invitation').toBeDefined();
+
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    await ctx.db.update(schema.campaigns).set({ invitationDeadline: yesterday }).where(eq(schema.campaigns.id, mine.campaignId));
+    try {
+      const after = await request(ctx.http()).get('/v1/influencer/invitations').set(influencer());
+      const shown = after.body.find((row: any) => row.id === mine.id);
+      expect(shown).toBeDefined();
+      // No sweep has run between the two reads: the list answers EXPIRED on the clock alone, which is the
+      // whole point - the accept path already refuses it, and the screen must not say otherwise.
+      expect(shown.status).toBe('EXPIRED');
+
+      // And the page that list row opens says the same thing: a list that reads EXPIRED opening a detail that
+      // reads PENDING is a contradiction a person reports as a bug.
+      const detail = await request(ctx.http()).get(`/v1/influencer/invitations/${mine.id}`).set(influencer());
+      expect(detail.status).toBe(200);
+      expect(detail.body.status).toBe('EXPIRED');
+    } finally {
+      await ctx.db.update(schema.campaigns).set({ invitationDeadline: null }).where(eq(schema.campaigns.id, mine.campaignId));
+    }
+  });
+
   it('expires unanswered invitations through the worker handler', async () => {
     const { expireInvitations } = await import('../src/worker/handlers.js');
     const [pending] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.status, 'PENDING')).limit(1);

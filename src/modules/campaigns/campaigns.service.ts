@@ -106,6 +106,25 @@ export const createCampaignSchema = z
     landingUrl: z.string().url().optional(),
     startsOn: isoDate,
     endsOn: isoDate,
+    /**
+     * The last day an invitation is accepted. Optional because a campaign written before the field existed
+     * has none; when it is given it must fall on or before the campaign's own end, because a deadline that
+     * outlives the campaign can only ever expire invitations for work that is already over.
+     */
+    invitationDeadline: isoDate.optional(),
+    /** What the campaign asks for. Copied onto every invitation it sends. */
+    deliverables: z
+      .array(
+        z.object({
+          key: z.string().trim().min(1).max(60),
+          platform: z.string().trim().min(1).max(30),
+          format: z.string().trim().min(1).max(30),
+          quantity: z.number().int().min(1).max(20).default(1),
+        }),
+      )
+      .min(1)
+      .max(20)
+      .optional(),
     budget: z.number().int().min(0).optional(),
     branchIds: z.array(z.string().uuid()).min(1).optional(),
     /**
@@ -129,6 +148,12 @@ export const createCampaignSchema = z
     gift: campaignGiftInputSchema.optional(),
   })
   .refine((v) => v.startsOn <= v.endsOn, { message: 'endsOn must be on or after startsOn' })
+  // The deadline is checked against the campaign's own end, not against today: a campaign created for a
+  // season can legitimately set its deadline weeks ahead, and refusing a past-looking date here would stop
+  // a brand from backfilling a campaign that already ran.
+  .refine((v) => v.invitationDeadline === undefined || v.invitationDeadline <= v.endsOn, {
+    message: 'invitationDeadline must be on or before endsOn',
+  })
   .superRefine((v, ctx) => {
     // A fixed amount is not a budget: the design asks for one or the other under the money card, and a
     // row carrying both would leave two numbers claiming to be what the campaign pays.
@@ -178,6 +203,23 @@ export const inviteeSelectionSchema = z.object({
 
 export const inviteSchema = z.object({
   influencerIds: z.array(z.string().uuid()).min(1).max(100).optional(),
+  /**
+   * What this invitation asks her for. Left out, the invitation carries no list and the coverage's own key
+   * stays the answer, which is how every invitation written before the field behaved. Given, every coverage
+   * has to answer one of these keys.
+   */
+  deliverables: z
+    .array(
+      z.object({
+        key: z.string().trim().min(1).max(60),
+        platform: z.string().trim().min(1).max(30),
+        format: z.string().trim().min(1).max(30),
+        quantity: z.number().int().min(1).max(20).default(1),
+      }),
+    )
+    .min(1)
+    .max(20)
+    .optional(),
   // A saved group. Its members are resolved on the server: availability is a write-time fact, and the
   // branch, window and start-day rules would otherwise have to be rebuilt in every client.
   groupId: z.string().uuid().optional(),
@@ -352,6 +394,8 @@ export class CampaignsService {
           landingUrl: input.landingUrl,
           startsOn: input.startsOn,
           endsOn: input.endsOn,
+          invitationDeadline: input.invitationDeadline ?? null,
+          deliverables: input.deliverables ?? null,
           budget: input.budget,
           currency,
           paymentModel,
@@ -1360,6 +1404,9 @@ export class CampaignsService {
             : null),
         expiresAt,
         lateAddition: late,
+        // The campaign's ask, unless this invitation was given its own list. Copied rather than joined, so the
+        // invitation stays the record of what she was asked for even after the campaign's list is edited.
+        deliverables: input.deliverables ?? campaign.deliverables ?? null,
       })),
     );
 
@@ -1733,6 +1780,24 @@ export class CampaignsService {
     // for it (see releaseLateAdditions). Everything below that makes the agreement final is therefore skipped.
     const late = invitation.lateAddition;
     assertAgreementTransition(invitation.status as never, late ? 'ACCEPTED' : 'COMPLETED');
+    // The campaign's own deadline, read from the campaign rather than trusted from the invitation: the
+    // deadline belongs to the campaign, and an invitation accepted after it is an agreement the brand has
+    // already stopped taking. Computed here rather than written by a sweep, so the refusal cannot be late:
+    // a sweep leaves a window in which the clock has passed and the row still says PENDING.
+    const [campaign] = await this.db
+      .select({ deadline: schema.campaigns.invitationDeadline })
+      .from(schema.campaigns)
+      .where(eq(schema.campaigns.id, invitation.campaignId));
+    const deadline = campaign?.deadline ?? null;
+    if (deadline) {
+      const today = new Date().toISOString().slice(0, 10);
+      if (today > deadline) {
+        throw new ConflictException({
+          code: 'INVITATION_DEADLINE_PASSED',
+          message: 'The campaign stopped accepting invitations on ' + deadline,
+        });
+      }
+    }
     // The agreement and the money it creates land together: a completed agreement with no settlement row
     // would be a promise the platform cannot pay, and a settlement with no completed agreement a debt
     // nobody agreed to.

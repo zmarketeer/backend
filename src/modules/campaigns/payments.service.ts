@@ -20,11 +20,40 @@ import { recordAudit } from '../platform/audit.service.js';
 /** How many transfers the queue draws at once. The total is counted separately and is not capped. */
 export const QUEUE_LIMIT = 200;
 
-export const submitReceiptSchema = z.object({
-  // The receipt itself goes up through POST /v1/brand/uploads/object; this is the key it returned.
-  receiptKey: z.string().min(1),
-  reference: z.string().max(120).optional(),
-});
+/**
+ * The methods that arrive with a receipt.
+ *
+ * Card is not among them: the platform takes no card, so a screen must not offer one. The platform wallet
+ * balance is not among them either - it pays without a receipt and has its own endpoint, so accepting it
+ * here would file a transfer row for money that never transferred.
+ */
+export const receiptMethodSchema = z.enum(['TRANSFER', 'INSTAPAY', 'DIGITAL_WALLET']);
+
+export const submitReceiptSchema = z
+  .object({
+    // The receipt itself goes up through POST /v1/brand/uploads/object; this is the key it returned.
+    receiptKey: z.string().min(1),
+    reference: z.string().max(120).optional(),
+    // Where the money landed. Defaulted rather than required so an older client that only ever had a bank
+    // transfer keeps working, and the row still says which method it was.
+    method: receiptMethodSchema.default('TRANSFER'),
+    // The address an InstaPay transfer came from. Required for that method: without it an admin holding the
+    // receipt cannot find the transfer on a statement, which is the only thing the receipt is for.
+    instapayAddress: z.string().min(3).max(120).optional(),
+    // The wallet the money went to, and the number it came from. Both, or the row cannot be matched.
+    walletProvider: z.enum(['VODAFONE_CASH', 'ORANGE_CASH', 'WE_PAY', 'ETISALAT_CASH', 'BANK_WALLET']).optional(),
+    walletPhone: z.string().min(6).max(20).optional(),
+  })
+  .superRefine((body, ctx) => {
+    // The method decides which fact the row must carry. Checked here rather than in each screen so a new
+    // client cannot file a method with the fields of another one.
+    if (body.method === 'INSTAPAY' && !body.instapayAddress) {
+      ctx.addIssue({ code: 'custom', path: ['instapayAddress'], message: 'An InstaPay transfer needs the address it was sent from' });
+    }
+    if (body.method === 'DIGITAL_WALLET' && (!body.walletProvider || !body.walletPhone)) {
+      ctx.addIssue({ code: 'custom', path: ['walletProvider'], message: 'A wallet transfer needs the provider and the number it came from' });
+    }
+  });
 
 export const reviewSchema = z.object({ note: z.string().max(1000).optional() });
 
@@ -41,13 +70,42 @@ export interface PaymentAmounts {
  * yet, and every caller must say so rather than show a total a fee will later change.
  */
 /**
- * The campaign states a receipt can be submitted from.
+ * The one state a bill cannot be paid from: a draft.
  *
- * One list, read by both the summary (which decides whether to offer the form) and `submit()` (which
- * decides whether to accept it). Two lists is how a paused campaign came to be shown a receipt form and
- * then refused with a 409: the summary only ever checked that a total existed and that a bank was set.
+ * You cannot pay for a campaign you have not submitted. A draft is the brand's scratchpad - influencers,
+ * prices and deliverables can all still change - so taking money against it charges her for a plan that
+ * may never run. This is the single named exclusion in a rule that otherwise asks only whether money is
+ * owed, and it is written here, once, so nobody has to discover it later by watching the panel stay
+ * silent.
  */
-export const PAYABLE_STATUSES = ['AWAITING_APPROVAL', 'AWAITING_PAYMENT', 'COLLECTING_RESPONSES', 'PAID_AWAITING_VERIFICATION'];
+export const UNPAYABLE_STATES = ['DRAFT'] as const;
+
+/**
+ * What makes a bill payable: a bill above zero, a bank to transfer to, no receipt already standing, and a
+ * campaign that has been submitted.
+ *
+ * Beyond the draft exclusion above, status is deliberately not part of it. A campaign that has finished,
+ * or been canceled, can still owe money - a partial bill on a canceled campaign is money the brand still
+ * has to settle - so a rule that gated on status left the panel silent on the one campaign that most
+ * needs paying. The bill itself is the fact; the state is not.
+ *
+ * A bill of zero is not a bill: nothing is owed, so there is nothing to submit, and the screen stays
+ * quiet without pretending money is outstanding.
+ */
+export function billIsPayable(input: {
+  totalDue: number | null;
+  bankConfigured: boolean;
+  standingReceipt: boolean;
+  status: string;
+}): boolean {
+  return (
+    input.totalDue !== null &&
+    input.totalDue > 0 &&
+    input.bankConfigured &&
+    !input.standingReceipt &&
+    !(UNPAYABLE_STATES as readonly string[]).includes(input.status)
+  );
+}
 
 /**
  * What a campaign costs: the agreed price of its influencers, the platform's fee on that cost, and VAT.
@@ -546,10 +604,14 @@ export class PaymentsService {
       giftParticipants: 'giftParticipants' in priced ? priced.giftParticipants : 0,
       // A brand must never be shown an amount to transfer that a fee will later change, and a campaign
       // whose receipt is already in must never be offered the form again: `payable` means "a receipt can
-      // be submitted now", not "a total exists".
-      // The form is offered by the same rule that will accept it: `submit()` refuses any other state, so a
-      // paused or finished campaign must not be shown a receipt form that answers 409 the moment it is used.
-      payable: reopen && priced.totalDue !== null && bankConfigured && PAYABLE_STATUSES.includes(campaign.status),
+      // be submitted now", not "a total exists". The form and `submit()` read the same rule, so a screen
+      // that offers the form and an endpoint that answers 409 cannot happen.
+      payable: billIsPayable({
+        totalDue: priced.totalDue,
+        bankConfigured,
+        standingReceipt: !reopen,
+        status: campaign.status,
+      }),
       bank: bankConfigured ? billing.bank : null,
       payment: latest
         ? {
@@ -609,8 +671,18 @@ export class PaymentsService {
       // AWAITING_PAYMENT, which refused the very state the payment page lists.
       // COLLECTING_RESPONSES is where the settled order pays from: the responses are closed and the cost
       // is final at the press. The other two are the legacy states a campaign can be paid from.
-      if (!PAYABLE_STATUSES.includes(campaign.status)) {
-        throw new ConflictException('This campaign is not waiting for a payment');
+      // A campaign that is already running can still be paid for: the bill is owed either way, and refusing it
+      // would leave a live campaign whose money can never be collected.
+      if ((amounts.totalDue ?? 0) <= 0) {
+        throw new ConflictException('This campaign has no bill, so there is nothing to pay');
+      }
+      // The draft exclusion, on the endpoint as well as the summary: a campaign that has not been submitted
+      // cannot be paid, and saying so is better than a screen that offers a form this would refuse.
+      if ((UNPAYABLE_STATES as readonly string[]).includes(campaign.status)) {
+        throw new ConflictException({
+          code: 'CAMPAIGN_NOT_SUBMITTED',
+          message: 'You cannot pay for a campaign you have not submitted',
+        });
       }
       // One standing receipt at a time, and a rejection is the only thing that reopens the door - which is
       // exactly what `payable` promises. Without this a brand could file a second transfer while the first
@@ -641,6 +713,10 @@ export class PaymentsService {
           vatRateBp: amounts.vatRateBp,
           receiptKey: body.receiptKey,
           reference: body.reference ?? null,
+          fundingSource: body.method,
+          instapayAddress: body.method === 'INSTAPAY' ? (body.instapayAddress ?? null) : null,
+          walletProvider: body.method === 'DIGITAL_WALLET' ? (body.walletProvider ?? null) : null,
+          walletPhone: body.method === 'DIGITAL_WALLET' ? (body.walletPhone ?? null) : null,
           submittedByUserId: userId,
         })
         .returning();
@@ -813,6 +889,11 @@ export class PaymentsService {
         receiptKey: schema.campaignPayments.receiptKey,
         kind: schema.campaignPayments.kind,
         fundingSource: schema.campaignPayments.fundingSource,
+        // The three facts that let an admin match the receipt to a statement. They travel with the payment
+        // rather than behind a second read, because checking the transfer is the whole job of this screen.
+        instapayAddress: schema.campaignPayments.instapayAddress,
+        walletProvider: schema.campaignPayments.walletProvider,
+        walletPhone: schema.campaignPayments.walletPhone,
         submittedAt: schema.campaignPayments.submittedAt,
         reviewedAt: schema.campaignPayments.reviewedAt,
         reviewNote: schema.campaignPayments.reviewNote,
@@ -1067,7 +1148,9 @@ export class PaymentsService {
     campaignId: string,
     brand: BrandContext,
     userId: string,
-    funding: { source: 'TRANSFER'; receiptKey: string; reference?: string } | { source: 'BALANCE' },
+    funding:
+      | { source: 'TRANSFER' | 'INSTAPAY' | 'DIGITAL_WALLET'; receiptKey: string; reference?: string }
+      | { source: 'BALANCE' },
   ) {
     const campaign = await this.campaign(campaignId, brand);
     if (!['ACTIVE', 'AWAITING_PAYMENT'].includes(campaign.status)) {

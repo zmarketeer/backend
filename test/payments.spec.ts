@@ -316,6 +316,156 @@ describe('reviewing a receipt', () => {
     expect(row.receiptKey).toBe('receipts/review.pdf');
   });
 
+  it('records where the money landed, so an admin knows which transfer to look for', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    const instapay = await awaitingPayment('Method instapay');
+    const filed = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${instapay}/payment`)
+      .set(brand())
+      .send({ receiptKey: 'receipts/instapay.pdf', method: 'INSTAPAY', instapayAddress: 'brand@instapay' });
+    expect(filed.status).toBe(201);
+    const [row] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.campaignId, instapay));
+    expect(row.fundingSource).toBe('INSTAPAY');
+
+    // A client that only ever had a bank transfer sends no method, and the row still says which one it was.
+    const plain = await awaitingPayment('Method default');
+    await request(ctx.http()).post(`/v1/brand/campaigns/${plain}/payment`).set(brand()).send({ receiptKey: 'receipts/plain.pdf' });
+    const [fallback] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.campaignId, plain));
+    expect(fallback.fundingSource).toBe('TRANSFER');
+
+    // The wallet balance pays without a receipt, so it cannot be filed through the receipt door: a row here
+    // would say money arrived from outside when nothing did.
+    const wallet = await awaitingPayment('Method balance refused');
+    const refused = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${wallet}/payment`)
+      .set(brand())
+      .send({ receiptKey: 'receipts/balance.pdf', method: 'BALANCE' });
+    expect(refused.status).toBe(400);
+  });
+
+  it('refuses an InstaPay or wallet transfer that cannot be matched to a statement', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+
+    // The address is what an admin finds the transfer by, so a method without it is a receipt nobody can check.
+    const bare = await awaitingPayment('Method instapay no address');
+    const refused = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${bare}/payment`)
+      .set(brand())
+      .send({ receiptKey: 'receipts/instapay-bare.pdf', method: 'INSTAPAY' });
+    expect(refused.status).toBe(400);
+
+    const full = await awaitingPayment('Method instapay address');
+    const filed = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${full}/payment`)
+      .set(brand())
+      .send({ receiptKey: 'receipts/instapay-full.pdf', method: 'INSTAPAY', instapayAddress: 'ahmed@instapay' });
+    expect(filed.status).toBe(201);
+    const [instapay] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.campaignId, full));
+    expect(instapay.instapayAddress).toBe('ahmed@instapay');
+    expect(instapay.walletProvider).toBeNull();
+    // The admin is the person who has to find it, so the address travels in the answer they read.
+    const seen = await request(ctx.http()).get(`/v1/admin/payments/${filed.body.id}`).set(admin());
+    expect(seen.status).toBe(200);
+    expect(seen.body.instapayAddress).toBe('ahmed@instapay');
+    expect(seen.body.fundingSource).toBe('INSTAPAY');
+
+    // A wallet needs both the provider and the number; either alone leaves the row unmatchable.
+    const walletHalf = await awaitingPayment('Method wallet half');
+    const half = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${walletHalf}/payment`)
+      .set(brand())
+      .send({ receiptKey: 'receipts/wallet-half.pdf', method: 'DIGITAL_WALLET', walletProvider: 'VODAFONE_CASH' });
+    expect(half.status).toBe(400);
+
+    const walletFull = await awaitingPayment('Method wallet full');
+    const ok = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${walletFull}/payment`)
+      .set(brand())
+      .send({ receiptKey: 'receipts/wallet-full.pdf', method: 'DIGITAL_WALLET', walletProvider: 'VODAFONE_CASH', walletPhone: '01012345678' });
+    expect(ok.status).toBe(201);
+    const [wallet] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.campaignId, walletFull));
+    expect(wallet.walletProvider).toBe('VODAFONE_CASH');
+    expect(wallet.walletPhone).toBe('01012345678');
+    expect(wallet.instapayAddress).toBeNull();
+  });
+
+  it('takes a receipt for a campaign an operator forced live, and still refuses one with no bill', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+
+    // A campaign forced from draft straight to ACTIVE carries a bill the moment it exists. Refusing its
+    // receipt is money the platform cannot collect for work that is already happening.
+    const live = await awaitingPayment('Forced live with a bill');
+    await ctx.db.update(schema.campaigns).set({ status: 'ACTIVE' }).where(eq(schema.campaigns.id, live));
+    const summary = await request(ctx.http()).get(`/v1/brand/campaigns/${live}/payment`).set(brand());
+    expect(summary.body.payable).toBe(true);
+    const filed = await request(ctx.http()).post(`/v1/brand/campaigns/${live}/payment`).set(brand()).send({ receiptKey: 'receipts/live.pdf' });
+    expect(filed.status).toBe(201);
+    const [row] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.campaignId, live));
+    expect(row.status).toBe('SUBMITTED');
+    const [campaign] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, live));
+    expect(campaign.status).toBe('PAID_AWAITING_VERIFICATION');
+
+    // The same state with nothing owed still refuses: the permission is "a bill can be paid", not "a live
+    // campaign takes receipts".
+    const gift = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(brand())
+      .send({ name: 'Forced live gift', startsOn: dayFrom(1), endsOn: dayFrom(21), compensation: 'GIFT', landingUrl: 'https://example.com/gift' });
+    expect(gift.status).toBe(201);
+    await ctx.db.update(schema.campaigns).set({ status: 'ACTIVE' }).where(eq(schema.campaigns.id, gift.body.id));
+    const refused = await request(ctx.http()).post(`/v1/brand/campaigns/${gift.body.id}/payment`).set(brand()).send({ receiptKey: 'receipts/none.pdf' });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+  });
+
+  it('takes a receipt for a finished or canceled campaign that still owes money', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+
+    // A campaign that has finished has not thereby paid: the bill stands until a receipt does. The panel
+    // used to go silent on these two states, which hid the one campaign most in need of settling.
+    for (const status of ['COMPLETED', 'CANCELED'] as const) {
+      const id = await awaitingPayment(`Bill on a ${status.toLowerCase()} campaign`);
+      await ctx.db.update(schema.campaigns).set({ status }).where(eq(schema.campaigns.id, id));
+
+      const summary = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+      expect(summary.body.payable).toBe(true);
+      expect(summary.body.totalDue).toBeGreaterThan(0);
+
+      const filed = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: `receipts/${status}.pdf` });
+      expect(filed.status).toBe(201);
+      const [row] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.campaignId, id));
+      expect(row.status).toBe('SUBMITTED');
+    }
+  });
+
+  it('refuses to take money for a draft, however large its bill', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    const id = await awaitingPayment('Draft with a bill');
+    await ctx.db.update(schema.campaigns).set({ status: 'DRAFT' }).where(eq(schema.campaigns.id, id));
+
+    // You cannot pay for a campaign you have not submitted: the bill is real and the answer is still no.
+    const summary = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+    expect(summary.body.totalDue).toBeGreaterThan(0);
+    expect(summary.body.payable).toBe(false);
+
+    const refused = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/draft.pdf' });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('CAMPAIGN_NOT_SUBMITTED');
+    expect(await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.campaignId, id))).toEqual([]);
+  });
+
+  it('stops offering the form once a receipt stands, in a finished state too', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    const id = await awaitingPayment('Finished and already filed');
+    await ctx.db.update(schema.campaigns).set({ status: 'COMPLETED' }).where(eq(schema.campaigns.id, id));
+    await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/done.pdf' }).expect(201);
+
+    const summary = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+    // The bill rule is about the receipt, not the state: a second transfer is never offered.
+    expect(summary.body.payable).toBe(false);
+    const second = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/done-2.pdf' });
+    expect(second.status).toBe(409);
+  });
+
   it('signs a link to the receipt, and refuses an unknown payment', async () => {
     const { paymentId } = await submitted('Receipt link');
     const res = await request(ctx.http()).get(`/v1/admin/payments/${paymentId}/receipt`).set(admin());
