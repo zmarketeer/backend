@@ -190,6 +190,23 @@ export const inviteeSelectionSchema = z.object({
 
 export const inviteSchema = z.object({
   influencerIds: z.array(z.string().uuid()).min(1).max(100).optional(),
+  /**
+   * What this invitation asks her for. Left out, the invitation carries no list and the coverage's own key
+   * stays the answer, which is how every invitation written before the field behaved. Given, every coverage
+   * has to answer one of these keys.
+   */
+  deliverables: z
+    .array(
+      z.object({
+        key: z.string().trim().min(1).max(60),
+        platform: z.string().trim().min(1).max(30),
+        format: z.string().trim().min(1).max(30),
+        quantity: z.number().int().min(1).max(20).default(1),
+      }),
+    )
+    .min(1)
+    .max(20)
+    .optional(),
   // A saved group. Its members are resolved on the server: availability is a write-time fact, and the
   // branch, window and start-day rules would otherwise have to be rebuilt in every client.
   groupId: z.string().uuid().optional(),
@@ -1373,6 +1390,7 @@ export class CampaignsService {
             : null),
         expiresAt,
         lateAddition: late,
+        deliverables: input.deliverables ?? null,
       })),
     );
 

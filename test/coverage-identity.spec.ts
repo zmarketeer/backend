@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { createTestApp, seededContext, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { CoveragesService } from '../src/modules/coverages/coverages.service.js';
@@ -59,6 +59,32 @@ describe('coverage deliverable identity', () => {
 
     const [kept] = await ctx.db.select().from(schema.coverages).where(eq(schema.coverages.id, first.id));
     expect(kept.status).toBe('REVISION_REQUESTED');
+  });
+
+  it('accepts only the deliverables the invitation asked for', async () => {
+    // A campaign can ask for a Reel and three Stories. The invitation carries that list, and a coverage has to
+    // answer one of those keys: a Post filed against a Reel-only invitation would read as the piece delivered.
+    const invitation = await freshInvitation(4);
+    await ctx.db
+      .update(schema.invitations)
+      .set({
+        deliverables: [
+          { key: 'INSTAGRAM:REEL', platform: 'INSTAGRAM', format: 'REEL', quantity: 1 },
+          { key: 'INSTAGRAM:STORY', platform: 'INSTAGRAM', format: 'STORY', quantity: 3 },
+        ],
+      })
+      .where(eq(schema.invitations.id, invitation.id));
+
+    await expect(
+      coverages.submit(invitation.influencerId, invitation.id, { platform: 'INSTAGRAM', format: 'POST', url: 'https://example.com/post' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    const reel = await coverages.submit(invitation.influencerId, invitation.id, {
+      platform: 'INSTAGRAM',
+      format: 'REEL',
+      url: 'https://example.com/reel',
+    });
+    expect(reel.deliverableKey).toBe('INSTAGRAM:REEL');
   });
 
   it('refuses to replace a row the brand is still reading', async () => {

@@ -644,6 +644,15 @@ export const campaignGifts = pgTable('campaign_gifts', {
   updatedAt: updatedAt(),
 }, (t) => [index('campaign_gifts_campaign_idx').on(t.campaignId)]);
 
+/** One piece of work an invitation asks for. The key is what a coverage answers with. */
+export type InvitationDeliverable = {
+  key: string;
+  platform: string;
+  format: string;
+  /** How many of this shape, so "3 Stories" is one row with a count rather than three rows. */
+  quantity: number;
+};
+
 export const invitations = pgTable('invitations', {
   id: id(),
   campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
@@ -679,6 +688,10 @@ export const invitations = pgTable('invitations', {
   // of the campaign's own payment: it agrees (ACCEPTED, no settlement), a top-up payment covers it, and only
   // the approval of that top-up completes the agreement and accrues the settlement.
   lateAddition: boolean('late_addition').notNull().default(false),
+  // What this invitation asks her for, as a list: a Reel, a Post, three Stories, a Maps rating. Null on every
+  // invitation written before the field existed, which means "one deliverable, named by the coverage itself"
+  // - the behaviour those rows already had. An empty array is not the same thing and is refused on write.
+  deliverables: jsonb('deliverables').$type<InvitationDeliverable[]>(),
   // The top-up payment that covers this late row, set while one is awaiting review and cleared if it is rejected.
   topupPaymentId: uuid('topup_payment_id'),
   createdAt: createdAt(),

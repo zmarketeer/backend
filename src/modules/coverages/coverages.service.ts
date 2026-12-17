@@ -75,6 +75,16 @@ export class CoveragesService {
         .where(eq(schema.invitations.id, invitationId));
     }
     const deliverableKey = input.deliverableKey?.trim() || `${input.platform}:${input.format}`;
+    // The invitation says what it asked for; a coverage has to answer one of those. Without this check a
+    // campaign that asked for a Reel and three Stories would accept a Post and read as complete, and the
+    // publish gate would count it. Invitations written before the field existed carry null, and for them the
+    // coverage's own key stays the answer, which is exactly what those rows already meant.
+    const asked = invitation.deliverables ?? null;
+    if (asked && asked.length > 0 && !asked.some((deliverable) => deliverable.key === deliverableKey)) {
+      throw new BadRequestException(
+        `This invitation asked for ${asked.map((deliverable) => deliverable.key).join(', ')}, and ${deliverableKey} is not one of them`,
+      );
+    }
     // A resubmission replaces the row it answers. Only a row the brand sent back can be replaced: a
     // pending row is still being read, and an approved deliverable is finished.
     const [previous] = await this.db
