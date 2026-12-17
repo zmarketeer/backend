@@ -296,6 +296,24 @@ export const profilePatch = z.object({
     .min(1990, { message: 'السنة دي قديمة أوي على السوشيال ميديا، راجعيها.' })
     .max(new Date().getUTCFullYear(), { message: 'السنة دي لسه ما جاتش.' })
     .optional(),
+  // التسعير والظهور: hers to set, because the professional information screen is where she decides whether she
+  // prices at all, the floor she will not go under, and the kinds of work she takes. The validation is the
+  // admin route's, so the two doors cannot drift into accepting different values for the same columns.
+  hasRate: z.boolean({ message: 'اختيار التسعير لازم يكون نعم أو لا.' }).optional(),
+  minVoucherValue: z
+    .number()
+    .int({ message: 'أقل قيمة للفاوتشر لازم تكون رقم صحيح.' })
+    .min(0, { message: 'أقل قيمة للفاوتشر ما ينفعش تكون بالسالب.' })
+    .nullable()
+    .optional(),
+  collaborationTypes: z
+    .array(z.enum(['PAID_CAMPAIGNS', 'FIELD_VISITS', 'PRODUCT_SHIPPING', 'VOUCHERS']))
+    .max(4, { message: 'أنواع التعاون أربعة بس.' })
+    .optional(),
+  // hasLicense and licenseCategory are deliberately absent. A licence is a claim somebody verifies, and a
+  // self-declared one is worse than none: those two are written by the admin route alone. A body that sends
+  // them is not an error, it is simply not a thing she can say about herself - the keys are stripped before
+  // the service sees them, so the stored value never moves.
 });
 
 /** Her own prices: one number per kind of work, and no currency field, because the currency is her
@@ -347,6 +365,14 @@ const myProfileSchema = z.object({
   tier: z.string().nullable(),
   licenseStatus: z.string(),
   licenseNumber: z.string().nullable(),
+  // The professional information the profile screen draws. They arrive in the response because the service
+  // selects the row and spreads it; declaring them is what stops the published contract from reading as if
+  // they were absent, and what keeps the next regeneration from hiding them again.
+  hasLicense: z.boolean(),
+  licenseCategory: z.string().nullable(),
+  hasRate: z.boolean(),
+  minVoucherValue: z.number().int().nullable(),
+  collaborationTypes: z.array(z.string()),
   ratePerCampaignNet: z.number().int().nullable(),
   rateCurrency: z.string().length(3),
   createdAt: z.coerce.date(),

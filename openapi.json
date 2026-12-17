@@ -21185,6 +21185,36 @@
               "null"
             ]
           },
+          "hasLicense": {
+            "type": "boolean"
+          },
+          "licenseCategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasRate": {
+            "type": "boolean"
+          },
+          "minVoucherValue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collaborationTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "ratePerCampaignNet": {
             "anyOf": [
               {
@@ -21295,6 +21325,11 @@
           "tier",
           "licenseStatus",
           "licenseNumber",
+          "hasLicense",
+          "licenseCategory",
+          "hasRate",
+          "minVoucherValue",
+          "collaborationTypes",
           "ratePerCampaignNet",
           "rateCurrency",
           "createdAt",
@@ -21574,6 +21609,36 @@
               "null"
             ]
           },
+          "hasLicense": {
+            "type": "boolean"
+          },
+          "licenseCategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasRate": {
+            "type": "boolean"
+          },
+          "minVoucherValue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collaborationTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "ratePerCampaignNet": {
             "anyOf": [
               {
@@ -21684,6 +21749,11 @@
           "tier",
           "licenseStatus",
           "licenseNumber",
+          "hasLicense",
+          "licenseCategory",
+          "hasRate",
+          "minVoucherValue",
+          "collaborationTypes",
           "ratePerCampaignNet",
           "rateCurrency",
           "createdAt",
@@ -21873,6 +21943,36 @@
               "null"
             ]
           },
+          "hasLicense": {
+            "type": "boolean"
+          },
+          "licenseCategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasRate": {
+            "type": "boolean"
+          },
+          "minVoucherValue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collaborationTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "ratePerCampaignNet": {
             "anyOf": [
               {
@@ -21983,6 +22083,11 @@
           "tier",
           "licenseStatus",
           "licenseNumber",
+          "hasLicense",
+          "licenseCategory",
+          "hasRate",
+          "minVoucherValue",
+          "collaborationTypes",
           "ratePerCampaignNet",
           "rateCurrency",
           "createdAt",
@@ -22088,6 +22193,34 @@
             "type": "integer",
             "minimum": 1990,
             "maximum": 2026
+          },
+          "hasRate": {
+            "type": "boolean"
+          },
+          "minVoucherValue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collaborationTypes": {
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "PAID_CAMPAIGNS",
+                "FIELD_VISITS",
+                "PRODUCT_SHIPPING",
+                "VOUCHERS"
+              ]
+            }
           }
         },
         "additionalProperties": false
@@ -22271,6 +22404,36 @@
               "null"
             ]
           },
+          "hasLicense": {
+            "type": "boolean"
+          },
+          "licenseCategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasRate": {
+            "type": "boolean"
+          },
+          "minVoucherValue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collaborationTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "ratePerCampaignNet": {
             "anyOf": [
               {
@@ -22381,6 +22544,11 @@
           "tier",
           "licenseStatus",
           "licenseNumber",
+          "hasLicense",
+          "licenseCategory",
+          "hasRate",
+          "minVoucherValue",
+          "collaborationTypes",
           "ratePerCampaignNet",
           "rateCurrency",
           "createdAt",
