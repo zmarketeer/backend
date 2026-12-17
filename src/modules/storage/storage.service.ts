@@ -187,27 +187,37 @@ export class StorageService {
     }
     const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
     const key = `brands/${brandId.toLowerCase()}/coverage/${Date.now()}-${Math.random().toString(36).slice(2, 10)}-${safeName}`;
-    const cfg = this.storeFor(kind);
+    await this.writeObject(this.storeFor(kind), key, input.contentType, input.bytes);
+    // No public URL: the object is private, so the only way to read it is a signed link the API hands
+    // out per request after checking who is asking. A caller that wants to render it asks for that.
+    return { key, url: null, bytes: input.bytes.length };
+  }
+
+  /**
+   * The bytes, written by the server, whichever store holds them.
+   *
+   * Both upload doors end here: the brand's and the influencer's. The server signs the PUT and then
+   * makes it, so the credential never leaves the process and no bucket CORS rule is needed - a browser
+   * cannot make that request at all, and a rule on the private bucket is a change nobody can make from
+   * here.
+   */
+  private async writeObject(cfg: PresignConfig | null, key: string, contentType: string, bytes: Buffer): Promise<void> {
     if (!cfg) {
       if (!localDir()) throw new BadRequestException('Object storage is not configured');
-      await localWrite(key, input.bytes);
-      return { key, url: null, bytes: input.bytes.length };
+      await localWrite(key, bytes);
+      return;
     }
-    // The server signs the PUT and then makes it, so the credential never leaves the process.
     const signed = presignUrl(cfg, 'PUT', key, 300);
     const response = await fetch(signed.url, {
       method: 'PUT',
-      headers: { 'Content-Type': input.contentType, 'Content-Length': String(input.bytes.length) },
-      body: new Uint8Array(input.bytes),
+      headers: { 'Content-Type': contentType, 'Content-Length': String(bytes.length) },
+      body: new Uint8Array(bytes),
     });
     if (!response.ok) {
       // The store's own message, not a guess at what went wrong: a 403 here is a credential problem
       // and a 413 is a limit, and the caller needs to be able to tell them apart.
       throw new BadRequestException(`The object store refused the upload (${response.status})`);
     }
-    // No public URL: the object is private, so the only way to read it is a signed link the API hands
-    // out per request after checking who is asking. A caller that wants to render it asks for that.
-    return { key, url: null, bytes: input.bytes.length };
   }
 
   /**
@@ -369,6 +379,41 @@ export class StorageService {
       return { url: localUploadUrl(key, expiresAt), key, method: 'PUT' as const, expiresAt: new Date(expiresAt).toISOString(), maxBytes: chatBytes, allowedTypes: COVERAGE_ALLOWED };
     }
     return { ...presignUrl(cfg, 'PUT', key, ticketSeconds), maxBytes: chatBytes, allowedTypes: COVERAGE_ALLOWED };
+  }
+
+  /**
+   * The same door for a client that cannot PUT to the bucket: the bytes are posted to the API.
+   *
+   * The web app is that client. It has no CORS rule to write with, and the private bucket answers a
+   * preflight from the app's origin with "CORS not configured for this bucket", so a presigned PUT is
+   * not a route it can take. Everything else is the ticket's own contract: the same allowlist, the same
+   * refusal sentences written for her, and a key minted in the shape the ticket mints, so the submit
+   * check, the download check and the coverage row are unchanged.
+   *
+   * The ceiling is the uploads one the brand path uses (`maxUploadMb`), not the chat attachment number
+   * the ticket quotes. One number for a file that arrives through the API, whichever role posts it.
+   */
+  async putForInfluencerCoverage(invitationId: string, input: { contentType: string; bytes: Buffer }) {
+    if (!COVERAGE_ALLOWED.includes(input.contentType)) {
+      throw new BadRequestException({
+        code: 'COVERAGE_TYPE_REFUSED',
+        message: 'الملف ده مش صورة ولا فيديو نقدر نستقبله. ارفعي صورة JPG أو PNG أو WebP، أو فيديو MP4.',
+      });
+    }
+    if (!input.bytes.length) {
+      throw new BadRequestException({ code: 'COVERAGE_SIZE_INVALID', message: 'حجم الملف مش مقروء. جرّبي ترفعيه تاني.' });
+    }
+    const { uploadBytes } = await uploadCeilings(this.settings);
+    if (input.bytes.length > uploadBytes) {
+      throw new PayloadTooLargeException({
+        code: 'COVERAGE_TOO_LARGE',
+        message: `الملف أكبر من المسموح. أقصى حجم ${Math.round(uploadBytes / MB)} ميجابايت.`,
+      });
+    }
+    const ext = input.contentType.split('/')[1]?.replace('quicktime', 'mov') ?? 'bin';
+    const key = `coverages/${invitationId.toLowerCase()}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${ext}`;
+    await this.writeObject(this.storeFor('private'), key, input.contentType, input.bytes);
+    return { key, bytes: input.bytes.length };
   }
 
   /**

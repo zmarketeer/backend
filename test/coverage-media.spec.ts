@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { and, eq } from 'drizzle-orm';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { schema } from '../src/db/db.js';
@@ -139,5 +139,72 @@ describe('reading coverage media back', () => {
       .expect(201);
     const res = await request(ctx.http()).get(`/v1/influencer/coverages/${submitted.body.id}/media`).set(asHer()).expect(404);
     expect(res.body.code).toBe('COVERAGE_HAS_NO_MEDIA');
+  });
+});
+
+/**
+ * The other door to the same place: the bytes posted to the API, for the web app.
+ *
+ * It exists because a browser cannot PUT to the private bucket - the bucket answers a preflight from
+ * the app's origin with "CORS not configured for this bucket" - so the server writes the file instead.
+ * The checks are the ticket's own checks, so these tests assert the same refusals, then that what the
+ * server wrote is an object the submit and the read accept.
+ */
+const UPLOAD_BYTES = DEFAULT_SETTINGS.uploads.maxUploadMb * 1024 * 1024;
+const objectUpload = (invitationId: string, buffer: Buffer, contentType: string) =>
+  request(ctx.http())
+    .post(`/v1/influencer/invitations/${invitationId}/coverages/media/object`)
+    .set(asHer())
+    .attach('file', buffer, { filename: 'story.png', contentType });
+
+describe('the upload door that carries the bytes itself', () => {
+  it('writes the file and answers with a key the submit accepts', async () => {
+    const invitation = await checkedInInvitation();
+    const bytes = Buffer.alloc(128, 7);
+    const res = await objectUpload(invitation.id, bytes, 'image/png').expect(201);
+    expect(res.body.key.startsWith(`coverages/${invitation.id}/`)).toBe(true);
+    expect(res.body.key.endsWith('.png')).toBe(true);
+    expect(res.body.bytes).toBe(bytes.length);
+    // Really written, not just named: the submit reads the object back rather than trusting the key.
+    expect((await readFile(join(mediaRoot, res.body.key))).length).toBe(bytes.length);
+
+    await request(ctx.http())
+      .post(`/v1/influencer/invitations/${invitation.id}/coverages`)
+      .set(asHer())
+      .send({ platform: 'INSTAGRAM', format: 'STORY', mediaKey: res.body.key })
+      .expect(201);
+  });
+
+  it('refuses a type a coverage cannot be, in the same sentence the ticket uses', async () => {
+    const invitation = await checkedInInvitation();
+    const res = await objectUpload(invitation.id, Buffer.alloc(64, 1), 'application/pdf').expect(400);
+    expect(res.body.code).toBe('COVERAGE_TYPE_REFUSED');
+    expect(res.body.message).toContain('صورة');
+  });
+
+  it('refuses a file over the ceiling the API writes with, and names that number', async () => {
+    const invitation = await checkedInInvitation();
+    const res = await objectUpload(invitation.id, Buffer.alloc(UPLOAD_BYTES + 1, 1), 'image/png').expect(413);
+    expect(res.body.code).toBe('COVERAGE_TOO_LARGE');
+    expect(res.body.message).toContain(String(Math.round(UPLOAD_BYTES / (1024 * 1024))));
+  });
+
+  it('refuses before the visit was checked in', async () => {
+    const invitation = await checkedInInvitation();
+    await ctx.db.update(schema.invitations).set({ executionStatus: 'BOOKED' }).where(eq(schema.invitations.id, invitation.id));
+    await objectUpload(invitation.id, Buffer.alloc(64, 1), 'image/png').expect(403);
+  });
+
+  it('refuses an invitation that is not hers', async () => {
+    await objectUpload('00000000-0000-4000-8000-000000000000', Buffer.alloc(64, 1), 'image/png').expect(404);
+  });
+
+  it('refuses a request with no file in it', async () => {
+    const invitation = await checkedInInvitation();
+    const res = await request(ctx.http())
+      .post(`/v1/influencer/invitations/${invitation.id}/coverages/media/object`)
+      .set(asHer())
+      .expect(400);
+    expect(res.body.message).toContain('No file');
   });
 });
