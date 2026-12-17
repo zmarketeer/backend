@@ -98,9 +98,11 @@ export class BrandWorkspaceGuard implements CanActivate {
       // is not asking a question the guard can answer with "choose one". Several brands is a question.
       else if (memberships.length === 0) {
         brandScopeCounters.refusedNoMembership += 1;
+        this.warnClaimless(req, user.id, 'refused-no-membership', memberships.length);
         throw new ForbiddenException('This account belongs to no brand');
       } else {
         brandScopeCounters.refusedAmbiguous += 1;
+        this.warnClaimless(req, user.id, 'refused-ambiguous', memberships.length);
         throw new BadRequestException('This session is signed in to more than one brand; choose one first');
       }
     }
@@ -153,6 +155,34 @@ export class BrandWorkspaceGuard implements CanActivate {
 
     req.brand = { brandId, role: member.role, branchIds } satisfies BrandContext;
     return true;
+  }
+
+  /**
+   * A claimless brand-scoped request that was refused, with the route that sent it.
+   *
+   * The counters say a number moved; they cannot say which flow moved it, and the last time this number was
+   * read the honest answer was "some multi-brand session, we cannot tell you which page". A route and a method
+   * cost nothing here and turn the next move of that number into a named flow. Only refusals are logged: a
+   * claimless request that resolves from a single membership is the fallback working, not an incident, and
+   * logging it would bury the ones that matter.
+   */
+  private warnClaimless(
+    req: { method?: string; originalUrl?: string; url?: string },
+    userId: string,
+    outcome: 'refused-no-membership' | 'refused-ambiguous',
+    memberships: number,
+  ): void {
+    logger.warn(
+      {
+        event: 'BRAND_CLAIM_MISSING',
+        userId,
+        outcome,
+        memberships,
+        method: req.method,
+        route: req.originalUrl ?? req.url,
+      },
+      'a brand-scoped request arrived with no brand in the token and was refused',
+    );
   }
 
   /**
