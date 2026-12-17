@@ -389,6 +389,34 @@ describe('reviewing a receipt', () => {
     expect(wallet.instapayAddress).toBeNull();
   });
 
+  it('takes a receipt for a campaign an operator forced live, and still refuses one with no bill', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+
+    // A campaign forced from draft straight to ACTIVE carries a bill the moment it exists. Refusing its
+    // receipt is money the platform cannot collect for work that is already happening.
+    const live = await awaitingPayment('Forced live with a bill');
+    await ctx.db.update(schema.campaigns).set({ status: 'ACTIVE' }).where(eq(schema.campaigns.id, live));
+    const summary = await request(ctx.http()).get(`/v1/brand/campaigns/${live}/payment`).set(brand());
+    expect(summary.body.payable).toBe(true);
+    const filed = await request(ctx.http()).post(`/v1/brand/campaigns/${live}/payment`).set(brand()).send({ receiptKey: 'receipts/live.pdf' });
+    expect(filed.status).toBe(201);
+    const [row] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.campaignId, live));
+    expect(row.status).toBe('SUBMITTED');
+    const [campaign] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, live));
+    expect(campaign.status).toBe('PAID_AWAITING_VERIFICATION');
+
+    // The same state with nothing owed still refuses: the permission is "a bill can be paid", not "a live
+    // campaign takes receipts".
+    const gift = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(brand())
+      .send({ name: 'Forced live gift', startsOn: dayFrom(1), endsOn: dayFrom(21), compensation: 'GIFT', landingUrl: 'https://example.com/gift' });
+    expect(gift.status).toBe(201);
+    await ctx.db.update(schema.campaigns).set({ status: 'ACTIVE' }).where(eq(schema.campaigns.id, gift.body.id));
+    const refused = await request(ctx.http()).post(`/v1/brand/campaigns/${gift.body.id}/payment`).set(brand()).send({ receiptKey: 'receipts/none.pdf' });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+  });
+
   it('signs a link to the receipt, and refuses an unknown payment', async () => {
     const { paymentId } = await submitted('Receipt link');
     const res = await request(ctx.http()).get(`/v1/admin/payments/${paymentId}/receipt`).set(admin());

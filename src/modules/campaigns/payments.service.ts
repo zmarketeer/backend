@@ -79,6 +79,17 @@ export interface PaymentAmounts {
 export const PAYABLE_STATUSES = ['AWAITING_APPROVAL', 'AWAITING_PAYMENT', 'COLLECTING_RESPONSES', 'PAID_AWAITING_VERIFICATION'];
 
 /**
+ * The states a campaign can also be paid from while it is already running.
+ *
+ * An operator may force a draft straight to ACTIVE, and that campaign carries a bill the moment it exists.
+ * Without these two the bill is unpayable by every path, which is money the platform cannot collect for work
+ * that is happening - and paying after the work starts is ordinary rather than an edge case. They are a
+ * separate list because they are allowed on a condition the pre-live states do not need: there has to be a
+ * bill, and no receipt already standing against it.
+ */
+export const LIVE_PAYABLE_STATUSES = ['ACTIVE', 'PAUSED'];
+
+/**
  * What a campaign costs: the agreed price of its influencers, the platform's fee on that cost, and VAT.
  *
  * The fee is a percentage of the influencer cost and never of the brief's budget - the budget is what a
@@ -578,7 +589,13 @@ export class PaymentsService {
       // be submitted now", not "a total exists".
       // The form is offered by the same rule that will accept it: `submit()` refuses any other state, so a
       // paused or finished campaign must not be shown a receipt form that answers 409 the moment it is used.
-      payable: reopen && priced.totalDue !== null && bankConfigured && PAYABLE_STATUSES.includes(campaign.status),
+      // A running campaign is offered the form on the same rule `submit()` applies: it may pay while it runs,
+      // so it must be shown the form while it runs, or the screen and the endpoint disagree again.
+      payable:
+        reopen &&
+        priced.totalDue !== null &&
+        bankConfigured &&
+        (PAYABLE_STATUSES.includes(campaign.status) || LIVE_PAYABLE_STATUSES.includes(campaign.status)),
       bank: bankConfigured ? billing.bank : null,
       payment: latest
         ? {
@@ -638,7 +655,9 @@ export class PaymentsService {
       // AWAITING_PAYMENT, which refused the very state the payment page lists.
       // COLLECTING_RESPONSES is where the settled order pays from: the responses are closed and the cost
       // is final at the press. The other two are the legacy states a campaign can be paid from.
-      if (!PAYABLE_STATUSES.includes(campaign.status)) {
+      // A campaign that is already running can still be paid for: the bill is owed either way, and refusing it
+      // would leave a live campaign whose money can never be collected.
+      if (!PAYABLE_STATUSES.includes(campaign.status) && !LIVE_PAYABLE_STATUSES.includes(campaign.status)) {
         throw new ConflictException('This campaign is not waiting for a payment');
       }
       // One standing receipt at a time, and a rejection is the only thing that reopens the door - which is
