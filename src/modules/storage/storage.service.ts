@@ -75,6 +75,20 @@ export function photoOfKey(key: string): string | null {
 }
 
 /**
+ * A licence is a document, so its types are the ones a scan arrives as: a PDF from a scanner, or a photo of
+ * the paper. Anything else is refused with a sentence rather than stored as a file nobody can open.
+ */
+export const LICENCE_ALLOWED = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
+
+/** Every licence key is `influencers/<influencerId>/licence/<object>`, read out of the key the same way a
+ * photo's owner is: a key is not a permission, so the id in it is checked against hers before any read. */
+const KEY_LICENCE = /^influencers\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/licence\//i;
+
+export function licenceOfKey(key: string): string | null {
+  return KEY_LICENCE.exec(key)?.[1]?.toLowerCase() ?? null;
+}
+
+/**
  * The type a file name implies, for a store that cannot tell us what it holds. Only types on the
  * chat allowlist ever come back, so this can narrow a file to a type but never smuggle a new one in.
  */
@@ -505,6 +519,56 @@ export class StorageService {
     const key = `influencers/${influencerId.toLowerCase()}/photo/${randomUUID()}.${ext}`;
     await this.writeObject(this.storeFor('private'), key, input.contentType, input.bytes);
     return { key, bytes: input.bytes.length };
+  }
+
+  /**
+   * Her licence document, posted to the API and written by the server.
+   *
+   * The same shape as her photo's door and for the same reason - a browser cannot PUT at the private
+   * bucket - with the licence's own type list, because a scan is a PDF as often as a photo. The key is
+   * named here, under her own id, so a document cannot land outside her prefix.
+   */
+  async putForInfluencerLicence(influencerId: string, input: { contentType: string; bytes: Buffer }) {
+    if (!LICENCE_ALLOWED.includes(input.contentType)) {
+      throw new UnsupportedMediaTypeException({
+        code: 'LICENCE_TYPE_NOT_ALLOWED',
+        message: 'ملف الترخيص لازم يكون PDF أو صورة JPG أو PNG أو WebP.',
+      });
+    }
+    if (!input.bytes.length) {
+      throw new BadRequestException({ code: 'LICENCE_SIZE_INVALID', message: 'حجم الملف مش مقروء. جرّبي ترفعيه تاني.' });
+    }
+    const { uploadBytes } = await uploadCeilings(this.settings);
+    if (input.bytes.length > uploadBytes) {
+      throw new PayloadTooLargeException({
+        code: 'LICENCE_TOO_LARGE',
+        message: `الملف أكبر من المسموح. أقصى حجم ${Math.round(uploadBytes / MB)} ميجابايت.`,
+      });
+    }
+    const ext = input.contentType === 'application/pdf' ? 'pdf' : input.contentType === 'image/jpeg' ? 'jpg' : (input.contentType.split('/')[1] ?? 'bin');
+    const key = `influencers/${influencerId.toLowerCase()}/licence/${randomUUID()}.${ext}`;
+    await this.writeObject(this.storeFor('private'), key, input.contentType, input.bytes);
+    return { key, bytes: input.bytes.length };
+  }
+
+  /**
+   * A short-lived link to her licence document, signed like the photo's.
+   *
+   * It is what the verifier opens: the operator deciding whether to trust the licence reads the document
+   * itself, not her word about it.
+   */
+  async downloadForInfluencerLicence(influencerId: string, key: string) {
+    const owner = licenceOfKey(key);
+    if (!owner || owner !== influencerId.toLowerCase()) throw new NotFoundException('No such object');
+    const cfg = await this.readStore(key);
+    const seconds = (await this.settings.get('storage')).downloadLinkSeconds;
+    if (!cfg) {
+      if (!localDir()) throw new BadRequestException('Object storage is not configured');
+      const expiresAt = Date.now() + seconds * 1000;
+      return { url: localDownloadUrl(key, expiresAt), key, method: 'GET' as const, expiresAt: new Date(expiresAt).toISOString(), public: false };
+    }
+    const signed = presignUrl(cfg, 'GET', key, seconds);
+    return { ...signed, expiresAt: Date.parse(signed.expiresAt), public: false };
   }
 
   /**
