@@ -1,5 +1,6 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
@@ -178,6 +179,31 @@ export class InfluencerCoveragesController {
   async presignMedia(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(mediaTicketBody)) body: z.infer<typeof mediaTicketBody>) {
     const me = await this.influencers.requireByUserId(req.user.id);
     return this.coverages.presignMedia(me.id, id, body);
+  }
+
+  /**
+   * The file itself, posted here and written by the server.
+   *
+   * This is the door the web app uses: it talks to the API, which holds the object credential, and no
+   * bucket CORS rule is needed because nothing is written from the browser. The presigned ticket above
+   * stays for a native client, which has no such restriction.
+   */
+  @ZodApi({
+    summary: 'Upload one coverage file; the server writes it to object storage',
+    multipart: { field: 'file' },
+    response: z.object({ key: z.string(), bytes: z.number().int() }),
+  })
+  @Post('invitations/:id/coverages/media/object')
+  // The body guard is the schema's ceiling, not the current setting: multer's limit is fixed when the
+  // route is built, and the setting itself is enforced in the service, with the sentence that names it.
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: UPLOAD_BODY_CEILING_BYTES } }))
+  async uploadMedia(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @UploadedFile() file: any) {
+    const me = await this.influencers.requireByUserId(req.user.id);
+    if (!file?.buffer?.length) throw new BadRequestException('No file was sent in the "file" field');
+    return this.coverages.uploadMediaObject(me.id, id, {
+      contentType: String(file.mimetype ?? 'application/octet-stream'),
+      bytes: file.buffer,
+    });
   }
 
   @ZodApi({ summary: 'A short-lived signed link to her own coverage file', response: mediaUrlSchema })

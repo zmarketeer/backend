@@ -4542,6 +4542,52 @@
         }
       }
     },
+    "/v1/influencer/profile/photo/object": {
+      "post": {
+        "operationId": "InfluencerMeController_photoObject",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerMeController_photoObject_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "influencer"
+        ],
+        "summary": "Upload her profile photo; the server writes it to object storage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/influencer/me/photo": {
       "put": {
         "operationId": "InfluencerMeController_setPhoto",
@@ -8256,6 +8302,62 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/InfluencerCoveragesController_presignMedia_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/influencer/invitations/{id}/coverages/media/object": {
+      "post": {
+        "operationId": "InfluencerCoveragesController_uploadMedia",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerCoveragesController_uploadMedia_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "influencer"
+        ],
+        "summary": "Upload one coverage file; the server writes it to object storage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
               }
             }
           }
@@ -20712,6 +20814,24 @@
         ],
         "additionalProperties": false
       },
+      "InfluencerMeController_photoObject_Response": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "key",
+          "bytes"
+        ],
+        "additionalProperties": false
+      },
       "InfluencerMeController_setPhoto_Body": {
         "type": "object",
         "properties": {
@@ -31472,6 +31592,24 @@
           "expiresAt",
           "maxBytes",
           "allowedTypes"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerCoveragesController_uploadMedia_Response": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "key",
+          "bytes"
         ],
         "additionalProperties": false
       },

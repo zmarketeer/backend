@@ -113,7 +113,13 @@ export class CoveragesService {
    * The invitation has to be hers and past check-in, exactly as a submission does: a presigned URL handed out
    * before the visit happened would be a way around the rule that coverage follows the visit.
    */
-  async presignMedia(influencerId: string, invitationId: string, input: { contentType: string; byteSize: number }) {
+  /**
+   * The invitation a coverage file may be uploaded against, checked once for both doors.
+   *
+   * A file arrives two ways: a presigned ticket the client PUTs to, or bytes posted to the API for a
+   * client that cannot PUT to the bucket. Both are gated here, so neither door is the soft one.
+   */
+  private async uploadableInvitation(influencerId: string, invitationId: string) {
     const [invitation] = await this.db
       .select({ id: schema.invitations.id, executionStatus: schema.invitations.executionStatus })
       .from(schema.invitations)
@@ -122,7 +128,24 @@ export class CoveragesService {
     if (!['CHECKED_IN', 'CONTENT_SUBMITTED'].includes(invitation.executionStatus)) {
       throw new ForbiddenException('Coverage can be submitted after check-in');
     }
+    return invitation;
+  }
+
+  async presignMedia(influencerId: string, invitationId: string, input: { contentType: string; byteSize: number }) {
+    await this.uploadableInvitation(influencerId, invitationId);
     return this.storage.uploadForCoverage(invitationId, input);
+  }
+
+  /**
+   * The bytes themselves, for the web app.
+   *
+   * The browser cannot use the ticket: the private bucket has no CORS rule, so a PUT from the app's
+   * origin is refused before it is sent. The API holds the object credential, so the file is posted here
+   * and the server writes it. Same gate as the ticket, same allowlist and ceiling, same sentences.
+   */
+  async uploadMediaObject(influencerId: string, invitationId: string, input: { contentType: string; bytes: Buffer }) {
+    await this.uploadableInvitation(influencerId, invitationId);
+    return this.storage.putForInfluencerCoverage(invitationId, input);
   }
 
   /** A signed link to her own coverage file. The row has to be hers; the key alone is not a permission. */
