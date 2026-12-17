@@ -331,6 +331,8 @@ export class InfluencerInvitationsController {
         campaignStatus: schema.campaigns.status,
         startsOn: schema.campaigns.startsOn,
         endsOn: schema.campaigns.endsOn,
+        // Same clock as the list: one invitation opened from a list that says EXPIRED must not read PENDING.
+        invitationDeadline: schema.campaigns.invitationDeadline,
         brandName: schema.brands.name,
         brandIndustry: schema.brands.industry,
         branchId: schema.branches.id,
@@ -411,7 +413,9 @@ export class InfluencerInvitationsController {
     }
 
     const { qrToken, ...rest } = row;
-    const [labelled] = await this.withIndustryLabel([rest]);
+    // The same clock as the list, applied to the one row: an invitation opened from a list that says EXPIRED
+    // must not read PENDING on its own page.
+    const [labelled] = await this.withIndustryLabel(effectiveStatus([rest]));
     const [late] = withLate([labelled], (await this.settings.get('visits')).noShowGraceHours);
     return {
       ...late,

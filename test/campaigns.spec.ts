@@ -914,6 +914,12 @@ describe('invitation, check-in and coverage flow', () => {
       // No sweep has run between the two reads: the list answers EXPIRED on the clock alone, which is the
       // whole point - the accept path already refuses it, and the screen must not say otherwise.
       expect(shown.status).toBe('EXPIRED');
+
+      // And the page that list row opens says the same thing: a list that reads EXPIRED opening a detail that
+      // reads PENDING is a contradiction a person reports as a bug.
+      const detail = await request(ctx.http()).get(`/v1/influencer/invitations/${mine.id}`).set(influencer());
+      expect(detail.status).toBe(200);
+      expect(detail.body.status).toBe('EXPIRED');
     } finally {
       await ctx.db.update(schema.campaigns).set({ invitationDeadline: null }).where(eq(schema.campaigns.id, mine.campaignId));
     }
