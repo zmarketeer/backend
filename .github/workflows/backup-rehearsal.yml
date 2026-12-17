@@ -1,0 +1,84 @@
+name: Backup rehearsal
+
+# The nightly job proves the dump reached the bucket. This proves the dump is a database: it downloads
+# last night's real dump, restores it into a scratch Postgres, and compares the tables that matter.
+#
+# It runs on an ubuntu runner rather than the self-hosted ARM64 pool because it needs a Postgres service
+# container beside it, and it must never point pg_restore at the production server.
+#
+# It needs read access to the backup bucket, which the repository does not have: the secrets below must be
+# added before this job can do anything but fail with a clear message. A rehearsal that cannot read the
+# dump is a red job, not a green one that skipped.
+
+on:
+  schedule:
+    # After the 01:00 UTC backup, with room for a slow night.
+    - cron: '30 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-rehearsal
+  cancel-in-progress: false
+
+jobs:
+  rehearsal:
+    name: Restore last night's dump and compare it
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: rehearsal
+          POSTGRES_PASSWORD: rehearsal
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U rehearsal"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # The rehearsal creates its own scratch database on this server and drops it afterwards, so it must
+      # point at the service container and nowhere else.
+      DATABASE_URL: postgres://rehearsal:rehearsal@localhost:5432/postgres
+      S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+      S3_REGION: ${{ secrets.BACKUP_S3_REGION }}
+      S3_ACCESS_KEY: ${{ secrets.BACKUP_S3_ACCESS_KEY }}
+      S3_SECRET_KEY: ${{ secrets.BACKUP_S3_SECRET_KEY }}
+      BACKUP_S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Refuse to run without read access to the backup bucket
+        # A skipped rehearsal reads as a passing one. If the credential is missing, say so and fail.
+        run: |
+          missing=""
+          for name in BACKUP_S3_ENDPOINT BACKUP_S3_ACCESS_KEY BACKUP_S3_SECRET_KEY BACKUP_S3_BUCKET; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::The backup rehearsal needs read access to the backup bucket. Missing repository secrets:$missing"
+            exit 1
+          fi
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Install the Postgres client the restore needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-16
+
+      - name: Restore the newest dump and compare it
+        run: pnpm db:rehearse
