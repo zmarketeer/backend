@@ -70,18 +70,41 @@ export interface PaymentAmounts {
  * yet, and every caller must say so rather than show a total a fee will later change.
  */
 /**
- * What makes a bill payable: a bill above zero, a bank to transfer to, and no receipt already standing.
+ * The one state a bill cannot be paid from: a draft.
  *
- * Status is deliberately not part of it. A campaign that has finished, or been canceled, can still owe
- * money - a partial bill on a canceled campaign is money the brand still has to settle - so a rule that
- * gated on status left the panel silent on the one campaign that most needs paying. The bill itself is
- * the fact; the state is not.
+ * You cannot pay for a campaign you have not submitted. A draft is the brand's scratchpad - influencers,
+ * prices and deliverables can all still change - so taking money against it charges her for a plan that
+ * may never run. This is the single named exclusion in a rule that otherwise asks only whether money is
+ * owed, and it is written here, once, so nobody has to discover it later by watching the panel stay
+ * silent.
+ */
+export const UNPAYABLE_STATES = ['DRAFT'] as const;
+
+/**
+ * What makes a bill payable: a bill above zero, a bank to transfer to, no receipt already standing, and a
+ * campaign that has been submitted.
+ *
+ * Beyond the draft exclusion above, status is deliberately not part of it. A campaign that has finished,
+ * or been canceled, can still owe money - a partial bill on a canceled campaign is money the brand still
+ * has to settle - so a rule that gated on status left the panel silent on the one campaign that most
+ * needs paying. The bill itself is the fact; the state is not.
  *
  * A bill of zero is not a bill: nothing is owed, so there is nothing to submit, and the screen stays
  * quiet without pretending money is outstanding.
  */
-export function billIsPayable(input: { totalDue: number | null; bankConfigured: boolean; standingReceipt: boolean }): boolean {
-  return input.totalDue !== null && input.totalDue > 0 && input.bankConfigured && !input.standingReceipt;
+export function billIsPayable(input: {
+  totalDue: number | null;
+  bankConfigured: boolean;
+  standingReceipt: boolean;
+  status: string;
+}): boolean {
+  return (
+    input.totalDue !== null &&
+    input.totalDue > 0 &&
+    input.bankConfigured &&
+    !input.standingReceipt &&
+    !(UNPAYABLE_STATES as readonly string[]).includes(input.status)
+  );
 }
 
 /**
@@ -587,6 +610,7 @@ export class PaymentsService {
         totalDue: priced.totalDue,
         bankConfigured,
         standingReceipt: !reopen,
+        status: campaign.status,
       }),
       bank: bankConfigured ? billing.bank : null,
       payment: latest
@@ -651,6 +675,14 @@ export class PaymentsService {
       // would leave a live campaign whose money can never be collected.
       if ((amounts.totalDue ?? 0) <= 0) {
         throw new ConflictException('This campaign has no bill, so there is nothing to pay');
+      }
+      // The draft exclusion, on the endpoint as well as the summary: a campaign that has not been submitted
+      // cannot be paid, and saying so is better than a screen that offers a form this would refuse.
+      if ((UNPAYABLE_STATES as readonly string[]).includes(campaign.status)) {
+        throw new ConflictException({
+          code: 'CAMPAIGN_NOT_SUBMITTED',
+          message: 'You cannot pay for a campaign you have not submitted',
+        });
       }
       // One standing receipt at a time, and a rejection is the only thing that reopens the door - which is
       // exactly what `payable` promises. Without this a brand could file a second transfer while the first

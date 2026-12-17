@@ -437,6 +437,22 @@ describe('reviewing a receipt', () => {
     }
   });
 
+  it('refuses to take money for a draft, however large its bill', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    const id = await awaitingPayment('Draft with a bill');
+    await ctx.db.update(schema.campaigns).set({ status: 'DRAFT' }).where(eq(schema.campaigns.id, id));
+
+    // You cannot pay for a campaign you have not submitted: the bill is real and the answer is still no.
+    const summary = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+    expect(summary.body.totalDue).toBeGreaterThan(0);
+    expect(summary.body.payable).toBe(false);
+
+    const refused = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/draft.pdf' });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('CAMPAIGN_NOT_SUBMITTED');
+    expect(await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.campaignId, id))).toEqual([]);
+  });
+
   it('stops offering the form once a receipt stands, in a finished state too', async () => {
     await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
     const id = await awaitingPayment('Finished and already filed');
