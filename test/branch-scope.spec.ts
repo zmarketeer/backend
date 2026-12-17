@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { eq } from 'drizzle-orm';
+import { Logger } from '@nestjs/common';
+import { vi } from 'vitest';
 import { createTestApp, seededContext, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { AuthService } from '../src/modules/auth/auth.service.js';
@@ -191,5 +193,29 @@ describe('the workspace switcher tells a staff member which branches are theirs'
     const all = await ctx.db.select({ id: schema.branches.id }).from(schema.branches).where(eq(schema.branches.brandId, seed.brandId));
     expect(mine.branchCount).toBe(all.length);
     expect(mine.memberId).toBeUndefined();
+  });
+});
+
+describe('a claimless brand request that is refused', () => {
+  it('names the route and the outcome in a log line, so the counter can be traced to a flow', async () => {
+    // A brand-level owner in two brands has no brand claim: the guard refuses with the choice message.
+    const [owner] = await ctx.db.select().from(schema.users).where(eq(schema.users.email, 'owner1@zmarketeer.com'));
+    const [org] = await ctx.db.select().from(schema.organizations).where(eq(schema.organizations.ownerUserId, owner.id));
+    const [second] = await ctx.db.insert(schema.brands).values({ organizationId: org.id, name: 'Log Second Brand' }).returning();
+    await ctx.db.insert(schema.brandMembers).values({ userId: owner.id, brandId: second.id, role: 'ORG_OWNER' });
+    const pair = await auth.issueTokens(owner.id, 'ORG_OWNER', {});
+    const warnings: { event?: string; route?: string; outcome?: string; memberships?: number }[] = [];
+    const spy = vi.spyOn(Logger.prototype, 'warn').mockImplementation(((message: any) => {
+      if (message?.event === 'BRAND_CLAIM_MISSING') warnings.push(message);
+    }) as never);
+    try {
+      const res = await request(ctx.http()).get('/v1/brand/branches').set(bearer(pair.accessToken));
+      expect(res.status).toBe(400);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatchObject({ event: 'BRAND_CLAIM_MISSING', outcome: 'refused-ambiguous', route: '/v1/brand/branches', method: 'GET' });
+    expect(warnings[0].memberships).toBeGreaterThanOrEqual(2);
   });
 });
