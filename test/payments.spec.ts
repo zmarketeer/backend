@@ -417,6 +417,39 @@ describe('reviewing a receipt', () => {
     expect(refused.status).toBeGreaterThanOrEqual(400);
   });
 
+  it('takes a receipt for a finished or canceled campaign that still owes money', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+
+    // A campaign that has finished has not thereby paid: the bill stands until a receipt does. The panel
+    // used to go silent on these two states, which hid the one campaign most in need of settling.
+    for (const status of ['COMPLETED', 'CANCELED'] as const) {
+      const id = await awaitingPayment(`Bill on a ${status.toLowerCase()} campaign`);
+      await ctx.db.update(schema.campaigns).set({ status }).where(eq(schema.campaigns.id, id));
+
+      const summary = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+      expect(summary.body.payable).toBe(true);
+      expect(summary.body.totalDue).toBeGreaterThan(0);
+
+      const filed = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: `receipts/${status}.pdf` });
+      expect(filed.status).toBe(201);
+      const [row] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.campaignId, id));
+      expect(row.status).toBe('SUBMITTED');
+    }
+  });
+
+  it('stops offering the form once a receipt stands, in a finished state too', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    const id = await awaitingPayment('Finished and already filed');
+    await ctx.db.update(schema.campaigns).set({ status: 'COMPLETED' }).where(eq(schema.campaigns.id, id));
+    await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/done.pdf' }).expect(201);
+
+    const summary = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+    // The bill rule is about the receipt, not the state: a second transfer is never offered.
+    expect(summary.body.payable).toBe(false);
+    const second = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/done-2.pdf' });
+    expect(second.status).toBe(409);
+  });
+
   it('signs a link to the receipt, and refuses an unknown payment', async () => {
     const { paymentId } = await submitted('Receipt link');
     const res = await request(ctx.http()).get(`/v1/admin/payments/${paymentId}/receipt`).set(admin());

@@ -70,24 +70,19 @@ export interface PaymentAmounts {
  * yet, and every caller must say so rather than show a total a fee will later change.
  */
 /**
- * The campaign states a receipt can be submitted from.
+ * What makes a bill payable: a bill above zero, a bank to transfer to, and no receipt already standing.
  *
- * One list, read by both the summary (which decides whether to offer the form) and `submit()` (which
- * decides whether to accept it). Two lists is how a paused campaign came to be shown a receipt form and
- * then refused with a 409: the summary only ever checked that a total existed and that a bank was set.
- */
-export const PAYABLE_STATUSES = ['AWAITING_APPROVAL', 'AWAITING_PAYMENT', 'COLLECTING_RESPONSES', 'PAID_AWAITING_VERIFICATION'];
-
-/**
- * The states a campaign can also be paid from while it is already running.
+ * Status is deliberately not part of it. A campaign that has finished, or been canceled, can still owe
+ * money - a partial bill on a canceled campaign is money the brand still has to settle - so a rule that
+ * gated on status left the panel silent on the one campaign that most needs paying. The bill itself is
+ * the fact; the state is not.
  *
- * An operator may force a draft straight to ACTIVE, and that campaign carries a bill the moment it exists.
- * Without these two the bill is unpayable by every path, which is money the platform cannot collect for work
- * that is happening - and paying after the work starts is ordinary rather than an edge case. They are a
- * separate list because they are allowed on a condition the pre-live states do not need: there has to be a
- * bill, and no receipt already standing against it.
+ * A bill of zero is not a bill: nothing is owed, so there is nothing to submit, and the screen stays
+ * quiet without pretending money is outstanding.
  */
-export const LIVE_PAYABLE_STATUSES = ['ACTIVE', 'PAUSED'];
+export function billIsPayable(input: { totalDue: number | null; bankConfigured: boolean; standingReceipt: boolean }): boolean {
+  return input.totalDue !== null && input.totalDue > 0 && input.bankConfigured && !input.standingReceipt;
+}
 
 /**
  * What a campaign costs: the agreed price of its influencers, the platform's fee on that cost, and VAT.
@@ -586,16 +581,13 @@ export class PaymentsService {
       giftParticipants: 'giftParticipants' in priced ? priced.giftParticipants : 0,
       // A brand must never be shown an amount to transfer that a fee will later change, and a campaign
       // whose receipt is already in must never be offered the form again: `payable` means "a receipt can
-      // be submitted now", not "a total exists".
-      // The form is offered by the same rule that will accept it: `submit()` refuses any other state, so a
-      // paused or finished campaign must not be shown a receipt form that answers 409 the moment it is used.
-      // A running campaign is offered the form on the same rule `submit()` applies: it may pay while it runs,
-      // so it must be shown the form while it runs, or the screen and the endpoint disagree again.
-      payable:
-        reopen &&
-        priced.totalDue !== null &&
-        bankConfigured &&
-        (PAYABLE_STATUSES.includes(campaign.status) || LIVE_PAYABLE_STATUSES.includes(campaign.status)),
+      // be submitted now", not "a total exists". The form and `submit()` read the same rule, so a screen
+      // that offers the form and an endpoint that answers 409 cannot happen.
+      payable: billIsPayable({
+        totalDue: priced.totalDue,
+        bankConfigured,
+        standingReceipt: !reopen,
+      }),
       bank: bankConfigured ? billing.bank : null,
       payment: latest
         ? {
@@ -657,8 +649,8 @@ export class PaymentsService {
       // is final at the press. The other two are the legacy states a campaign can be paid from.
       // A campaign that is already running can still be paid for: the bill is owed either way, and refusing it
       // would leave a live campaign whose money can never be collected.
-      if (!PAYABLE_STATUSES.includes(campaign.status) && !LIVE_PAYABLE_STATUSES.includes(campaign.status)) {
-        throw new ConflictException('This campaign is not waiting for a payment');
+      if ((amounts.totalDue ?? 0) <= 0) {
+        throw new ConflictException('This campaign has no bill, so there is nothing to pay');
       }
       // One standing receipt at a time, and a rejection is the only thing that reopens the door - which is
       // exactly what `payable` promises. Without this a brand could file a second transfer while the first
