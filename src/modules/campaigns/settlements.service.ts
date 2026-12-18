@@ -440,7 +440,7 @@ export class SettlementsService {
    * If a row cannot be attributed to exactly one approved payment the close writes nothing and says why. An
    * ambiguous refund is worse than a late one, so no rule picks a payment for it.
    */
-  async release(tx: Handle, campaignId: string, closedPath: 'BRAND_COMPLETED' | 'ADMIN_COMPLETED' | 'BRAND_CANCELED' | 'ADMIN_CANCELED', returned = 0) {
+  async release(tx: Handle, campaignId: string, closedPath: 'BRAND_COMPLETED' | 'ADMIN_COMPLETED' | 'SYSTEM_COMPLETED' | 'BRAND_CANCELED' | 'ADMIN_CANCELED', returned = 0) {
     const approved = await tx
       .select()
       .from(schema.campaignPayments)
