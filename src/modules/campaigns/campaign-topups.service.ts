@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { ChatService } from '../chat/chat.service.js';
@@ -91,10 +91,45 @@ export class CampaignTopupsService {
     return { ...priced, influencerCost };
   }
 
+  /**
+   * The standing top-up: the newest TOPUP payment on this campaign, whatever state it is in.
+   *
+   * Every status is answered rather than only SUBMITTED, because a rejection is the state a brand most needs to
+   * read: the row carries the review note that says what to fix, and a screen that could only see filed top-ups
+   * would go silent exactly when somebody asked for a change.
+   */
+  private async standingTopup(exec: Db, campaignId: string) {
+    const [row] = await exec
+      .select({
+        id: schema.campaignPayments.id,
+        amount: schema.campaignPayments.amount,
+        currency: schema.campaignPayments.currency,
+        status: schema.campaignPayments.status,
+        submittedAt: schema.campaignPayments.submittedAt,
+        reviewedAt: schema.campaignPayments.reviewedAt,
+        reviewNote: schema.campaignPayments.reviewNote,
+      })
+      .from(schema.campaignPayments)
+      .where(and(eq(schema.campaignPayments.campaignId, campaignId), eq(schema.campaignPayments.kind, 'TOPUP')))
+      .orderBy(desc(schema.campaignPayments.submittedAt))
+      .limit(1);
+    return row ?? null;
+  }
+
+  /**
+   * What the brand's screen needs to draw the top-up panel: the quote for what is still unpaid, and the standing
+   * top-up beside it.
+   *
+   * Both in one answer on purpose. `unpaidLateRows` filters on `topupPaymentId IS NULL`, so the moment a brand
+   * files a top-up the quote goes back to zero rows - which reads on a money screen exactly like "nobody was
+   * added late", the opposite of the truth. Answering the two together means the empty quote and the filed
+   * payment arrive in the same response and cannot disagree with each other in the gap between two reads.
+   */
   async topupQuote(campaignId: string, brand: BrandContext) {
     const campaign = await this.requireBrandCampaign(campaignId, brand);
     const rows = await this.unpaidLateRows(this.db, campaignId);
-    if (rows.length === 0) return { campaignId, rows: [], totalDue: null, currency: campaign.currency };
+    const standingTopup = await this.standingTopup(this.db, campaignId);
+    if (rows.length === 0) return { campaignId, rows: [], totalDue: null, currency: campaign.currency, standingTopup };
     const priced = await this.priceTopup(campaign, rows);
     return {
       campaignId,
@@ -106,6 +141,7 @@ export class CampaignTopupsService {
       vatRateBp: priced.vatRateBp,
       vatAmount: priced.vatAmount,
       totalDue: priced.totalDue,
+      standingTopup,
     };
   }
 
