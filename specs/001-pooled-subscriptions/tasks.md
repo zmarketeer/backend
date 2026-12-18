@@ -25,9 +25,9 @@ when the file exists.
 
 ## Phase 3 - the cache, keyed by capability
 
-- [ ] **T008** `social_facts` table: `(platform, handle, capability)` unique, `payload` jsonb, `learned_at`, `expires_at`. Migration guarded with `to_regclass`, statements split by `--> statement-breakpoint`, journal entry added.
-- [ ] **T009** `SocialFactsService.get(platform, handle, capability)`: fresh row answers with no call and no quota; stale or absent row goes to the provider.
-- [ ] **T010** Test that a second read of the same fact makes no call, and that a stale one does - the difference between the cache and a rate limiter.
+- [x] **T008** `social_facts` table: `(platform, handle, capability)` unique, `payload` jsonb, `learned_at`, `expires_at`. Migration guarded with `to_regclass`, statements split by `--> statement-breakpoint`, journal entry added.
+- [x] **T009** `SocialFactsService.get(platform, handle, capability)`: fresh row answers with no call and no quota; stale or absent row goes to the provider.
+- [x] **T010** Test that a second read of the same fact makes no call, and that a stale one does - the difference between the cache and a rate limiter.
 
 ## Phase 4 - the provider boundary
 
