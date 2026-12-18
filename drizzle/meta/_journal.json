@@ -624,6 +624,20 @@
       "when": 1797716400000,
       "tag": "0088_campaign_content_brief",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1797721800000,
+      "tag": "0089_social_facts",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1797723600000,
+      "tag": "0090_subscription_capabilities",
+      "breakpoints": true
     }
   ]
 }

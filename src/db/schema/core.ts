@@ -522,6 +522,10 @@ export const scrapingAccounts = pgTable('scraping_accounts', {
   /** Failures since the last success, so a key that is dying is visible before it is rested. */
   consecutiveFailures: integer('consecutive_failures').notNull().default(0),
   lastErrorCode: text('last_error_code'),
+  // What this subscription can actually answer. NULL is "not declared", which is the truth about every row
+  // written before the column existed and means the pool asks it for anything; an array is a promise the
+  // pool holds the subscription to, so an engagement request never lands on a host that only serves search.
+  capabilities: text('capabilities').array(),
   createdBy: uuid('created_by'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -589,6 +593,29 @@ export const scrapingJobs = pgTable('scraping_jobs', {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [uniqueIndex('scraping_jobs_name_idx').on(t.name)]);
+
+/**
+ * A fact learned about an account, keyed by what it is rather than by which call learned it.
+ *
+ * `(platform, handle, capability)` is the key because that is the question a collector asks: the profile
+ * of this handle. Whether the answer came from a search hit, a profile call or a call made for something
+ * else is provenance, stored in `provider`, and never part of the key - so a fact is not bought twice by
+ * two paths that both happened to learn it.
+ */
+export const socialFacts = pgTable('social_facts', {
+  platform: text('platform').notNull(),
+  handle: text('handle').notNull(),
+  capability: text('capability').notNull(),
+  payload: jsonb('payload').notNull(),
+  provider: text('provider'),
+  learnedAt: timestamp('learned_at', { withTimezone: true }).notNull().defaultNow(),
+  // When the fact stops being worth believing. A column rather than a TTL: freshness belongs to the fact,
+  // and the caller that wrote it is the one that knows whether a follower count or a bio it is.
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.platform, t.handle, t.capability] }),
+  index('social_facts_expires_at_idx').on(t.expiresAt),
+]);
 
 export const campaigns = pgTable('campaigns', {
   id: id(),

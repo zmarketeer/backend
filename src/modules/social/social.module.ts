@@ -14,6 +14,10 @@ import { ScrapingPoolsService } from './scraping-pools.service.js';
 import { ScrapingPoolNotifier } from './scraping-pool-notifier.js';
 import { ScrapingPoolStatisticsService } from './scraping-pool-statistics.service.js';
 import { SocialSweepService } from './sweep.service.js';
+import { SocialFactsService } from './social-facts.service.js';
+import { CapabilityCollector } from './capability-collector.js';
+import { RapidApiProvider } from './adapters/rapidapi.provider.js';
+import type { CapabilityProvider } from './capabilities.js';
 
 /**
  * Wiring for the social collectors.
@@ -52,7 +56,17 @@ export function createAdapters(scraper?: ScraperClient): PlatformAdapter[] {
     PostCollectorService,
     SocialSpendService,
     SocialSweepService,
+    // The capability path: facts first, the pool behind one provider, and a collector that asks for a
+    // capability rather than a provider. A second provider is one entry in this list.
+    SocialFactsService,
+    RapidApiProvider,
+    {
+      provide: CapabilityCollector,
+      useFactory: (facts: SocialFactsService, rapidapi: RapidApiProvider) =>
+        new CapabilityCollector(facts, [rapidapi as CapabilityProvider]),
+      inject: [SocialFactsService, RapidApiProvider],
+    },
   ],
-  exports: [PlatformRegistry, AdapterOrchestrator, ScrapingKeyPool, ScrapingPoolsService, ScrapingPoolNotifier, ScrapingPoolStatisticsService, ScraperClient, AccountCollectorService, PostCollectorService, SocialSpendService, SocialSweepService],
+  exports: [PlatformRegistry, AdapterOrchestrator, ScrapingKeyPool, ScrapingPoolsService, ScrapingPoolNotifier, ScrapingPoolStatisticsService, ScraperClient, AccountCollectorService, PostCollectorService, SocialSpendService, SocialSweepService, SocialFactsService, RapidApiProvider, CapabilityCollector],
 })
 export class SocialModule {}
