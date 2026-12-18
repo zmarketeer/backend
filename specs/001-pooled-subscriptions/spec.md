@@ -8,6 +8,25 @@
 
 **Input**: Ahmed is on the RapidAPI free plan. He will supply several subscriptions for the same kind of scraping, each with different usage limits, and the adapter must respect each subscription's limits when making a request.
 
+## What the pool is for
+
+Not a capacity optimisation bolted on later. At the start there will be several free subscriptions per scraping type, all in one pool, until they cover the need; at production scale the same pool holds paid subscriptions instead. So the pool's first job is to **aggregate many small quotas into one usable one** - twenty requests a month each is the starting case, not the edge case - and its second job is to make upgrading a matter of adding a subscription rather than changing code.
+
+That also sets the collector's call pattern, which the pool cannot fix on its own: search first, because it is one call and tells you who exists; profile only for the candidates worth it; and cache what was learned, so the same question is never paid for twice.
+
+### The arithmetic, worked out
+
+Twenty requests a month per free subscription. Profile numbers are one call per influencer; posts and engagement are a second, and per-post detail a possible third. Taking the two-call case as the honest planning number:
+
+| Subscriptions in the pool | Calls a month | Influencers a month (2 calls each) |
+| --- | --- | --- |
+| 1 | 20 | 10 |
+| 10 | 200 | 100 |
+| 50 | 1,000 | 500 |
+| 500 | 10,000 | 5,000 |
+
+On free tiers this is a **bounded refresh of a chosen list**, not a sweep of the discovery pool. The $28.99 tier - 50,000 calls a month - is what turns the same code into a sweep, and it is one subscription rather than fifty.
+
 ## Why this exists
 
 One host with one key is a single point of failure that fails by running out. The free plan is 20 requests a month; the paid tier is 50 a minute. A collector that assumes one subscription either stops on the 21st request of the month, or - worse - keeps calling and takes 429s that look like provider trouble.
@@ -95,6 +114,8 @@ Ahmed buys a second Instagram subscription. An operator adds it in the console -
 - **FR-005**: When no subscription for a type has headroom, the request MUST fail with a typed error naming **which limit** blocked it and **when** the earliest subscription frees up. It MUST NOT silently retry.
 - **FR-006**: Provider responses MUST map to subscription state: 403 "not subscribed" marks unusable until an operator acts; 429 rests for `Retry-After` (default one minute); 5xx rests for a short fixed period; 2xx consumes the period quota. A failed attempt on one subscription MUST fall through to the next for the same type, once.
 - **FR-007**: Selection among eligible subscriptions MUST be deterministic and explainable: least-used-this-period first, ties broken by the oldest last-used, so load spreads and the log can say why.
+- **FR-012**: The pool MUST NOT spend the last of a subscription's headroom on a request another subscription could serve. A call that would leave a subscription at zero goes to the one with the most remaining instead, so a small quota is not consumed by work a larger one could have done.
+- **FR-013**: The collector MUST cache what it learns, keyed by the question asked (platform + handle + capability), with the time it was learned, so a refresh does not re-buy a figure it already holds. A cached answer older than its freshness window is a reason to spend a call; a fresh one is not.
 - **FR-008**: Every refusal and every fall-through MUST be recorded - which subscription, which status, which counter - so an operator can see the pool's health without reading provider dashboards.
 - **FR-009**: The period reset MUST default to a fixed calendar instant in UTC, stored as a date, so all subscriptions reset together.
 - **FR-010**: When a provider response carries rate-limit headers, the pool MUST record what the provider said beside what the operator typed: requests remaining and the reset it reports. **The header wins for the next decision**, and the subscription is marked stale so the console can say the typed number is out of date. A mistyped limit then becomes one visible correction instead of a stream of 429s.
@@ -129,6 +150,12 @@ x-ratelimit-rapid-free-plans-hard-limit-remaining: 499998
 So both counters the feature tracks are reported by the provider, and the reset is relative. No `Retry-After` appeared on a 200; it is expected only on a 429 and the pool treats its absence as "rest one minute".
 
 The response body is a **search hit list**: `users` (5 for that query), `hashtags`, `places`, `see_more`, `inform_module`, `rank_token`. Each user carries 15 fields, and the follower count appears only as display prose - `search_social_context: "289M followers"` - with no post count and no recent posts. Profile numbers therefore need the User Data and User Posts endpoints, two further calls per influencer, which is the number that decides whether a plan can carry a sweep.
+
+## Risk to record, not to design around
+
+RapidAPI's terms generally forbid holding multiple accounts in order to get around a usage limit, and accounts can be closed for it. This has been put to the product owner; it is his decision, and it is recorded here so no reader mistakes the pool for a licence.
+
+The pool is right regardless: it is the same pool that will hold his paid subscriptions later, and it is what makes adding a second paid subscription a console action instead of a deploy. **Nothing in this design assumes unlimited free accounts** - the capacity target is a bounded refresh at whatever the pool actually holds, and the arithmetic above is the only capacity claim made.
 
 ## Assumptions
 
