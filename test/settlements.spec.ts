@@ -35,6 +35,15 @@ const invitation = async (offerNet: number | null, extra: Partial<typeof schema.
   return row;
 };
 
+/** An approved coverage for an invitation: what makes a settlement payable in the first place. */
+const approvedCoverage = async (invitationId: string) => {
+  const [row] = await ctx.db
+    .insert(schema.coverages)
+    .values({ invitationId, platform: 'INSTAGRAM', format: 'POST', deliverableKey: 'INSTAGRAM:POST', status: 'APPROVED', url: 'https://example.com/p', reviewedAt: new Date() })
+    .returning();
+  return row;
+};
+
 const rows = () => ctx.db.select().from(schema.settlements).where(eq(schema.settlements.campaignId, campaignId));
 
 beforeAll(async () => {
@@ -174,6 +183,9 @@ describe('the money routes', () => {
   const settle = async (offerNet: number, executionStatus: 'NOT_BOOKED' | 'CONTENT_APPROVED' = 'NOT_BOOKED') => {
     const inv = await invitation(offerNet, { executionStatus });
     await campaigns.acceptInvitation(inv.id);
+    // A payable row is payable because a coverage was approved, so the fixture writes the coverage too: the pay
+    // gate derives eligibility from the data rather than from the stored status.
+    if (executionStatus === 'CONTENT_APPROVED') await approvedCoverage(inv.id);
     const [row] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.invitationId, inv.id));
     return { inv, row };
   };
@@ -275,6 +287,7 @@ describe('coverage decides whether the money moves', () => {
   it('takes a payable row back to accrued when the coverage is rejected, with the reason in words', async () => {
     const inv = await invitation(3000, { executionStatus: 'CONTENT_APPROVED' });
     await campaigns.acceptInvitation(inv.id);
+    await approvedCoverage(inv.id);
     const [row] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.invitationId, inv.id));
     expect(row.status).toBe('PAYABLE');
 
@@ -292,6 +305,7 @@ describe('coverage decides whether the money moves', () => {
   it('leaves a paid row paid and records the exception instead of reversing money nobody decided', async () => {
     const inv = await invitation(3000, { executionStatus: 'CONTENT_APPROVED' });
     await campaigns.acceptInvitation(inv.id);
+    await approvedCoverage(inv.id);
     const [row] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.invitationId, inv.id));
     await request(ctx.http())
       .post(`/v1/admin/settlements/${row.id}/mark-paid`)

@@ -32,6 +32,13 @@ const settlement = async (campaignId: string, status: 'ACCRUED' | 'PAYABLE' | 'P
     .insert(schema.invitations)
     .values({ campaignId, influencerId, status: 'COMPLETED', offerNet: amount })
     .returning();
+  // A row that is payable or paid was made payable by an approved coverage, so the fixture carries one: the pay
+  // gate derives eligibility from the data, and a fixture without it is a row the product could not have written.
+  if (status !== 'ACCRUED') {
+    await ctx.db
+      .insert(schema.coverages)
+      .values({ invitationId: invitation.id, platform: 'INSTAGRAM', format: 'POST', deliverableKey: 'INSTAGRAM:POST', status: 'APPROVED', url: 'https://example.com/p', reviewedAt: new Date() });
+  }
   const [row] = await ctx.db
     .insert(schema.settlements)
     .values({
