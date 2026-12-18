@@ -42,8 +42,11 @@ describe('a branch phone', () => {
 
     const list = await request(ctx.http()).get('/v1/admin/branches?pageSize=100').set(admin());
     expect(list.status).toBe(200);
-    const row = (list.body.items as { id: string; phone: string | null }[]).find((r) => r.id === branchId);
+    const row = (list.body.items as { id: string; phone: string | null; brandId: string }[]).find((r) => r.id === branchId);
     expect(row?.phone).toBe(phone);
+    // The branch row names its brand by id, so the console can group branches under a brand without matching
+    // a name string - two brands in one organisation can share a name, and a rename moves nothing.
+    expect(row?.brandId).toBe(seed.brandId);
   });
 
   it('stays null for a branch that never had one, rather than an empty string', async () => {

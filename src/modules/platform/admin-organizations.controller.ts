@@ -79,6 +79,10 @@ const branchRow = z.object({
   currency: z.string().length(3),
   isDefault: z.boolean(),
   isActive: z.boolean(),
+  // The edge the admin console cannot draw without: "the branches of this brand" is a brand id, not a name.
+  // Two brands in one organisation can share a name, and a rename would silently move branches to the other
+  // one - the exact shape of wrong that looks right. The column is on the row already; this exposes it.
+  brandId: z.string().uuid(),
   brandName: z.string(),
   organizationName: z.string(),
 });
