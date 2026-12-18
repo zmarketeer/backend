@@ -1,0 +1,120 @@
+# Feature Specification: Pooled scraping subscriptions
+
+**Feature Branch**: `001-pooled-subscriptions`
+
+**Created**: 2026-12-18
+
+**Status**: Draft
+
+**Input**: Ahmed is on the RapidAPI free plan. He will supply several subscriptions for the same kind of scraping, each with different usage limits, and the adapter must respect each subscription's limits when making a request.
+
+## Why this exists
+
+One host with one key is a single point of failure that fails by running out. The free plan is 20 requests a month; the paid tier is 50 a minute. A collector that assumes one subscription either stops on the 21st request of the month, or - worse - keeps calling and takes 429s that look like provider trouble.
+
+Several subscriptions for one scraping type turn "we ran out" into "this one is resting, use the next". The whole feature is the bookkeeping that makes that true.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - A scraping call picks a subscription with headroom (Priority: P1)
+
+The collector needs an Instagram profile. Two subscriptions for Instagram profiles exist; one has 3 requests left this month, the other has 900. The call goes to the one with headroom, and the response is the profile.
+
+**Why this priority**: this is the feature. Without it, a second subscription changes nothing.
+
+**Independent Test**: seed two subscriptions for one type with different counters, make one call, assert the call used the one with headroom and that its counters moved.
+
+**Acceptance Scenarios**:
+
+1. **Given** two subscriptions for a type, both with headroom, **When** a request is made, **Then** exactly one is chosen and both of its counters are incremented before the request leaves.
+2. **Given** one subscription at its per-minute limit and one with room, **When** a request is made, **Then** the one with room is used.
+3. **Given** one subscription out of monthly quota and one with room, **When** a request is made, **Then** the one with room is used.
+
+---
+
+### User Story 2 - Every subscription is out, and the caller is told why (Priority: P1)
+
+All subscriptions for a type are exhausted. The call fails with a sentence that names the limit and when it resets - "the Instagram profile subscriptions are out until 2027-01-01 00:00 UTC (monthly) and one of them is free again in 40 seconds (minute)" - rather than retrying into a wall.
+
+**Why this priority**: a silent retry burns the next subscription's quota and looks, in logs, exactly like the provider being down.
+
+**Independent Test**: set every subscription to zero headroom, make a call, assert the error type, the named limit and the reset time.
+
+**Acceptance Scenarios**:
+
+1. **Given** every subscription for a type is out of monthly quota, **When** a request is made, **Then** it fails immediately with a message naming the monthly limit and the earliest reset.
+2. **Given** every subscription is rate-limited but none is out of quota, **When** a request is made, **Then** the message says the rate limit and the seconds until the earliest one frees.
+
+---
+
+### User Story 3 - A provider refusal marks one subscription, not the pool (Priority: P2)
+
+A key is refused with 403 "not subscribed" - the subscription was cancelled on the dashboard. That one subscription is marked unusable; the next call uses another. A 429 rests that subscription for its `Retry-After`. A 5xx rests it briefly and does not count against the monthly quota.
+
+**Why this priority**: without the distinction, one dead key takes the whole type down, and one bad minute takes a good key out for the month.
+
+**Independent Test**: force each status from a fake transport and assert the subscription's state and cooldown, and that the monthly counter moved only for the cases that actually consumed a request.
+
+**Acceptance Scenarios**:
+
+1. **Given** a 403 from a subscription, **When** the response is read, **Then** that subscription is marked unusable until an operator re-enables it, and the call is retried once on another subscription for the same type.
+2. **Given** a 429 with `Retry-After: 30`, **Then** that subscription rests 30 seconds and the request is retried on another subscription.
+3. **Given** a 5xx, **Then** the subscription rests for a short fixed period and its monthly counter is not incremented again.
+
+---
+
+### User Story 4 - A new subscription is added without a deploy (Priority: P1)
+
+Ahmed buys a second Instagram subscription. An operator adds it in the console - host, key, type, limits - and the collector uses it on the next call. No deploy, no env change, no restart.
+
+**Why this priority**: he said he will supply several; if adding one needs a release, the feature is unusable in practice.
+
+**Independent Test**: insert a subscription through the admin route, make a call, assert it was eligible.
+
+**Acceptance Scenarios**:
+
+1. **Given** a new subscription added through the console, **When** the next request for its type runs, **Then** it is a candidate without a restart.
+2. **Given** a subscription disabled in the console, **When** a request runs, **Then** it is not chosen.
+
+### Edge Cases
+
+- Two workers ask for the same subscription at the same instant: the counter must not go to 2 while the provider sees 1, and the second worker must see the first's increment.
+- A request that fails before reaching the provider (timeout, DNS) must not consume monthly quota - or must be treated as consumed deliberately and said so.
+- The month boundary: a counter that resets at a fixed UTC instant, not "30 days after creation", so two subscriptions added a week apart reset together and the operator has one date to reason about.
+- A subscription whose key is replaced (same host, new key) is a new credential on the same limits; it should not silently inherit a cooldown caused by the old key.
+- Clock skew between workers: the reset comparison uses the database's clock, not each process's.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001**: A subscription MUST be identified by: provider host, credential (a vault-held key reference, never a plaintext column), scraping type, and its limits. It MUST be creatable, editable and disableable without a deploy.
+- **FR-002**: A subscription MUST carry two independent limits: a **period quota** (count per calendar period, free tier is 20 per month) and a **rate limit** (count per minute, paid tier is 50 per minute). Both are per subscription.
+- **FR-003**: Both counters MUST be checked **before** every request, and incremented in the same transaction that reserves the request, so two workers cannot both spend the last slot.
+- **FR-004**: The counters MUST live in Postgres, not in process memory, so a restart does not hand out a fresh quota and two workers share one count.
+- **FR-005**: When no subscription for a type has headroom, the request MUST fail with a typed error naming **which limit** blocked it and **when** the earliest subscription frees up. It MUST NOT silently retry.
+- **FR-006**: Provider responses MUST map to subscription state: 403 "not subscribed" marks unusable until an operator acts; 429 rests for `Retry-After` (default one minute); 5xx rests for a short fixed period; 2xx consumes the period quota. A failed attempt on one subscription MUST fall through to the next for the same type, once.
+- **FR-007**: Selection among eligible subscriptions MUST be deterministic and explainable: least-used-this-period first, ties broken by the oldest last-used, so load spreads and the log can say why.
+- **FR-008**: Every refusal and every fall-through MUST be recorded - which subscription, which status, which counter - so an operator can see the pool's health without reading provider dashboards.
+- **FR-009**: The period reset MUST be a fixed calendar instant in UTC, stored as a date, so all subscriptions reset together.
+
+### Key Entities
+
+- **Scraping subscription**: host, type, credential reference, period quota and period count, rate limit and per-minute count, state (active / resting / unusable), cooldown until, last used at, period start.
+- **Subscription usage event**: subscription, timestamp, outcome (consumed, rate-limited, refused, failed), status code. The audit trail behind FR-008.
+- **Scraping type**: what is being read - profile, posts, hashtag search - the unit the pool is chosen for. It is the same vocabulary the social module already uses for its adapters.
+
+## Success Criteria *(mandatory)*
+
+- Adding a subscription in the console makes it usable on the next call with no deploy. Verified by test.
+- A pool with one exhausted and one healthy subscription serves every request from the healthy one, and the exhausted one's counters do not move.
+- A request against a fully exhausted pool fails in under 50ms with a message naming the limit and the reset time - it does not wait, retry, or hit the provider.
+- Two concurrent requests cannot exceed a subscription's per-minute limit by more than the pool's other subscriptions allow.
+- Restarting the API mid-period does not restore spent quota.
+
+## Assumptions
+
+- The keys live in the vault, and the database holds a reference to the vault item rather than the key itself. This follows the rule already in force for the RapidAPI key: the secret is set once and never read back.
+- Limits are recorded per subscription by hand when it is added. There is no attempt to read them from RapidAPI's API - the dashboard is the source, and a number copied wrong is visible as 429s rather than silently trusted.
+- The social module's provider contract stays as it is; this feature is the pool behind it, not a rewrite of the adapters.
+- Free-tier limits change. The numbers are data, not constants.
