@@ -35,10 +35,13 @@ export function agreedAmount(invitation: {
  *
  * `COMPLETED` on an invitation is the agreement axis and says nothing about delivery: an invitation
  * reaches it by accepting an offer, with no visit and no post. Delivery lives on the execution axis, and
- * these two values are the only ones that mean work was done and seen: the visit was checked in, or the
- * content was approved.
+ * `CONTENT_APPROVED` is the only value that means the work was done and seen.
+ *
+ * Check-in used to count as delivery and does not any more. Arriving is not delivering: a check-in says she
+ * was at the branch, and the money follows the coverage somebody approved. A visit whose coverage is
+ * rejected therefore does not pay, which is the whole point of the change.
  */
-export const DELIVERED_EXECUTION = ['CHECKED_IN', 'CONTENT_APPROVED'] as const;
+export const DELIVERED_EXECUTION = ['CONTENT_APPROVED'] as const;
 
 export function isDelivered(executionStatus: string): boolean {
   return (DELIVERED_EXECUTION as readonly string[]).includes(executionStatus);
@@ -168,6 +171,36 @@ export class SettlementsService {
   }
 
   /**
+   * Takes back a row that was payable because the coverage behind it was rejected or sent back.
+   *
+   * Two cases, and they are deliberately different:
+   *
+   * - Nothing has been paid: the row goes back to accrued and carries the reason in words, so the ledger
+   *   says why the money is not there any more rather than the number quietly changing.
+   * - Money has already moved: the row is left exactly as it is. A paid row is never edited, so this
+   *   becomes a named exception for a human - the reason is written on the row and an audit entry says the
+   *   coverage was rejected after payment - instead of a silent reversal nobody decided.
+   */
+  async markUnpayable(tx: Handle, invitationId: string, reason: string) {
+    const unpaid = await tx
+      .update(schema.settlements)
+      .set({ status: 'ACCRUED', payableAt: null, unpayableReason: reason, updatedAt: new Date() })
+      .where(and(eq(schema.settlements.invitationId, invitationId), eq(schema.settlements.status, 'PAYABLE')))
+      .returning();
+    const paid = await tx
+      .select({ id: schema.settlements.id })
+      .from(schema.settlements)
+      .where(and(eq(schema.settlements.invitationId, invitationId), eq(schema.settlements.status, 'PAID')));
+    if (paid.length) {
+      await tx
+        .update(schema.settlements)
+        .set({ unpayableReason: reason, updatedAt: new Date() })
+        .where(and(eq(schema.settlements.invitationId, invitationId), eq(schema.settlements.status, 'PAID')));
+    }
+    return { reverted: unpaid.length, paidButRejected: paid.length };
+  }
+
+  /**
    * One campaign's ledger: every row, and the totals a screen puts above them.
    *
    * The totals are per currency, and the campaign has exactly one, so a settlement is never added to a
@@ -197,6 +230,7 @@ export class SettlementsService {
         paymentReference: schema.settlements.paymentReference,
         voidedAt: schema.settlements.voidedAt,
         voidReason: schema.settlements.voidReason,
+        unpayableReason: schema.settlements.unpayableReason,
         reversalOfId: schema.settlements.reversalOfId,
         executionStatus: schema.invitations.executionStatus,
       })

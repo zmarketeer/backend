@@ -61,8 +61,10 @@ describe('what an agreement is worth', () => {
     expect(agreedAmount({ offerNet: null, proposedNet: 5200, priceApprovedAt: null }), 'a request nobody approved is not owed').toBeNull();
   });
 
-  it('counts only the execution states where the work happened', () => {
-    expect(isDelivered('CHECKED_IN')).toBe(true);
+  it('counts only the execution state where the work was approved', () => {
+    // Arriving is not delivering: a check-in says she was at the branch, and the money follows the coverage
+    // somebody approved. This used to be true of CHECKED_IN, which is how a rejected visit paid.
+    expect(isDelivered('CHECKED_IN')).toBe(false);
     expect(isDelivered('CONTENT_APPROVED')).toBe(true);
     expect(isDelivered('NOT_BOOKED')).toBe(false);
     expect(isDelivered('BOOKED')).toBe(false);
@@ -169,7 +171,7 @@ describe('the two reads', () => {
  * method that refuses the wrong state proves nothing about what the console can actually do.
  */
 describe('the money routes', () => {
-  const settle = async (offerNet: number, executionStatus: 'NOT_BOOKED' | 'CHECKED_IN' = 'NOT_BOOKED') => {
+  const settle = async (offerNet: number, executionStatus: 'NOT_BOOKED' | 'CONTENT_APPROVED' = 'NOT_BOOKED') => {
     const inv = await invitation(offerNet, { executionStatus });
     await campaigns.acceptInvitation(inv.id);
     const [row] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.invitationId, inv.id));
@@ -177,7 +179,7 @@ describe('the money routes', () => {
   };
 
   it('pays a payable row once, and a second payment is a conflict', async () => {
-    const { row } = await settle(3000, 'CHECKED_IN');
+    const { row } = await settle(3000, 'CONTENT_APPROVED');
     expect(row.status).toBe('PAYABLE');
     const paid = await request(ctx.http())
       .post(`/v1/admin/settlements/${row.id}/mark-paid`)
@@ -207,7 +209,7 @@ describe('the money routes', () => {
   });
 
   it('voids a row with its reason, and refuses to void one that is already paid', async () => {
-    const { row } = await settle(2200, 'CHECKED_IN');
+    const { row } = await settle(2200, 'CONTENT_APPROVED');
     const voided = await request(ctx.http())
       .post(`/v1/admin/settlements/${row.id}/void`)
       .set({ Authorization: `Bearer ${seed.adminToken}` })
@@ -216,7 +218,7 @@ describe('the money routes', () => {
     expect(voided.body).toMatchObject({ status: 'VOID', voidReason: 'الزيارة لم تحدث' });
     expect(voided.body.voidedAt).toEqual(expect.any(String));
 
-    const { row: paidRow } = await settle(2600, 'CHECKED_IN');
+    const { row: paidRow } = await settle(2600, 'CONTENT_APPROVED');
     await request(ctx.http())
       .post(`/v1/admin/settlements/${paidRow.id}/mark-paid`)
       .set({ Authorization: `Bearer ${seed.adminToken}` })
@@ -249,5 +251,61 @@ describe('the money routes', () => {
     expect(invitationAfter.executionStatus).toBe('CONTENT_APPROVED');
     expect(settlementAfter.status).toBe('PAYABLE');
     expect(settlementAfter.payableAt).toBeInstanceOf(Date);
+  });
+});
+
+/**
+ * The rule Main decided: the coverage decides the money, not the check-in.
+ *
+ * Check-in used to release the settlement, so a visit whose coverage was then rejected had already paid. These
+ * cases hold the two halves of the new rule, including the one that has to be decided rather than discovered -
+ * what happens to a row that is already payable, and to one that has already been paid.
+ */
+describe('coverage decides whether the money moves', () => {
+  it('leaves the settlement accrued when the only thing that happened is a check-in', async () => {
+    // The check-in itself is driven in checkin-branch.spec.ts; what matters here is that the ledger does not
+    // move for it. A row accrued on an invitation whose execution is CHECKED_IN is exactly that state.
+    const inv = await invitation(3000, { executionStatus: 'CHECKED_IN' });
+    await campaigns.acceptInvitation(inv.id);
+    const [row] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.invitationId, inv.id));
+    expect(row.status).toBe('ACCRUED');
+    expect(row.payableAt).toBeNull();
+  });
+
+  it('takes a payable row back to accrued when the coverage is rejected, with the reason in words', async () => {
+    const inv = await invitation(3000, { executionStatus: 'CONTENT_APPROVED' });
+    await campaigns.acceptInvitation(inv.id);
+    const [row] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.invitationId, inv.id));
+    expect(row.status).toBe('PAYABLE');
+
+    const reason = 'الصورة مش واضحة، ارفعيها تاني';
+    const result = await settlements.markUnpayable(ctx.db as never, inv.id, reason);
+    expect(result).toEqual({ reverted: 1, paidButRejected: 0 });
+
+    const [after] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.id, row.id));
+    expect(after.status).toBe('ACCRUED');
+    expect(after.payableAt).toBeNull();
+    // The sentence a person reads, not a code.
+    expect(after.unpayableReason).toBe(reason);
+  });
+
+  it('leaves a paid row paid and records the exception instead of reversing money nobody decided', async () => {
+    const inv = await invitation(3000, { executionStatus: 'CONTENT_APPROVED' });
+    await campaigns.acceptInvitation(inv.id);
+    const [row] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.invitationId, inv.id));
+    await request(ctx.http())
+      .post(`/v1/admin/settlements/${row.id}/mark-paid`)
+      .set({ Authorization: `Bearer ${seed.adminToken}` })
+      .send({ paymentReference: 'TRX-REJ' })
+      .expect(201);
+
+    const result = await settlements.markUnpayable(ctx.db as never, inv.id, 'التغطية اترفضت بعد الدفع');
+    expect(result).toEqual({ reverted: 0, paidButRejected: 1 });
+
+    const [after] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.id, row.id));
+    // Money already sent is never edited away by a coverage decision: the row stays PAID and the reason sits
+    // beside it for a human to act on.
+    expect(after.status).toBe('PAID');
+    expect(after.unpayableReason).toBe('التغطية اترفضت بعد الدفع');
   });
 });

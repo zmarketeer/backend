@@ -352,6 +352,19 @@ export class CoveragesService {
       to: { status: input.status },
       metadata: { invitationId: row.invitationId, feedback: input.feedback ?? null },
     });
+    // A rejection or a revision request takes back money the coverage had released: the settlement behind
+    // this invitation goes back to accrued and says why, in the sentence the person reads. Approving is
+    // handled below, where the last approved coverage is what moves it to payable.
+    if (input.status !== 'APPROVED') {
+      await this.settlements.markUnpayable(
+        this.db as unknown as Db,
+        row.invitationId,
+        input.feedback?.trim() ||
+          (input.status === 'REJECTED'
+            ? 'التغطية اترفضت، فالمستحق رجع غير قابل للصرف. راجعي الملاحظات وارفعي تغطية جديدة.'
+            : 'التغطية رجعت للتعديل، فالمستحق مش قابل للصرف لحد ما تتقبل.'),
+      );
+    }
     await this.publishIfEveryCoverageApproved(row.invitationId);
     await this.notifications.emit(this.db, await coverageReviewedRows(this.db, coverageId, input.status));
     return updated;

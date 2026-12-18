@@ -12011,6 +12011,12 @@
                     "null"
                   ]
                 },
+                "unpayableReason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "reversalOfId": {
                   "anyOf": [
                     {
@@ -12040,6 +12046,7 @@
                 "paymentReference",
                 "voidedAt",
                 "voidReason",
+                "unpayableReason",
                 "reversalOfId"
               ],
               "additionalProperties": false
@@ -12768,6 +12775,12 @@
               "null"
             ]
           },
+          "unpayableReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "reversalOfId": {
             "anyOf": [
               {
@@ -12797,6 +12810,7 @@
           "paymentReference",
           "voidedAt",
           "voidReason",
+          "unpayableReason",
           "reversalOfId"
         ],
         "additionalProperties": false
@@ -12903,6 +12917,12 @@
               "null"
             ]
           },
+          "unpayableReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "reversalOfId": {
             "anyOf": [
               {
@@ -12932,6 +12952,7 @@
           "paymentReference",
           "voidedAt",
           "voidReason",
+          "unpayableReason",
           "reversalOfId"
         ],
         "additionalProperties": false
@@ -13038,6 +13059,12 @@
               "null"
             ]
           },
+          "unpayableReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "reversalOfId": {
             "anyOf": [
               {
@@ -13067,6 +13094,7 @@
           "paymentReference",
           "voidedAt",
           "voidReason",
+          "unpayableReason",
           "reversalOfId"
         ],
         "additionalProperties": false
@@ -24877,6 +24905,12 @@
                     "null"
                   ]
                 },
+                "unpayableReason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "reversalOfId": {
                   "anyOf": [
                     {
@@ -24906,6 +24940,7 @@
                 "paymentReference",
                 "voidedAt",
                 "voidReason",
+                "unpayableReason",
                 "reversalOfId"
               ],
               "additionalProperties": false

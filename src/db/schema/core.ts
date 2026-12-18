@@ -875,6 +875,10 @@ export const settlements = pgTable('settlements', {
   paymentReference: text('payment_reference'),
   voidedAt: timestamp('voided_at', { withTimezone: true }),
   voidReason: text('void_reason'),
+  // Why a row that was payable is not payable any more, in the words the person who reads the ledger can
+  // act on. A rejection that silently takes money off a row is the thing this column exists to prevent:
+  // the row goes back to accrued and this says what to do about it.
+  unpayableReason: text('unpayable_reason'),
   reversalOfId: uuid('reversal_of_id'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
