@@ -287,11 +287,76 @@ jobs:
         run: |
           echo "::error::This repository is public and the resolved runner is '${{ vars.RUNS_ON || 'ubuntu-latest' }}', which is not an ubuntu- runner. Set RUNS_ON to ubuntu-latest, or make the repository private again."
           exit 1
+      - name: Refuse to deploy a commit older than the one production already runs
+        # The queue serialises correctly today, and this guard is here because correctness should not depend
+        # on that. A rerun of an old run, a workflow_dispatch naming an old ref, or a queued run that outlives
+        # a newer deploy would each replace a newer build with an older one, and nothing downstream would
+        # object: /health answers 200 and names the older commit, so every check that reads it agrees.
+        #
+        # It reads the one fact that says what is actually serving - the x-build-commit header on /health -
+        # and compares it to this run's commit through the compare API. Only a positive answer that production
+        # is at or ahead of this commit skips the deploy; an unreadable /health, a missing header or a failed
+        # compare deploys as before, because refusing to deploy whenever production cannot be read would turn
+        # one bad minute into a stuck pipeline.
+        id: freshness
+        if: ${{ github.event_name != 'pull_request' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The self-tests deliberately break the deploy; a freshness skip would make them pass by not trying.
+          SELF_TEST: ${{ inputs.verify_expected_digest_selftest }}${{ inputs.verify_no_deploy_selftest }}
+        run: |
+          set -euo pipefail
+          echo "deploy=yes" >> "$GITHUB_OUTPUT"
+          if [ -n "${SELF_TEST:-}" ]; then
+            echo "Self-test mode: the freshness guard stands down so the run can test what it is here to test."
+            exit 0
+          fi
+
+          live=$(curl -sS --max-time 20 --connect-timeout 10 -D - -o /dev/null https://api.oktomart.com/health \
+            | tr -d '\r' | awk 'tolower($1) == "x-build-commit:" {print $2}' | head -1)
+          if [ -z "${live:-}" ]; then
+            echo "::warning::Production did not report x-build-commit, so this run cannot tell whether it is older than what is serving. Deploying as before."
+            exit 0
+          fi
+          echo "Production reports ${live}; this run is ${GITHUB_SHA}."
+
+          if [ "$live" = "${GITHUB_SHA}" ]; then
+            echo "::notice::Production already runs this exact commit, so there is nothing to deploy."
+            echo "deploy=no" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # ahead  = this commit is newer than production's (deploy)
+          # behind = production's commit is newer than this one (skip: deploying would go backwards)
+          # identical/diverged = nothing to gain, and diverged means the two are not on one line
+          status=$(curl -sS --max-time 30 --connect-timeout 10 \
+            -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/compare/${live}...${GITHUB_SHA}" \
+            | jq -r '.status // empty' 2>/dev/null || true)
+          echo "Compare ${live}...${GITHUB_SHA}: ${status:-unreadable}"
+          case "${status:-}" in
+            ahead)
+              echo "This commit is ahead of production. Deploying."
+              ;;
+            behind)
+              echo "::notice::Production already runs ${live}, which is ahead of this commit (${GITHUB_SHA}). Skipping the deploy rather than replacing a newer build with an older one."
+              echo "deploy=no" >> "$GITHUB_OUTPUT"
+              ;;
+            identical)
+              echo "::notice::Production and this run are the same commit. Skipping."
+              echo "deploy=no" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::warning::Could not establish the order between production (${live}) and this commit (${GITHUB_SHA}). Deploying as before."
+              ;;
+          esac
+
       - name: Trigger the deploy and keep its deployment id
         id: deploy
         # Withheld only by the self-test: without the webhook the container cannot change, so the
         # container check below has to fail. A green run in that mode would mean the check proves nothing.
-        if: ${{ (inputs.verify_no_deploy_selftest || '') == '' }}
+        if: ${{ (inputs.verify_no_deploy_selftest || '') == '' && steps.freshness.outputs.deploy != 'no' }}
         env:
           COOLIFY_WEBHOOK_URL: ${{ vars.COOLIFY_WEBHOOK_URL }}
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
@@ -322,7 +387,7 @@ jobs:
         # registry's `latest` points at is the image a fresh deploy runs. This step polls the registry
         # until `latest` resolves to the digest this run pushed, and fails loudly on timeout. It only
         # reads; it never changes a Coolify setting.
-        if: github.event_name != 'pull_request' && vars.COOLIFY_WEBHOOK_URL != ''
+        if: github.event_name != 'pull_request' && vars.COOLIFY_WEBHOOK_URL != '' && steps.freshness.outputs.deploy != 'no'
         # The loop below is bounded, a stalled connection is not: a curl with no ceiling can hang the
         # step for hours. The step itself gets a hard limit too, so a hang fails loudly.
         timeout-minutes: 15
@@ -368,7 +433,7 @@ jobs:
         # nothing deployed and nothing was red. This step follows the deployment this run triggered
         # until Coolify reports it finished, so the job turns green only once the container has been
         # replaced. Read-only throughout.
-        if: github.event_name != 'pull_request' && vars.COOLIFY_WEBHOOK_URL != ''
+        if: github.event_name != 'pull_request' && vars.COOLIFY_WEBHOOK_URL != '' && steps.freshness.outputs.deploy != 'no'
         # This step is the one that would have caught a stale image, and on 2026-12-11 it hung here for
         # two hours instead of failing. Bounded loop, bounded curl, and a hard ceiling on the step.
         timeout-minutes: 15
@@ -432,7 +497,7 @@ jobs:
         # single address that polled /health in a loop. A challenge is not a failed deploy, so this reads the
         # status and the headers from one call, polls every twenty seconds rather than every fifteen, and
         # says which of the two it saw.
-        if: github.event_name != 'pull_request' && vars.COOLIFY_WEBHOOK_URL != ''
+        if: github.event_name != 'pull_request' && vars.COOLIFY_WEBHOOK_URL != '' && steps.freshness.outputs.deploy != 'no'
         timeout-minutes: 12
         env:
           # Pin the public production endpoint so a repository setting cannot make this check a different service.
