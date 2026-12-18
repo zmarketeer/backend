@@ -18,7 +18,7 @@ Big means one of these:
 
 Everything else stays on the current track and ships as a normal PR: fidelity fixes, copy changes, small bug fixes, single-screen work. The test is not how many files a change touches; it is whether it creates something new to reason about, or moves money.
 
-Specs live in **`specs/NNN-name/`**, built from the templates in `.specify/templates/`.
+Specs live in **`specs/NNN-name/`** (the directory does not exist yet; the first big feature creates it), built from the templates in `.specify/templates/`.
 
 ## Non-negotiables
 
