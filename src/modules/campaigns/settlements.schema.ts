@@ -23,6 +23,9 @@ export const settlementRowSchema = z.object({
   paymentReference: z.string().nullable(),
   voidedAt: z.coerce.date().nullable(),
   voidReason: z.string().nullable(),
+  // Why a row that was payable is not payable any more, in the words the person reads. Null when nothing
+  // took it away.
+  unpayableReason: z.string().nullable(),
   reversalOfId: z.string().uuid().nullable(),
 });
 
