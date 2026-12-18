@@ -55,6 +55,39 @@ const paymentSummarySchema = z.object({
     .nullable(),
 });
 
+/**
+ * The top-up panel's whole answer: the quote for what is still unpaid, and the standing top-up beside it.
+ *
+ * The standing payment is answered in every state, not only while it waits for review - a rejected top-up is the
+ * one a brand most needs to see, because its review note says what to fix.
+ */
+const standingTopupSchema = z
+  .object({
+    id: z.string().uuid(),
+    amount: z.number().int(),
+    currency: z.string().length(3),
+    status: z.string(),
+    submittedAt: z.coerce.date(),
+    reviewedAt: z.coerce.date().nullable(),
+    reviewNote: z.string().nullable(),
+  })
+  .nullable();
+
+const topupQuoteSchema = z.object({
+  campaignId: z.string().uuid(),
+  currency: z.string().length(3),
+  // Empty when there is nothing left to quote - which is exactly the state after a top-up is filed, so the
+  // standing payment below is what the screen draws in that case.
+  rows: z.array(z.object({ invitationId: z.string().uuid(), influencerId: z.string().uuid(), displayName: z.string() })),
+  influencerCost: z.number().int().optional(),
+  feeRateBp: z.number().int().nullable().optional(),
+  feeAmount: z.number().int().nullable().optional(),
+  vatRateBp: z.number().int().nullable().optional(),
+  vatAmount: z.number().int().nullable().optional(),
+  totalDue: z.number().int().nullable(),
+  standingTopup: standingTopupSchema,
+});
+
 const paymentRowSchema = z.object({
   id: z.string().uuid(),
   campaignId: z.string().uuid(),
@@ -147,7 +180,7 @@ export class BrandPaymentsController {
     return this.payments.submit(id, req.brand, req.user.id, body);
   }
 
-  @ZodApi({ summary: 'What a top-up for the participants added late would cost', response: z.object({}).passthrough() })
+  @ZodApi({ summary: 'What a top-up for the participants added late would cost, and the top-up already filed', response: topupQuoteSchema })
   @Get(':id/topup')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   topupQuote(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {

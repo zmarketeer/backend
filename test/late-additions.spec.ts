@@ -272,6 +272,38 @@ describe('filing a top-up', () => {
     expect(mine.coveredInvitations).toBeNull();
   });
 
+  it('answers the standing top-up beside an empty quote, so a filed payment never reads as nobody added late', async () => {
+    const campaign = await newCampaign('ACTIVE');
+    await agreedLate(campaign.id);
+
+    // Before anything is filed: a quote and no standing payment.
+    const before = await request(ctx.http()).get(`/v1/brand/campaigns/${campaign.id}/topup`).set(brand());
+    expect(before.body.rows).toHaveLength(1);
+    expect(before.body.standingTopup).toBeNull();
+
+    const filed = await fileTransfer(campaign.id);
+    expect(filed.status).toBe(201);
+
+    // After filing: nothing left to quote, and the payment the brand just made is the answer the screen needs.
+    const after = await request(ctx.http()).get(`/v1/brand/campaigns/${campaign.id}/topup`).set(brand());
+    expect(after.status).toBe(200);
+    expect(after.body.rows).toEqual([]);
+    expect(after.body.totalDue).toBeNull();
+    expect(after.body.standingTopup).toMatchObject({ id: filed.body.id, amount: 550, currency: 'EGP', status: 'SUBMITTED', reviewNote: null });
+    expect(after.body.standingTopup.submittedAt).toEqual(expect.any(String));
+  });
+
+  it('shows a rejected top-up with the note that says what to fix, instead of going silent', async () => {
+    const campaign = await newCampaign('ACTIVE');
+    await agreedLate(campaign.id);
+    const filed = await fileTransfer(campaign.id);
+    expect((await reject(filed.body.id, 'الإيصال مش واضح')).status).toBe(201);
+
+    const quote = await request(ctx.http()).get(`/v1/brand/campaigns/${campaign.id}/topup`).set(brand());
+    expect(quote.body.standingTopup).toMatchObject({ id: filed.body.id, status: 'REJECTED', reviewNote: 'الإيصال مش واضح' });
+    expect(quote.body.standingTopup.reviewedAt).toEqual(expect.any(String));
+  });
+
   it('refuses a second top-up while one waits, and one with nobody to pay for', async () => {
     const campaign = await newCampaign('ACTIVE');
     expect((await fileTransfer(campaign.id)).body.code).toBe('NO_LATE_ADDITIONS_TO_PAY');
