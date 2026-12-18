@@ -3332,6 +3332,145 @@
         "summary": "Committed budget and approved spend per currency, never summed across currencies"
       }
     },
+    "/v1/brand/payment-methods": {
+      "get": {
+        "operationId": "BrandPaymentMethodsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BrandPaymentMethodsController_list_Response"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "brand"
+        ],
+        "summary": "The brand's saved payment methods, default first, each masked"
+      },
+      "post": {
+        "operationId": "BrandPaymentMethodsController_add",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandPaymentMethodsController_add_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "brand"
+        ],
+        "summary": "Save a payment method; the first one saved becomes the default by itself",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrandPaymentMethodsController_add_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/brand/payment-methods/{id}": {
+      "delete": {
+        "operationId": "BrandPaymentMethodsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandPaymentMethodsController_remove_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "brand"
+        ],
+        "summary": "Remove a saved method; removing the default leaves none rather than promoting another"
+      }
+    },
+    "/v1/brand/payment-methods/{id}/default": {
+      "post": {
+        "operationId": "BrandPaymentMethodsController_setDefault",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandPaymentMethodsController_setDefault_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "brand"
+        ],
+        "summary": "Make one saved method the default, in one transaction so there is never a moment with two"
+      }
+    },
     "/v1/me/brands": {
       "get": {
         "operationId": "MeController_brandsForUser",
@@ -18903,6 +19042,190 @@
           "currency",
           "totalBudget",
           "spent"
+        ],
+        "additionalProperties": false
+      },
+      "BrandPaymentMethodsController_list_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "TRANSFER",
+              "INSTAPAY",
+              "DIGITAL_WALLET"
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "display": {
+            "type": "string"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "method",
+          "label",
+          "display",
+          "isDefault",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "BrandPaymentMethodsController_add_Body": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "TRANSFER",
+              "INSTAPAY",
+              "DIGITAL_WALLET"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "iban": {},
+          "instapayAddress": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "walletProvider": {
+            "type": "string",
+            "enum": [
+              "VODAFONE_CASH",
+              "ORANGE_CASH",
+              "WE_PAY",
+              "ETISALAT_CASH",
+              "BANK_WALLET"
+            ]
+          },
+          "walletPhone": {},
+          "isDefault": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "method"
+        ],
+        "additionalProperties": false
+      },
+      "BrandPaymentMethodsController_add_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "TRANSFER",
+              "INSTAPAY",
+              "DIGITAL_WALLET"
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "display": {
+            "type": "string"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "method",
+          "label",
+          "display",
+          "isDefault",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "BrandPaymentMethodsController_remove_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "removed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "removed"
+        ],
+        "additionalProperties": false
+      },
+      "BrandPaymentMethodsController_setDefault_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "TRANSFER",
+              "INSTAPAY",
+              "DIGITAL_WALLET"
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "display": {
+            "type": "string"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "method",
+          "label",
+          "display",
+          "isDefault",
+          "createdAt"
         ],
         "additionalProperties": false
       },
