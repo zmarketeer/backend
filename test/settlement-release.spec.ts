@@ -58,6 +58,14 @@ const settlement = async (campaignId: string, status: 'ACCRUED' | 'PAYABLE' | 'P
   return row;
 };
 
+const coverageFor = async (invitationId: string, status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'REVISION_REQUESTED') => {
+  const [row] = await ctx.db
+    .insert(schema.coverages)
+    .values({ invitationId, platform: 'INSTAGRAM', format: 'POST', deliverableKey: 'INSTAGRAM:POST', status, url: 'https://example.com/post' })
+    .returning();
+  return row;
+};
+
 const approvedPayment = async (campaignId: string, budget: number) => {
   const [payment] = await ctx.db
     .insert(schema.campaignPayments)
@@ -154,7 +162,10 @@ describe('the release row at close', () => {
     const payment = await approvedPayment(campaign.id, 100_000);
     await settlement(campaign.id, 'PAID', 30_000);
     await settlement(campaign.id, 'PAYABLE', 20_000);
-    await settlement(campaign.id, 'ACCRUED', 10_000);
+    const accrued = await settlement(campaign.id, 'ACCRUED', 10_000);
+    // An accrued row is kept at close only when the work was submitted, so this one carries a coverage that
+    // is still waiting on a decision. A row with no coverage at all goes back to the brand instead.
+    await coverageFor(accrued.invitationId, 'PENDING');
 
     await campaigns.adminTransition(campaign.id, 'COMPLETED');
 
@@ -171,7 +182,8 @@ describe('the release row at close', () => {
     await approvedPayment(campaign.id, 100_000);
     await settlement(campaign.id, 'PAID', 30_000);
     await settlement(campaign.id, 'PAYABLE', 20_000);
-    await settlement(campaign.id, 'ACCRUED', 10_000);
+    const accrued = await settlement(campaign.id, 'ACCRUED', 10_000);
+    await coverageFor(accrued.invitationId, 'PENDING');
     // The brand edits the budget after paying. The stored payment, not the campaign, is what is netted.
     await ctx.db.update(schema.campaigns).set({ budget: 5 }).where(eq(schema.campaigns.id, campaign.id));
 
@@ -223,5 +235,82 @@ describe('the release row at close', () => {
     await campaigns.adminTransition(campaign.id, 'COMPLETED');
     expect(await ctx.db.select().from(schema.campaignReleases).where(eq(schema.campaignReleases.campaignId, campaign.id))).toHaveLength(0);
     expect((await ledger(campaign.id)).release).toBeNull();
+  });
+});
+
+describe('an accrued row when the campaign closes', () => {
+  const auditFor = async (action: string, subjectId: string) => {
+    const [row] = await ctx.db.select().from(schema.auditEvents).where(and(eq(schema.auditEvents.action, action), eq(schema.auditEvents.subjectId, subjectId)));
+    return row;
+  };
+
+  it('gives back the money for an agreement nobody ever submitted work for, and voids the row so it can never be paid', async () => {
+    const campaign = await newCampaign(100_000);
+    await approvedPayment(campaign.id, 100_000);
+    await settlement(campaign.id, 'PAYABLE', 20_000);
+    const never = await settlement(campaign.id, 'ACCRUED', 10_000);
+
+    await campaigns.adminTransition(campaign.id, 'COMPLETED');
+
+    // 20,000 settled + 2,000 fee on it, and the 10,000 accrued row is unspent rather than charged.
+    const [release] = await ctx.db.select().from(schema.campaignReleases).where(eq(schema.campaignReleases.campaignId, campaign.id));
+    expect(release).toMatchObject({ settled: 20_000, feeOnSettled: 2_000, feeDifference: 8_000, unusedBudget: 80_000, accruedAtClose: 0, released: 88_000, closedPath: 'ADMIN_COMPLETED' });
+    const [row] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.id, never.id));
+    expect(row.status).toBe('VOID');
+    expect(row.voidReason).toContain('No coverage was ever submitted');
+    const audit = await auditFor('SETTLEMENT_RETURNED_NO_COVERAGE', never.id);
+    expect(audit.toValue).toMatchObject({ status: 'VOID', returned: 10_000 });
+    // A voided row is not payable any more, so the money cannot go out after it came back.
+    const [after] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.id, never.id));
+    expect(after.status).toBe('VOID');
+  });
+
+  it('keeps the money for an agreement whose work was submitted and never judged, and names it as an exception', async () => {
+    const campaign = await newCampaign(100_000);
+    await approvedPayment(campaign.id, 100_000);
+    const waiting = await settlement(campaign.id, 'ACCRUED', 10_000);
+    await coverageFor(waiting.invitationId, 'PENDING');
+
+    await campaigns.adminTransition(campaign.id, 'COMPLETED');
+
+    const [release] = await ctx.db.select().from(schema.campaignReleases).where(eq(schema.campaignReleases.campaignId, campaign.id));
+    expect(release).toMatchObject({ settled: 0, accruedAtClose: 10_000, unusedBudget: 90_000, released: 100_000, closedPath: 'ADMIN_COMPLETED' });
+    const [row] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.id, waiting.id));
+    expect(row.status).toBe('ACCRUED');
+    const audit = await auditFor('SETTLEMENT_ACCRUED_WITHOUT_APPROVAL', waiting.id);
+    expect(audit.metadata).toMatchObject({ exception: 'SUBMITTED_NOT_REVIEWED', campaignId: campaign.id });
+    expect(audit.toValue).toMatchObject({ status: 'ACCRUED', kept: 10_000 });
+  });
+
+  it('says a rejection that was never resubmitted is that case, not a silence', async () => {
+    const campaign = await newCampaign(100_000);
+    await approvedPayment(campaign.id, 100_000);
+    const rejected = await settlement(campaign.id, 'ACCRUED', 10_000);
+    await coverageFor(rejected.invitationId, 'REJECTED');
+
+    await campaigns.adminTransition(campaign.id, 'COMPLETED');
+
+    const [row] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.id, rejected.id));
+    expect(row.status).toBe('ACCRUED');
+    const audit = await auditFor('SETTLEMENT_ACCRUED_WITHOUT_APPROVAL', rejected.id);
+    expect(audit.metadata).toMatchObject({ exception: 'REJECTED_NOT_RESUBMITTED' });
+  });
+
+  it('returns the money once: a second close does not release or void again', async () => {
+    const campaign = await newCampaign(100_000);
+    await approvedPayment(campaign.id, 100_000);
+    const never = await settlement(campaign.id, 'ACCRUED', 10_000);
+    await campaigns.adminTransition(campaign.id, 'COMPLETED');
+    const first = await ctx.db.select().from(schema.campaignReleases).where(eq(schema.campaignReleases.campaignId, campaign.id));
+    expect(first).toHaveLength(1);
+
+    // The close is the only door, and it refuses a second one; the release row itself is the guard for a
+    // caller that gets as far as the arithmetic twice.
+    await expect(campaigns.adminTransition(campaign.id, 'COMPLETED')).rejects.toThrow();
+    const releases = await ctx.db.select().from(schema.campaignReleases).where(eq(schema.campaignReleases.campaignId, campaign.id));
+    expect(releases).toHaveLength(1);
+    expect(releases[0].released).toBe(110_000);
+    const audits = await ctx.db.select().from(schema.auditEvents).where(and(eq(schema.auditEvents.action, 'SETTLEMENT_RETURNED_NO_COVERAGE'), eq(schema.auditEvents.subjectId, never.id)));
+    expect(audits).toHaveLength(1);
   });
 });

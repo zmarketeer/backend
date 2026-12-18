@@ -17,6 +17,12 @@
  *
  * A row that cannot be computed cleanly is skipped and its invitation id printed with the reason. It is
  * never written as a zero.
+ *
+ * A row this writes is a record of one moment. It does not follow the coverage afterwards, so a database that
+ * has run this - or a seeded one - can hold settlements at `PAYABLE` whose only coverage for the same
+ * invitation is `REJECTED`. That is history from before the rejection rule, not money about to be paid: no
+ * payout happens without a person pressing pay, and a rejection from now on flips the row instead of leaving
+ * it sitting there. Read it as a past state, not as live money.
  */
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';

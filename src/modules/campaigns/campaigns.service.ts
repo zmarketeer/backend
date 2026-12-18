@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, getTableColumns, gte, ilike, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, gte, ilike, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { randomToken, readableCode } from '../../common/crypto.js';
@@ -680,6 +680,72 @@ export class CampaignsService {
 
 
   /**
+   * Closes the campaigns whose end date has passed, through the same path a person's close takes.
+   *
+   * Nothing that returns a brand's money should depend on somebody remembering. This runs the release the
+   * manual close runs - one implementation, not a second one that drifts - and it is safe to run as often as
+   * anybody likes:
+   *
+   * - A campaign already closed or canceled is not picked up, because the update only matches a live status
+   *   and a row that has moved returns nothing.
+   * - The release itself refuses to release twice: `release()` answers ALREADY_RELEASED for a campaign that
+   *   already has its release row, so a second run cannot credit the brand's wallet again.
+   * - A campaign whose end date passed before this job ever ran is picked up on the first run, because the
+   *   filter is "ends on or before today", not "ended today".
+   */
+  async closeDueCampaigns(now = new Date()): Promise<{ closed: string[]; failed: { id: string; error: string }[] }> {
+    const today = now.toISOString().slice(0, 10);
+    const due = await this.db
+      .select({ id: schema.campaigns.id, status: schema.campaigns.status, endsOn: schema.campaigns.endsOn, brandId: schema.campaigns.brandId })
+      .from(schema.campaigns)
+      .where(
+        and(
+          inArray(schema.campaigns.status, ['ACTIVE', 'PAUSED']),
+          isNotNull(schema.campaigns.endsOn),
+          sql`${schema.campaigns.endsOn} < ${today}::date`,
+        ),
+      );
+    const closed: string[] = [];
+    const failed: { id: string; error: string }[] = [];
+    for (const campaign of due) {
+      try {
+        // Read outside the transaction on purpose: a second query on the same pool connection while a
+        // transaction holds it waits for itself. This is also what the manual close does.
+        const organizationId = await this.organizationOf(campaign.brandId);
+        const moved = await this.db.transaction(async (tx) => {
+          const [updated] = await tx
+            .update(schema.campaigns)
+            .set({ status: 'COMPLETED', updatedAt: new Date() })
+            .where(and(eq(schema.campaigns.id, campaign.id), inArray(schema.campaigns.status, ['ACTIVE', 'PAUSED'])))
+            .returning({ id: schema.campaigns.id, brandId: schema.campaigns.brandId });
+          // Somebody closed it between the read and this write: nothing to do, and nothing to release twice.
+          if (!updated) return false;
+          await recordAudit(tx as unknown as Db, {
+            scope: 'BRAND',
+            organizationId,
+            actorUserId: null,
+            actorKind: 'SYSTEM',
+            action: 'CAMPAIGN_STATUS_CHANGED',
+            subjectKind: 'CAMPAIGN',
+            subjectId: campaign.id,
+            from: { status: campaign.status },
+            to: { status: 'COMPLETED' },
+            metadata: { brandId: campaign.brandId, reason: 'END_DATE_PASSED', endsOn: campaign.endsOn },
+          });
+          await this.recordRelease(tx as unknown as Db, campaign.id, 'SYSTEM_COMPLETED');
+          return true;
+        });
+        if (moved) closed.push(campaign.id);
+      } catch (error) {
+        // One campaign that cannot close does not stop the others: the rest still get their money back, and
+        // the failure is named rather than swallowed.
+        failed.push({ id: campaign.id, error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    return { closed, failed };
+  }
+
+  /**
    * A campaign cannot go live once its start day has begun where its branches are.
    *
    * An invitation expires at 00:00 on `starts_on` in the branch's zone, so a campaign launched after
@@ -727,7 +793,7 @@ export class CampaignsService {
    * approval of a top-up requires a campaign that is running or awaiting payment. Closing it here is what keeps
    * the promise that a closed campaign has no agreed row nobody settled.
    */
-  private async cancelUnpaidLateAdditions(tx: Db, campaignId: string, closedPath: 'BRAND_COMPLETED' | 'ADMIN_COMPLETED' | 'BRAND_CANCELED' | 'ADMIN_CANCELED') {
+  private async cancelUnpaidLateAdditions(tx: Db, campaignId: string, closedPath: 'BRAND_COMPLETED' | 'ADMIN_COMPLETED' | 'SYSTEM_COMPLETED' | 'BRAND_CANCELED' | 'ADMIN_CANCELED') {
     const cancelled = closedPath === 'BRAND_CANCELED' || closedPath === 'ADMIN_CANCELED';
     const note = cancelled ? 'الحملة أُلغيت قبل مراجعة هذه الدفعة' : 'أُغلقت الحملة قبل مراجعة هذه الدفعة';
     const reason = cancelled ? 'CAMPAIGN_CANCELED_BEFORE_TOPUP_PAID' : 'CAMPAIGN_COMPLETED_BEFORE_TOPUP_PAID';
@@ -793,7 +859,7 @@ export class CampaignsService {
    * closes goes through here, and the answer is always written down: a release, or the reason there is
    * none (nothing was ever paid in, or the payment predates the stored budget).
    */
-  private async recordRelease(tx: Db, campaignId: string, closedPath: 'BRAND_COMPLETED' | 'ADMIN_COMPLETED' | 'BRAND_CANCELED' | 'ADMIN_CANCELED') {
+  private async recordRelease(tx: Db, campaignId: string, closedPath: 'BRAND_COMPLETED' | 'ADMIN_COMPLETED' | 'SYSTEM_COMPLETED' | 'BRAND_CANCELED' | 'ADMIN_CANCELED') {
     // A campaign that closes owes nothing for a participant who was added late and never paid for: no money moved
     // and no settlement exists. The agreed row is closed here, in the transaction that closes the campaign, so it
     // does not sit ACCEPTED on a closed campaign for someone to ask about later. Every path that closes a campaign

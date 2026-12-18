@@ -113,7 +113,12 @@ describe('the wallet at a campaign close', () => {
     const payment = await approvedPayment(campaign.id, 100_000, 1400);
     expect(payment.amount).toBe(125_400);
     await settlement(campaign.id, 'PAYABLE', 20_000);
-    await settlement(campaign.id, 'ACCRUED', 10_000);
+    const accrued = await settlement(campaign.id, 'ACCRUED', 10_000);
+    // The accrued row carries a coverage, so the close keeps its money: a row with no coverage behind it is
+    // unspent and goes back to the brand instead, which is its own case and its own test.
+    await ctx.db
+      .insert(schema.coverages)
+      .values({ invitationId: accrued.invitationId, platform: 'INSTAGRAM', format: 'POST', deliverableKey: 'INSTAGRAM:POST', status: 'PENDING', url: 'https://example.com/p' });
 
     await campaigns.adminTransition(campaign.id, 'COMPLETED');
 
