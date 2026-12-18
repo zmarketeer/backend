@@ -42,8 +42,8 @@ when the file exists.
 
 ## Phase 5 - wiring, only after the owner's call
 
-- [ ] **T014** Whether the collector reads search only or profiles too - caller-side, waiting on the owner.
-- [ ] **T015** `SocialModule` in `AppModule` - already on the board as its own item.
+- [x] **T014** The full capability path, on his answer of 18:29: search to discover, profile for the numbers, engagement where a subscription can fill it. A capability that cannot be filled is recorded and the run keeps the facts it did get.
+- [x] **T015** `SocialModule` was already imported by `AppModule`; what was missing was the capability path inside it, now registered (facts, provider, collector).
 
 ## Not in this feature
 

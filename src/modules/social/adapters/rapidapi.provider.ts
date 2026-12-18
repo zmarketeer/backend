@@ -33,8 +33,8 @@ export type TransportResponse = {
 export type Transport = (request: TransportRequest) => Promise<TransportResponse>;
 
 export type ProviderResult<T> =
-  | { ok: true; payload: T; provider: string }
-  | { ok: false; code: 'NO_SUBSCRIPTION' | 'RATE_LIMITED' | 'NOT_AUTHORIZED' | 'PROVIDER_ERROR' | 'UNREACHABLE'; detail: string; retryable: boolean };
+  | { ok: true; payload: T; provider: string; requestsSpent: number }
+  | { ok: false; code: 'NO_SUBSCRIPTION' | 'RATE_LIMITED' | 'NOT_AUTHORIZED' | 'PROVIDER_ERROR' | 'UNREACHABLE'; detail: string; retryable: boolean; requestsSpent: number };
 
 /** How many subscriptions one request may try. Two: one fall-through, never a walk of the whole table. */
 const MAX_ATTEMPTS = 2;
@@ -111,14 +111,15 @@ export class RapidApiProvider implements CapabilityProvider {
   private async fetch(capability: Capability, handle: string, platform: Platform): Promise<ProviderResult<unknown>> {
     const endpoint = ENDPOINTS[platform]?.[capability];
     if (!endpoint) {
-      return { ok: false, code: 'PROVIDER_ERROR', detail: `This provider has no ${capability} endpoint for ${platform}`, retryable: false };
+      return { ok: false, code: 'PROVIDER_ERROR', detail: `This provider has no ${capability} endpoint for ${platform}`, retryable: false, requestsSpent: 0 };
     }
     const transport = this.transport;
     if (!transport) {
-      return { ok: false, code: 'PROVIDER_ERROR', detail: 'No transport is wired for this provider', retryable: false };
+      return { ok: false, code: 'PROVIDER_ERROR', detail: 'No transport is wired for this provider', retryable: false, requestsSpent: 0 };
     }
 
     let lastRefusal: ProviderResult<never> | null = null;
+    let requestsSpent = 0;
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
       // The capability is handed to the pool, so a subscription that has declared it cannot answer this is
       // not spent on a call whose answer would be thrown away.
@@ -126,9 +127,13 @@ export class RapidApiProvider implements CapabilityProvider {
       if (!lease.ok) {
         // No subscription has headroom. That is not a retryable provider error - it is the pool saying so,
         // with the reason it gathered from every subscription it considered.
-        return { ok: false, code: 'NO_SUBSCRIPTION', detail: lease.detail, retryable: true };
+        return { ok: false, code: 'NO_SUBSCRIPTION', detail: lease.detail, retryable: true, requestsSpent };
       }
       const keyId = lease.key.id;
+      // A reservation was taken, so this attempt costs a request unless the settlement gives it back. The
+      // count is what the run's log reports: on a twenty-a-month plan, "how many did this cost" is the
+      // question that matters.
+      requestsSpent += 1;
       const url = `https://${this.host}${endpoint.path}?username_or_id_or_url=${encodeURIComponent(handle)}`;
 
       let response: TransportResponse;
@@ -143,7 +148,7 @@ export class RapidApiProvider implements CapabilityProvider {
         const failure = classifyNetworkFailure(error);
         const outcome: CallOutcome = { kind: failure.kind, code: failure.code };
         await this.pool.settle(keyId, outcome);
-        lastRefusal = { ok: false, code: 'UNREACHABLE', detail: `${failure.code} (${failure.kind})`, retryable: true };
+        lastRefusal = { ok: false, code: 'UNREACHABLE', detail: `${failure.code} (${failure.kind})`, retryable: true, requestsSpent };
         // A request that was never sent is safe to try again somewhere else. One whose fate is unknown is
         // not: retrying it spends a second request on an answer that may already have been paid for, which
         // is the same double-spend the reservation exists to prevent, only by the back door.
@@ -154,27 +159,27 @@ export class RapidApiProvider implements CapabilityProvider {
       const limits = parseProviderLimits(response.headers, new Date());
       if (response.status >= 200 && response.status < 300) {
         await this.pool.settle(keyId, { kind: 'consumed', limits });
-        return { ok: true, payload: response.body, provider: this.name };
+        return { ok: true, payload: response.body, provider: this.name, requestsSpent };
       }
 
       if (response.status === 429) {
         await this.pool.settle(keyId, { kind: 'rate_limited', retryAfterSeconds: limits?.retryAfterSeconds ?? null, code: 'RATE_LIMITED' });
-        lastRefusal = { ok: false, code: 'RATE_LIMITED', detail: 'The provider refused with 429', retryable: true };
+        lastRefusal = { ok: false, code: 'RATE_LIMITED', detail: 'The provider refused with 429', retryable: true, requestsSpent };
         continue;
       }
 
       if (response.status === 401 || response.status === 403) {
         await this.pool.settle(keyId, { kind: 'refused', code: `HTTP_${response.status}` });
-        lastRefusal = { ok: false, code: 'NOT_AUTHORIZED', detail: `The provider refused the credential with ${response.status}`, retryable: false };
+        lastRefusal = { ok: false, code: 'NOT_AUTHORIZED', detail: `The provider refused the credential with ${response.status}`, retryable: false, requestsSpent };
         continue;
       }
 
       // A 5xx before any usable body: the provider answered nothing, so it counted nothing. The reservation
       // goes back rather than being spent on an answer that does not exist.
       await this.pool.settle(keyId, { kind: 'unspent', code: `HTTP_${response.status}` });
-      lastRefusal = { ok: false, code: 'PROVIDER_ERROR', detail: `The provider answered ${response.status}`, retryable: true };
+      lastRefusal = { ok: false, code: 'PROVIDER_ERROR', detail: `The provider answered ${response.status}`, retryable: true, requestsSpent };
     }
 
-    return lastRefusal ?? { ok: false, code: 'PROVIDER_ERROR', detail: 'The provider did not answer', retryable: true };
+    return lastRefusal ?? { ok: false, code: 'PROVIDER_ERROR', detail: 'The provider did not answer', retryable: true, requestsSpent };
   }
 }

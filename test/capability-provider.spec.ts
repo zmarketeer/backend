@@ -271,3 +271,74 @@ describe('a subscription only answers what it says it can', () => {
     expect(await used(searchOnly.id)).toBe(0);
   });
 });
+
+describe('a run reports what it got, what it could not, and what it cost', () => {
+  /** A provider that fills only what it declares, and can be told to refuse one capability. */
+  class PartialProvider implements CapabilityProvider {
+    readonly name = 'PARTIAL';
+    requestsSpent = 0;
+    constructor(private readonly fills: Capability[], private readonly refuse: Capability[] = []) {}
+    capabilities(): readonly Capability[] {
+      return this.fills;
+    }
+    private answer<T>(capability: Capability, value: T) {
+      this.requestsSpent += 1;
+      if (this.refuse.includes(capability)) {
+        return Promise.resolve({ ok: false, code: 'NO_SUBSCRIPTION', detail: `cannot fill ${capability}`, requestsSpent: 1 });
+      }
+      return Promise.resolve({ ok: true, payload: value, requestsSpent: 1 });
+    }
+    fetchProfile() {
+      return this.answer('PROFILE', { followers: 12 });
+    }
+    fetchPosts() {
+      return this.answer('POSTS', [{ id: 'p1' }]);
+    }
+    fetchEngagement() {
+      return this.answer('ENGAGEMENT', { rate: 0.02 });
+    }
+  }
+
+  it('keeps the facts it got when one capability cannot be filled', async () => {
+    const facts = new SocialFactsService(ctx.db);
+    const provider = new PartialProvider(['PROFILE', 'POSTS', 'ENGAGEMENT'], ['ENGAGEMENT']);
+    const collector = new CapabilityCollector(facts, [provider]);
+
+    const run = await collector.collect('instagram', `c-${randomUUID().slice(0, 8)}`);
+
+    expect(run.filled).toEqual(['PROFILE', 'POSTS']);
+    expect(run.missing.map((gap) => gap.capability)).toEqual(['ENGAGEMENT']);
+    expect(run.missing[0]?.detail).toContain('cannot fill ENGAGEMENT');
+    // The gap did not cost the run its facts, and the profile and posts were still stored.
+    expect(run.facts.PROFILE).toEqual({ followers: 12 });
+    expect(run.facts.POSTS).toEqual([{ id: 'p1' }]);
+    expect(run.facts.ENGAGEMENT).toBeUndefined();
+  });
+
+  it('reports the requests it spent, and nothing when the cache answered', async () => {
+    const facts = new SocialFactsService(ctx.db);
+    const provider = new PartialProvider(['PROFILE', 'POSTS', 'ENGAGEMENT']);
+    const collector = new CapabilityCollector(facts, [provider]);
+    const who = `c-${randomUUID().slice(0, 8)}`;
+
+    const first = await collector.collect('instagram', who);
+    expect(first.filled).toEqual(['PROFILE', 'POSTS', 'ENGAGEMENT']);
+    expect(first.requestsSpent).toBe(3);
+
+    // Second run: every fact is fresh, so it spends nothing. That is the line an operator needs in order to
+    // tell "the pool is working" from "the pool is quietly failing over".
+    const second = await collector.collect('instagram', who);
+    expect(second.requestsSpent).toBe(0);
+    expect(second.filled).toEqual(['PROFILE', 'POSTS', 'ENGAGEMENT']);
+  });
+
+  it('collects only the capabilities it was asked for', async () => {
+    const facts = new SocialFactsService(ctx.db);
+    const provider = new PartialProvider(['PROFILE', 'POSTS', 'ENGAGEMENT']);
+    const collector = new CapabilityCollector(facts, [provider]);
+    const run = await collector.collect('instagram', `c-${randomUUID().slice(0, 8)}`, { capabilities: ['PROFILE'] });
+    expect(run.filled).toEqual(['PROFILE']);
+    expect(run.missing).toEqual([]);
+    expect(run.requestsSpent).toBe(1);
+  });
+});
