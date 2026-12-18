@@ -1534,9 +1534,10 @@ export class CampaignsService {
         .set({ executionStatus: 'CHECKED_IN', checkedInAt: new Date(), updatedAt: new Date() })
         .where(eq(schema.invitations.id, invitation.id))
         .returning();
-      // The visit happened, so what the agreement promised becomes payable in the same statement that
-      // records it. A visit is the delivery evidence for a visit campaign.
-      if (row) await this.settlements.markPayable(tx as never, invitation.id);
+      // Arriving is not delivering: the row stays accrued. It becomes payable when the coverage for the
+      // visit is approved, because a check-in says she was at the branch and the coverage says the work was
+      // done. Releasing money here is what let a rejected visit pay.
+      void row;
       return row;
     });
     await this.bumpMetric(invitation.campaignId, { visits: 1 });
