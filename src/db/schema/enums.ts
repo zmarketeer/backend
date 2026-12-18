@@ -148,3 +148,9 @@ export const collaborationType = pgEnum('collaboration_type', ['PAID_CAMPAIGNS',
 // The licence categories the frames name, in their own words: a trusted-licence individual (category A), an
 // advertising licence for companies, and an independent content-creation permit.
 export const licenseCategory = pgEnum('license_category', ['TRUSTED_INDIVIDUAL_A', 'ADVERTISING_COMPANY', 'INDEPENDENT_CONTENT']);
+
+// How a brand pays. The same words the payment itself carries (`payment_funding_source`), because a saved
+// method that calls itself WALLET while the receipt it fills calls itself DIGITAL_WALLET is two names for one
+// thing, and the receipt's name is the one on the money. BALANCE is not here on purpose: a balance is not a
+// destination a brand saves, it is money already in the account.
+export const brandPaymentMethod = pgEnum('brand_payment_method', ['TRANSFER', 'INSTAPAY', 'DIGITAL_WALLET']);

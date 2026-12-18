@@ -5,6 +5,7 @@ import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { BrandRoles, BrandWorkspaceGuard } from './brand-workspace.guard.js';
 import { BrandsService, createBranchSchema, updateBranchSchema, visitWindowSchema, workingHoursSchema } from './brands.service.js';
+import { BrandPaymentMethodsService, addBrandPaymentMethodSchema } from './brand-payment-methods.service.js';
 
 const branchSchema = z.object({
   id: z.string().uuid(),
@@ -203,5 +204,56 @@ export class MeController {
   @Get('brands')
   brandsForUser(@Req() req: any) {
     return this.brands.listMyBrands(req.user.id);
+  }
+}
+
+/** The shape a saved brand payment method answers with: masked, default first, never the stored value. */
+const brandPaymentMethodSchema = z.object({
+  id: z.string().uuid(),
+  method: z.enum(['TRANSFER', 'INSTAPAY', 'DIGITAL_WALLET']),
+  label: z.string().nullable(),
+  display: z.string(),
+  isDefault: z.boolean(),
+  createdAt: z.string(),
+});
+
+/**
+ * The brand's own saved payment methods: the four moves, and nothing that spends.
+ *
+ * Same routes as the influencer's payout methods, in the payment's own words. A saved method is what the
+ * receipt form fills itself from; it is not a card and there is no vault behind it.
+ */
+@ApiTags('brand')
+@ApiBearerAuth()
+@UseGuards(BrandWorkspaceGuard)
+@Controller('v1/brand/payment-methods')
+export class BrandPaymentMethodsController {
+  constructor(private readonly methods: BrandPaymentMethodsService) {}
+
+  @ZodApi({ summary: 'The brand\'s saved payment methods, default first, each masked', response: { schema: brandPaymentMethodSchema, isArray: true } })
+  @Get()
+  async list(@Req() req: any) {
+    return (await this.methods.list(req.brand.brandId)).items;
+  }
+
+  @ZodApi({ summary: 'Save a payment method; the first one saved becomes the default by itself', body: addBrandPaymentMethodSchema, response: brandPaymentMethodSchema })
+  @Post()
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  add(@Req() req: any, @Body(new ZodPipe(addBrandPaymentMethodSchema)) body: any) {
+    return this.methods.add(req.brand.brandId, body);
+  }
+
+  @ZodApi({ summary: 'Remove a saved method; removing the default leaves none rather than promoting another', response: z.object({ id: z.string(), removed: z.boolean() }) })
+  @Delete(':id')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  remove(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.methods.remove(req.brand.brandId, id);
+  }
+
+  @ZodApi({ summary: 'Make one saved method the default, in one transaction so there is never a moment with two', response: brandPaymentMethodSchema })
+  @Post(':id/default')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  setDefault(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.methods.setDefault(req.brand.brandId, id);
   }
 }

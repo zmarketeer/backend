@@ -3,7 +3,7 @@ import {
   boolean, check, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { auditActorKind, auditScope, brandLedgerKind, brandMemberEventAction, collaborationType, licenseCategory, paymentFundingSource, campaignCompensation, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus } from './enums.js';
+import { brandPaymentMethod, auditActorKind, auditScope, brandLedgerKind, brandMemberEventAction, collaborationType, licenseCategory, paymentFundingSource, campaignCompensation, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -926,6 +926,43 @@ export const influencerPayoutMethods = pgTable('influencer_payout_methods', {
     sql`(${t.method} = 'BANK_TRANSFER' and ${t.iban} is not null and ${t.instapayAddress} is null and ${t.walletPhone} is null)
       or (${t.method} = 'INSTAPAY' and ${t.instapayAddress} is not null and ${t.iban} is null and ${t.walletPhone} is null)
       or (${t.method} = 'WALLET' and ${t.walletProvider} is not null and ${t.walletPhone} is not null and ${t.iban} is null and ${t.instapayAddress} is null)`,
+  ),
+]);
+
+/**
+ * Where a brand pays from, saved once instead of typed into every receipt.
+ *
+ * The brand-side twin of `influencer_payout_methods`, and the same shape on purpose: one rail per row, the
+ * destination that rail needs, and one default per brand enforced by a partial unique index rather than by a
+ * convention. What differs is the vocabulary - `TRANSFER` / `INSTAPAY` / `DIGITAL_WALLET`, the words the
+ * payment itself speaks - and the owner, which is the brand rather than the influencer.
+ *
+ * No card is stored here and none can be: there is no card number, no expiry and no CVV column, because a
+ * saved card needs a vault this product does not have.
+ */
+export const brandPaymentMethods = pgTable('brand_payment_methods', {
+  id: id(),
+  brandId: uuid('brand_id').notNull().references(() => brands.id, { onDelete: 'cascade' }),
+  method: brandPaymentMethod('method').notNull(),
+  // Exactly one rail's destination, enforced by the check constraint below so no writer can save a TRANSFER
+  // row that carries a wallet number.
+  iban: text('iban'),
+  instapayAddress: text('instapay_address'),
+  walletProvider: walletProvider('wallet_provider'),
+  walletPhone: text('wallet_phone'),
+  // What the brand calls it, so two accounts can be told apart without reading the IBAN.
+  label: text('label'),
+  isDefault: boolean('is_default').notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index('brand_payment_methods_brand_idx').on(t.brandId),
+  uniqueIndex('brand_payment_methods_default_uq').on(t.brandId).where(sql`${t.isDefault}`),
+  check(
+    'brand_payment_methods_rail_ck',
+    sql`(${t.method} = 'TRANSFER' and ${t.iban} is not null and ${t.instapayAddress} is null and ${t.walletPhone} is null)
+      or (${t.method} = 'INSTAPAY' and ${t.instapayAddress} is not null and ${t.iban} is null and ${t.walletPhone} is null)
+      or (${t.method} = 'DIGITAL_WALLET' and ${t.walletProvider} is not null and ${t.walletPhone} is not null and ${t.iban} is null and ${t.instapayAddress} is null)`,
   ),
 ]);
 

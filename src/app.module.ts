@@ -7,8 +7,9 @@ import { AuthController, BrandSessionController } from './modules/auth/auth.cont
 import { AuthService } from './modules/auth/auth.service.js';
 import { JwtAuthGuard } from './modules/auth/jwt-auth.guard.js';
 import { BrandWorkspaceGuard } from './modules/brands/brand-workspace.guard.js';
-import { BrandsController, MeController } from './modules/brands/brands.controller.js';
+import { BrandPaymentMethodsController, BrandsController, MeController } from './modules/brands/brands.controller.js';
 import { BrandsService } from './modules/brands/brands.service.js';
+import { BrandPaymentMethodsService } from './modules/brands/brand-payment-methods.service.js';
 import { BranchOpsController, CampaignsController } from './modules/campaigns/campaigns.controller.js';
 import { CampaignsService } from './modules/campaigns/campaigns.service.js';
 import { PaymentsService } from './modules/campaigns/payments.service.js';
@@ -101,6 +102,7 @@ export class AppModule {
         AdminController,
         AdminWhatsAppController,
         BrandsController,
+        BrandPaymentMethodsController,
         MeController,
         TeamController,
         BrandInfluencersController,
@@ -136,6 +138,7 @@ export class AppModule {
       providers: [
         AuthService,
         BrandsService,
+        BrandPaymentMethodsService,
         CountriesService,
         BuildIdentityMiddleware,
         SettingsService,
