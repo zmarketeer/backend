@@ -165,6 +165,9 @@ export class AdminService {
    * a second payment, and an ACCRUED row is refused until the execution axis makes it payable.
    */
   async markSettlementPaid(settlementId: string, adminUserId: string, input: { paymentReference: string | null }) {
+    // Eligibility is derived again before the transaction opens, so a stored PAYABLE that the data no longer
+    // supports is refused with a reason and an audit row instead of being paid and reconciled later.
+    await this.ledger.assertPayable(settlementId);
     return this.db.transaction(async (tx) => {
       const [before] = await tx
         .select({

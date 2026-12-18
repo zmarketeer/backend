@@ -626,6 +626,109 @@ export class SettlementsService {
    * ACCRUED row is refused until the execution axis makes it payable. A row is never paid past its
    * amount, and the row that reaches its amount becomes PAID in the same write.
    */
+  /**
+   * Why this row cannot be paid, read from the data rather than from the row's own status.
+   *
+   * A stored `PAYABLE` is a claim, not a fact: a row written before the coverage rule, or written by a path
+   * that has since changed, can say payable while the agreements and the coverages say otherwise. Six such
+   * rows exist in this database today (seed data: a `PAYABLE` whose only coverage is `REJECTED`), and they
+   * are exactly the shape a real stale row would have. A rule that only applies going forward is not a gate,
+   * so the moment money would move the three facts are derived again:
+   *
+   * - the agreement has an approved coverage - every deliverable the invitation names, or one approved
+   *   coverage for an invitation that names none (which is every invitation written before that field);
+   * - the row's amount is the one the agreements produce;
+   * - and the caller keeps the existing rule that a payment never exceeds what is left.
+   *
+   * A refusal is a sentence a person can act on, and it names the fact that failed rather than a code alone.
+   * Nothing is changed as a side effect: the row keeps its status, and the audit row the caller writes is what
+   * makes the stale row visible.
+   */
+  private async whyNotPayable(tx: Handle, row: typeof schema.settlements.$inferSelect) {
+    const [invitation] = await tx.select().from(schema.invitations).where(eq(schema.invitations.id, row.invitationId));
+    if (!invitation) {
+      return { code: 'AGREEMENT_MISSING', message: 'الاتفاق اللي المستحق ده مبني عليه مش موجود، فمش هينفع يتصرف.' };
+    }
+    const agreed = agreedAmount(invitation);
+    if (!agreed) {
+      return {
+        code: 'AMOUNT_NOT_DERIVABLE',
+        message: 'مش قادر أطلع المبلغ المستحق من الاتفاق ده: مفيش عرض مقبول ولا سعر معتمد. راجع الاتفاق قبل الصرف.',
+      };
+    }
+    if (agreed.amount !== row.amount) {
+      return {
+        code: 'AMOUNT_DOES_NOT_MATCH',
+        message: `المبلغ المسجّل (${row.amount}) مش هو اللي الاتفاق بيطلّعه (${agreed.amount}). مش هصرف رقم مش مطابق من غير قرار من حد.`,
+      };
+    }
+    const submissions = await tx
+      .select({
+        id: schema.coverages.id,
+        status: schema.coverages.status,
+        deliverableKey: schema.coverages.deliverableKey,
+        supersedesId: schema.coverages.supersedesId,
+        reviewedAt: schema.coverages.reviewedAt,
+      })
+      .from(schema.coverages)
+      .where(eq(schema.coverages.invitationId, row.invitationId));
+    // Only the newest row for a deliverable counts: a superseded row is history, not a decision.
+    const replaced = new Set(submissions.map((submission) => submission.supersedesId).filter((value): value is string => Boolean(value)));
+    const current = submissions.filter((submission) => !replaced.has(submission.id));
+    const named = (invitation.deliverables as unknown as { key?: string }[] | null) ?? [];
+    const requiredKeys = Array.isArray(named) ? named.map((item) => item?.key).filter((key): key is string => typeof key === 'string' && key.length > 0) : [];
+    const describe = (submission: { status: string; reviewedAt: Date | null } | undefined) => {
+      if (!submission) return 'ملها أي تغطية مرفوعة';
+      const when = submission.reviewedAt ? ` بتاريخ ${submission.reviewedAt.toISOString().slice(0, 10)}` : '';
+      return `حالتها ${submission.status}${when}`;
+    };
+    if (requiredKeys.length > 0) {
+      const missing = requiredKeys.filter((key) => !current.some((submission) => submission.deliverableKey === key && submission.status === 'APPROVED'));
+      if (missing.length > 0) {
+        const detail = missing
+          .map((key) => `${key}: ${describe(current.find((submission) => submission.deliverableKey === key))}`)
+          .join('، ');
+        return { code: 'COVERAGE_NOT_APPROVED', message: `فيه تسليمات معتمدة ناقصة، فالمستحق مش قابل للصرف: ${detail}.` };
+      }
+      return null;
+    }
+    if (!current.some((submission) => submission.status === 'APPROVED')) {
+      return {
+        code: 'COVERAGE_NOT_APPROVED',
+        message: `مفيش تغطية معتمدة للاتفاق ده (${describe(current[0])})، فالمستحق مش قابل للصرف.`,
+      };
+    }
+    return null;
+  }
+
+  /**
+   * The pay gate, for a caller about to move money: refuse before anything is written, and leave the refusal on
+   * the record.
+   *
+   * This runs on its own connection, outside the caller's transaction, for one reason: a refusal that is thrown
+   * from inside a transaction takes its own audit row down with it, and a stale row that was refused silently is
+   * the thing this gate exists to prevent. A row that is not `PAYABLE` is not this method's business - the pay
+   * path already answers that - so it returns and lets the caller's own rule speak.
+   */
+  async assertPayable(settlementId: string) {
+    const [row] = await this.db.select().from(schema.settlements).where(eq(schema.settlements.id, settlementId));
+    if (!row || row.status !== 'PAYABLE') return;
+    const refusal = await this.whyNotPayable(this.db, row);
+    if (!refusal) return;
+    await recordAudit(this.db, {
+      scope: 'PLATFORM',
+      actorUserId: null,
+      actorKind: 'SYSTEM',
+      action: 'SETTLEMENT_PAY_REFUSED',
+      subjectKind: 'SETTLEMENT',
+      subjectId: settlementId,
+      from: { status: row.status, amount: row.amount, paidAmount: row.paidAmount },
+      to: { status: row.status, amount: row.amount, paidAmount: row.paidAmount },
+      metadata: { reason: refusal.code, message: refusal.message, campaignId: row.campaignId, invitationId: row.invitationId },
+    });
+    throw new ConflictException({ code: refusal.code, message: refusal.message });
+  }
+
   async pay(
     tx: Handle,
     settlementId: string,
@@ -633,6 +736,14 @@ export class SettlementsService {
   ) {
     const [before] = await tx.select().from(schema.settlements).where(eq(schema.settlements.id, settlementId));
     if (!before || before.status !== 'PAYABLE') return null;
+    // The gate, before any arithmetic: a stored status is a claim, and the data is what decides whether money
+    // may move. A refusal leaves the row untouched and is written to the audit trail, so a stale row becomes a
+    // visible incident rather than a payment somebody explains later.
+    const refusal = await this.whyNotPayable(tx, before);
+    // Refused here as a backstop. The audit row cannot be written from inside this transaction - a throw rolls
+    // it back with everything else - so the caller runs `assertPayable` first, which records the refusal on its
+    // own connection and throws before any money-shaped work begins.
+    if (refusal) throw new ConflictException({ code: refusal.code, message: refusal.message });
     const remaining = before.amount - before.paidAmount;
     const amount = input.amount ?? remaining;
     if (amount <= 0 || amount > remaining) return null;
