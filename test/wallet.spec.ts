@@ -347,7 +347,13 @@ describe('the queue', () => {
     const res = await ask({ amount: 500, currency: 'EGP', method: 'INSTAPAY', instapayAddress: 'maryam@instapay' }).expect(201);
     const queue = await request(ctx.http()).get('/v1/admin/withdrawals?status=REQUESTED').set(admin()).expect(200);
     const row = queue.body.items.find((item: any) => item.id === res.body.id);
-    expect(row).toMatchObject({ instapayAddress: 'maryam@instapay', iban: null, status: 'REQUESTED', influencerName: expect.any(String) });
+    // Her name as the database holds it: the queue is what an admin transfers against, and a matcher that
+    // accepts any string would pass on a queue row that names the wrong person.
+    const [her] = await ctx.db
+      .select({ displayName: schema.influencers.displayName })
+      .from(schema.influencers)
+      .where(eq(schema.influencers.id, seed.influencerProfileId));
+    expect(row).toMatchObject({ instapayAddress: 'maryam@instapay', iban: null, status: 'REQUESTED', influencerName: her.displayName });
     expect(queue.body.total).toBe(1);
   });
 

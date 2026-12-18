@@ -252,9 +252,18 @@ describe('filing a top-up', () => {
     expect(mine).toBeTruthy();
     expect(mine.kind).toBe('TOPUP');
     expect(mine.coveredInvitations).toHaveLength(1);
-    expect(mine.coveredInvitations[0]).toMatchObject({ invitationId: row.id, influencerId: row.influencerId, offerNet: OFFER });
-    expect(mine.coveredInvitations[0].displayName).toEqual(expect.any(String));
-    expect(mine.coveredInvitations[0]).toHaveProperty('handle');
+    // Her actual name, not "some string": a matcher that passes on any value would let a wrong name through,
+    // which is the whole failure this row exists to prevent.
+    const [hers] = await ctx.db
+      .select({ displayName: schema.influencers.displayName })
+      .from(schema.influencers)
+      .where(eq(schema.influencers.id, row.influencerId));
+    expect(mine.coveredInvitations[0]).toMatchObject({
+      invitationId: row.id,
+      influencerId: row.influencerId,
+      offerNet: OFFER,
+      displayName: hers.displayName,
+    });
   });
 
   it('answers a campaign payment with no covered agreements, because it covers none in particular', async () => {
@@ -289,8 +298,16 @@ describe('filing a top-up', () => {
     expect(after.status).toBe(200);
     expect(after.body.rows).toEqual([]);
     expect(after.body.totalDue).toBeNull();
-    expect(after.body.standingTopup).toMatchObject({ id: filed.body.id, amount: 550, currency: 'EGP', status: 'SUBMITTED', reviewNote: null });
-    expect(after.body.standingTopup.submittedAt).toEqual(expect.any(String));
+    const [filedRow] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.id, filed.body.id));
+    expect(after.body.standingTopup).toMatchObject({
+      id: filed.body.id,
+      amount: 550,
+      currency: 'EGP',
+      status: 'SUBMITTED',
+      reviewNote: null,
+      // The filing time is the row's own, so a screen that shows it is showing the time the brand filed.
+      submittedAt: filedRow.submittedAt.toISOString(),
+    });
   });
 
   it('shows a rejected top-up with the note that says what to fix, instead of going silent', async () => {
@@ -300,8 +317,13 @@ describe('filing a top-up', () => {
     expect((await reject(filed.body.id, 'الإيصال مش واضح')).status).toBe(201);
 
     const quote = await request(ctx.http()).get(`/v1/brand/campaigns/${campaign.id}/topup`).set(brand());
-    expect(quote.body.standingTopup).toMatchObject({ id: filed.body.id, status: 'REJECTED', reviewNote: 'الإيصال مش واضح' });
-    expect(quote.body.standingTopup.reviewedAt).toEqual(expect.any(String));
+    const [rejectedRow] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.id, filed.body.id));
+    expect(quote.body.standingTopup).toMatchObject({
+      id: filed.body.id,
+      status: 'REJECTED',
+      reviewNote: 'الإيصال مش واضح',
+      reviewedAt: rejectedRow.reviewedAt!.toISOString(),
+    });
   });
 
   it('refuses a second top-up while one waits, and one with nobody to pay for', async () => {
