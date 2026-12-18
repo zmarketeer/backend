@@ -95,6 +95,11 @@ export class InfluencerInvitationsService {
         campaignId: schema.campaigns.id,
         campaignName: schema.campaigns.name,
         campaignBrief: schema.campaigns.brief,
+        // The brief she works to, read through the invitation rather than copied onto it: authored once on
+        // the campaign, so a brand that fixes a typo fixes it for everyone including a late addition.
+        campaignInstructions: schema.campaigns.contentInstructions,
+        hashtags: schema.campaigns.hashtags,
+        mentions: schema.campaigns.mentions,
         campaignStatus: schema.campaigns.status,
         startsOn: schema.campaigns.startsOn,
         endsOn: schema.campaigns.endsOn,

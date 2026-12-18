@@ -26,6 +26,11 @@ const campaignSchema = z.object({
   brandId: z.string().uuid(),
   name: z.string(),
   brief: z.string().nullable(),
+  /** What she must post, in plain text. Separate from the brief: the brief is why, this is what. */
+  contentInstructions: z.string().nullable(),
+  /** Stored without the # and @; the sigil is the renderer's job. */
+  hashtags: z.array(z.string()),
+  mentions: z.array(z.string()),
   budget: z.number(),
   currency: z.string().length(3),
   status: z.string(),
