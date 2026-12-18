@@ -96,7 +96,9 @@ Ahmed buys a second Instagram subscription. An operator adds it in the console -
 - **FR-006**: Provider responses MUST map to subscription state: 403 "not subscribed" marks unusable until an operator acts; 429 rests for `Retry-After` (default one minute); 5xx rests for a short fixed period; 2xx consumes the period quota. A failed attempt on one subscription MUST fall through to the next for the same type, once.
 - **FR-007**: Selection among eligible subscriptions MUST be deterministic and explainable: least-used-this-period first, ties broken by the oldest last-used, so load spreads and the log can say why.
 - **FR-008**: Every refusal and every fall-through MUST be recorded - which subscription, which status, which counter - so an operator can see the pool's health without reading provider dashboards.
-- **FR-009**: The period reset MUST be a fixed calendar instant in UTC, stored as a date, so all subscriptions reset together.
+- **FR-009**: The period reset MUST default to a fixed calendar instant in UTC, stored as a date, so all subscriptions reset together.
+- **FR-010**: When a provider response carries rate-limit headers, the pool MUST record what the provider said beside what the operator typed: requests remaining and the reset it reports. **The header wins for the next decision**, and the subscription is marked stale so the console can say the typed number is out of date. A mistyped limit then becomes one visible correction instead of a stream of 429s.
+- **FR-011**: The provider's own reported reset overrides the calendar default. RapidAPI reports its reset as a **relative duration in seconds** (`x-ratelimit-requests-reset: 2676762` on a real response), not as a date, so the pool stores "resets in N seconds, measured at time T" and never assumes the provider resets on the calendar month. Calendar UTC is what we plan against; the header is what we believe.
 
 ### Key Entities
 
@@ -112,9 +114,25 @@ Ahmed buys a second Instagram subscription. An operator adds it in the console -
 - Two concurrent requests cannot exceed a subscription's per-minute limit by more than the pool's other subscriptions allow.
 - Restarting the API mid-period does not restore spent quota.
 
+## Evidence from a real response
+
+One live call on 18 December 2026, `POST /search_ig.php` with `search_query=nike`, answered 200 with these headers:
+
+```
+x-ratelimit-requests-limit: 20
+x-ratelimit-requests-remaining: 18
+x-ratelimit-requests-reset: 2676772          (seconds, relative - not a date)
+x-ratelimit-rapid-free-plans-hard-limit-limit: 500000
+x-ratelimit-rapid-free-plans-hard-limit-remaining: 499998
+```
+
+So both counters the feature tracks are reported by the provider, and the reset is relative. No `Retry-After` appeared on a 200; it is expected only on a 429 and the pool treats its absence as "rest one minute".
+
+The response body is a **search hit list**: `users` (5 for that query), `hashtags`, `places`, `see_more`, `inform_module`, `rank_token`. Each user carries 15 fields, and the follower count appears only as display prose - `search_social_context: "289M followers"` - with no post count and no recent posts. Profile numbers therefore need the User Data and User Posts endpoints, two further calls per influencer, which is the number that decides whether a plan can carry a sweep.
+
 ## Assumptions
 
 - The keys live in the vault, and the database holds a reference to the vault item rather than the key itself. This follows the rule already in force for the RapidAPI key: the secret is set once and never read back.
-- Limits are recorded per subscription by hand when it is added. There is no attempt to read them from RapidAPI's API - the dashboard is the source, and a number copied wrong is visible as 429s rather than silently trusted.
+- Limits are recorded per subscription by hand when it is added, as the planning number. They are corrected by what the provider reports on its responses (FR-010, FR-011) rather than trusted indefinitely: the typed number is a starting point that the provider is allowed to overrule.
 - The social module's provider contract stays as it is; this feature is the pool behind it, not a rewrite of the adapters.
 - Free-tier limits change. The numbers are data, not constants.
