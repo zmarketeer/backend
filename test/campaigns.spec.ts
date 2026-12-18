@@ -555,6 +555,18 @@ describe('invitation, check-in and coverage flow', () => {
     expect(detail.body.hours.visit).toBeUndefined();
     expect(detail.body.visitWindows.length).toBeGreaterThan(0);
     expect(detail.body.qrPng).toMatch(/^data:image\/png;base64,/);
+    // The code the QR encodes travels with the QR: it is what the screen prints beside the barcode when a
+    // scanner will not read it, and the list already sends it to her.
+    expect(detail.body.qrToken).toBe(booked.body.qrToken);
+    // And the detail is not a subset of its own list row: every field the list sends is here too. That is the
+    // rule this defect broke, so it is asserted rather than assumed.
+    const listResponse = await request(ctx.http()).get('/v1/influencer/invitations').set(influencer());
+    // The list answers an array, so this reads the row the same way the app does.
+    const listRow = (Array.isArray(listResponse.body) ? listResponse.body : listResponse.body.items).find((row: any) => row.id === invitationId);
+    expect(listRow).toBeTruthy();
+    for (const key of Object.keys(listRow)) {
+      expect(Object.prototype.hasOwnProperty.call(detail.body, key), `detail is missing ${key}, which the list sends`).toBe(true);
+    }
 
     // Lateness is a reading, not a state: the same booked visit is late only once its date passes.
     const onTime = await request(ctx.http()).get('/v1/influencer/invitations').set(influencer());

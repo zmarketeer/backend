@@ -132,6 +132,9 @@ export class InfluencerInvitationsService {
     const [late] = withLate([labelled], (await this.settings.get('visits')).noShowGraceHours);
     return {
       ...late,
+      // The token the QR above encodes, so the screen can print it beside the barcode. She is the one it is
+      // for and the list already sends it to her; the detail omitting it was the defect, not a rule.
+      qrToken,
       branch: row.branchId
         ? {
             id: row.branchId,

@@ -29228,6 +29228,12 @@
               }
             ]
           },
+          "qrToken": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "couponCode": {
             "type": [
               "string",
@@ -29539,6 +29545,7 @@
           "currency",
           "visitAt",
           "expiresAt",
+          "qrToken",
           "couponCode",
           "trackingCode",
           "clicks",
