@@ -136,6 +136,7 @@ export type SignupInput = z.infer<typeof signupSchema>;
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
   private readonly cfg = loadConfig();
 
   constructor(
@@ -355,7 +356,7 @@ export class AuthService {
     // Observable on purpose: if this fires all day the clients are still racing, and that is a bug to
     // see rather than a papered-over one. The session id and the delay, never a token value.
     const lateMs = row.revokedAt ? now - row.revokedAt.getTime() : 0;
-    new Logger('Auth').log(`refresh grace: session ${row.id} replayed ${(lateMs / 1000).toFixed(1)}s after its rotation`);
+    this.logger.log(`refresh grace: session ${row.id} replayed ${(lateMs / 1000).toFixed(1)}s after its rotation`);
     return { accessToken: pair.accessToken, refreshToken: pair.refreshToken, expiresIn: this.cfg.JWT_ACCESS_TTL_SECONDS };
   }
 
@@ -537,7 +538,13 @@ export class AuthService {
     const senders = [new WhatsAppOtpSender(null), new EmailOtpSender(this.mail), new SmsOtpSender(null)];
     let delivered;
     try {
-      delivered = await deliverOtp(senders, settings.channels, { email: user.email, phone: null }, code, settings.lifetimeMinutes);
+      delivered = await deliverOtp({
+        senders,
+        settings: settings.channels,
+        to: { email: user.email, phone: null },
+        code,
+        lifetimeMinutes: settings.lifetimeMinutes,
+      });
     } catch (err) {
       // Nothing was sent, so nothing is recorded: a row with no delivery behind it would let the next
       // request think a code is in flight when nobody ever received one.
@@ -550,7 +557,7 @@ export class AuthService {
     await this.db.insert(schema.loginCodes).values({ userId: user.id, codeHash, channel: delivered.channel, expiresAt });
     // Written for every request, not only failures: the case worth reading later is the one that
     // "worked" by falling through a channel that could not send.
-    new Logger('Auth').log(`login code for ${user.id} by ${delivered.channel}: ${describeAttempts(delivered.attempts)}`);
+    this.logger.log(`login code for ${user.id} by ${delivered.channel}: ${describeAttempts(delivered.attempts)}`);
     return { accepted: true, channel: delivered.channel, expiresInMinutes: settings.lifetimeMinutes };
   }
 
@@ -717,12 +724,12 @@ export class AuthService {
    * token, no hash - only which check refused it and who the session belonged to.
    */
   private refuseSwitch(reason: string, userId?: string): never {
-    new Logger('Auth').warn({ event: 'SWITCH_REFUSED', reason, userId: userId ?? null }, 'brand session switch refused');
+    this.logger.warn({ event: 'SWITCH_REFUSED', reason, userId: userId ?? null }, 'brand session switch refused');
     throw new UnauthorizedException('Invalid refresh token');
   }
 
   private refuseSwitchForbidden(reason: string, userId?: string, message = 'Not a member of this brand'): never {
-    new Logger('Auth').warn({ event: 'SWITCH_REFUSED', reason, userId: userId ?? null }, 'brand session switch refused');
+    this.logger.warn({ event: 'SWITCH_REFUSED', reason, userId: userId ?? null }, 'brand session switch refused');
     throw new ForbiddenException(message);
   }
 

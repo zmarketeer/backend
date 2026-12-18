@@ -4,30 +4,11 @@ import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
 import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
 import { BrandLedgerService } from './brand-ledger.service.js';
+import { brandLedgerEntryBaseSchema, brandWalletSchema } from './wallet.schema.js';
 
-const brandWalletFigureSchema = z.object({
-  currency: z.string().length(3),
-  received: z.number().int(),
-  spent: z.number().int(),
-  released: z.number().int(),
-  returned: z.number().int(),
-  refunded: z.number().int(),
-  available: z.number().int(),
-});
-
-const brandWalletSchema = z.object({ currencies: z.array(brandWalletFigureSchema) });
-
-const brandLedgerEntrySchema = z.object({
-  id: z.string().uuid(),
-  kind: z.enum(['TRANSFER_IN', 'SPEND', 'RELEASE', 'RETURN', 'REFUND']),
+const brandLedgerEntrySchema = brandLedgerEntryBaseSchema.extend({
   // Which way the money went, said out loud rather than read off a minus sign.
   direction: z.enum(['IN', 'OUT']),
-  amount: z.number().int(),
-  currency: z.string().length(3),
-  reason: z.string(),
-  externalRef: z.string().nullable(),
-  occurredAt: z.coerce.date(),
-  campaignId: z.string().uuid().nullable(),
   campaignName: z.string().nullable(),
   settlementId: z.string().uuid().nullable(),
 });

@@ -1,10 +1,13 @@
+import { Logger, type INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import type { INestApplication } from '@nestjs/common';
 import { applyZodApi } from './common/openapi.js';
 import { AppModule } from './app.module.js';
 import { LOCAL_PREFIX, localDir, localRead, localWrite, verifyLocalToken } from './modules/storage/local-storage.js';
+import { UPLOAD_BODY_CEILING_BYTES } from './modules/storage/storage.service.js';
 import type { Db } from './db/db.js';
+
+const localStorageLogger = new Logger('LocalStorageMiddleware');
 
 /** The document the app serves at /openapi.json and `pnpm openapi` writes to disk. */
 export function buildDocument(app: INestApplication) {
@@ -45,12 +48,38 @@ export async function createApp(db: Db) {
             res.setHeader('Content-Type', 'application/octet-stream');
             res.status(200).end(bytes);
           })
-          .catch(() => res.status(404).json({ message: 'Not found' }));
+          .catch((err: NodeJS.ErrnoException) => {
+            if (err?.code === 'ENOENT') {
+              res.status(404).json({ message: 'Not found' });
+              return;
+            }
+            localStorageLogger.error(`Failed to read local object ${key}: ${err?.message ?? String(err)}`);
+            res.status(500).json({ message: 'Could not read object' });
+          });
         return;
       }
       const chunks: Buffer[] = [];
-      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      let totalBytes = 0;
+      let aborted = false;
+      req.on('data', (chunk: Buffer) => {
+        if (aborted) return;
+        totalBytes += chunk.length;
+        if (totalBytes > UPLOAD_BODY_CEILING_BYTES) {
+          aborted = true;
+          res.status(413).json({ message: 'Upload exceeds maximum allowed size' });
+          req.destroy();
+          return;
+        }
+        chunks.push(chunk);
+      });
+      req.on('error', (err: Error) => {
+        if (aborted) return;
+        aborted = true;
+        localStorageLogger.warn(`Local upload stream error for ${key}: ${err.message}`);
+        if (!res.headersSent) res.status(400).json({ message: 'Upload stream interrupted' });
+      });
       req.on('end', () => {
+        if (aborted) return;
         const body = Buffer.concat(chunks);
         if (body.length === 0) {
           res.status(400).json({ message: 'Empty upload' });
@@ -58,7 +87,10 @@ export async function createApp(db: Db) {
         }
         localWrite(key, body)
           .then(() => res.status(200).json({ key }))
-          .catch(() => res.status(500).json({ message: 'Could not store the upload' }));
+          .catch((err: Error) => {
+            localStorageLogger.error(`Failed to store local upload ${key}: ${err.message}`);
+            res.status(500).json({ message: 'Could not store the upload' });
+          });
       });
     });
   }

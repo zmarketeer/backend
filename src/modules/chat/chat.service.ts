@@ -349,24 +349,7 @@ export class ChatService {
   // ---------------------------------------------------------------------------------------------
 
   async send(viewer: ChatViewer, conversationId: string, input: z.infer<typeof sendMessageSchema>) {
-    // The schema's ceiling is the hard one; this is the number an operator set, checked before anything
-    // is read, and named in the refusal the way the upload ceiling names its own.
-    const { messageMaxLength } = await this.settings.get('chat');
-    if (input.body && input.body.length > messageMaxLength) {
-      throw new BadRequestException(`A message is limited to ${messageMaxLength} characters`);
-    }
-    const { conversation, side, name } = await this.loadFor(viewer, conversationId);
-    const visibility: Visibility = input.visibility ?? 'PUBLIC';
-    // An internal note is the platform talking to itself about a thread, so only the platform writes
-    // one. It also cannot carry a reference: a thread's campaign is read off its newest message, so a
-    // note with a ref would change what both parties see a thread is about.
-    if (visibility === 'INTERNAL') {
-      if (viewer.role !== 'PLATFORM_ADMIN') throw new ForbiddenException('Only the platform writes an internal note');
-      if (input.ref) throw new BadRequestException('An internal note cannot carry a reference');
-    }
-    this.assertCanPost(side, conversation, visibility);
-    if (input.ref) await this.assertRefVisible(conversation, input.ref);
-    if (!input.body && !input.attachment) throw new BadRequestException('A message needs words or an attachment');
+    const { conversation, side, name, visibility } = await this.validateMessageSend(viewer, conversationId, input);
     const attachment = input.attachment ? await this.storeAttachment(conversation, input.attachment) : null;
 
     const [inserted] = await this.db
@@ -383,56 +366,65 @@ export class ChatService {
         refId: input.ref?.id ?? null,
         ...attachment,
       })
-      // The nonce is unique per (conversation, sender). A retried send conflicts here and falls
-      // through to the row the first attempt wrote, so the second request answers the same message
-      // instead of writing a second one.
       .onConflictDoNothing()
       .returning();
 
-    if (!inserted) {
-      const [prior] = await this.db
-        .select()
-        .from(schema.messages)
-        .where(
-          and(
-            eq(schema.messages.conversationId, conversationId),
-            eq(schema.messages.senderUserId, viewer.userId),
-            eq(schema.messages.clientNonce, input.clientNonce ?? ''),
-          ),
-        );
-      if (!prior) throw new BadRequestException('The message could not be written');
-      return this.viewMessage(prior, viewer);
-    }
-
-    // An internal note is not something either side said, so it moves nothing they can see: not the
-    // sort key their list is ordered by, not the preview, not an unread badge, not a notification,
-    // and not the socket they are subscribed to. One `if` here rather than a filter in each of those
-    // paths, because the five of them are one decision.
-    if (visibility === 'PUBLIC') {
-      await this.db
-        .update(schema.conversations)
-        .set({ lastMessageAt: inserted.createdAt, updatedAt: new Date() })
-        .where(eq(schema.conversations.id, conversationId));
-
-      // The journal rows are also the audience list: whoever is told about the message is exactly
-      // whoever may read it, so the socket notice and the notification cannot disagree about that.
-      const rows = await chatMessageRows(this.db, conversationId, inserted.id);
-      await this.notifications.emit(this.db, rows);
-      await Promise.all([
-        this.realtime.publish(conversationChannel(conversationId), {
-          type: 'message',
-          conversationId,
-          message: this.viewMessage(inserted, viewer),
-        }),
-        // A thread the other side has never opened has a channel they are not subscribed to, so the
-        // personal channel is what tells them it exists.
-        ...rows.map((row) =>
-          this.realtime.publish(userChannel(row.userId), { type: 'conversation', conversationId }),
-        ),
-      ]);
-    }
-
+    if (!inserted) return this.findDuplicateNonceMessage(viewer, conversationId, input.clientNonce ?? '');
+    if (visibility === 'PUBLIC') await this.publishPublicMessage(conversationId, inserted, viewer);
     return this.viewMessage(inserted, viewer);
+  }
+
+  private async validateMessageSend(viewer: ChatViewer, conversationId: string, input: z.infer<typeof sendMessageSchema>) {
+    const { messageMaxLength } = await this.settings.get('chat');
+    if (input.body && input.body.length > messageMaxLength) {
+      throw new BadRequestException(`A message is limited to ${messageMaxLength} characters`);
+    }
+    const loaded = await this.loadFor(viewer, conversationId);
+    const visibility: Visibility = input.visibility ?? 'PUBLIC';
+    if (visibility === 'INTERNAL') {
+      if (viewer.role !== 'PLATFORM_ADMIN') throw new ForbiddenException('Only the platform writes an internal note');
+      if (input.ref) throw new BadRequestException('An internal note cannot carry a reference');
+    }
+    this.assertCanPost(loaded.side, loaded.conversation, visibility);
+    if (input.ref) await this.assertRefVisible(loaded.conversation, input.ref);
+    if (!input.body && !input.attachment) throw new BadRequestException('A message needs words or an attachment');
+    return { ...loaded, visibility };
+  }
+
+  private async findDuplicateNonceMessage(viewer: ChatViewer, conversationId: string, clientNonce: string) {
+    const [prior] = await this.db
+      .select()
+      .from(schema.messages)
+      .where(
+        and(
+          eq(schema.messages.conversationId, conversationId),
+          eq(schema.messages.senderUserId, viewer.userId),
+          eq(schema.messages.clientNonce, clientNonce),
+        ),
+      );
+    if (!prior) throw new BadRequestException('The message could not be written');
+    return this.viewMessage(prior, viewer);
+  }
+
+  private async publishPublicMessage(
+    conversationId: string,
+    inserted: typeof schema.messages.$inferSelect,
+    viewer: ChatViewer,
+  ) {
+    await this.db
+      .update(schema.conversations)
+      .set({ lastMessageAt: inserted.createdAt, updatedAt: new Date() })
+      .where(eq(schema.conversations.id, conversationId));
+    const rows = await chatMessageRows(this.db, conversationId, inserted.id);
+    await this.notifications.emit(this.db, rows);
+    await Promise.all([
+      this.realtime.publish(conversationChannel(conversationId), {
+        type: 'message',
+        conversationId,
+        message: this.viewMessage(inserted, viewer),
+      }),
+      ...rows.map((row) => this.realtime.publish(userChannel(row.userId), { type: 'conversation', conversationId })),
+    ]);
   }
 
   async markRead(viewer: ChatViewer, conversationId: string) {

@@ -1,0 +1,120 @@
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { z } from 'zod';
+import { ZodApi } from '../../common/openapi.js';
+import { Roles, RolesGuard } from '../../common/roles.guard.js';
+import { ZodPipe } from '../../common/zod.js';
+import { influencerDetailSchema } from '../influencers/influencers.controller.js';
+import { InfluencersService } from '../influencers/influencers.service.js';
+import { AdminInfluencersService, influencerPatchSchema, influencerRejectSchema } from './admin-influencers.service.js';
+import { pageQuerySchema } from './admin.service.js';
+
+const adminInfluencerRow = z.object({
+  id: z.string().uuid(),
+  displayName: z.string(),
+  isActive: z.boolean().nullable(),
+  countryCode: z.string().length(2),
+  city: z.string().nullable(),
+  bio: z.string().nullable(),
+  gender: z.string().nullable(),
+  birthYear: z.number().int().nullable(),
+  categories: z.array(z.string()),
+  contentProfile: z.array(z.string()),
+  tier: z.string().nullable(),
+  licenseStatus: z.string(),
+  licenseNumber: z.string().nullable(),
+  licenseIssuer: z.string().nullable(),
+  licenseExpiresOn: z.string().nullable(),
+  licenseDocumentKey: z.string().nullable(),
+  hasLicense: z.boolean(),
+  licenseCategory: z.string().nullable(),
+  hasRate: z.boolean(),
+  minVoucherValue: z.number().int().nullable(),
+  collaborationTypes: z.array(z.string()),
+  isVerified: z.boolean(),
+  isVisible: z.boolean(),
+  approvalStatus: z.enum(['PENDING', 'APPROVED', 'REJECTED']),
+  reviewedAt: z.coerce.date().nullable(),
+  rejectionReason: z.string().nullable(),
+  ratePerCampaignNet: z.number().int().nullable(),
+  rateCurrency: z.string().length(3),
+  followers: z.number().int(),
+  createdAt: z.coerce.date(),
+  accounts: z.array(z.object({ platform: z.string(), handle: z.string(), followers: z.number().int() })),
+});
+
+const listQuery = pageQuerySchema.extend({
+  q: z.string().max(120).optional(),
+  licenseStatus: z.string().optional(),
+  isVerified: z.enum(['true', 'false']).optional(),
+  approvalStatus: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional(),
+  contentProfile: z.string().optional(),
+  platform: z.string().optional(),
+});
+
+@ApiTags('admin')
+@ApiBearerAuth()
+@UseGuards(RolesGuard)
+@Roles('PLATFORM_ADMIN')
+@Controller('v1/admin')
+export class AdminInfluencersController {
+  constructor(
+    private readonly influencersSvc: AdminInfluencersService,
+    private readonly profiles: InfluencersService,
+  ) {}
+
+  @ZodApi({
+    summary: 'Influencer directory, paged and filterable',
+    query: listQuery,
+    response: z.object({ items: z.array(adminInfluencerRow), page: z.number().int(), pageSize: z.number().int(), total: z.number().int() }),
+  })
+  @Get('influencers')
+  influencers(@Query(new ZodPipe(listQuery)) query: z.infer<typeof listQuery>) {
+    return this.influencersSvc.influencers(query);
+  }
+
+  @ZodApi({
+    summary: 'One influencer in the brand profile shape: accounts, 15-day series, forecast and lookalikes',
+    response: influencerDetailSchema,
+  })
+  @Get('influencers/:id/detail')
+  influencerDetail(@Param('id', ParseUUIDPipe) id: string) {
+    return this.profiles.detail(null, id);
+  }
+
+  @ZodApi({ summary: 'One influencer, for the verification review pane', response: adminInfluencerRow })
+  @Get('influencers/:id')
+  influencer(@Param('id', ParseUUIDPipe) id: string) {
+    return this.influencersSvc.influencerById(id);
+  }
+
+  @ZodApi({ summary: 'Verify, license or hide an influencer', body: influencerPatchSchema, response: adminInfluencerRow })
+  @Patch('influencers/:id')
+  updateInfluencer(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(influencerPatchSchema)) body: z.infer<typeof influencerPatchSchema>,
+  ) {
+    return this.influencersSvc.updateInfluencer(id, body, req.user.id);
+  }
+
+  @ZodApi({ summary: 'Approve a self-signed-up influencer, which puts her in front of advertisers', response: adminInfluencerRow })
+  @Post('influencers/:id/approve')
+  approveInfluencer(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.influencersSvc.approveInfluencer(id, req.user.id);
+  }
+
+  @ZodApi({
+    summary: 'Refuse a self-signed-up influencer, with the reason she is shown',
+    body: influencerRejectSchema,
+    response: adminInfluencerRow,
+  })
+  @Post('influencers/:id/reject')
+  rejectInfluencer(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(influencerRejectSchema)) body: z.infer<typeof influencerRejectSchema>,
+  ) {
+    return this.influencersSvc.rejectInfluencer(id, body, req.user.id);
+  }
+}

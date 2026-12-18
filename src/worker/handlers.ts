@@ -1,5 +1,5 @@
 import { and, eq, inArray, lt, or, sql } from 'drizzle-orm';
-import { endOfDayInZone } from '../common/local-day.js';
+import { isVisitPastGrace } from '../modules/campaigns/lateness.js';
 import { NotificationsService } from '../modules/notifications/notifications.service.js';
 import { PushService } from '../modules/push/push.service.js';
 import { noShowRows } from '../modules/notifications/emitters.js';
@@ -109,8 +109,6 @@ export async function expireInvitations(db: Db, now = new Date()) {
  * never touched, however old, because that visit did happen.
  */
 export async function sweepNoShows(db: Db, now = new Date(), graceHours = 0) {
-  // The grace period is the platform's, read by the caller (main.worker) at the moment of the sweep.
-  const graceMs = Math.max(0, graceHours) * 3600_000;
   const candidates = await db
     .select({
       id: schema.invitations.id,
@@ -125,13 +123,7 @@ export async function sweepNoShows(db: Db, now = new Date(), graceHours = 0) {
     if (!row.visitAt) continue;
     // The day is the branch's, not the server's: a visit at 20:00 in Cairo is still ahead at 21:00
     // in a server running on UTC, and marking it missed would take a slot the branch still holds.
-    let ended: boolean;
-    try {
-      ended = endOfDayInZone(row.countryCode ?? null, 0, new Date(row.visitAt)).getTime() + graceMs < now.getTime();
-    } catch {
-      ended = new Date(row.visitAt).getTime() + 24 * 3600_000 + graceMs < now.getTime();
-    }
-    if (ended) missed.push(row.id);
+    if (isVisitPastGrace(row.visitAt, row.countryCode, graceHours, now)) missed.push(row.id);
   }
   if (!missed.length) return { noShow: 0 };
   const updated = await db

@@ -27,7 +27,7 @@ describe('presigned uploads', () => {
   const cfg = { endpoint: 'https://s3.example.com', region: 'auto', bucket: 'bucket', accessKey: 'AKIA', secretKey: 'secret' };
 
   it('signs a path-style PUT with an expiry', () => {
-    const result = presignUrl(cfg, 'PUT', 'brands/a/coverage/file.jpg', 900, new Date('2026-12-07T08:00:00Z'));
+    const result = presignUrl(cfg, 'PUT', 'brands/a/coverage/file.jpg', { expiresIn: 900, now: new Date('2026-12-07T08:00:00Z') });
     expect(result.url).toContain('/bucket/brands/a/coverage/file.jpg?');
     expect(result.url).toContain('X-Amz-Algorithm=AWS4-HMAC-SHA256');
     expect(result.url).toContain('X-Amz-Expires=900');

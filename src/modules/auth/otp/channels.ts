@@ -48,13 +48,14 @@ export type OtpChannelSettings = Record<OtpChannel, { enabled: boolean }>;
  * Every attempt is reported, including the ones that were skipped and why, so a refusal can say which
  * channels exist and what each of them is missing rather than a bare "could not send".
  */
-export async function deliverOtp(
-  senders: OtpSender[],
-  settings: OtpChannelSettings,
-  to: OtpRecipient,
-  code: string,
-  lifetimeMinutes: number,
-): Promise<{ channel: OtpChannel; attempts: OtpAttempt[] }> {
+export async function deliverOtp(input: {
+  senders: OtpSender[];
+  settings: OtpChannelSettings;
+  to: OtpRecipient;
+  code: string;
+  lifetimeMinutes: number;
+}): Promise<{ channel: OtpChannel; attempts: OtpAttempt[] }> {
+  const { senders, settings, to, code, lifetimeMinutes } = input;
   const attempts: OtpAttempt[] = [];
   for (const channel of OTP_CHANNEL_PRIORITY) {
     const sender = senders.find((candidate) => candidate.channel === channel);

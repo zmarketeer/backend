@@ -27,7 +27,7 @@ afterEach(() => {
 
 /** The seeded branches keep visits at 16:00-19:00 every day but Friday, so a Thursday afternoon is
  *  a window that exists and a Friday afternoon is a day the branch is closed. */
-const at = (hour: number, minute = 0) => instantInZone('EG', 0, hour, minute, new Date('2026-12-10T00:00:00Z'));
+const at = (hour: number, minute = 0) => instantInZone({ countryCode: 'EG', daysFromNow: 0, hour, minute, now: new Date('2026-12-10T00:00:00Z') });
 
 /** A campaign of this brand with one invitation, so the detail below is the picker a brand sees. */
 async function invitationFor(): Promise<string> {

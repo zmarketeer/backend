@@ -16,33 +16,148 @@ export type FilterGroup =
   | 'campaignInformation';
 
 type FieldKind = 'number' | 'string' | 'enum' | 'boolean' | 'date' | 'enumArray';
+type FilterContext = { brandId: string };
+type FieldCompiler = (op: Op, value: unknown, ctx: FilterContext) => SQL;
 
 interface FieldDef {
   group: FilterGroup;
   kind: FieldKind;
   values?: readonly string[];
   label: string;
+  compile: FieldCompiler;
+}
+
+/** Qualified reference to the outer row: an unqualified "id" inside a subquery binds to the subquery table. */
+const OUTER_ID = sql.raw('influencers.id');
+const followersExpr = sql<number>`(select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID})`;
+const engagementExpr = sql<number>`(select coalesce(max(a.engagement_rate), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID})`;
+const ageExpr = sql<number>`(extract(year from now()) - ${schema.influencers.birthYear})`;
+const completedExpr = sql<number>`(select count(*) from invitations i where i.influencer_id = ${OUTER_ID} and i.status = 'COMPLETED')`;
+const lastCampaignExpr = sql<string | null>`(select max(i.updated_at) from invitations i where i.influencer_id = ${OUTER_ID} and i.status = 'COMPLETED')`;
+
+/** Builds `expr = any(array[...]::text[])`, which works for enums and text alike. */
+function anyOf(expr: SQL, values: string[]): SQL {
+  return sql`${expr} = any(array[${sql.join(values.map((v) => sql`${v}`), sql`, `)}]::text[])`;
+}
+
+function numericField(expr: SQL): FieldCompiler {
+  return (op, value) => {
+    const num = value as number;
+    if (op === 'gte') return sql`${expr} >= ${num}`;
+    if (op === 'lte') return sql`${expr} <= ${num}`;
+    return sql`${expr} = ${num}`;
+  };
+}
+
+function textEnumField(expr: SQL): FieldCompiler {
+  return (op, value) =>
+    op === 'in' ? anyOf(expr, value as string[]) : sql`${expr} = ${value as string}`;
+}
+
+function jsonArrayField(column: typeof schema.influencers.categories | typeof schema.influencers.contentProfile): FieldCompiler {
+  return (op, value) => {
+    const values = op === 'in' ? (value as string[]) : [value as string];
+    return sql`${column} ?| array[${sql.join(values.map((v) => sql`${v}`), sql`, `)}]::text[]`;
+  };
 }
 
 export const FIELDS: Record<string, FieldDef> = {
-  platform: { group: 'platform', kind: 'enumArray', values: PLATFORMS, label: 'Platform' },
-  gender: { group: 'demographics', kind: 'enum', values: ['MALE', 'FEMALE'], label: 'Gender' },
-  age: { group: 'demographics', kind: 'number', label: 'Age' },
-  countryCode: { group: 'location', kind: 'string', label: 'Country' },
-  city: { group: 'location', kind: 'string', label: 'City' },
-  category: { group: 'category', kind: 'string', label: 'Content category' },
+  platform: {
+    group: 'platform',
+    kind: 'enumArray',
+    values: PLATFORMS,
+    label: 'Platform',
+    compile: (_op, value) =>
+      sql`exists (select 1 from influencer_accounts a where a.influencer_id = ${OUTER_ID} and ${anyOf(sql`a.platform::text`, value as string[])})`,
+  },
+  gender: {
+    group: 'demographics',
+    kind: 'enum',
+    values: ['MALE', 'FEMALE'],
+    label: 'Gender',
+    compile: textEnumField(sql`${schema.influencers.gender}::text`),
+  },
+  age: { group: 'demographics', kind: 'number', label: 'Age', compile: numericField(ageExpr) },
+  countryCode: {
+    group: 'location',
+    kind: 'string',
+    label: 'Country',
+    compile: textEnumField(sql`${schema.influencers.countryCode}::text`),
+  },
+  city: {
+    group: 'location',
+    kind: 'string',
+    label: 'City',
+    compile: (op, value) =>
+      op === 'in'
+        ? anyOf(sql`lower(${schema.influencers.city})`, (value as string[]).map((c) => c.toLowerCase()))
+        : sql`lower(${schema.influencers.city}) = ${String(value).toLowerCase()}`,
+  },
+  category: {
+    group: 'category',
+    kind: 'string',
+    label: 'Content category',
+    compile: jsonArrayField(schema.influencers.categories),
+  },
   // The formats a profile publishes in, as the profile itself records them. A brand's discovery rail
   // filters by "content type" and had no field to filter on, so the control could not be drawn.
-  contentProfile: { group: 'category', kind: 'string', label: 'Content format' },
-  followers: { group: 'performance', kind: 'number', label: 'Followers' },
-  engagementRate: { group: 'performance', kind: 'number', label: 'Engagement rate' },
-  ratePerCampaignNet: { group: 'pricing', kind: 'number', label: 'Net rate per campaign' },
-  rateCurrency: { group: 'pricing', kind: 'string', label: 'Rate currency' },
-  isVerified: { group: 'verification', kind: 'boolean', label: 'Verified' },
-  licenseStatus: { group: 'verification', kind: 'enum', values: LICENSE_STATUSES, label: 'License status' },
-  completedCampaigns: { group: 'campaignInformation', kind: 'number', label: 'Completed campaigns' },
-  lastCampaignAt: { group: 'campaignInformation', kind: 'date', label: 'Last campaign date' },
-  workedWithBrand: { group: 'campaignInformation', kind: 'boolean', label: 'Worked with this brand' },
+  contentProfile: {
+    group: 'category',
+    kind: 'string',
+    label: 'Content format',
+    compile: jsonArrayField(schema.influencers.contentProfile),
+  },
+  followers: { group: 'performance', kind: 'number', label: 'Followers', compile: numericField(followersExpr) },
+  engagementRate: { group: 'performance', kind: 'number', label: 'Engagement rate', compile: numericField(engagementExpr) },
+  ratePerCampaignNet: {
+    group: 'pricing',
+    kind: 'number',
+    label: 'Net rate per campaign',
+    compile: numericField(sql`${schema.influencers.ratePerCampaignNet}`),
+  },
+  rateCurrency: {
+    group: 'pricing',
+    kind: 'string',
+    label: 'Rate currency',
+    compile: textEnumField(sql`${schema.influencers.rateCurrency}::text`),
+  },
+  isVerified: {
+    group: 'verification',
+    kind: 'boolean',
+    label: 'Verified',
+    compile: (_op, value) => sql`${schema.influencers.isVerified} = ${value as boolean}`,
+  },
+  licenseStatus: {
+    group: 'verification',
+    kind: 'enum',
+    values: LICENSE_STATUSES,
+    label: 'License status',
+    compile: textEnumField(sql`${schema.influencers.licenseStatus}::text`),
+  },
+  completedCampaigns: {
+    group: 'campaignInformation',
+    kind: 'number',
+    label: 'Completed campaigns',
+    compile: numericField(completedExpr),
+  },
+  lastCampaignAt: {
+    group: 'campaignInformation',
+    kind: 'date',
+    label: 'Last campaign date',
+    compile: (op, value) => {
+      const dateStr = value as string;
+      return op === 'gte' ? sql`${lastCampaignExpr} >= ${dateStr}` : sql`${lastCampaignExpr} <= ${dateStr}`;
+    },
+  },
+  workedWithBrand: {
+    group: 'campaignInformation',
+    kind: 'boolean',
+    label: 'Worked with this brand',
+    compile: (_op, value, ctx) => {
+      const exists = sql`exists (select 1 from invitations i join campaigns c on c.id = i.campaign_id where i.influencer_id = ${OUTER_ID} and c.brand_id = ${ctx.brandId})`;
+      return value ? exists : sql`not ${exists}`;
+    },
+  },
 };
 
 export const OPS_BY_KIND: Record<FieldKind, readonly Op[]> = {
@@ -155,22 +270,8 @@ export function withoutPlatform(node: FilterNode): FilterNode | undefined {
   return strip(node);
 }
 
-/** Qualified reference to the outer row: an unqualified "id" inside a subquery binds to the subquery table. */
-const OUTER_ID = sql.raw('influencers.id');
-const followersExpr = sql<number>`(select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID})`;
-const engagementExpr = sql<number>`(select coalesce(max(a.engagement_rate), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID})`;
-const ageExpr = sql<number>`(extract(year from now()) - ${schema.influencers.birthYear})`;
-const completedExpr = sql<number>`(select count(*) from invitations i where i.influencer_id = ${OUTER_ID} and i.status = 'COMPLETED')`;
-const lastCampaignExpr = sql<string | null>`(select max(i.updated_at) from invitations i where i.influencer_id = ${OUTER_ID} and i.status = 'COMPLETED')`;
-
-
-/** Builds `expr = any(array[...]::text[])`, which works for enums and text alike. */
-function anyOf(expr: SQL, values: string[]): SQL {
-  return sql`${expr} = any(array[${sql.join(values.map((v) => sql`${v}`), sql`, `)}]::text[])`;
-}
-
 /** Compiles the filter AST into one SQL predicate. Unknown combinations are rejected upstream by the schema. */
-export function compileFilter(node: FilterNode, ctx: { brandId: string }): SQL {
+export function compileFilter(node: FilterNode, ctx: FilterContext): SQL {
   switch (node.type) {
     case 'and':
       return sql`(${sql.join(node.children.map((c) => compileFilter(c, ctx)), sql` and `)})`;
@@ -183,75 +284,10 @@ export function compileFilter(node: FilterNode, ctx: { brandId: string }): SQL {
   }
 }
 
-function compileCondition(node: Extract<FilterNode, { type: 'condition' }>, ctx: { brandId: string }): SQL {
+function compileCondition(node: Extract<FilterNode, { type: 'condition' }>, ctx: FilterContext): SQL {
   const def = FIELDS[node.field];
-  const { op } = node;
-  const numeric = (expr: SQL) => {
-    const v = node.value as number;
-    if (op === 'gte') return sql`${expr} >= ${v}`;
-    if (op === 'lte') return sql`${expr} <= ${v}`;
-    return sql`${expr} = ${v}`;
-  };
-
-  switch (node.field) {
-    case 'followers':
-      return numeric(followersExpr);
-    case 'engagementRate':
-      return numeric(engagementExpr);
-    case 'age':
-      return numeric(ageExpr);
-    case 'ratePerCampaignNet':
-      return numeric(sql`${schema.influencers.ratePerCampaignNet}`);
-    case 'completedCampaigns':
-      return numeric(completedExpr);
-    case 'lastCampaignAt': {
-      const v = node.value as string;
-      return op === 'gte' ? sql`${lastCampaignExpr} >= ${v}` : sql`${lastCampaignExpr} <= ${v}`;
-    }
-    case 'platform': {
-      const values = node.value as string[];
-      return sql`exists (select 1 from influencer_accounts a where a.influencer_id = ${OUTER_ID} and ${anyOf(sql`a.platform::text`, values)})`;
-    }
-    case 'category': {
-      const value = node.value as string;
-      return sql`${schema.influencers.categories} @> ${JSON.stringify([value])}::jsonb`;
-    }
-    case 'contentProfile': {
-      // A profile carries the formats it publishes in as a list, so "is one of these" is the honest
-      // reading of both operators: eq asks for one format, in asks for any of several.
-      const values = op === 'in' ? (node.value as string[]) : [node.value as string];
-      return sql`${schema.influencers.contentProfile} ?| array[${sql.join(values.map((v) => sql`${v}`), sql`, `)}]::text[]`;
-    }
-    case 'isVerified':
-      return sql`${schema.influencers.isVerified} = ${node.value as boolean}`;
-    case 'workedWithBrand': {
-      const expected = node.value as boolean;
-      const exists = sql`exists (select 1 from invitations i join campaigns c on c.id = i.campaign_id where i.influencer_id = ${OUTER_ID} and c.brand_id = ${ctx.brandId})`;
-      return expected ? exists : sql`not ${exists}`;
-    }
-    case 'gender':
-      return op === 'in'
-        ? anyOf(sql`${schema.influencers.gender}::text`, node.value as string[])
-        : sql`${schema.influencers.gender}::text = ${node.value as string}`;
-    case 'licenseStatus':
-      return op === 'in'
-        ? anyOf(sql`${schema.influencers.licenseStatus}::text`, node.value as string[])
-        : sql`${schema.influencers.licenseStatus}::text = ${node.value as string}`;
-    case 'countryCode':
-      return op === 'in'
-        ? anyOf(sql`${schema.influencers.countryCode}::text`, node.value as string[])
-        : sql`${schema.influencers.countryCode}::text = ${node.value as string}`;
-    case 'rateCurrency':
-      return op === 'in'
-        ? anyOf(sql`${schema.influencers.rateCurrency}::text`, node.value as string[])
-        : sql`${schema.influencers.rateCurrency}::text = ${node.value as string}`;
-    case 'city':
-      return op === 'in'
-        ? anyOf(sql`lower(${schema.influencers.city})`, (node.value as string[]).map((c) => c.toLowerCase()))
-        : sql`lower(${schema.influencers.city}) = ${String(node.value).toLowerCase()}`;
-    default:
-      throw new Error(`Unsupported filter field: ${def ? node.field : 'unknown'}`);
-  }
+  if (!def) throw new Error(`Unsupported filter field: ${node.field}`);
+  return def.compile(node.op, node.value, ctx);
 }
 
 /** Catalog the client renders the 8 filter groups from. */

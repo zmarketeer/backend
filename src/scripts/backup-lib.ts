@@ -204,7 +204,7 @@ export async function verifyBackupLanded(input: VerifyBackupInput): Promise<{ bu
   const intended = backupStore(input.cfg);
   const url = input.headUrl
     ? input.headUrl(intended, input.key)
-    : presignUrl(intended, 'HEAD', input.key, 900, input.now ?? new Date()).url;
+    : presignUrl(intended, 'HEAD', input.key, { expiresIn: 900, now: input.now ?? new Date() }).url;
   const response = await (input.fetchImpl ?? fetch)(url, { method: 'HEAD' });
   if (response.status !== 200) {
     throw new Error(

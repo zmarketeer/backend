@@ -151,18 +151,17 @@ export class StorageService {
     return this.privateCfg() ?? this.cfg();
   }
 
-  /** What the store holds at this key, as the store reports it. Null when it holds nothing. */
+  /** What the store holds at this key, as the store reports it. Null when absent (404); throws on 5xx/network errors. */
   private async headObject(cfg: PresignConfig, key: string): Promise<{ bytes: number; contentType: string | null } | null> {
-    try {
-      const { url } = presignUrl(cfg, 'HEAD', key, 60);
-      const res = await fetch(url, { method: 'HEAD' });
-      if (!res.ok) return null;
-      const length = Number(res.headers.get('content-length') ?? '');
-      if (!Number.isFinite(length)) return null;
-      return { bytes: length, contentType: res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? null };
-    } catch {
-      return null;
+    const { url } = presignUrl(cfg, 'HEAD', key, { expiresIn: 60 });
+    const res = await fetch(url, { method: 'HEAD' });
+    if (res.status === 404) return null;
+    if (!res.ok) {
+      throw new Error(`Object store HEAD failed (${res.status}) for ${key}`);
     }
+    const length = Number(res.headers.get('content-length') ?? '');
+    if (!Number.isFinite(length)) return null;
+    return { bytes: length, contentType: res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? null };
   }
 
   /**
@@ -221,7 +220,7 @@ export class StorageService {
       await localWrite(key, bytes);
       return;
     }
-    const signed = presignUrl(cfg, 'PUT', key, 300);
+    const signed = presignUrl(cfg, 'PUT', key, { expiresIn: 300 });
     const response = await fetch(signed.url, {
       method: 'PUT',
       headers: { 'Content-Type': contentType, 'Content-Length': String(bytes.length) },
@@ -268,7 +267,7 @@ export class StorageService {
     }
     // The signed form carries its expiry as an ISO string; a caller checking whether a link is still
     // good wants a number, and the filesystem branch above already returns one.
-    const signed = presignUrl(cfg, 'GET', key, seconds);
+    const signed = presignUrl(cfg, 'GET', key, { expiresIn: seconds });
     return { ...signed, expiresAt: Date.parse(signed.expiresAt), public: false };
   }
 
@@ -300,7 +299,7 @@ export class StorageService {
       const expiresAt = Date.now() + ticketSeconds * 1000;
       return { url: localUploadUrl(key, expiresAt), key, method: 'PUT' as const, expiresAt: new Date(expiresAt).toISOString(), maxBytes: chatBytes, allowedTypes: CHAT_ALLOWED };
     }
-    return { ...presignUrl(cfg, 'PUT', key, ticketSeconds), maxBytes: chatBytes, allowedTypes: CHAT_ALLOWED };
+    return { ...presignUrl(cfg, 'PUT', key, { expiresIn: ticketSeconds }), maxBytes: chatBytes, allowedTypes: CHAT_ALLOWED };
   }
 
   /**
@@ -316,20 +315,12 @@ export class StorageService {
         const info = await stat(localPath(key));
         // The filesystem driver keeps no content type; the caller falls back to the file name.
         return { bytes: info.size, contentType: null };
-      } catch {
-        return null;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return null;
+        throw err;
       }
     }
-    try {
-      const { url } = presignUrl(cfg, 'HEAD', key, 60);
-      const res = await fetch(url, { method: 'HEAD' });
-      if (!res.ok) return null;
-      const length = Number(res.headers.get('content-length') ?? '');
-      if (!Number.isFinite(length)) return null;
-      return { bytes: length, contentType: res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? null };
-    } catch {
-      return null;
-    }
+    return this.headObject(cfg, key);
   }
 
   /**
@@ -351,7 +342,7 @@ export class StorageService {
     }
     // The signed form carries its expiry as an ISO string; a caller checking whether a link is still
     // good wants a number, and the filesystem branch above already returns one.
-    const signed = presignUrl(cfg, 'GET', key, seconds);
+    const signed = presignUrl(cfg, 'GET', key, { expiresIn: seconds });
     return { ...signed, expiresAt: Date.parse(signed.expiresAt), public: false };
   }
 
@@ -392,7 +383,7 @@ export class StorageService {
       const expiresAt = Date.now() + ticketSeconds * 1000;
       return { url: localUploadUrl(key, expiresAt), key, method: 'PUT' as const, expiresAt: new Date(expiresAt).toISOString(), maxBytes: chatBytes, allowedTypes: COVERAGE_ALLOWED };
     }
-    return { ...presignUrl(cfg, 'PUT', key, ticketSeconds), maxBytes: chatBytes, allowedTypes: COVERAGE_ALLOWED };
+    return { ...presignUrl(cfg, 'PUT', key, { expiresIn: ticketSeconds }), maxBytes: chatBytes, allowedTypes: COVERAGE_ALLOWED };
   }
 
   /**
@@ -447,7 +438,7 @@ export class StorageService {
       const expiresAt = Date.now() + seconds * 1000;
       return { url: localDownloadUrl(key, expiresAt), key, method: 'GET' as const, expiresAt: new Date(expiresAt).toISOString(), public: false };
     }
-    const signed = presignUrl(cfg, 'GET', key, seconds);
+    const signed = presignUrl(cfg, 'GET', key, { expiresIn: seconds });
     return { ...signed, expiresAt: Date.parse(signed.expiresAt), public: false };
   }
 
@@ -486,7 +477,7 @@ export class StorageService {
       const expiresAt = Date.now() + PHOTO_TICKET_SECONDS * 1000;
       return { url: localUploadUrl(key, expiresAt), key, method: 'PUT' as const, expiresAt: new Date(expiresAt).toISOString(), maxBytes: chatBytes, allowedTypes: PHOTO_ALLOWED };
     }
-    const signed = presignUrl(cfg, 'PUT', key, PHOTO_TICKET_SECONDS);
+    const signed = presignUrl(cfg, 'PUT', key, { expiresIn: PHOTO_TICKET_SECONDS });
     return { ...signed, maxBytes: chatBytes, allowedTypes: PHOTO_ALLOWED };
   }
 
@@ -567,7 +558,7 @@ export class StorageService {
       const expiresAt = Date.now() + seconds * 1000;
       return { url: localDownloadUrl(key, expiresAt), key, method: 'GET' as const, expiresAt: new Date(expiresAt).toISOString(), public: false };
     }
-    const signed = presignUrl(cfg, 'GET', key, seconds);
+    const signed = presignUrl(cfg, 'GET', key, { expiresIn: seconds });
     return { ...signed, expiresAt: Date.parse(signed.expiresAt), public: false };
   }
 
@@ -587,7 +578,7 @@ export class StorageService {
       const expiresAt = Date.now() + seconds * 1000;
       return { url: localDownloadUrl(key, expiresAt), key, method: 'GET' as const, expiresAt: new Date(expiresAt).toISOString(), public: false };
     }
-    const signed = presignUrl(cfg, 'GET', key, seconds);
+    const signed = presignUrl(cfg, 'GET', key, { expiresIn: seconds });
     return { ...signed, expiresAt: Date.parse(signed.expiresAt), public: false };
   }
 }

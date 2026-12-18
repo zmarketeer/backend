@@ -1,0 +1,458 @@
+import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { asc, eq, sql } from 'drizzle-orm';
+import { isoInstant, withInstants } from '../../common/instant.js';
+import { DB, schema, type Db } from '../../db/db.js';
+import { DEFAULT_BRANCH_NAME } from '../brands/brands.service.js';
+import { loadBranchWorkingHours } from '../brands/visit-windows.js';
+import { recordAudit } from './audit.service.js';
+
+const rows = <T>(result: unknown): T[] => (((result as { rows?: T[] }).rows ?? result) as T[]);
+
+export const ORGANIZATION_EXPORT_COLUMNS = [
+  { key: 'id', header: 'المعرّف' },
+  { key: 'name', header: 'اسم المؤسسة' },
+  { key: 'sector', header: 'القطاع' },
+  { key: 'country', header: 'الدولة' },
+  { key: 'city', header: 'المدينة' },
+  { key: 'brandCount', header: 'عدد العلامات' },
+  { key: 'branchCount', header: 'الفروع' },
+  { key: 'teamCount', header: 'أعضاء الفريق' },
+  { key: 'createdAt', header: 'تاريخ التسجيل' },
+] as const;
+
+function csvCell(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  const text = value instanceof Date ? value.toISOString() : typeof value === 'object' ? '' : String(value);
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+@Injectable()
+export class AdminOrganizationsService {
+  constructor(@Inject(DB) private readonly db: Db) {}
+
+  private organizationWhere(query: { q?: string; countryCode?: string; industry?: string }) {
+    const search = query.q?.trim() ? `%${query.q.trim()}%` : null;
+    const country = query.countryCode?.trim().toUpperCase() || null;
+    const industry = query.industry?.trim() || null;
+    return sql`where (${search}::text is null
+        or o.name ilike ${search}::text
+        or exists (select 1 from brands sb where sb.organization_id = o.id and sb.name ilike ${search}::text))
+      and (${country}::text is null
+        or exists (select 1 from branches fbr join brands fb on fb.id = fbr.brand_id
+          where fb.organization_id = o.id and fbr.country_code = ${country}::text))
+      and (${industry}::text is null
+        or exists (select 1 from brands ib where ib.organization_id = o.id and ib.industry = ${industry}::text))`;
+  }
+
+  async organizations(query: { page: number; pageSize: number; q?: string; countryCode?: string; industry?: string }) {
+    const where = this.organizationWhere(query);
+    const [{ total }] = rows<{ total: number }>(
+      await this.db.execute(sql`select count(*)::int as total from organizations o ${where}`),
+    );
+    const items = rows(
+      await this.db.execute(sql`
+        select o.id, o.name, o.created_at as "createdAt", o.is_active as "isActive",
+          (select count(*)::int from brands b where b.organization_id = o.id) as "brandCount",
+          (select count(*)::int from branches br join brands b on b.id = br.brand_id where b.organization_id = o.id) as "branchCount"
+        from organizations o
+        ${where}
+        order by o.created_at desc, o.id
+        limit ${query.pageSize} offset ${(query.page - 1) * query.pageSize}
+      `),
+    );
+    return {
+      items: items.map((row) => withInstants(row as Record<string, unknown>, ['createdAt'])),
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+    };
+  }
+
+  async organizationsCsv(query: { q?: string; countryCode?: string; industry?: string }) {
+    const where = this.organizationWhere(query);
+    const list = rows<Record<string, unknown>>(
+      await this.db.execute(sql`
+        select o.id, o.name,
+          coalesce((select string_agg(distinct b.industry, ' · ') from brands b
+            where b.organization_id = o.id and b.industry is not null), '') as sector,
+          coalesce((select string_agg(distinct br.country_code, ' · ') from branches br join brands b on b.id = br.brand_id
+            where b.organization_id = o.id), '') as country,
+          coalesce((select string_agg(distinct br.city, ' · ') from branches br join brands b on b.id = br.brand_id
+            where b.organization_id = o.id and br.city is not null), '') as city,
+          (select count(*)::int from brands b where b.organization_id = o.id) as "brandCount",
+          (select count(*)::int from branches br join brands b on b.id = br.brand_id where b.organization_id = o.id) as "branchCount",
+          ((select count(*)::int from brand_members m join brands b on b.id = m.brand_id
+            where b.organization_id = o.id and m.user_id <> o.owner_user_id) + 1) as "teamCount",
+          to_char(o.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "createdAt"
+        from organizations o
+        ${where}
+        order by o.created_at desc, o.id
+      `),
+    );
+    const header = ORGANIZATION_EXPORT_COLUMNS.map((column) => csvCell(column.header)).join(',');
+    const lines = list.map((row) =>
+      ORGANIZATION_EXPORT_COLUMNS.map((column) => csvCell(row[column.key])).join(','),
+    );
+    return { csv: '\uFEFF' + [header, ...lines].join('\r\n') + '\r\n', count: list.length };
+  }
+
+  async brands(query: { page: number; pageSize: number; organizationId?: string; industry?: string }) {
+    const org = query.organizationId ?? null;
+    const industry = query.industry ?? null;
+    const [{ total }] = rows<{ total: number }>(
+      await this.db.execute(sql`
+        select count(*)::int as total from brands b
+        where (${org}::uuid is null or b.organization_id = ${org}::uuid)
+          and (${industry}::text is null or b.industry = ${industry})
+      `),
+    );
+    const items = rows(
+      await this.db.execute(sql`
+        select b.id, b.name, b.industry, o.name as "organizationName", o.id as "organizationId",
+          (select count(*)::int from branches br where br.brand_id = b.id) as "branchCount",
+          (select count(*)::int from campaigns c where c.brand_id = b.id) as "campaignCount",
+          (select coalesce(json_agg(distinct br.currency), '[]'::json) from branches br where br.brand_id = b.id) as currencies
+        from brands b join organizations o on o.id = b.organization_id
+        where (${org}::uuid is null or b.organization_id = ${org}::uuid)
+          and (${industry}::text is null or b.industry = ${industry})
+        order by b.created_at desc, b.id
+        limit ${query.pageSize} offset ${(query.page - 1) * query.pageSize}
+      `),
+    );
+    return { items, page: query.page, pageSize: query.pageSize, total };
+  }
+
+  async brand(id: string) {
+    const [row] = rows<Record<string, unknown>>(
+      await this.db.execute(sql`
+        select b.id, b.name, b.industry, b.social_handle as "socialHandle", b.created_at as "createdAt",
+          o.id as "organizationId", o.name as "organizationName",
+          (select count(*)::int from branches br where br.brand_id = b.id) as "branchCount",
+          (select count(*)::int from campaigns c where c.brand_id = b.id) as "campaignCount",
+          (select coalesce(json_agg(distinct br.currency), '[]'::json) from branches br where br.brand_id = b.id) as currencies
+        from brands b join organizations o on o.id = b.organization_id
+        where b.id = ${id}::uuid
+      `),
+    );
+    if (!row) throw new NotFoundException('Brand not found');
+    return withInstants(row, ['createdAt']);
+  }
+
+  async organization(id: string) {
+    const [org] = rows<Record<string, unknown>>(
+      await this.db.execute(sql`
+        select o.id, o.name, o.created_at as "createdAt", o.is_active as "isActive",
+          o.commercial_register as "commercialRegister",
+          o.about, o.website, o.is_verified as "isVerified",
+          o.verified_at as "verifiedAt", verifier.full_name as "verifiedByName",
+          o.payment_commitment_pct as "paymentCommitmentPct",
+          coalesce((
+            select json_agg(json_build_object('platform', a.platform, 'handle', a.handle) order by a.platform, a.handle)
+            from organization_accounts a where a.organization_id = o.id
+          ), '[]'::json) as "accounts",
+          u.id as "ownerId", u.full_name as "ownerName", u.email as "ownerEmail",
+          am.id as "managerId", am.full_name as "managerName", am.email as "managerEmail",
+          (select count(*)::int from brands b where b.organization_id = o.id) as "brandCount",
+          (select count(*)::int from branches br join brands b on b.id = br.brand_id where b.organization_id = o.id) as "branchCount",
+          (select count(*)::int from campaigns c join brands b on b.id = c.brand_id where b.organization_id = o.id) as "campaignCount",
+          coalesce((
+            select json_agg(json_build_object('currency', t.currency, 'amount', t.amount, 'paid', t.paid)
+              order by t.currency)
+            from (
+              select s.currency as currency, sum(s.amount)::int as amount, sum(s.paid_amount)::int as paid
+              from settlements s join brands b on b.id = s.brand_id
+              where b.organization_id = o.id and s.status <> 'VOID'
+              group by s.currency
+            ) t
+          ), '[]'::json) as "spend",
+          (
+            select json_build_object(
+              'campaigns', count(*)::int,
+              'beforeAvg', round(avg(before.followers))::int,
+              'afterAvg', round(avg(after.followers))::int,
+              'deltaAvg', round(avg(after.followers - before.followers))::int
+            )
+            from brand_snapshots before
+            join brand_snapshots after
+              on after.campaign_id = before.campaign_id and after.kind = 'AFTER'
+            join campaigns c on c.id = before.campaign_id
+            join brands b on b.id = c.brand_id
+            where before.kind = 'BEFORE' and b.organization_id = o.id
+              and before.followers is not null and after.followers is not null
+            having count(*) > 0
+          ) as "growth"
+        from organizations o
+        join users u on u.id = o.owner_user_id
+        left join users am on am.id = o.account_manager_user_id
+        left join users verifier on verifier.id = o.verified_by_user_id
+        where o.id = ${id}::uuid
+      `),
+    );
+    if (!org) throw new NotFoundException('Organization not found');
+    return {
+      id: org.id,
+      name: org.name,
+      isActive: org.isActive as boolean,
+      createdAt: isoInstant(org.createdAt) as string,
+      owner: { id: org.ownerId, name: org.ownerName, email: org.ownerEmail },
+      brandCount: org.brandCount,
+      branchCount: org.branchCount,
+      campaignCount: org.campaignCount,
+      commercialRegister: (org.commercialRegister as string | null) ?? null,
+      about: (org.about as string | null) ?? null,
+      website: (org.website as string | null) ?? null,
+      accounts: (org.accounts as { platform: string; handle: string }[] | null) ?? [],
+      verified: {
+        isVerified: Boolean(org.isVerified),
+        at: (isoInstant(org.verifiedAt) as string | null) ?? null,
+        by: (org.verifiedByName as string | null) ?? null,
+      },
+      paymentCommitmentPct: (org.paymentCommitmentPct as number | null) ?? null,
+      accountManager:
+        org.managerId === null || org.managerId === undefined
+          ? null
+          : { id: org.managerId, name: org.managerName, email: org.managerEmail },
+      totalSpend: (org.spend as { currency: string; amount: number; paid: number }[]) ?? [],
+      brandGrowth: (org.growth as { campaigns: number; beforeAvg: number; afterAvg: number; deltaAvg: number } | null) ?? null,
+    };
+  }
+
+  async branch(id: string) {
+    const [row] = await this.db.execute(sql`
+      select br.id, br.name, br.country_code as "countryCode", br.city, br.address, br.phone,
+        br.latitude, br.longitude, br.currency, br.is_default as "isDefault", br.is_active as "isActive",
+        br.created_at as "createdAt", br.updated_at as "updatedAt",
+        b.id as "brandId", b.name as "brandName", o.id as "organizationId", o.name as "organizationName"
+      from branches br
+      join brands b on b.id = br.brand_id
+      join organizations o on o.id = b.organization_id
+      where br.id = ${id}::uuid
+    `).then((r) => rows<Record<string, unknown>>(r));
+    if (!row) throw new NotFoundException('Branch not found');
+    return withInstants(row, ['createdAt', 'updatedAt']);
+  }
+
+  async branchWorkingHours(id: string) {
+    await this.assertBranch(id);
+    return loadBranchWorkingHours(this.db, id);
+  }
+
+  async branchVisitWindows(id: string) {
+    await this.assertBranch(id);
+    return this.db
+      .select({
+        id: schema.visitWindows.id,
+        branchId: schema.visitWindows.branchId,
+        dayOfWeek: schema.visitWindows.dayOfWeek,
+        startsAt: schema.visitWindows.startsAt,
+        endsAt: schema.visitWindows.endsAt,
+        maxVisitors: schema.visitWindows.maxVisitors,
+      })
+      .from(schema.visitWindows)
+      .where(eq(schema.visitWindows.branchId, id))
+      .orderBy(asc(schema.visitWindows.dayOfWeek), asc(schema.visitWindows.startsAt));
+  }
+
+  private async assertBranch(id: string) {
+    const [row] = await this.db.select({ id: schema.branches.id }).from(schema.branches).where(eq(schema.branches.id, id));
+    if (!row) throw new NotFoundException('Branch not found');
+  }
+
+  async branches(query: { page: number; pageSize: number; organizationId?: string }) {
+    const org = query.organizationId ?? null;
+    const [{ total }] = rows<{ total: number }>(
+      await this.db.execute(sql`
+        select count(*)::int as total
+        from branches br join brands b on b.id = br.brand_id
+        where (${org}::uuid is null or b.organization_id = ${org}::uuid)
+      `),
+    );
+    const items = rows(
+      await this.db.execute(sql`
+        select br.id, br.name, br.country_code as "countryCode", br.city, br.phone, br.currency,
+          br.is_default as "isDefault", br.is_active as "isActive",
+          b.name as "brandName", o.name as "organizationName"
+        from branches br join brands b on b.id = br.brand_id join organizations o on o.id = b.organization_id
+        where (${org}::uuid is null or b.organization_id = ${org}::uuid)
+        order by o.name, b.name, br.name, br.id
+        limit ${query.pageSize} offset ${(query.page - 1) * query.pageSize}
+      `),
+    );
+    return { items, page: query.page, pageSize: query.pageSize, total };
+  }
+
+  async updateOrganization(
+    id: string,
+    patch: {
+      isActive?: boolean;
+      commercialRegister?: string | null;
+      accountManagerUserId?: string | null;
+      about?: string | null;
+      website?: string | null;
+      accounts?: { platform: string; handle: string }[];
+      verified?: boolean;
+    },
+    actorUserId?: string,
+  ) {
+    if (patch.isActive === true) await this.restoreOrganization(id, actorUserId);
+    else if (patch.isActive === false) await this.suspendOrganization(id, actorUserId);
+
+    const fields: string[] = [];
+    const snapshot = sql`
+      select commercial_register as "commercialRegister", account_manager_user_id as "accountManagerUserId",
+        about, website, is_verified as "isVerified", payment_commitment_pct as "paymentCommitmentPct",
+        (select coalesce(json_agg(json_build_object('platform', a.platform, 'handle', a.handle) order by a.platform, a.handle), '[]'::json)
+           from organization_accounts a where a.organization_id = o.id) as accounts
+      from organizations o where o.id = ${id}::uuid
+    `;
+    const before = rows<Record<string, unknown>>(await this.db.execute(snapshot))[0];
+    if (!before) throw new NotFoundException('Organization not found');
+
+    for (const key of ['about', 'website'] as const) {
+      if (patch[key] === undefined) continue;
+      const value = patch[key] === null || patch[key] === '' ? null : patch[key];
+      await this.db.execute(sql`update organizations set ${sql.raw(`"${key}"`)} = ${value} where id = ${id}::uuid`);
+      fields.push(key);
+    }
+
+    if (patch.verified !== undefined) {
+      if (patch.verified) {
+        await this.db.execute(sql`
+          update organizations set is_verified = true, verified_at = now(), verified_by_user_id = ${actorUserId ?? null}::uuid
+          where id = ${id}::uuid
+        `);
+      } else {
+        await this.db.execute(sql`
+          update organizations set is_verified = false, verified_at = null, verified_by_user_id = null
+          where id = ${id}::uuid
+        `);
+      }
+      fields.push('verified');
+    }
+
+    if (patch.accounts !== undefined) {
+      await this.db.execute(sql`delete from organization_accounts where organization_id = ${id}::uuid`);
+      for (const account of patch.accounts) {
+        await this.db.execute(sql`
+          insert into organization_accounts (organization_id, platform, handle)
+          values (${id}::uuid, ${account.platform}::"platform_key", ${account.handle})
+          on conflict do nothing
+        `);
+      }
+      fields.push('accounts');
+    }
+
+    if (patch.commercialRegister !== undefined) {
+      const value = patch.commercialRegister === null || patch.commercialRegister === '' ? null : patch.commercialRegister;
+      await this.db.execute(sql`update organizations set commercial_register = ${value} where id = ${id}::uuid`);
+      fields.push('commercialRegister');
+    }
+    if (patch.accountManagerUserId !== undefined) {
+      if (patch.accountManagerUserId !== null) {
+        const [manager] = rows<{ id: string }>(
+          await this.db.execute(sql`select id from users where id = ${patch.accountManagerUserId}::uuid`),
+        );
+        if (!manager) throw new BadRequestException('The account manager is not a known account');
+      }
+      await this.db.execute(sql`update organizations set account_manager_user_id = ${patch.accountManagerUserId} where id = ${id}::uuid`);
+      fields.push('accountManagerUserId');
+    }
+
+    if (fields.length > 0) {
+      const after = rows<Record<string, unknown>>(await this.db.execute(snapshot))[0];
+      await recordAudit(this.db, {
+        scope: 'PLATFORM',
+        actorUserId: actorUserId ?? null,
+        actorKind: actorUserId ? 'USER' : 'SYSTEM',
+        action: 'ORGANIZATION_UPDATED',
+        subjectKind: 'ORGANIZATION',
+        subjectId: id,
+        from: before,
+        to: after,
+        metadata: { fields },
+      });
+    }
+    return this.organization(id);
+  }
+
+  async createOrganizationBrand(
+    organizationId: string,
+    input: { name: string; countryCode: string },
+    actorUserId: string,
+  ) {
+    const [org] = await this.db
+      .select({ id: schema.organizations.id, ownerUserId: schema.organizations.ownerUserId })
+      .from(schema.organizations)
+      .where(eq(schema.organizations.id, organizationId));
+    if (!org) throw new NotFoundException('Organization not found');
+    const [country] = await this.db
+      .select()
+      .from(schema.countries)
+      .where(eq(schema.countries.code, input.countryCode.toUpperCase()));
+    if (!country || !country.campaignsEnabled) throw new ForbiddenException('Campaigns are not enabled in this country');
+    return this.db.transaction(async (tx) => {
+      const [brand] = await tx.insert(schema.brands).values({ organizationId, name: input.name }).returning();
+      const [branch] = await tx
+        .insert(schema.branches)
+        .values({
+          brandId: brand.id,
+          name: DEFAULT_BRANCH_NAME,
+          countryCode: country.code,
+          currency: country.currency,
+          isDefault: true,
+        })
+        .returning();
+      await tx
+        .insert(schema.brandMembers)
+        .values({ userId: org.ownerUserId, brandId: brand.id, role: 'ORG_OWNER' })
+        .onConflictDoNothing();
+      await recordAudit(tx as unknown as Db, {
+        scope: 'PLATFORM',
+        actorUserId,
+        action: 'BRAND_CREATED',
+        subjectKind: 'BRAND',
+        subjectId: brand.id,
+        from: null,
+        to: { name: brand.name, organizationId, countryCode: country.code, currency: country.currency },
+        metadata: { branchId: branch.id, ownerUserId: org.ownerUserId },
+      });
+      return {
+        id: brand.id,
+        name: brand.name,
+        organizationId,
+        branchId: branch.id,
+        countryCode: country.code,
+        currency: country.currency,
+      };
+    });
+  }
+
+  async suspendOrganization(id: string, actorUserId?: string) {
+    return this.setOrganizationActiveState(id, false, actorUserId);
+  }
+
+  async restoreOrganization(id: string, actorUserId?: string) {
+    return this.setOrganizationActiveState(id, true, actorUserId);
+  }
+
+  private async setOrganizationActiveState(id: string, isActive: boolean, actorUserId?: string) {
+    const [before] = rows<{ id: string; isActive: boolean }>(
+      await this.db.execute(sql`select id, is_active as "isActive" from organizations where id = ${id}::uuid`),
+    );
+    if (!before) throw new NotFoundException('Organization not found');
+    if (before.isActive === isActive) return { id, isActive };
+    await this.db.execute(sql`update organizations set is_active = ${isActive} where id = ${id}::uuid`);
+    await recordAudit(this.db, {
+      scope: 'PLATFORM',
+      actorUserId: actorUserId ?? null,
+      actorKind: actorUserId ? 'USER' : 'SYSTEM',
+      action: isActive ? 'ORGANIZATION_RESTORED' : 'ORGANIZATION_SUSPENDED',
+      subjectKind: 'ORGANIZATION',
+      subjectId: id,
+      from: { isActive: before.isActive },
+      to: { isActive },
+      metadata: { effect: 'SIGN_IN_ONLY' },
+    });
+    return { id, isActive };
+  }
+}

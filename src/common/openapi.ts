@@ -4,9 +4,9 @@ import { ModulesContainer } from '@nestjs/core';
 import { MetadataScanner } from '@nestjs/core/metadata-scanner';
 import type { INestApplication } from '@nestjs/common';
 import type { OpenAPIObject, OperationObject, ParameterObject, ReferenceObject, SchemaObject } from '@nestjs/swagger';
+import { z } from 'zod';
 
 type ComponentMap = Record<string, SchemaObject | ReferenceObject>;
-import { z } from 'zod';
 
 /**
  * The DTOs in this project are zod, and they reach the handler through a parameter pipe, which
@@ -129,6 +129,95 @@ function pathParameters(path: string): ParameterObject[] {
   })) as ParameterObject[];
 }
 
+function mergeOperationParameters(
+  operation: OperationObject,
+  fullPath: string,
+  meta: ZodApiMeta,
+  base: string,
+  components: ComponentMap,
+): ParameterObject[] {
+  const declared = new Map<string, ParameterObject>();
+  for (const parameter of pathParameters(fullPath)) declared.set(`path:${parameter.name}`, parameter);
+  for (const parameter of meta.query ? parametersFromQuery(meta.query, `${base}_Query`, components) : []) {
+    declared.set(`query:${parameter.name}`, parameter);
+  }
+  for (const parameter of (operation.parameters ?? []) as ParameterObject[]) {
+    const key = `${parameter.in}:${parameter.name}`;
+    if (!declared.has(key)) declared.set(key, parameter);
+  }
+  return [...declared.values()];
+}
+
+function applyRequestBody(operation: OperationObject, meta: ZodApiMeta, base: string, components: ComponentMap) {
+  if (meta.body) {
+    operation.requestBody = {
+      required: true,
+      content: { 'application/json': { schema: toOpenApiSchema(meta.body, `${base}_Body`, components) } },
+    };
+  }
+  if (meta.multipart) {
+    operation.requestBody = {
+      required: true,
+      content: {
+        'multipart/form-data': {
+          schema: {
+            type: 'object',
+            required: [meta.multipart.field],
+            properties: { [meta.multipart.field]: { type: 'string', format: 'binary' } },
+          },
+        },
+      },
+    };
+  }
+}
+
+function applyResponseSchema(
+  operation: OperationObject,
+  meta: ZodApiMeta,
+  verb: string,
+  base: string,
+  components: ComponentMap,
+) {
+  if (!meta.response) return;
+  const isArray = typeof meta.response === 'object' && 'isArray' in meta.response;
+  const schema = isArray ? (meta.response as { schema: z.ZodType }).schema : (meta.response as z.ZodType);
+  const ref = toOpenApiSchema(schema, `${base}_Response`, components);
+  const status = String(meta.status ?? (verb === 'post' ? 201 : 200));
+  operation.responses = {
+    ...operation.responses,
+    [status]: {
+      description: 'Success',
+      content: { [meta.produces ?? 'application/json']: { schema: isArray ? { type: 'array', items: ref } : ref } },
+    },
+  };
+}
+
+function applyHandlerMeta(input: {
+  doc: OpenAPIObject;
+  components: ComponentMap;
+  controllerName: string;
+  controllerPath: string;
+  prototype: object;
+  methodName: string;
+}) {
+  const { doc, components, controllerName, controllerPath, prototype, methodName } = input;
+  const handler = (prototype as Record<string, (...args: unknown[]) => unknown>)[methodName];
+  const meta: ZodApiMeta | undefined = Reflect.getMetadata(META_KEY, prototype, methodName);
+  if (!meta) return;
+
+  const verb = VERBS[Reflect.getMetadata(METHOD_METADATA, handler)];
+  const methodPath = String(Reflect.getMetadata(PATH_METADATA, handler) ?? '');
+  const fullPath = `/${[controllerPath, normalize(methodPath)].filter(Boolean).join('/')}`;
+  const operation = (doc.paths?.[fullPath] as Record<string, OperationObject> | undefined)?.[verb];
+  if (!operation) return;
+
+  const base = `${controllerName}_${methodName}`;
+  if (meta.summary) operation.summary = meta.summary;
+  operation.parameters = mergeOperationParameters(operation, fullPath, meta, base, components);
+  applyRequestBody(operation, meta, base, components);
+  applyResponseSchema(operation, meta, verb, base, components);
+}
+
 /**
  * Walks every controller the app registered and writes the declared zod schemas into the document
  * that @nestjs/swagger produced. Controllers are found through the module container, so a handler
@@ -145,69 +234,8 @@ export function applyZodApi(app: INestApplication, doc: OpenAPIObject): OpenAPIO
       if (!instance || !metatype) continue;
       const controllerPath = normalize(String(Reflect.getMetadata(PATH_METADATA, metatype) ?? ''));
       const prototype = Object.getPrototypeOf(instance) as object;
-
       for (const methodName of scanner.getAllMethodNames(prototype)) {
-        const handler = (prototype as Record<string, (...args: unknown[]) => unknown>)[methodName];
-        const meta: ZodApiMeta | undefined = Reflect.getMetadata(META_KEY, prototype, methodName);
-        if (!meta) continue;
-
-        const verb = VERBS[Reflect.getMetadata(METHOD_METADATA, handler)];
-        const methodPath = String(Reflect.getMetadata(PATH_METADATA, handler) ?? '');
-        const fullPath = `/${[controllerPath, normalize(methodPath)].filter(Boolean).join('/')}`;
-        const pathItem = doc.paths?.[fullPath] as Record<string, OperationObject> | undefined;
-        const operation = pathItem?.[verb];
-        if (!operation) continue;
-
-        const base = `${metatype.name}_${methodName}`;
-        if (meta.summary) operation.summary = meta.summary;
-        // Path parameters are ours; query parameters come from the zod schema when one is declared.
-        // Anything @nestjs/swagger found on its own (@Query('status'), @Headers()) is kept, so a
-        // parameter that has no zod schema yet is described rather than silently dropped.
-        const declared = new Map<string, ParameterObject>();
-        for (const parameter of pathParameters(fullPath)) declared.set(`path:${parameter.name}`, parameter);
-        for (const parameter of meta.query ? parametersFromQuery(meta.query, `${base}_Query`, components) : []) {
-          declared.set(`query:${parameter.name}`, parameter);
-        }
-        for (const parameter of (operation.parameters ?? []) as ParameterObject[]) {
-          const key = `${parameter.in}:${parameter.name}`;
-          if (!declared.has(key)) declared.set(key, parameter);
-        }
-        operation.parameters = [...declared.values()];
-
-        if (meta.body) {
-          operation.requestBody = {
-            required: true,
-            content: { 'application/json': { schema: toOpenApiSchema(meta.body, `${base}_Body`, components) } },
-          };
-        }
-        if (meta.multipart) {
-          operation.requestBody = {
-            required: true,
-            content: {
-              'multipart/form-data': {
-                schema: {
-                  type: 'object',
-                  required: [meta.multipart.field],
-                  properties: { [meta.multipart.field]: { type: 'string', format: 'binary' } },
-                },
-              },
-            },
-          };
-        }
-
-        if (meta.response) {
-          const isArray = typeof meta.response === 'object' && 'isArray' in meta.response;
-          const schema = isArray ? (meta.response as { schema: z.ZodType }).schema : (meta.response as z.ZodType);
-          const ref = toOpenApiSchema(schema, `${base}_Response`, components);
-          const status = String(meta.status ?? (verb === 'post' ? 201 : 200));
-          operation.responses = {
-            ...operation.responses,
-            [status]: {
-              description: 'Success',
-              content: { [meta.produces ?? 'application/json']: { schema: isArray ? { type: 'array', items: ref } : ref } },
-            },
-          };
-        }
+        applyHandlerMeta({ doc, components, controllerName: metatype.name, controllerPath, prototype, methodName });
       }
     }
   }

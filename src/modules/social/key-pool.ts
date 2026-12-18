@@ -309,7 +309,7 @@ export class ScrapingKeyPool {
     const seconds = retryAfterSeconds !== null && Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
       ? Math.ceil(retryAfterSeconds)
       : DEFAULT_COOLDOWN_SECONDS;
-    return this.rest(keyId, new Date(now.getTime() + seconds * 1000), 'RATE_LIMITED', detail ?? null, now);
+    return this.rest({ keyId, until: new Date(now.getTime() + seconds * 1000), reason: 'RATE_LIMITED', detail: detail ?? null, now });
   }
 
   /**
@@ -319,7 +319,7 @@ export class ScrapingKeyPool {
    * and retrying it every minute spends the pool's attempts on the one account that cannot answer.
    */
   async reportAuthRejected(keyId: string, detail: string, now = new Date()): Promise<Date> {
-    return this.rest(keyId, new Date(now.getTime() + AUTH_COOLDOWN_SECONDS * 1000), 'AUTH_REJECTED', detail, now);
+    return this.rest({ keyId, until: new Date(now.getTime() + AUTH_COOLDOWN_SECONDS * 1000), reason: 'AUTH_REJECTED', detail, now });
   }
 
   /**
@@ -333,7 +333,13 @@ export class ScrapingKeyPool {
     // A legacy key from the configuration has an id of its own and no row to count against, so there is
     // nothing to increment: it still rests on a refusal, which is the part that changes behaviour.
     if (!UUID.test(keyId)) {
-      const until = await this.rest(keyId, new Date(now.getTime() + REPEATED_FAILURE_COOLDOWN_SECONDS * 1000), 'REPEATED_FAILURE', code, now);
+      const until = await this.rest({
+        keyId,
+        until: new Date(now.getTime() + REPEATED_FAILURE_COOLDOWN_SECONDS * 1000),
+        reason: 'REPEATED_FAILURE',
+        detail: code,
+        now,
+      });
       return { consecutiveFailures: REPEATED_FAILURE_THRESHOLD, restingUntil: until };
     }
     const { rows } = (await this.db.execute(sql`
@@ -346,7 +352,13 @@ export class ScrapingKeyPool {
     `)) as unknown as { rows: { consecutiveFailures: number }[] };
     const failures = rows[0]?.consecutiveFailures ?? 0;
     if (failures >= REPEATED_FAILURE_THRESHOLD) {
-      const until = await this.rest(keyId, new Date(now.getTime() + REPEATED_FAILURE_COOLDOWN_SECONDS * 1000), 'REPEATED_FAILURE', `${failures} failures in a row, last ${code}`, now);
+      const until = await this.rest({
+        keyId,
+        until: new Date(now.getTime() + REPEATED_FAILURE_COOLDOWN_SECONDS * 1000),
+        reason: 'REPEATED_FAILURE',
+        detail: `${failures} failures in a row, last ${code}`,
+        now,
+      });
       return { consecutiveFailures: failures, restingUntil: until };
     }
     return { consecutiveFailures: failures, restingUntil: null };
@@ -362,7 +374,8 @@ export class ScrapingKeyPool {
     `);
   }
 
-  private async rest(keyId: string, until: Date, reason: string, detail: string | null, now: Date): Promise<Date> {
+  private async rest(input: { keyId: string; until: Date; reason: string; detail: string | null; now: Date }): Promise<Date> {
+    const { keyId, until, reason, detail, now } = input;
     // The stored value is what the pool will honour, so it is what is returned: a caller that asked for
     // a shorter rest learns the account is resting longer than it asked, not the other way round.
     const { rows } = (await this.db.execute(sql`

@@ -122,7 +122,7 @@ export class ScrapingPoolsService implements ScrapingPoolResolver {
         detail: `No account available: ${provider} ${POOL_FAILURE_WORDS.CREDENTIAL_UNREADABLE}`,
       };
     }
-    const answer = await this.pick(provider, provider, opened, now);
+    const answer = await this.pick({ poolName: provider, provider, usable: opened, now });
     if (answer.ok) return { ok: true, lease: answer.lease };
     return {
       ok: false,
@@ -182,7 +182,7 @@ export class ScrapingPoolsService implements ScrapingPoolResolver {
         detail: `${poolName} has ${unreadable} account(s) whose credentials do not open`,
       };
     }
-    return this.pick(poolName, pool.provider, opened, now, pool.maxActiveAccounts);
+    return this.pick({ poolName, provider: pool.provider, usable: opened, now, maxActive: pool.maxActiveAccounts });
   }
 
   /**
@@ -194,13 +194,14 @@ export class ScrapingPoolsService implements ScrapingPoolResolver {
    * of them may be in rotation at once, applied after the order so the cap takes the accounts the pool
    * prefers rather than an arbitrary slice.
    */
-  private async pick(
-    poolName: string,
-    provider: string,
-    usable: { key: PoolKey; priority: number; persisted: boolean }[],
-    now: Date,
-    maxActive?: number | null,
-  ): Promise<PoolAnswer> {
+  private async pick(input: {
+    poolName: string;
+    provider: string;
+    usable: { key: PoolKey; priority: number; persisted: boolean }[];
+    now: Date;
+    maxActive?: number | null;
+  }): Promise<PoolAnswer> {
+    const { poolName, provider, usable, now, maxActive } = input;
     const ordered = usable.sort((a, b) => {
       const aUsed = a.key.lastUsedAt ? a.key.lastUsedAt.getTime() : 0;
       const bUsed = b.key.lastUsedAt ? b.key.lastUsedAt.getTime() : 0;
@@ -255,7 +256,12 @@ export class ScrapingPoolsService implements ScrapingPoolResolver {
       this.logger.warn(`scraping pools: "${name}" has no job or pool row, so the legacy SOCIAL_SCRAPER_KEYS configuration answered`);
       this.legacyWarned = true;
     }
-    const answer = await this.pick(name, name, legacy.map((key) => ({ key, priority: 100, persisted: false })), now);
+    const answer = await this.pick({
+      poolName: name,
+      provider: name,
+      usable: legacy.map((key) => ({ key, priority: 100, persisted: false })),
+      now,
+    });
     if (answer.ok) return { ok: true, lease: answer.lease };
     return {
       ok: false,

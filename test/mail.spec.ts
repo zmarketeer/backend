@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { CapturingTransport, MAIL_TRANSPORT, MailService, type MailReceipt, type MailTransport } from '../src/mail/mail.service.js';
 import { sha256 } from '../src/common/crypto.js';
 import { schema } from '../src/db/db.js';
-import { CampaignsService } from '../src/modules/campaigns/campaigns.service.js';
+import { InvitationsService } from '../src/modules/campaigns/invitations.service.js';
 import { createTestApp, PASSWORD, seededContext, type TestCtx } from './helpers.js';
 
 let ctx: TestCtx;
@@ -156,9 +156,9 @@ describe('invitation email', () => {
       .from(schema.influencers)
       .innerJoin(schema.users, eq(schema.users.id, schema.influencers.userId))
       .limit(1);
-    const campaigns = ctx.app.get(CampaignsService);
+    const invitations = ctx.app.get(InvitationsService);
     const invitationId = '3f1c9a52-0000-4000-8000-000000000001';
-    await (campaigns as any).mailInvitations('Test campaign', [{ id: invitationId, influencerId: row!.id }]);
+    await (invitations as any).dispatchInviteNotifications('Test campaign', [{ id: invitationId, influencerId: row!.id }]);
     expect(mail.sent).toHaveLength(1);
     expect(mail.sent[0]!.to).toBe(row!.email);
     expect(mail.sent[0]!.subject).toContain('Test campaign');

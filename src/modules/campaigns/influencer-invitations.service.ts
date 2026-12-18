@@ -1,0 +1,469 @@
+import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import QRCode from 'qrcode';
+import { and, asc, desc, eq, inArray, isNotNull, notInArray, sql } from 'drizzle-orm';
+import { asHHMM, zonedVisitSlot } from '../../common/local-day.js';
+import { DB, schema, type Db } from '../../db/db.js';
+import { loadBranchWorkingHours } from '../brands/visit-windows.js';
+import { InfluencersService } from '../influencers/influencers.service.js';
+import { SettingsService } from '../platform/settings.service.js';
+import { CampaignsService } from './campaigns.service.js';
+import { withLate } from './lateness.js';
+
+const NOT_LIVE_CAMPAIGN_STATES = ['DRAFT', 'AWAITING_APPROVAL', 'AWAITING_PAYMENT'] as const;
+
+export const ORG_RATING_TAGS = [
+  { code: 'PUNCTUAL', label: 'التزام بالمواعيد' },
+  { code: 'SMOOTH_CONTACT', label: 'تواصل سلس' },
+  { code: 'CLEAR_BRIEF', label: 'وضوح البريف' },
+  { code: 'GREAT_WELCOME', label: 'استقبال مميز' },
+  { code: 'FAST_PAYMENT', label: 'سرعة الدفع' },
+] as const;
+
+function effectiveStatus<T extends { status: string; invitationDeadline?: string | null }>(rows: T[]): T[] {
+  const today = new Date().toISOString().slice(0, 10);
+  return rows.map((row) =>
+    row.status === 'PENDING' && row.invitationDeadline && row.invitationDeadline < today ? { ...row, status: 'EXPIRED' } : row,
+  );
+}
+
+@Injectable()
+export class InfluencerInvitationsService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly influencers: InfluencersService,
+    private readonly campaigns: CampaignsService,
+    private readonly settings: SettingsService,
+  ) {}
+
+  private async withIndustryLabel<T extends { brandIndustry: string | null }>(rows: T[]) {
+    const industries = await this.settings.get('industries');
+    return rows.map((row) => ({ ...row, brandIndustryLabel: industries.find((i) => i.code === row.brandIndustry)?.labelAr ?? null }));
+  }
+
+  async list(userId: string) {
+    const me = await this.influencers.requireByUserId(userId);
+    const rows = await this.db
+      .select({
+        id: schema.invitations.id,
+        status: schema.invitations.status,
+        executionStatus: schema.invitations.executionStatus,
+        offerNet: schema.invitations.offerNet,
+        currency: schema.campaigns.currency,
+        visitAt: schema.invitations.visitAt,
+        expiresAt: schema.invitations.expiresAt,
+        qrToken: schema.invitations.qrToken,
+        couponCode: schema.invitations.couponCode,
+        trackingCode: schema.invitations.trackingCode,
+        clicks: schema.invitations.clicks,
+        campaignId: schema.campaigns.id,
+        campaignName: schema.campaigns.name,
+        brandName: schema.brands.name,
+        brandIndustry: schema.brands.industry,
+        campaignStatus: schema.campaigns.status,
+        startsOn: schema.campaigns.startsOn,
+        endsOn: schema.campaigns.endsOn,
+        invitationDeadline: schema.campaigns.invitationDeadline,
+        branchId: schema.invitations.branchId,
+        branchCountry: schema.branches.countryCode,
+        branchCity: schema.branches.city,
+      })
+      .from(schema.invitations)
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .innerJoin(schema.brands, eq(schema.brands.id, schema.campaigns.brandId))
+      .leftJoin(schema.branches, eq(schema.branches.id, schema.invitations.branchId))
+      .where(and(eq(schema.invitations.influencerId, me.id), notInArray(schema.campaigns.status, [...NOT_LIVE_CAMPAIGN_STATES])))
+      .orderBy(desc(schema.invitations.createdAt));
+    const labelled = await this.withIndustryLabel(effectiveStatus(rows));
+    return withLate(labelled, (await this.settings.get('visits')).noShowGraceHours);
+  }
+
+  async detail(userId: string, id: string) {
+    const me = await this.influencers.requireByUserId(userId);
+    const [row] = await this.db
+      .select({
+        id: schema.invitations.id,
+        status: schema.invitations.status,
+        executionStatus: schema.invitations.executionStatus,
+        offerNet: schema.invitations.offerNet,
+        currency: schema.campaigns.currency,
+        visitAt: schema.invitations.visitAt,
+        expiresAt: schema.invitations.expiresAt,
+        qrToken: schema.invitations.qrToken,
+        couponCode: schema.invitations.couponCode,
+        trackingCode: schema.invitations.trackingCode,
+        clicks: schema.invitations.clicks,
+        campaignId: schema.campaigns.id,
+        campaignName: schema.campaigns.name,
+        campaignBrief: schema.campaigns.brief,
+        campaignStatus: schema.campaigns.status,
+        startsOn: schema.campaigns.startsOn,
+        endsOn: schema.campaigns.endsOn,
+        invitationDeadline: schema.campaigns.invitationDeadline,
+        brandName: schema.brands.name,
+        brandIndustry: schema.brands.industry,
+        branchId: schema.branches.id,
+        branchName: schema.branches.name,
+        branchAddress: schema.branches.address,
+        branchCity: schema.branches.city,
+        branchLatitude: schema.branches.latitude,
+        branchLongitude: schema.branches.longitude,
+        branchIsActive: schema.branches.isActive,
+        branchCountry: schema.branches.countryCode,
+      })
+      .from(schema.invitations)
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .innerJoin(schema.brands, eq(schema.brands.id, schema.campaigns.brandId))
+      .leftJoin(schema.branches, eq(schema.branches.id, schema.invitations.branchId))
+      .where(and(eq(schema.invitations.id, id), eq(schema.invitations.influencerId, me.id)));
+    if (!row) throw new NotFoundException('Invitation not found');
+
+    const hours = row.branchId ? await loadBranchWorkingHours(this.db, row.branchId) : [];
+    const windows = row.branchId
+      ? await this.db
+          .select()
+          .from(schema.visitWindows)
+          .where(eq(schema.visitWindows.branchId, row.branchId))
+          .orderBy(asc(schema.visitWindows.dayOfWeek), asc(schema.visitWindows.startsAt))
+      : [];
+    const visitAvailability = await this.computeVisitAvailability(row.branchId, row.branchCountry, windows);
+
+    const { qrToken, ...rest } = row;
+    const [labelled] = await this.withIndustryLabel(effectiveStatus([rest]));
+    const [late] = withLate([labelled], (await this.settings.get('visits')).noShowGraceHours);
+    return {
+      ...late,
+      branch: row.branchId
+        ? {
+            id: row.branchId,
+            name: row.branchName,
+            address: row.branchAddress,
+            city: row.branchCity,
+            branchCountry: row.branchCountry,
+            latitude: row.branchLatitude,
+            longitude: row.branchLongitude,
+            isActive: row.branchIsActive ?? true,
+          }
+        : null,
+      hours: {
+        opening: hours
+          .filter((h) => h.kind === 'OPENING')
+          .map(({ kind, dayOfWeek, isClosed, opensAt, closesAt }) => ({ kind, dayOfWeek, isClosed, opensAt, closesAt })),
+      },
+      visitWindows: windows.map((w) => ({
+        id: w.id,
+        dayOfWeek: w.dayOfWeek,
+        startsAt: asHHMM(w.startsAt),
+        endsAt: asHHMM(w.endsAt),
+        maxVisitors: w.maxVisitors,
+      })),
+      visitAvailability,
+      qrPng: qrToken ? await QRCode.toDataURL(qrToken, { margin: 1, width: 512, errorCorrectionLevel: 'M' }) : null,
+    };
+  }
+
+  private async computeVisitAvailability(
+    branchId: string | null,
+    branchCountry: string | null,
+    windows: (typeof schema.visitWindows.$inferSelect)[],
+  ) {
+    const availability: { date: string; dayOfWeek: number; startsAt: string; endsAt: string; remaining: number }[] = [];
+    if (!branchId || !windows.length) return availability;
+    const held = await this.db
+      .select({ visitAt: schema.invitations.visitAt })
+      .from(schema.invitations)
+      .where(
+        and(
+          eq(schema.invitations.branchId, branchId),
+          inArray(schema.invitations.status, ['VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'PUBLISHED', 'COMPLETED']),
+        ),
+      );
+    const now = zonedVisitSlot(branchCountry, new Date());
+    for (let offset = 0; offset <= 7; offset += 1) {
+      const day = offset === 0 ? now : zonedVisitSlot(branchCountry, new Date(Date.now() + offset * 86_400_000));
+      for (const window of windows.filter((w) => w.dayOfWeek === day.dayOfWeek)) {
+        if (offset === 0 && asHHMM(window.startsAt) <= now.hhmm) continue;
+        const taken = held.filter((other) => {
+          if (!other.visitAt) return false;
+          const slot = zonedVisitSlot(branchCountry, new Date(other.visitAt));
+          return slot.dateKey === day.dateKey && asHHMM(window.startsAt) <= slot.hhmm && slot.hhmm < asHHMM(window.endsAt);
+        }).length;
+        availability.push({
+          date: day.dateKey,
+          dayOfWeek: window.dayOfWeek,
+          startsAt: asHHMM(window.startsAt),
+          endsAt: asHHMM(window.endsAt),
+          remaining: Math.max(0, window.maxVisitors - taken),
+        });
+      }
+    }
+    return availability;
+  }
+
+  async accept(userId: string, id: string) {
+    const me = await this.influencers.requireByUserId(userId);
+    const owned = await this.owned(me.id, id);
+    return this.campaigns.acceptInvitation(owned.id, userId);
+  }
+
+  async proposePrice(userId: string, id: string, net: number) {
+    const me = await this.influencers.requireByUserId(userId);
+    const owned = await this.owned(me.id, id);
+    return this.campaigns.proposePrice(owned.id, net, userId);
+  }
+
+  async decline(userId: string, id: string) {
+    const me = await this.influencers.requireByUserId(userId);
+    const owned = await this.owned(me.id, id);
+    return this.campaigns.setInvitationStatus(owned.id, 'DECLINED', userId);
+  }
+
+  async book(userId: string, id: string, visitAt: Date) {
+    const me = await this.influencers.requireByUserId(userId);
+    const owned = await this.owned(me.id, id);
+    return this.campaigns.bookVisit(owned.id, visitAt, userId);
+  }
+
+  async organization(userId: string, id: string) {
+    const me = await this.influencers.requireByUserId(userId);
+    const owned = await this.ownedOrganization(me.id, id);
+    const industries = await this.settings.get('industries');
+
+    const [allBranches, ratings, reviewRows, reviewCount, completedCampaigns, accounts] = await Promise.all([
+      this.db
+        .select({
+          id: schema.branches.id,
+          name: schema.branches.name,
+          address: schema.branches.address,
+          city: schema.branches.city,
+          countryCode: schema.branches.countryCode,
+          isActive: schema.branches.isActive,
+        })
+        .from(schema.branches)
+        .where(eq(schema.branches.brandId, owned.brandId))
+        .orderBy(asc(schema.branches.createdAt)),
+      this.db
+        .select({
+          average: sql<number | null>`avg(${schema.organizationRatings.overall})`,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(schema.organizationRatings)
+        .where(eq(schema.organizationRatings.organizationId, owned.organizationId)),
+      this.db
+        .select({
+          rating: schema.organizationRatings.overall,
+          comment: schema.organizationRatings.comment,
+          showName: schema.organizationRatings.showName,
+          createdAt: schema.organizationRatings.createdAt,
+          authorName: schema.influencers.displayName,
+          campaignTitle: schema.campaigns.name,
+        })
+        .from(schema.organizationRatings)
+        .innerJoin(schema.influencers, eq(schema.influencers.id, schema.organizationRatings.influencerId))
+        .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.organizationRatings.campaignId))
+        .where(and(eq(schema.organizationRatings.organizationId, owned.organizationId), isNotNull(schema.organizationRatings.comment)))
+        .orderBy(desc(schema.organizationRatings.createdAt))
+        .limit(20),
+      this.db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(schema.organizationRatings)
+        .where(and(eq(schema.organizationRatings.organizationId, owned.organizationId), isNotNull(schema.organizationRatings.comment))),
+      this.db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(schema.campaigns)
+        .where(and(eq(schema.campaigns.brandId, owned.brandId), eq(schema.campaigns.status, 'COMPLETED'))),
+      this.db
+        .select({ platform: schema.organizationAccounts.platform, handle: schema.organizationAccounts.handle })
+        .from(schema.organizationAccounts)
+        .where(eq(schema.organizationAccounts.organizationId, owned.organizationId))
+        .orderBy(asc(schema.organizationAccounts.platform), asc(schema.organizationAccounts.handle)),
+    ]);
+
+    const branchIds = allBranches.map((b) => b.id);
+    const windows = branchIds.length
+      ? await this.db
+          .select({
+            branchId: schema.visitWindows.branchId,
+            day: schema.visitWindows.dayOfWeek,
+            from: schema.visitWindows.startsAt,
+            to: schema.visitWindows.endsAt,
+          })
+          .from(schema.visitWindows)
+          .where(inArray(schema.visitWindows.branchId, branchIds))
+          .orderBy(asc(schema.visitWindows.dayOfWeek), asc(schema.visitWindows.startsAt))
+      : [];
+    const hoursFor = (branchId: string) =>
+      windows.filter((w) => w.branchId === branchId).map((w) => ({ day: w.day, from: asHHMM(w.from), to: asHHMM(w.to) }));
+
+    const campaignBranch = allBranches.find((b) => b.id === owned.branchId) ?? null;
+    const average = ratings[0]?.average;
+
+    return {
+      id: owned.organizationId,
+      name: owned.organizationName,
+      verified: Boolean(owned.isVerified),
+      sectorLabel: industries.find((i) => i.code === owned.brandIndustry)?.labelAr ?? null,
+      city: campaignBranch?.city ?? null,
+      country: campaignBranch?.countryCode ?? null,
+      about: owned.about,
+      website: owned.website,
+      rating: {
+        average: average === null || average === undefined ? null : Math.round(Number(average) * 10) / 10,
+        count: Number(ratings[0]?.count ?? 0),
+        paymentCommitmentPct: null,
+        completedCampaigns: Number(completedCampaigns[0]?.count ?? 0),
+      },
+      registry: owned.commercialRegister ? { status: 'RECORDED', label: owned.commercialRegister } : null,
+      accounts: accounts.map((a) => ({ platform: a.platform, handle: a.handle })),
+      branches: allBranches
+        .filter((b) => b.isActive)
+        .map((b) => ({
+          id: b.id,
+          name: b.name,
+          address: b.address,
+          hours: hoursFor(b.id),
+          isCampaignBranch: b.id === owned.branchId,
+        })),
+      reviews: {
+        count: Number(reviewCount[0]?.count ?? 0),
+        items: reviewRows.map((row) => ({
+          authorName: row.showName ? row.authorName : null,
+          rating: row.rating,
+          campaignTitle: row.campaignTitle,
+          whenLabel: null,
+          text: row.comment,
+        })),
+      },
+    };
+  }
+
+  async orgRating(userId: string, id: string) {
+    const me = await this.influencers.requireByUserId(userId);
+    const owned = await this.ownedOrganization(me.id, id);
+    const completed = owned.campaignStatus === 'COMPLETED';
+    const [mine] = await this.db
+      .select({
+        id: schema.organizationRatings.id,
+        overall: schema.organizationRatings.overall,
+        clarity: schema.organizationRatings.clarity,
+        welcome: schema.organizationRatings.welcome,
+        reviewSpeed: schema.organizationRatings.reviewSpeed,
+        tags: schema.organizationRatings.tags,
+        comment: schema.organizationRatings.comment,
+        showName: schema.organizationRatings.showName,
+        createdAt: schema.organizationRatings.createdAt,
+        updatedAt: schema.organizationRatings.updatedAt,
+      })
+      .from(schema.organizationRatings)
+      .where(
+        and(
+          eq(schema.organizationRatings.organizationId, owned.organizationId),
+          eq(schema.organizationRatings.campaignId, owned.campaignId),
+          eq(schema.organizationRatings.influencerId, me.id),
+        ),
+      )
+      .limit(1);
+    return {
+      canRate: completed,
+      reason: completed ? null : 'التقييم متاح بعد إكمال الحملة',
+      campaign: {
+        organizationName: owned.organizationName,
+        title: owned.campaignName,
+        completedOn: completed ? owned.campaignEndsOn : null,
+      },
+      tags: ORG_RATING_TAGS.map((tag) => ({ code: tag.code, label: tag.label })),
+      mine: mine ?? null,
+    };
+  }
+
+  async rateOrganization(
+    userId: string,
+    id: string,
+    body: {
+      overall: number;
+      clarity: number;
+      welcome: number;
+      reviewSpeed: number;
+      tags: string[];
+      comment: string | null;
+      showName: boolean;
+    },
+  ) {
+    const me = await this.influencers.requireByUserId(userId);
+    const owned = await this.ownedOrganization(me.id, id);
+    if (owned.campaignStatus !== 'COMPLETED') throw new ConflictException('التقييم متاح بعد إكمال الحملة');
+
+    const [row] = await this.db
+      .insert(schema.organizationRatings)
+      .values({
+        organizationId: owned.organizationId,
+        campaignId: owned.campaignId,
+        influencerId: me.id,
+        overall: body.overall,
+        clarity: body.clarity,
+        welcome: body.welcome,
+        reviewSpeed: body.reviewSpeed,
+        tags: body.tags,
+        comment: body.comment,
+        showName: body.showName,
+      })
+      .onConflictDoUpdate({
+        target: [schema.organizationRatings.organizationId, schema.organizationRatings.campaignId, schema.organizationRatings.influencerId],
+        set: {
+          overall: body.overall,
+          clarity: body.clarity,
+          welcome: body.welcome,
+          reviewSpeed: body.reviewSpeed,
+          tags: body.tags,
+          comment: body.comment,
+          showName: body.showName,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    return row;
+  }
+
+  private async ownedOrganization(influencerId: string, invitationId: string) {
+    const [row] = await this.db
+      .select({
+        invitationId: schema.invitations.id,
+        branchId: schema.invitations.branchId,
+        campaignId: schema.campaigns.id,
+        campaignName: schema.campaigns.name,
+        campaignStatus: schema.campaigns.status,
+        campaignEndsOn: schema.campaigns.endsOn,
+        brandId: schema.brands.id,
+        brandIndustry: schema.brands.industry,
+        organizationId: schema.organizations.id,
+        organizationName: schema.organizations.name,
+        commercialRegister: sql<string | null>`organizations.commercial_register`,
+        about: sql<string | null>`organizations.about`,
+        website: sql<string | null>`organizations.website`,
+        isVerified: sql<boolean>`organizations.is_verified`,
+      })
+      .from(schema.invitations)
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .innerJoin(schema.brands, eq(schema.brands.id, schema.campaigns.brandId))
+      .innerJoin(schema.organizations, eq(schema.organizations.id, schema.brands.organizationId))
+      .where(and(eq(schema.invitations.id, invitationId), eq(schema.invitations.influencerId, influencerId)))
+      .limit(1);
+    if (!row) throw new NotFoundException('Invitation not found');
+    return row;
+  }
+
+  private async owned(influencerId: string, invitationId: string) {
+    const [row] = await this.db
+      .select({ id: schema.invitations.id })
+      .from(schema.invitations)
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .where(
+        and(
+          eq(schema.invitations.id, invitationId),
+          eq(schema.invitations.influencerId, influencerId),
+          notInArray(schema.campaigns.status, [...NOT_LIVE_CAMPAIGN_STATES]),
+        ),
+      );
+    if (!row) throw new NotFoundException('Invitation not found');
+    return row;
+  }
+}

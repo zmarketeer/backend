@@ -373,7 +373,16 @@ export class WalletService {
   async invoices(userId: string) {
     const limits = await this.settings.get('wallet');
     const me = await this.influencers.requireByUserId(userId);
-    const rows = await this.db
+    const rows = await this.loadInvoiceRows(me.id, limits.historyLimit);
+    const tax = await this.taxByCampaign([...new Set(rows.map((row) => row.campaignId))]);
+    const frozenBySettlement = await this.loadFrozenStatements(rows);
+    const items = rows.map((row) => this.buildInvoiceItem(row, frozenBySettlement.get(row.id), tax.get(row.campaignId)));
+    const totals = this.summarizeInvoiceTotals(items);
+    return { items, totals };
+  }
+
+  private async loadInvoiceRows(influencerId: string, limit: number) {
+    return this.db
       .select({
         id: schema.settlements.id,
         amount: schema.settlements.amount,
@@ -392,80 +401,76 @@ export class WalletService {
       .innerJoin(schema.invitations, eq(schema.invitations.id, schema.settlements.invitationId))
       .where(
         and(
-          eq(schema.settlements.influencerId, me.id),
+          eq(schema.settlements.influencerId, influencerId),
           inArray(schema.settlements.status, ['PAYABLE', 'PAID']),
-          // A cancelled check-in is not payable: work nobody will be paid for does not become a line worth
-          // nothing on her statement, it stays off it.
           ne(schema.invitations.executionStatus, 'CANCELED'),
         ),
       )
       .orderBy(desc(schema.settlements.agreedAt))
-      .limit(limits.historyLimit);
-    const tax = await this.taxByCampaign([...new Set(rows.map((row) => row.campaignId))]);
+      .limit(limit);
+  }
 
-    // A closed campaign serves the statement that was frozen when it closed, not a fresh reading of the ledger:
-    // the document a brand filed cannot move afterwards. An open campaign serves the live view, which is the
-    // honest answer while the work and the money can still change.
+  private async loadFrozenStatements(rows: { id: string; campaignStatus: string }[]) {
     const closed = rows.filter((row) => CLOSED_CAMPAIGN_STATUSES.includes(row.campaignStatus as never));
-    const frozen = closed.length
-      ? await this.db
-          .select()
-          .from(schema.settlementStatements)
-          .where(inArray(schema.settlementStatements.settlementId, closed.map((row) => row.id)))
-      : [];
-    const frozenBySettlement = new Map(frozen.map((row) => [row.settlementId, row]));
+    if (closed.length === 0) return new Map<string, typeof schema.settlementStatements.$inferSelect>();
+    const frozen = await this.db
+      .select()
+      .from(schema.settlementStatements)
+      .where(inArray(schema.settlementStatements.settlementId, closed.map((row) => row.id)));
+    return new Map(frozen.map((row) => [row.settlementId, row]));
+  }
 
-    const items = rows.map((row) => {
-      const snapshot = frozenBySettlement.get(row.id);
-      if (snapshot) {
-        return {
-          invoiceNumber: snapshot.invoiceNumber,
-          settlementId: row.id,
-          issuedAt: snapshot.issuedAt,
-          status: row.status as 'PAYABLE' | 'PAID',
-          currency: snapshot.currency,
-          brandName: row.brandName,
-          campaignName: row.campaignName,
-          campaignValue: row.campaignValue,
-          commissionBp: 0,
-          commissionAmount: 0,
-          amount: snapshot.amount,
-          net: snapshot.amount,
-          taxCountryCode: snapshot.taxCountryCode,
-          taxRateBp: snapshot.taxRateBp,
-          taxAmount: snapshot.taxAmount,
-          gross: snapshot.gross,
-          frozen: true,
-        };
-      }
-      const rate = tax.get(row.campaignId)?.taxRateBp ?? null;
-      const { taxAmount, gross } = taxOf(row.amount, rate);
+  private buildInvoiceItem(
+    row: Awaited<ReturnType<WalletService['loadInvoiceRows']>>[number],
+    snapshot: typeof schema.settlementStatements.$inferSelect | undefined,
+    taxInfo: { countryCode: string | null; taxRateBp: number | null } | undefined,
+  ) {
+    if (snapshot) {
       return {
-        invoiceNumber: invoiceNumber(row),
+        invoiceNumber: snapshot.invoiceNumber,
         settlementId: row.id,
-        issuedAt: row.agreedAt,
+        issuedAt: snapshot.issuedAt,
         status: row.status as 'PAYABLE' | 'PAID',
-        currency: row.currency,
+        currency: snapshot.currency,
         brandName: row.brandName,
         campaignName: row.campaignName,
         campaignValue: row.campaignValue,
-        // The platform charges the brand, not her: a stated zero, not a rate read from anywhere.
         commissionBp: 0,
         commissionAmount: 0,
-        amount: row.amount,
-        net: row.amount,
-        taxCountryCode: tax.get(row.campaignId)?.countryCode ?? null,
-        taxRateBp: rate,
-        taxAmount,
-        gross,
-        frozen: false,
+        amount: snapshot.amount,
+        net: snapshot.amount,
+        taxCountryCode: snapshot.taxCountryCode,
+        taxRateBp: snapshot.taxRateBp,
+        taxAmount: snapshot.taxAmount,
+        gross: snapshot.gross,
+        frozen: true,
       };
-    });
+    }
+    const rate = taxInfo?.taxRateBp ?? null;
+    const { taxAmount, gross } = taxOf(row.amount, rate);
+    return {
+      invoiceNumber: invoiceNumber(row),
+      settlementId: row.id,
+      issuedAt: row.agreedAt,
+      status: row.status as 'PAYABLE' | 'PAID',
+      currency: row.currency,
+      brandName: row.brandName,
+      campaignName: row.campaignName,
+      campaignValue: row.campaignValue,
+      commissionBp: 0,
+      commissionAmount: 0,
+      amount: row.amount,
+      net: row.amount,
+      taxCountryCode: taxInfo?.countryCode ?? null,
+      taxRateBp: rate,
+      taxAmount,
+      gross,
+      frozen: false,
+    };
+  }
 
-    // One total per currency, never one across currencies: a campaign is paid in its own currency and nothing
-    // converts, so a single figure would need an exchange rate nobody supplied. A total whose tax is unset on
-    // any line has no honest tax or gross figure, so those stay null and the amount is still the amount.
-    const totals = [...new Set(items.map((item) => item.currency))].map((currency) => {
+  private summarizeInvoiceTotals(items: { currency: string; amount: number; taxAmount: number | null }[]) {
+    return [...new Set(items.map((item) => item.currency))].map((currency) => {
       const lines = items.filter((item) => item.currency === currency);
       const amount = lines.reduce((sum, line) => sum + line.amount, 0);
       const taxKnown = lines.every((line) => line.taxAmount !== null);
@@ -473,8 +478,6 @@ export class WalletService {
       const gross = taxAmount === null ? null : amount + taxAmount;
       return { currency, amount, taxAmount, gross };
     });
-
-    return { items, totals };
   }
 
   /**
@@ -882,116 +885,137 @@ export class WalletService {
    */
   async approve(id: string, adminUserId: string, body: z.infer<typeof approveWithdrawalSchema>) {
     const decided = await this.db.transaction(async (tx) => {
-      const [withdrawal] = await tx.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id));
-      if (!withdrawal) throw new NotFoundException('Withdrawal not found');
-      if (withdrawal.status !== 'REQUESTED') {
-        throw new ConflictException({
-          code: 'WITHDRAWAL_ALREADY_DECIDED',
-          message: `This request is ${withdrawal.status}; only a REQUESTED one can be decided`,
-          status: withdrawal.status,
-        });
-      }
-      // The same lock the request path takes, so an approval and a new request cannot interleave.
+      const withdrawal = await this.loadRequestedWithdrawal(tx, id);
       await tx.select({ id: schema.influencers.id }).from(schema.influencers).where(eq(schema.influencers.id, withdrawal.influencerId)).for('update');
-
-      const payable = await tx
-        .select({
-          id: schema.settlements.id,
-          amount: schema.settlements.amount,
-          paidAmount: schema.settlements.paidAmount,
-          campaignId: schema.settlements.campaignId,
-        })
-        .from(schema.settlements)
-        .where(
-          and(
-            eq(schema.settlements.influencerId, withdrawal.influencerId),
-            eq(schema.settlements.currency, withdrawal.currency),
-            eq(schema.settlements.status, 'PAYABLE'),
-          ),
-        )
-        .orderBy(asc(schema.settlements.agreedAt), asc(schema.settlements.id));
-      // Oldest agreement first, and only rows on campaigns the brand has paid for: the same gate the
-      // wallet read applies, applied again where the money actually moves.
-      const paid = await this.paidCampaigns(tx as Executor, [...new Set(payable.map((row) => row.campaignId))]);
-      const candidates = payable.filter((row) => paid.has(row.campaignId));
-
-      let remaining = withdrawal.amount;
-      const allocations: { settlementId: string; amount: number }[] = [];
-      for (const row of candidates) {
-        if (remaining <= 0) break;
-        const take = Math.min(remaining, row.amount - row.paidAmount);
-        if (take <= 0) continue;
-        allocations.push({ settlementId: row.id, amount: take });
-        remaining -= take;
-      }
-      if (remaining > 0) {
-        throw new ConflictException({
-          code: 'WITHDRAWAL_NOT_COVERED',
-          message: `The ledger no longer covers this request: ${remaining} ${withdrawal.currency} short. Reject it and ask her to request again`,
-          missing: remaining,
-          currency: withdrawal.currency,
-        });
-      }
-
-      for (const allocation of allocations) {
-        const paid = await this.ledger.pay(tx as unknown as Db, allocation.settlementId, {
-          amount: allocation.amount,
-          paidByUserId: adminUserId,
-          paymentReference: body.transferReference,
-        });
-        if (!paid) {
-          throw new ConflictException({
-            code: 'WITHDRAWAL_NOT_COVERED',
-            message: 'A settlement row behind this request moved while it was being paid; nothing was sent',
-            settlementId: allocation.settlementId,
-          });
-        }
-        await recordAudit(tx as unknown as Db, {
-          scope: 'PLATFORM',
-          actorUserId: adminUserId,
-          action: 'SETTLEMENT_PAID',
-          subjectKind: 'SETTLEMENT',
-          subjectId: allocation.settlementId,
-          from: { status: 'PAYABLE', paidAmount: paid.paidAmount - allocation.amount },
-          to: { status: paid.status, paidAmount: paid.paidAmount, amount: paid.amount, currency: paid.currency },
-          metadata: { withdrawalId: id, amount: allocation.amount, paymentReference: body.transferReference },
-        });
-      }
-
-      const [updated] = await tx
-        .update(schema.withdrawals)
-        .set({
-          status: 'APPROVED',
-          decidedAt: new Date(),
-          decidedByUserId: adminUserId,
-          transferReference: body.transferReference,
-          updatedAt: new Date(),
-        })
-        .where(and(eq(schema.withdrawals.id, id), eq(schema.withdrawals.status, 'REQUESTED')))
-        .returning();
-      if (!updated) {
-        throw new ConflictException({ code: 'WITHDRAWAL_ALREADY_DECIDED', message: 'This request was decided by someone else' });
-      }
-      await recordAudit(tx as unknown as Db, {
-        scope: 'PLATFORM',
-        actorUserId: adminUserId,
-        action: 'WITHDRAWAL_APPROVED',
-        subjectKind: 'WITHDRAWAL',
-        subjectId: id,
-        from: { status: 'REQUESTED' },
-        to: {
-          status: 'APPROVED',
-          amount: updated.amount,
-          currency: updated.currency,
-          transferReference: body.transferReference,
-          allocations,
-        },
-        metadata: { influencerId: updated.influencerId, method: updated.method },
-      });
-      return updated;
+      const allocations = await this.allocatePayableSettlements(tx, withdrawal);
+      await this.settleWithdrawalAllocations(tx, { withdrawalId: id, adminUserId, transferReference: body.transferReference, allocations });
+      return this.finalizeWithdrawalApproval(tx, { withdrawalId: id, adminUserId, transferReference: body.transferReference, allocations });
     });
     await this.notifications.emit(this.db, await withdrawalDecidedRows(this.db, id, 'APPROVED', null));
     return decided;
+  }
+
+  private async loadRequestedWithdrawal(tx: Parameters<Parameters<Db['transaction']>[0]>[0], id: string) {
+    const [withdrawal] = await tx.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id));
+    if (!withdrawal) throw new NotFoundException('Withdrawal not found');
+    if (withdrawal.status !== 'REQUESTED') {
+      throw new ConflictException({
+        code: 'WITHDRAWAL_ALREADY_DECIDED',
+        message: `This request is ${withdrawal.status}; only a REQUESTED one can be decided`,
+        status: withdrawal.status,
+      });
+    }
+    return withdrawal;
+  }
+
+  private async allocatePayableSettlements(
+    tx: Parameters<Parameters<Db['transaction']>[0]>[0],
+    withdrawal: typeof schema.withdrawals.$inferSelect,
+  ) {
+    const payable = await tx
+      .select({
+        id: schema.settlements.id,
+        amount: schema.settlements.amount,
+        paidAmount: schema.settlements.paidAmount,
+        campaignId: schema.settlements.campaignId,
+      })
+      .from(schema.settlements)
+      .where(
+        and(
+          eq(schema.settlements.influencerId, withdrawal.influencerId),
+          eq(schema.settlements.currency, withdrawal.currency),
+          eq(schema.settlements.status, 'PAYABLE'),
+        ),
+      )
+      .orderBy(asc(schema.settlements.agreedAt), asc(schema.settlements.id));
+    const paid = await this.paidCampaigns(tx as Executor, [...new Set(payable.map((row) => row.campaignId))]);
+    const candidates = payable.filter((row) => paid.has(row.campaignId));
+
+    let remaining = withdrawal.amount;
+    const allocations: { settlementId: string; amount: number }[] = [];
+    for (const row of candidates) {
+      if (remaining <= 0) break;
+      const take = Math.min(remaining, row.amount - row.paidAmount);
+      if (take <= 0) continue;
+      allocations.push({ settlementId: row.id, amount: take });
+      remaining -= take;
+    }
+    if (remaining > 0) {
+      throw new ConflictException({
+        code: 'WITHDRAWAL_NOT_COVERED',
+        message: `The ledger no longer covers this request: ${remaining} ${withdrawal.currency} short. Reject it and ask her to request again`,
+        missing: remaining,
+        currency: withdrawal.currency,
+      });
+    }
+    return allocations;
+  }
+
+  private async settleWithdrawalAllocations(
+    tx: Parameters<Parameters<Db['transaction']>[0]>[0],
+    input: { withdrawalId: string; adminUserId: string; transferReference: string; allocations: { settlementId: string; amount: number }[] },
+  ) {
+    for (const allocation of input.allocations) {
+      const paid = await this.ledger.pay(tx as unknown as Db, allocation.settlementId, {
+        amount: allocation.amount,
+        paidByUserId: input.adminUserId,
+        paymentReference: input.transferReference,
+      });
+      if (!paid) {
+        throw new ConflictException({
+          code: 'WITHDRAWAL_NOT_COVERED',
+          message: 'A settlement row behind this request moved while it was being paid; nothing was sent',
+          settlementId: allocation.settlementId,
+        });
+      }
+      await recordAudit(tx as unknown as Db, {
+        scope: 'PLATFORM',
+        actorUserId: input.adminUserId,
+        action: 'SETTLEMENT_PAID',
+        subjectKind: 'SETTLEMENT',
+        subjectId: allocation.settlementId,
+        from: { status: 'PAYABLE', paidAmount: paid.paidAmount - allocation.amount },
+        to: { status: paid.status, paidAmount: paid.paidAmount, amount: paid.amount, currency: paid.currency },
+        metadata: { withdrawalId: input.withdrawalId, amount: allocation.amount, paymentReference: input.transferReference },
+      });
+    }
+  }
+
+  private async finalizeWithdrawalApproval(
+    tx: Parameters<Parameters<Db['transaction']>[0]>[0],
+    input: { withdrawalId: string; adminUserId: string; transferReference: string; allocations: { settlementId: string; amount: number }[] },
+  ) {
+    const [updated] = await tx
+      .update(schema.withdrawals)
+      .set({
+        status: 'APPROVED',
+        decidedAt: new Date(),
+        decidedByUserId: input.adminUserId,
+        transferReference: input.transferReference,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(schema.withdrawals.id, input.withdrawalId), eq(schema.withdrawals.status, 'REQUESTED')))
+      .returning();
+    if (!updated) {
+      throw new ConflictException({ code: 'WITHDRAWAL_ALREADY_DECIDED', message: 'This request was decided by someone else' });
+    }
+    await recordAudit(tx as unknown as Db, {
+      scope: 'PLATFORM',
+      actorUserId: input.adminUserId,
+      action: 'WITHDRAWAL_APPROVED',
+      subjectKind: 'WITHDRAWAL',
+      subjectId: input.withdrawalId,
+      from: { status: 'REQUESTED' },
+      to: {
+        status: 'APPROVED',
+        amount: updated.amount,
+        currency: updated.currency,
+        transferReference: input.transferReference,
+        allocations: input.allocations,
+      },
+      metadata: { influencerId: updated.influencerId, method: updated.method },
+    });
+    return updated;
   }
 
   /**

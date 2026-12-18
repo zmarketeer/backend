@@ -32,19 +32,19 @@ describe('endOfDayInZone', () => {
 describe('instantInZone', () => {
   it('writes a visit as the wall clock the branch reads, in each country', () => {
     const now = new Date('2026-12-08T00:00:00Z');
-    expect(zonedVisitSlot('EG', instantInZone('EG', 2, 17, 30, now))).toEqual({ dateKey: '2026-12-10', dayOfWeek: 4, hhmm: '17:30' });
-    expect(zonedVisitSlot('SA', instantInZone('SA', 2, 16, 0, now))).toEqual({ dateKey: '2026-12-10', dayOfWeek: 4, hhmm: '16:00' });
+    expect(zonedVisitSlot('EG', instantInZone({ countryCode: 'EG', daysFromNow: 2, hour: 17, minute: 30, now }))).toEqual({ dateKey: '2026-12-10', dayOfWeek: 4, hhmm: '17:30' });
+    expect(zonedVisitSlot('SA', instantInZone({ countryCode: 'SA', daysFromNow: 2, hour: 16, minute: 0, now }))).toEqual({ dateKey: '2026-12-10', dayOfWeek: 4, hhmm: '16:00' });
   });
 
   it('is the inverse of zonedVisitSlot across Cairo daylight saving', () => {
     // Egypt runs UTC+3 in July, so 16:00 on the branch clock is 13:00 UTC, not 14:00.
-    const at = instantInZone('EG', 0, 16, 0, new Date('2026-07-01T00:00:00Z'));
+    const at = instantInZone({ countryCode: 'EG', daysFromNow: 0, hour: 16, minute: 0, now: new Date('2026-07-01T00:00:00Z') });
     expect(at.toISOString()).toBe('2026-07-01T13:00:00.000Z');
     expect(zonedVisitSlot('EG', at).hhmm).toBe('16:00');
   });
 
   it('refuses a country it has no zone for instead of falling back to UTC', () => {
-    expect(() => instantInZone('FR', 0, 16)).toThrow(BadRequestException);
-    expect(() => instantInZone(null, 0, 16)).toThrow(BadRequestException);
+    expect(() => instantInZone({ countryCode: 'FR', daysFromNow: 0, hour: 16 })).toThrow(BadRequestException);
+    expect(() => instantInZone({ countryCode: null, daysFromNow: 0, hour: 16 })).toThrow(BadRequestException);
   });
 });
