@@ -357,6 +357,11 @@ jobs:
         # Withheld only by the self-test: without the webhook the container cannot change, so the
         # container check below has to fail. A green run in that mode would mean the check proves nothing.
         if: ${{ (inputs.verify_no_deploy_selftest || '') == '' && steps.freshness.outputs.deploy != 'no' }}
+        # A ceiling on this step, because it had none and on 2026-12-18 that was indistinguishable from a
+        # slow queue: the run had been open for an hour, and nobody could tell from outside whether the
+        # deploy job was waiting on Coolify or had never started. Every other step in this job bounds itself;
+        # this one now does too. The two verification steps already had fifteen minutes each.
+        timeout-minutes: 10
         env:
           COOLIFY_WEBHOOK_URL: ${{ vars.COOLIFY_WEBHOOK_URL }}
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
