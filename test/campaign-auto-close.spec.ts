@@ -85,9 +85,11 @@ describe('a campaign that reaches its end date', () => {
     expect(after.status).toBe('COMPLETED');
   });
 
-  it('releases the money the campaign never spent, through the same path a person close takes', async () => {
+  it('releases the money the campaign never spent, including an agreement nobody submitted work for, through the same path a person close takes', async () => {
     const paid = await liveCampaign({ endsOn: dayFrom(-3), paid: { cost: 10_000, fee: 1_000 } });
-    // One agreement that was never delivered: accrued at close, so its cost and fee come back to the brand.
+    // One agreement nobody ever submitted work for. Its money is unspent, so the close returns it to the brand
+    // instead of keeping it: the row goes back out of the charge and is voided, which is the rule the release
+    // path now applies to every accrued row with no coverage behind it.
     const [invitation] = await ctx.db
       .insert(schema.invitations)
       .values({ campaignId: paid.campaign.id, influencerId: seed.influencerProfileId, status: 'COMPLETED', offerNet: 10_000, executionStatus: 'NOT_BOOKED' })
@@ -107,14 +109,14 @@ describe('a campaign that reaches its end date', () => {
     expect(result.closed).toContain(paid.campaign.id);
     const rows = await releases(paid.campaign.id);
     expect(rows).toHaveLength(1);
-    // This is the close's existing arithmetic, not this change's: a row that is still ACCRUED counts as charged
-    // (`charged = settled + fee + VAT + accruedAtClose`), so the 10,000 stays owed to her and only the 1,000 of
-    // fee on it comes back. The test pins that so nobody reads a release as "everything unspent returns".
+    // Nothing was delivered and nothing was submitted, so nothing is charged: the whole 11,000 the brand paid
+    // comes back, and the row cannot be paid afterwards because it is void. A row that does have a coverage
+    // behind it is kept instead, and settlement-release.spec.ts holds that side.
     expect(rows[0].settled).toBe(0);
-    expect(rows[0].accruedAtClose).toBe(10_000);
-    expect(rows[0].released).toBe(1_000);
+    expect(rows[0].accruedAtClose).toBe(0);
+    expect(rows[0].released).toBe(11_000);
     const [settlement] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.campaignId, paid.campaign.id));
-    expect(settlement.status).toBe('ACCRUED');
+    expect(settlement.status).toBe('VOID');
   });
 
   it('does not close or release twice when it runs again', async () => {

@@ -460,6 +460,8 @@ export class SettlementsService {
     if (approved.some((candidate) => candidate.feeRateBp === null)) return { kind: 'GIFT_PAYMENT' as const, paymentId: payment.id };
     const rows = await tx
       .select({
+        id: schema.settlements.id,
+        invitationId: schema.settlements.invitationId,
         amount: schema.settlements.amount,
         status: schema.settlements.status,
         lateAddition: schema.invitations.lateAddition,
@@ -468,6 +470,40 @@ export class SettlementsService {
       .from(schema.settlements)
       .innerJoin(schema.invitations, eq(schema.invitations.id, schema.settlements.invitationId))
       .where(and(eq(schema.settlements.campaignId, campaignId), isNull(schema.settlements.reversalOfId), inArray(schema.settlements.status, ['ACCRUED', 'PAYABLE', 'PAID'])));
+    // What each agreement actually delivered, read once for the whole close.
+    //
+    // An accrued row is money the brand paid for an agreement nobody has paid out on yet. Whether the close
+    // keeps it or gives it back turns on one fact that is not on the settlement row at all: did she ever submit
+    // the work? A row whose invitation has no coverage at all is an agreement nobody performed, so the money
+    // is unspent and goes back to the brand through the same release path as any other unused budget. A row
+    // whose invitation has a coverage but no approval is a different thing - the work may exist and may still
+    // be judged - so it is kept and named as an exception for a person instead of being refunded away.
+    const invitationIds = [...new Set(rows.map((row) => row.invitationId))];
+    const coverageStatuses = new Map<string, string[]>();
+    if (invitationIds.length > 0) {
+      const submissions = await tx
+        .select({
+          invitationId: schema.coverages.invitationId,
+          status: schema.coverages.status,
+          supersedesId: schema.coverages.supersedesId,
+        })
+        .from(schema.coverages)
+        .where(inArray(schema.coverages.invitationId, invitationIds));
+      for (const submission of submissions) {
+        const list = coverageStatuses.get(submission.invitationId) ?? [];
+        list.push(submission.supersedesId ? `SUPERSEDED:${submission.status}` : submission.status);
+        coverageStatuses.set(submission.invitationId, list);
+      }
+    }
+    // Which case a kept accrued row is in, in words a person reads on the exception: the work was submitted and
+    // nobody has judged it, or it was judged and sent back and never resubmitted. Anything else - an approved
+    // coverage on an accrued row - is a contradiction the close does not resolve by guessing, so it says so.
+    const unapprovedCase = (invitationId: string): 'SUBMITTED_NOT_REVIEWED' | 'REJECTED_NOT_RESUBMITTED' | 'OTHER_UNAPPROVED' => {
+      const statuses = (coverageStatuses.get(invitationId) ?? []).filter((value) => !value.startsWith('SUPERSEDED:'));
+      if (statuses.some((value) => value === 'PENDING' || value === 'REVISION_REQUESTED')) return 'SUBMITTED_NOT_REVIEWED';
+      if (statuses.length > 0 && statuses.every((value) => value === 'REJECTED')) return 'REJECTED_NOT_RESUBMITTED';
+      return 'OTHER_UNAPPROVED';
+    };
     // Which approved payment covered each row. Anything that is not exactly one payment stops the close.
     const covering = (row: { lateAddition: boolean; topupPaymentId: string | null }) => {
       // Exactly one, for the campaign's own payment too. `submit` and `payFromBalance` both refuse to create a
@@ -484,13 +520,24 @@ export class SettlementsService {
     const sum = (list: { amount: number }[]) => list.reduce((total, row) => total + row.amount, 0);
     // The figures are summed over the payments; every clamp is taken per payment so that one payment that was
     // consumed past its size cannot hide another one's unused money.
-    const total = { costPaid: 0, feePaid: 0, vatPaid: 0, settled: 0, accruedAtClose: 0, feeOnSettled: 0, vatOnSettled: 0, unusedBudget: 0, feeDifference: 0, vatDifference: 0, refundable: 0, budget: 0 };
+    const total = { costPaid: 0, feePaid: 0, vatPaid: 0, settled: 0, accruedAtClose: 0, accruedReturned: 0, feeOnSettled: 0, vatOnSettled: 0, unusedBudget: 0, feeDifference: 0, vatDifference: 0, refundable: 0, budget: 0 };
+    // The rows the close acts on by name, gathered while the figures are worked out: the ones whose money goes
+    // back (to be voided, so a returned row can never be paid afterwards) and the ones kept as exceptions.
+    const returnedRows: { id: string; invitationId: string; amount: number; paymentId: string }[] = [];
+    const exceptionRows: { id: string; invitationId: string; amount: number; paymentId: string; unapproved: ReturnType<typeof unapprovedCase> }[] = [];
     for (const paid of approved) {
       const own = rows.filter((row) => covering(row) === paid.id);
       const settledRows = own.filter((row) => row.status === 'PAYABLE' || row.status === 'PAID');
       const accruedRows = own.filter((row) => row.status === 'ACCRUED');
+      // Split by whether the work was ever submitted. `accruedAtClose` is the money the close keeps, and it now
+      // means only the rows that have a coverage: a row with none is unspent and is returned below.
+      const accruedUncovered = accruedRows.filter((row) => !coverageStatuses.has(row.invitationId));
+      const accruedCovered = accruedRows.filter((row) => coverageStatuses.has(row.invitationId));
       const settled = sum(settledRows);
-      const accruedAtClose = sum(accruedRows);
+      const accruedAtClose = sum(accruedCovered);
+      const accruedReturned = sum(accruedUncovered);
+      for (const row of accruedUncovered) returnedRows.push({ id: row.id, invitationId: row.invitationId, amount: row.amount, paymentId: paid.id });
+      for (const row of accruedCovered) exceptionRows.push({ id: row.id, invitationId: row.invitationId, amount: row.amount, paymentId: paid.id, unapproved: unapprovedCase(row.invitationId) });
       // Whether this row's split could have come out of the pricing path at all. A stored figure no rule
       // reproduces is not a refund or statement input: it is a data incident, and it is named as one below
       // instead of being netted quietly. The class is real - a payment row on this platform carries
@@ -568,6 +615,7 @@ export class SettlementsService {
       total.vatPaid += vatPaid;
       total.settled += settled;
       total.accruedAtClose += accruedAtClose;
+      total.accruedReturned += accruedReturned;
       total.feeOnSettled += feeOnSettled;
       total.vatOnSettled += vatOnSettled;
       total.unusedBudget += Math.max(0, costPaid - settled - accruedAtClose);
@@ -613,6 +661,41 @@ export class SettlementsService {
           vatRateBp: paid.vatRateBp,
         }).ok,
     );
+    // The money is returned once, so the rows behind it are acted on once. The release row is the guard: a
+    // second close finds it by its conflict key and returns ALREADY_RELEASED, and nothing below runs.
+    if (row) {
+      for (const returned of returnedRows) {
+        await this.voidById(
+          tx,
+          returned.id,
+          'No coverage was ever submitted for this agreement, so the campaign close returned this money to the brand wallet instead of paying it out.',
+        );
+        await recordAudit(tx, {
+          scope: 'PLATFORM',
+          actorUserId: null,
+          actorKind: 'SYSTEM',
+          action: 'SETTLEMENT_RETURNED_NO_COVERAGE',
+          subjectKind: 'SETTLEMENT',
+          subjectId: returned.id,
+          from: { status: 'ACCRUED', amount: returned.amount },
+          to: { status: 'VOID', returned: returned.amount },
+          metadata: { campaignId, paymentId: returned.paymentId, invitationId: returned.invitationId, closedPath, reason: 'NO_COVERAGE_EVER_SUBMITTED' },
+        });
+      }
+      for (const kept of exceptionRows) {
+        await recordAudit(tx, {
+          scope: 'PLATFORM',
+          actorUserId: null,
+          actorKind: 'SYSTEM',
+          action: 'SETTLEMENT_ACCRUED_WITHOUT_APPROVAL',
+          subjectKind: 'SETTLEMENT',
+          subjectId: kept.id,
+          from: { status: 'ACCRUED', amount: kept.amount },
+          to: { status: 'ACCRUED', kept: kept.amount },
+          metadata: { campaignId, paymentId: kept.paymentId, invitationId: kept.invitationId, closedPath, exception: kept.unapproved },
+        });
+      }
+    }
     return row
       ? { kind: 'RELEASED' as const, row, figures: everyFigureStored ? ('STORED' as const) : ('DERIVED' as const) }
       : { kind: 'ALREADY_RELEASED' as const };
