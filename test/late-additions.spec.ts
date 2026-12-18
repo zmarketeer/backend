@@ -421,6 +421,24 @@ describe('approving a top-up', () => {
     expect(await settlementRows(campaign.id)).toHaveLength(0);
   });
 
+  it('names the missing figure when the refusal is a stored zero, not a change in what was agreed', async () => {
+    const campaign = await newCampaign('ACTIVE');
+    await agreedLate(campaign.id);
+    const filed = await fileTransfer(campaign.id);
+    await verify(filed.body.id);
+    // The stored zero this whole card is about: the payment took the brand's money and recorded no cost.
+    await ctx.db.update(schema.campaignPayments).set({ influencerCost: 0 }).where(eq(schema.campaignPayments.id, filed.body.id));
+
+    const res = await approve(filed.body.id);
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('TOPUP_OUT_OF_DATE');
+    // Two causes reach the same refusal, and they send an operator to two different places. Telling them the
+    // agreed amounts changed sends them to check agreements that are correct, and then to distrust the screen.
+    expect(res.body.message).toContain('no influencer cost recorded');
+    expect(res.body.message).not.toContain('The agreed amounts changed');
+    expect(res.body).toMatchObject({ storedInfluencerCost: 0, actualInfluencerCost: OFFER });
+  });
+
   it('refuses to approve when the campaign is no longer running, and the admin can still reject', async () => {
     const campaign = await newCampaign('ACTIVE');
     await agreedLate(campaign.id);
