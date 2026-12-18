@@ -522,6 +522,10 @@ export const scrapingAccounts = pgTable('scraping_accounts', {
   /** Failures since the last success, so a key that is dying is visible before it is rested. */
   consecutiveFailures: integer('consecutive_failures').notNull().default(0),
   lastErrorCode: text('last_error_code'),
+  // What this subscription can actually answer. NULL is "not declared", which is the truth about every row
+  // written before the column existed and means the pool asks it for anything; an array is a promise the
+  // pool holds the subscription to, so an engagement request never lands on a host that only serves search.
+  capabilities: text('capabilities').array(),
   createdBy: uuid('created_by'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),

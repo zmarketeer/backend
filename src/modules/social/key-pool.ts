@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { DB, schema, type Db } from '../../db/db.js';
 import { ProviderCredentialKeyMissing, openScrapingSecret, providerSealingConfigured } from './scraping-secret.js';
 import { spentFromLimits, type ProviderLimits } from './provider-headers.js';
+import type { Capability } from './capabilities.js';
 
 /**
  * The pool of scraping accounts, and the two ceilings each one carries.
@@ -62,6 +63,12 @@ export type PoolKey = {
   priority?: number;
   /** When this account last answered a lease. The pool's order is oldest-first, so null runs first. */
   lastUsedAt?: Date | null;
+  /**
+   * What this subscription can actually answer. Null or absent means it has not declared, and is asked for
+   * anything - the truth about every account that existed before the column did. An array is a promise:
+   * the pool will not send it a request it has said it cannot answer.
+   */
+  capabilities?: Capability[] | null;
 };
 
 /** A key as the caller sees it: the secret, and nothing about whose plan it is. */
@@ -146,6 +153,19 @@ export function loadKeyPool(raw: string | undefined = process.env.SOCIAL_SCRAPER
   return { keys, rejected };
 }
 
+/**
+ * Whether a subscription has said it can answer this capability.
+ *
+ * Undeclared is not the same as empty: a subscription with no declared set is asked for anything, because
+ * that is the truth about the rows that existed before the column, and inventing a capability set for them
+ * would silently stop the pool using accounts that work.
+ */
+export function canFill(key: PoolKey, capability: Capability): boolean {
+  const declared = key.capabilities;
+  if (!declared || declared.length === 0) return true;
+  return declared.includes(capability);
+}
+
 /** The hour a reading counts against, in UTC: the provider's own windows are not ours to assume. */
 export function hourWindow(now: Date): Date {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), now.getUTCHours()));
@@ -196,6 +216,7 @@ export class ScrapingKeyPool {
           hourlyLimit: row.hourlyCallCeiling,
           monthlyLimit: row.monthlyCallCeiling,
           lastUsedAt: row.lastUsedAt,
+          capabilities: (row.capabilities as Capability[] | null) ?? null,
         });
       }
     } catch (error) {
@@ -233,10 +254,33 @@ export class ScrapingKeyPool {
    * a quota.
    */
   async acquire(provider: string, now = new Date()): Promise<AcquireResult> {
+    return this.acquireFor(provider, null, now);
+  }
+
+  /**
+   * One account that can answer this capability, with room on its ceilings and no rest in force.
+   *
+   * The capability is a filter, not a preference: an account that has declared it cannot answer engagement
+   * is not a worse candidate for an engagement request, it is not a candidate. That distinction is what
+   * stops a free tier being spent on calls whose answers are thrown away - and it is a filter on the row
+   * rather than a rule in the caller, so a second provider or a second host changes nothing here.
+   */
+  async acquireFor(provider: string, capability: Capability | null, now = new Date()): Promise<AcquireResult> {
     const resolved = await this.accounts(provider);
     if (!resolved.ok) return resolved;
-    const keys = resolved.accounts.filter((key) => key.secret.length > 0);
+    const keys = resolved.accounts.filter(
+      (key) => key.secret.length > 0 && (capability === null || canFill(key, capability)),
+    );
     if (keys.length === 0) {
+      const all = resolved.accounts.filter((key) => key.secret.length > 0);
+      // Two different emptinesses: no account at all, and accounts that all said they cannot answer this.
+      if (all.length > 0 && capability !== null) {
+        return {
+          ok: false,
+          code: 'NO_KEY_AVAILABLE',
+          detail: `None of the ${all.length} scraping accounts for ${provider} can fill ${capability}`,
+        };
+      }
       return {
         ok: false,
         code: 'NO_KEY_CONFIGURED',

@@ -31,9 +31,14 @@ when the file exists.
 
 ## Phase 4 - the provider boundary
 
-- [ ] **T011** `CapabilityProvider` interface (`fetchProfile` / `fetchPosts` / `fetchEngagement` / `capabilities()`) beside its consumer in `capabilities.ts`.
-- [ ] **T012** `RapidApiProvider`: one adapter, any host, resolving a subscription through the pool. One fall-through on a refusal, never a loop.
-- [ ] **T013** A test provider registered alongside it, proving the collector is written against the interface: adding a provider changes no caller.
+- [x] **T011** `CapabilityProvider` interface (`fetchProfile` / `fetchPosts` / `fetchEngagement` / `capabilities()`) beside its consumer in `capabilities.ts`.
+- [x] **T012** `RapidApiProvider`: one adapter, any host, resolving a subscription through the pool. One fall-through on a refusal, never a loop.
+- [x] **T013** A test provider registered alongside it, proving the collector is written against the interface: adding a provider changes no caller.
+
+## Phase 4b - what the rows must be allowed to say
+
+- [x] **T013a** Arbitrary limits: a subscription's ceiling is whatever its row says. Twenty beside a thousand in one pool, proven by a test that spends past the small one and lets the large one carry it.
+- [x] **T013b** Capability coverage per subscription: `scraping_accounts.capabilities` (migration 0090, `NULL` = undeclared), a filter in selection rather than a rule in the caller, and a refusal that names the capability when nothing can fill it. The provider hands the capability to the pool, so an engagement request never lands on a search-only host.
 
 ## Phase 5 - wiring, only after the owner's call
 

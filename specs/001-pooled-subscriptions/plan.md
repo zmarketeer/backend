@@ -86,9 +86,22 @@ A provider declares which capabilities it can fill; the pool is one provider's p
 
 **Where it lives**: the interface sits with its consumer, in `capabilities.ts` beside the collector, not next to the RapidAPI code. That is the dependency rule the repo already follows elsewhere.
 
+## What the pool must not assume
+
+Two things are properties of the rows, not of the code:
+
+- **The limit is whatever the row says.** Free plans are not all twenty requests a month; some hosts give a
+  thousand. A subscription's ceiling is two integers on its row, enforced as read, and no code path knows a
+  number. Twenty beside a thousand is a test, not a comment.
+- **Capability coverage is per subscription.** A host that serves search and nothing else cannot answer an
+  engagement request, and spending a request of a twenty-a-month plan on an answer that gets thrown away is
+  the feature failing. Each subscription declares the capabilities it can fill (`NULL` = undeclared, asked
+  for anything, which is the truth about rows written before the column); selection filters on it, so a
+  subscription that cannot answer is not a worse candidate, it is not a candidate.
+
 ## Data model
 
-- **scraping_subscriptions**: `id`, `provider` (RAPIDAPI | APIFY), `host`, `platform`, `capability_set` (which capabilities this subscription serves), `secret_ref` (vault item name, never the key), `period_quota`, `period_used`, `period_reset_at` (timestamptz, provider-reported when known), `rate_limit_per_minute`, `minute_window_start`, `minute_used`, `state` (ACTIVE | RESTING | UNUSABLE), `cooldown_until`, `last_used_at`, `limits_stale` (boolean), `created_at`, `updated_at`.
+- **scraping_accounts** (the existing table, extended rather than duplicated): `id`, `provider`, `label`, `secret_sealed`, `enabled`, `hourly_call_ceiling`, `monthly_call_ceiling`, `capabilities` (what this subscription can fill; `NULL` = undeclared), `last_used_at`, `last_ok_at`, `consecutive_failures`, `last_error_code`. Counters live in `social_key_usage` per `(key_id, window, window_start)`; rests in `social_key_cooldowns`.
 - **scraping_subscription_events**: subscription, `at`, `capability`, `outcome` (CONSUMED | RATE_LIMITED | REFUSED | FAILED | HEADER_CORRECTION), `status_code`, `observed_remaining`. The audit trail behind FR-008 and the place a mistyped limit becomes visible.
 - **social_facts**: `platform`, `handle`, `capability`, `payload` (jsonb), `learned_at`, `expires_at`, unique on the first three.
 
