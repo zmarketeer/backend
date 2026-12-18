@@ -817,6 +817,25 @@ export class CampaignsService {
       });
       return;
     }
+    if (result.kind === 'STORED_ZERO_COST') {
+      await recordAudit(tx, {
+        scope: 'PLATFORM',
+        actorUserId: null,
+        actorKind: 'SYSTEM',
+        action: 'CAMPAIGN_RELEASE_SKIPPED',
+        subjectKind: 'CAMPAIGN',
+        subjectId: campaignId,
+        from: {},
+        to: {
+          code: 'PAYMENT_STORED_COST_IS_ZERO',
+          message:
+            'No release row was written: this payment took money but records an influencer cost of zero, so nothing was spent on the row it stores and the split cannot be trusted. The campaign closed with no release; a person has to correct the payment before the money goes back.',
+          paymentId: result.paymentId,
+        },
+        metadata: { closedPath },
+      });
+      return;
+    }
     if (result.kind === 'AMBIGUOUS_ATTRIBUTION') {
       await recordAudit(tx, {
         scope: 'PLATFORM',
