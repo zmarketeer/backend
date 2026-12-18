@@ -88,6 +88,13 @@ async function ledgerRow(
       ...(opts.status === 'PAID' ? { paidAt: new Date() } : {}),
     })
     .returning();
+  // A row that is payable or paid is payable because a coverage was approved, and the pay action derives that
+  // from the data before any money moves. A fixture without it is a row the product could not have written.
+  if (row.status === 'PAYABLE' || row.status === 'PAID') {
+    await ctx.db
+      .insert(schema.coverages)
+      .values({ invitationId: invitation.id, platform: 'INSTAGRAM', format: 'POST', deliverableKey: 'INSTAGRAM:POST', status: 'APPROVED', url: 'https://example.com/p', reviewedAt: new Date() });
+  }
   return row;
 }
 
