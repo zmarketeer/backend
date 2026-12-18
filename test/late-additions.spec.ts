@@ -240,6 +240,38 @@ describe('filing a top-up', () => {
     expect((await invitation(campaign.id, row.influencerId)).status).toBe('ACCEPTED');
   });
 
+  it('names the influencer a top-up pays for on the admin queue row, so nobody approves money for an unnamed person', async () => {
+    const campaign = await newCampaign('ACTIVE');
+    const row = await agreedLate(campaign.id);
+    const filed = await fileTransfer(campaign.id);
+    expect(filed.status).toBe(201);
+
+    const queue = await request(ctx.http()).get('/v1/admin/payments').set(admin());
+    expect(queue.status).toBe(200);
+    const mine = queue.body.items.find((item: any) => item.id === filed.body.id);
+    expect(mine).toBeTruthy();
+    expect(mine.kind).toBe('TOPUP');
+    expect(mine.coveredInvitations).toHaveLength(1);
+    expect(mine.coveredInvitations[0]).toMatchObject({ invitationId: row.id, influencerId: row.influencerId, offerNet: OFFER });
+    expect(mine.coveredInvitations[0].displayName).toEqual(expect.any(String));
+    expect(mine.coveredInvitations[0]).toHaveProperty('handle');
+  });
+
+  it('answers a campaign payment with no covered agreements, because it covers none in particular', async () => {
+    await ctx.app.get(SettingsService).set('billing', { feeRateBp: 1000, bank: { bankName: 'بنك مصر', accountName: 'ZMarketeer', iban: 'EG380019000500000000263180002' } });
+    const campaign = await newCampaign('AWAITING_PAYMENT');
+    await ctx.db
+      .insert(schema.invitations)
+      .values({ campaignId: campaign.id, influencerId: influencer(), status: 'COMPLETED', offerNet: OFFER });
+    const submitted = await request(ctx.http()).post(`/v1/brand/campaigns/${campaign.id}/payment`).set(brand()).send({ receiptKey: 'receipts/main.png' });
+    expect(submitted.status).toBe(201);
+
+    const queue = await request(ctx.http()).get('/v1/admin/payments').set(admin());
+    const mine = queue.body.items.find((item: any) => item.id === submitted.body.id);
+    expect(mine.kind).toBe('CAMPAIGN');
+    expect(mine.coveredInvitations).toBeNull();
+  });
+
   it('answers the standing top-up beside an empty quote, so a filed payment never reads as nobody added late', async () => {
     const campaign = await newCampaign('ACTIVE');
     await agreedLate(campaign.id);

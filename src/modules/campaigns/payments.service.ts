@@ -525,7 +525,53 @@ export class PaymentsService {
       .select({ count: sql<number>`count(*)::int` })
       .from(schema.campaignPayments)
       .where(where);
-    return { items: rows.map((row) => ({ ...row, feeAmount: row.budget === null ? null : row.amount - row.budget })), total: count, limit: QUEUE_LIMIT };
+    // Who a top-up is for. Approving money for an unnamed person is the wrong shape for a review queue: the
+    // reviewer's job is to check that this amount goes to this person for this work, so the covered agreements
+    // travel on the row itself rather than behind a second read the console would have to guess at.
+    const topupIds = rows.filter((row) => row.kind === 'TOPUP').map((row) => row.id);
+    const covered = topupIds.length === 0 ? [] : await this.db
+      .select({
+        paymentId: schema.invitations.topupPaymentId,
+        invitationId: schema.invitations.id,
+        influencerId: schema.invitations.influencerId,
+        displayName: schema.influencers.displayName,
+        offerNet: schema.invitations.offerNet,
+        proposedNet: schema.invitations.proposedNet,
+        priceApprovedAt: schema.invitations.priceApprovedAt,
+      })
+      .from(schema.invitations)
+      .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
+      .where(inArray(schema.invitations.topupPaymentId, topupIds));
+    // Her handle, read separately rather than joined: an influencer with several accounts would otherwise
+    // multiply the row into one line per account, and the queue would say a top-up pays two people.
+    const handles = new Map<string, string>();
+    if (covered.length > 0) {
+      const accounts = await this.db
+        .select({ influencerId: schema.influencerAccounts.influencerId, handle: schema.influencerAccounts.handle })
+        .from(schema.influencerAccounts)
+        .where(inArray(schema.influencerAccounts.influencerId, [...new Set(covered.map((row) => row.influencerId))]));
+      for (const account of accounts) if (!handles.has(account.influencerId)) handles.set(account.influencerId, account.handle);
+    }
+    const coveredByPayment = new Map<string, Array<{ invitationId: string; influencerId: string; displayName: string; handle: string | null; offerNet: number | null }>>();
+    for (const row of covered) {
+      if (!row.paymentId) continue;
+      const list = coveredByPayment.get(row.paymentId) ?? [];
+      // The amount the reviewer checks against the receipt is the one the agreement produced, not the offer
+      // alone: a counter the brand approved is what she is owed.
+      const agreed = row.priceApprovedAt && row.proposedNet !== null ? row.proposedNet : row.offerNet;
+      list.push({ invitationId: row.invitationId, influencerId: row.influencerId, displayName: row.displayName, handle: handles.get(row.influencerId) ?? null, offerNet: agreed });
+      coveredByPayment.set(row.paymentId, list);
+    }
+    return {
+      items: rows.map((row) => ({
+        ...row,
+        feeAmount: row.budget === null ? null : row.amount - row.budget,
+        // Null on a campaign payment: there is no covered agreement to name, the payment is the campaign's.
+        coveredInvitations: row.kind === 'TOPUP' ? (coveredByPayment.get(row.id) ?? []) : null,
+      })),
+      total: count,
+      limit: QUEUE_LIMIT,
+    };
   }
 
   /**

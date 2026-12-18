@@ -95,8 +95,10 @@ const paymentRowSchema = z.object({
   brandName: z.string(),
   amount: z.number().int(),
   // The brief's budget and the platform's cut on it, so an admin reads the fee instead of computing it.
-  budget: z.number().int().nullable(),
-  feeAmount: z.number().int().nullable(),
+  // Null is not a missing figure: it means this kind of payment has no such number. A balance payment
+  // transferred nothing, so it carries no receipt and no fee to read.
+  budget: z.number().int().nullable().describe('Null when this kind of payment has no budget figure, not when the figure is missing.'),
+  feeAmount: z.number().int().nullable().describe('Null when this kind of payment has no fee figure, not when the figure is missing.'),
   currency: z.string().length(3),
   feeRateBp: z.number().int(),
   // The stored object key. An admin needs it to open the receipt they are being asked to approve.
@@ -110,7 +112,24 @@ const paymentRowSchema = z.object({
   walletProvider: z.string().nullable(),
   walletPhone: z.string().nullable(),
   // CAMPAIGN pays the campaign and starts it; TOPUP pays only for participants added after the cost was fixed.
-  kind: z.string(),
+  // The enum is in the document rather than only in the source: a consumer dispatches its whole rendering on
+  // this field, and the guess that costs money is the one that draws a top-up as a campaign.
+  kind: z.enum(['CAMPAIGN', 'TOPUP']).describe('CAMPAIGN pays the campaign itself; TOPUP pays only for participants added after the cost was fixed.'),
+  // Who a top-up is for. Approving money for an unnamed person is the wrong shape for a review queue, so the
+  // covered agreements travel on the row: her name, her handle when we hold one, and the amount agreed for her.
+  // Null on a campaign payment, which covers no particular agreement.
+  coveredInvitations: z
+    .array(
+      z.object({
+        invitationId: z.string().uuid(),
+        influencerId: z.string().uuid(),
+        displayName: z.string(),
+        handle: z.string().nullable().describe('Null when no account row is held for her; her name still identifies her.'),
+        offerNet: z.number().int().nullable().describe('The amount agreed for her: the approved counter when there is one, the offer otherwise.'),
+      }),
+    )
+    .nullable()
+    .describe('The agreements a top-up pays for. Null on a campaign payment, which covers none in particular.'),
   fundingSource: z.string(),
   status: z.string(),
   campaignStatus: z.string(),
