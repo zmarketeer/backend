@@ -26666,6 +26666,63 @@
             ],
             "description": "CAMPAIGN pays the campaign itself; TOPUP pays only for participants added after the cost was fixed."
           },
+          "coveredInvitations": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "invitationId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "influencerId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "displayName": {
+                      "type": "string"
+                    },
+                    "handle": {
+                      "description": "Null when no account row is held for her; her name still identifies her.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "offerNet": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The amount agreed for her: the approved counter when there is one, the offer otherwise."
+                    }
+                  },
+                  "required": [
+                    "invitationId",
+                    "influencerId",
+                    "displayName",
+                    "handle",
+                    "offerNet"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agreements a top-up pays for. Null on a campaign payment, which covers none in particular."
+          },
           "fundingSource": {
             "type": "string"
           },
@@ -26845,6 +26902,63 @@
               "TOPUP"
             ],
             "description": "CAMPAIGN pays the campaign itself; TOPUP pays only for participants added after the cost was fixed."
+          },
+          "coveredInvitations": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "invitationId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "influencerId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "displayName": {
+                      "type": "string"
+                    },
+                    "handle": {
+                      "description": "Null when no account row is held for her; her name still identifies her.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "offerNet": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The amount agreed for her: the approved counter when there is one, the offer otherwise."
+                    }
+                  },
+                  "required": [
+                    "invitationId",
+                    "influencerId",
+                    "displayName",
+                    "handle",
+                    "offerNet"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agreements a top-up pays for. Null on a campaign payment, which covers none in particular."
           },
           "fundingSource": {
             "type": "string"
@@ -27031,6 +27145,63 @@
             ],
             "description": "CAMPAIGN pays the campaign itself; TOPUP pays only for participants added after the cost was fixed."
           },
+          "coveredInvitations": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "invitationId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "influencerId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "displayName": {
+                      "type": "string"
+                    },
+                    "handle": {
+                      "description": "Null when no account row is held for her; her name still identifies her.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "offerNet": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The amount agreed for her: the approved counter when there is one, the offer otherwise."
+                    }
+                  },
+                  "required": [
+                    "invitationId",
+                    "influencerId",
+                    "displayName",
+                    "handle",
+                    "offerNet"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agreements a top-up pays for. Null on a campaign payment, which covers none in particular."
+          },
           "fundingSource": {
             "type": "string"
           },
@@ -27168,6 +27339,63 @@
               "TOPUP"
             ],
             "description": "CAMPAIGN pays the campaign itself; TOPUP pays only for participants added after the cost was fixed."
+          },
+          "coveredInvitations": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "invitationId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "influencerId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "displayName": {
+                      "type": "string"
+                    },
+                    "handle": {
+                      "description": "Null when no account row is held for her; her name still identifies her.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "offerNet": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The amount agreed for her: the approved counter when there is one, the offer otherwise."
+                    }
+                  },
+                  "required": [
+                    "invitationId",
+                    "influencerId",
+                    "displayName",
+                    "handle",
+                    "offerNet"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agreements a top-up pays for. Null on a campaign payment, which covers none in particular."
           },
           "fundingSource": {
             "type": "string"
@@ -27321,6 +27549,63 @@
                   ],
                   "description": "CAMPAIGN pays the campaign itself; TOPUP pays only for participants added after the cost was fixed."
                 },
+                "coveredInvitations": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "invitationId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "influencerId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "displayName": {
+                            "type": "string"
+                          },
+                          "handle": {
+                            "description": "Null when no account row is held for her; her name still identifies her.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "offerNet": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The amount agreed for her: the approved counter when there is one, the offer otherwise."
+                          }
+                        },
+                        "required": [
+                          "invitationId",
+                          "influencerId",
+                          "displayName",
+                          "handle",
+                          "offerNet"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The agreements a top-up pays for. Null on a campaign payment, which covers none in particular."
+                },
                 "fundingSource": {
                   "type": "string"
                 },
@@ -27370,6 +27655,7 @@
                 "walletProvider",
                 "walletPhone",
                 "kind",
+                "coveredInvitations",
                 "fundingSource",
                 "status",
                 "campaignStatus",
@@ -27497,6 +27783,63 @@
             ],
             "description": "CAMPAIGN pays the campaign itself; TOPUP pays only for participants added after the cost was fixed."
           },
+          "coveredInvitations": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "invitationId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "influencerId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "displayName": {
+                      "type": "string"
+                    },
+                    "handle": {
+                      "description": "Null when no account row is held for her; her name still identifies her.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "offerNet": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The amount agreed for her: the approved counter when there is one, the offer otherwise."
+                    }
+                  },
+                  "required": [
+                    "invitationId",
+                    "influencerId",
+                    "displayName",
+                    "handle",
+                    "offerNet"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agreements a top-up pays for. Null on a campaign payment, which covers none in particular."
+          },
           "fundingSource": {
             "type": "string"
           },
@@ -27613,6 +27956,7 @@
           "walletProvider",
           "walletPhone",
           "kind",
+          "coveredInvitations",
           "fundingSource",
           "status",
           "campaignStatus",
@@ -27757,6 +28101,63 @@
             ],
             "description": "CAMPAIGN pays the campaign itself; TOPUP pays only for participants added after the cost was fixed."
           },
+          "coveredInvitations": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "invitationId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "influencerId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "displayName": {
+                      "type": "string"
+                    },
+                    "handle": {
+                      "description": "Null when no account row is held for her; her name still identifies her.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "offerNet": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The amount agreed for her: the approved counter when there is one, the offer otherwise."
+                    }
+                  },
+                  "required": [
+                    "invitationId",
+                    "influencerId",
+                    "displayName",
+                    "handle",
+                    "offerNet"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agreements a top-up pays for. Null on a campaign payment, which covers none in particular."
+          },
           "fundingSource": {
             "type": "string"
           },
@@ -27806,6 +28207,7 @@
           "walletProvider",
           "walletPhone",
           "kind",
+          "coveredInvitations",
           "fundingSource",
           "status",
           "campaignStatus",
@@ -27924,6 +28326,63 @@
             ],
             "description": "CAMPAIGN pays the campaign itself; TOPUP pays only for participants added after the cost was fixed."
           },
+          "coveredInvitations": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "invitationId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "influencerId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "displayName": {
+                      "type": "string"
+                    },
+                    "handle": {
+                      "description": "Null when no account row is held for her; her name still identifies her.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "offerNet": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The amount agreed for her: the approved counter when there is one, the offer otherwise."
+                    }
+                  },
+                  "required": [
+                    "invitationId",
+                    "influencerId",
+                    "displayName",
+                    "handle",
+                    "offerNet"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agreements a top-up pays for. Null on a campaign payment, which covers none in particular."
+          },
           "fundingSource": {
             "type": "string"
           },
@@ -27973,6 +28432,7 @@
           "walletProvider",
           "walletPhone",
           "kind",
+          "coveredInvitations",
           "fundingSource",
           "status",
           "campaignStatus",
@@ -28091,6 +28551,63 @@
             ],
             "description": "CAMPAIGN pays the campaign itself; TOPUP pays only for participants added after the cost was fixed."
           },
+          "coveredInvitations": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "invitationId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "influencerId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "displayName": {
+                      "type": "string"
+                    },
+                    "handle": {
+                      "description": "Null when no account row is held for her; her name still identifies her.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "offerNet": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The amount agreed for her: the approved counter when there is one, the offer otherwise."
+                    }
+                  },
+                  "required": [
+                    "invitationId",
+                    "influencerId",
+                    "displayName",
+                    "handle",
+                    "offerNet"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agreements a top-up pays for. Null on a campaign payment, which covers none in particular."
+          },
           "fundingSource": {
             "type": "string"
           },
@@ -28140,6 +28657,7 @@
           "walletProvider",
           "walletPhone",
           "kind",
+          "coveredInvitations",
           "fundingSource",
           "status",
           "campaignStatus",
@@ -28510,6 +29028,63 @@
                     ],
                     "description": "CAMPAIGN pays the campaign itself; TOPUP pays only for participants added after the cost was fixed."
                   },
+                  "coveredInvitations": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "invitationId": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "influencerId": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "displayName": {
+                              "type": "string"
+                            },
+                            "handle": {
+                              "description": "Null when no account row is held for her; her name still identifies her.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "offerNet": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The amount agreed for her: the approved counter when there is one, the offer otherwise."
+                            }
+                          },
+                          "required": [
+                            "invitationId",
+                            "influencerId",
+                            "displayName",
+                            "handle",
+                            "offerNet"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The agreements a top-up pays for. Null on a campaign payment, which covers none in particular."
+                  },
                   "fundingSource": {
                     "type": "string"
                   },
@@ -28614,6 +29189,7 @@
                   "walletProvider",
                   "walletPhone",
                   "kind",
+                  "coveredInvitations",
                   "fundingSource",
                   "status",
                   "campaignStatus",
