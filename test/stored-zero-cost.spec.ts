@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp, seededContext, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
@@ -81,25 +81,54 @@ async function settled(campaignId: string, amount: number) {
 }
 
 describe('a payment row whose stored influencer cost is zero', () => {
-  it('records what the close does today: it accepts 0/0/0 as a genuine split', async () => {
+  it('refuses the release, writes the reason, and still lets the campaign close', async () => {
     // 110,000 paid in, the row says nothing was spent on influencer cost and no fee was charged on it, and one
-    // agreement has already been settled at 20,000.
+    // agreement has already been settled at 20,000. Before the guard, the close handed back 88,000 while its own
+    // breakdown reported 0 unused, 0 fee difference and 0 VAT difference - a right total with a lying breakdown.
     const { campaign, payment } = await paidCampaign(110_000, { budget: 100_000, influencerCost: 0, serviceFee: 0, vatAmount: 0, feeRateBp: 1000 });
     await settled(campaign.id, 20_000);
 
     await campaigns.adminTransition(campaign.id, 'COMPLETED');
 
+    // No release row, so no money moved and nothing was credited on a figure nobody can trust.
+    expect(await ctx.db.select().from(schema.campaignReleases).where(eq(schema.campaignReleases.campaignId, campaign.id))).toHaveLength(0);
+    const [skipped] = await ctx.db
+      .select()
+      .from(schema.auditEvents)
+      .where(and(eq(schema.auditEvents.action, 'CAMPAIGN_RELEASE_SKIPPED'), eq(schema.auditEvents.subjectId, campaign.id)));
+    expect((skipped.toValue as { code: string }).code).toBe('PAYMENT_STORED_COST_IS_ZERO');
+    expect((skipped.toValue as { paymentId: string }).paymentId).toBe(payment.id);
+    expect((skipped.toValue as { message: string }).message).toContain('a person has to correct the payment');
+
+    // Refusing does not strand the campaign: it closes, and the money it could not return stays visible as a
+    // skipped release rather than as a payment nobody can close.
+    const [closed] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, campaign.id));
+    expect(closed.status).toBe('COMPLETED');
+  });
+
+  it('still releases a payment whose stored cost is real, so the guard is about the zero and nothing else', async () => {
+    const { campaign } = await paidCampaign(110_000, { budget: 100_000, influencerCost: 100_000, serviceFee: 10_000, vatAmount: 0, feeRateBp: 1000 });
+    await settled(campaign.id, 20_000);
+
+    await campaigns.adminTransition(campaign.id, 'COMPLETED');
+
     const [release] = await ctx.db.select().from(schema.campaignReleases).where(eq(schema.campaignReleases.campaignId, campaign.id));
-    const audit = await ctx.db.select().from(schema.auditEvents).where(eq(schema.auditEvents.subjectId, campaign.id));
-    // The defect in one line: the release hands back 88,000 while its own breakdown says nothing was spent on
-    // influencer cost, no fee difference is owed and no VAT comes back. The total is right and the components
-    // are a lie, because `figuresAreReproducible` reads 0/0/0 as a genuine split.
-    console.log('release at close:', JSON.stringify({ paymentId: payment.id, released: release?.released, unusedBudget: release?.unusedBudget, feeDifference: release?.feeDifference, vatDifference: release?.vatDifference, settled: release?.settled, feeOnSettled: release?.feeOnSettled }));
-    expect(release?.unusedBudget).toBe(0);
-    expect(release?.feeDifference).toBe(0);
-    expect(release?.vatDifference).toBe(0);
-    expect(release?.released).toBe(88_000);
-    // And nothing in the record says the stored figures were ever questioned.
-    expect(audit.map((row) => row.action)).not.toContain('PAYMENT_FIGURES_UNREPRODUCIBLE');
+    // 20,000 settled plus the 2,000 fee on it; 80,000 unused and 8,000 of fee difference come back with it.
+    expect(release).toMatchObject({ settled: 20_000, feeOnSettled: 2_000, unusedBudget: 80_000, feeDifference: 8_000, released: 88_000 });
+  });
+
+  it('keeps the gift path working: a gift campaign is priced by the country fee and carries no stored cost to distrust', async () => {
+    // A gift payment carries no fee rate at all, which is the answer the release already gives before it looks at
+    // any cost: there is no budget-and-fee split to make, so the zero is not a missing figure there, it is the rule.
+    const { campaign } = await paidCampaign(5_000, { budget: 0, influencerCost: 0, serviceFee: 0, vatAmount: 0, feeRateBp: null as never });
+    await ctx.db.update(schema.campaigns).set({ compensation: 'GIFT' }).where(eq(schema.campaigns.id, campaign.id));
+
+    await campaigns.adminTransition(campaign.id, 'COMPLETED');
+
+    const [skipped] = await ctx.db
+      .select()
+      .from(schema.auditEvents)
+      .where(and(eq(schema.auditEvents.action, 'CAMPAIGN_RELEASE_SKIPPED'), eq(schema.auditEvents.subjectId, campaign.id)));
+    expect((skipped.toValue as { code: string }).code).toBe('PAYMENT_IS_A_GIFT');
   });
 });

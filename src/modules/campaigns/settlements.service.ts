@@ -458,6 +458,16 @@ export class SettlementsService {
     // did. There is no budget-and-fee split to make, so the release says so by name instead of dividing by
     // a rate that does not exist.
     if (approved.some((candidate) => candidate.feeRateBp === null)) return { kind: 'GIFT_PAYMENT' as const, paymentId: payment.id };
+    // A stored influencer cost of zero on a payment that took money is a missing figure, not a stored one.
+    //
+    // A receipt written before its invitation completed stored cost 0, fee 0 and VAT 0 - and `figuresAreReproducible`
+    // accepts that as a genuine split, because 0 x rate is 0 and 0 x (0 + 0) is 0. The release then reports
+    // `unusedBudget`, `feeDifference` and `vatDifference` as zero while the money it hands back is decided by the
+    // subtraction `amount - charged`: the total can be right and the breakdown a lie, which is the worst shape for
+    // a document a brand files. Gift campaigns are already answered above (they carry no fee rate), so what reaches
+    // here is a payment that was priced by the percentage path and says nothing was spent.
+    const zeroCost = approved.find((candidate) => candidate.influencerCost === 0 && candidate.amount > 0);
+    if (zeroCost) return { kind: 'STORED_ZERO_COST' as const, paymentId: zeroCost.id };
     const rows = await tx
       .select({
         id: schema.settlements.id,
