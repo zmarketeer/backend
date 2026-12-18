@@ -115,7 +115,11 @@ const workingHourSchema = z.object({
   closesAt: z.string().nullable(),
 });
 
-const offerDetailSchema = offerRowSchema.omit({ qrToken: true }).extend({
+// The detail carries every field the list row carries, including the QR token, and adds the screen's own.
+// The token is not a secret from the influencer: she is the one it is for, the list already shows it to her,
+// and it is the fallback printed beside the barcode when a QR will not scan. A detail that is a subset of its
+// own list row is how a blank line gets drawn on the screen that matters most.
+const offerDetailSchema = offerRowSchema.extend({
   campaignBrief: z.string().nullable(),
   branchName: z.string().nullable(),
   branchAddress: z.string().nullable(),
