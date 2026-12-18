@@ -45,12 +45,11 @@ permissions:
 jobs:
   quality:
     name: Lint and typecheck
-    # A draft pull request is work in progress, not a claim that it is ready. Running the pipeline on every
-    # draft push spends runners to prove something nobody asked yet, and a red draft check teaches the
-    # reader to skim the list. The job is skipped, not failed, and GitHub re-runs it when the pull request
-    # leaves draft. Guarded here at the job level rather than with a step that exits early: a step that
-    # exits still occupies a runner and still leaves a green tick behind it.
-    if: github.event.pull_request.draft == false || github.event_name != 'pull_request'
+    # Draft pull requests do not allocate a runner; a ready one does, because lint and typecheck are the
+    # cheapest gate there is and today they earned it twice - an openapi document that had drifted from the
+    # routes, and a wallet fixture that could not have been produced by the product. Neither was a runtime
+    # bug; both would have landed on main and been found after merge instead of before.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     # Pinned to the ARM64 runners, the same set the shards use and for the same reason: those are the
     # machines with the record of surviving.
     #
@@ -148,8 +147,9 @@ jobs:
 
   test:
     name: Test (shard ${{ matrix.shard }}/4)
-    # The same draft rule as quality: a draft does not occupy the shards.
-    if: github.event.pull_request.draft == false || github.event_name != 'pull_request'
+    # Ready pull requests run only this unit-test matrix; drafts do not allocate runners. The same
+    # matrix runs on the delivery path because the release image depends on passing tests.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     # Pinned to the ARM64 runners, because the X64 boxes are the ones that die.
     #
     # On 2026-12-14, at two workers per shard, shards 1 and 3 passed on an ARM64 runner while shards 2 and 4
@@ -201,9 +201,8 @@ jobs:
   image:
     name: Build multi-arch image
     needs: [quality, test]
-    # A draft cannot build an image: the build is what a deploy pulls, and a draft that produced one would
-    # be one tag away from production.
-    if: github.event.pull_request.draft == false || github.event_name != 'pull_request'
+    # Images are release artifacts and are built only on the post-merge delivery path.
+    if: github.event_name != 'pull_request'
     # Pinned to the ARM64 runners on purpose, and this is the only job that is.
     #
     # The image is built for linux/arm64 because the deployed host is aarch64. On an ARM64 runner that is a
@@ -260,7 +259,7 @@ jobs:
           # 2026-12-12: the main build took 19m00s for amd64+arm64 against 2m43s for a single platform
           # on the same runner and the same cache.
           platforms: linux/arm64
-          push: ${{ github.event_name != 'pull_request' }}
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           # Baked into the image so the running process can answer which commit it is.
