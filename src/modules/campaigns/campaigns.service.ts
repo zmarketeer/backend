@@ -239,6 +239,17 @@ export const updateCampaignSchema = z.object({
   landingUrl: z.string().url().optional(),
   startsOn: isoDate.optional(),
   endsOn: isoDate.optional(),
+  /**
+   * The last day an invitation is accepted. Nullable as well as optional: a brand that clears the field in
+   * the portal means "no deadline", and a control that can be set but never cleared is the same lie as one
+   * that cannot be set at all.
+   *
+   * The two rules that make it a deadline rather than a date are checked against the stored campaign in
+   * `update()`, because both depend on the row: it cannot be in the past, and it cannot fall after `endsOn`
+   * - an invitation acceptable after the campaign is over is not a deadline. `endsOn` may move in the same
+   * patch, so the comparison is against the endsOn the campaign will have, not the one it had.
+   */
+  invitationDeadline: isoDate.nullable().optional(),
   budget: z.number().int().min(0).optional(),
   branchIds: z.array(z.string().uuid()).min(1).optional(),
 });
@@ -532,6 +543,41 @@ export class CampaignsService {
     return { deleted: true };
   }
 
+  /**
+   * The date rules that need the stored row, checked before anything is written.
+   *
+   * A create validates these inside its own schema because everything it needs is in the payload. An update
+   * does not have that luxury: `endsOn` may move in the same patch, so a deadline is compared against the
+   * endsOn the campaign will have. `invitationDeadline` decides whether an invitation is alive, so it is the
+   * one date where a plausible-looking write that nothing checks is worst.
+   */
+  private assertEditableDates(
+    campaign: typeof schema.campaigns.$inferSelect,
+    patch: z.infer<typeof updateCampaignSchema>,
+  ) {
+    const endsOn = patch.endsOn ?? campaign.endsOn;
+    const startsOn = patch.startsOn ?? campaign.startsOn;
+    if (startsOn && endsOn && startsOn > endsOn) {
+      throw new BadRequestException({ code: 'ENDS_BEFORE_STARTS', message: 'endsOn must be on or after startsOn' });
+    }
+    if (patch.invitationDeadline === undefined || patch.invitationDeadline === null) return;
+    // The stored dates are calendar days with no zone, so "today" is the server's day for the same reason
+    // the column is: one day boundary, not two.
+    const today = new Date().toISOString().slice(0, 10);
+    if (patch.invitationDeadline < today) {
+      throw new BadRequestException({
+        code: 'DEADLINE_IN_PAST',
+        message: 'An invitation deadline cannot be in the past; clear it instead if the campaign has none',
+      });
+    }
+    if (endsOn && patch.invitationDeadline > endsOn) {
+      throw new BadRequestException({
+        code: 'DEADLINE_AFTER_END',
+        message: 'An invitation deadline must be on or before the day the campaign ends',
+      });
+    }
+  }
+
   async update(ctx: BrandContext, id: string, patch: z.infer<typeof updateCampaignSchema>) {
     const [campaign] = await this.db
       .select()
@@ -539,6 +585,7 @@ export class CampaignsService {
       .where(and(eq(schema.campaigns.id, id), eq(schema.campaigns.brandId, ctx.brandId)));
     if (!campaign) throw new NotFoundException('Campaign not found');
     if (campaign.status !== 'DRAFT') throw new ConflictException('Only draft campaigns can be edited');
+    this.assertEditableDates(campaign, patch);
     const { branchIds, ...fields } = patch;
     const [updated] = await this.db
       .update(schema.campaigns)

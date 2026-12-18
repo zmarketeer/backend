@@ -51,6 +51,49 @@ describe('campaigns', () => {
     expect(JSON.stringify(res.body)).toContain('currencies');
   });
 
+  it('saves the invitation deadline the edit screen sends, instead of answering success and keeping the old one', async () => {
+    const created = await createCampaign({ invitationDeadline: dayFrom(5) });
+    expect(created.status).toBe(201);
+    const target = dayFrom(9);
+    const patched = await request(ctx.http()).patch(`/v1/brand/campaigns/${created.body.id}`).set(brand()).send({ invitationDeadline: target });
+    expect(patched.status).toBe(200);
+    expect(patched.body.invitationDeadline).toBe(target);
+    // Read the row, not only the response: the defect was a PATCH that answered with a value the column did
+    // not hold.
+    const [row] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, created.body.id));
+    expect(row.invitationDeadline).toBe(target);
+  });
+
+  it('refuses a deadline in the past, and one after the day the campaign ends', async () => {
+    const created = await createCampaign({ invitationDeadline: dayFrom(5) });
+    const past = await request(ctx.http()).patch(`/v1/brand/campaigns/${created.body.id}`).set(brand()).send({ invitationDeadline: dayFrom(-1) });
+    expect(past.status).toBe(400);
+    expect(past.body.code).toBe('DEADLINE_IN_PAST');
+
+    const afterEnd = await request(ctx.http()).patch(`/v1/brand/campaigns/${created.body.id}`).set(brand()).send({ invitationDeadline: dayFrom(40) });
+    expect(afterEnd.status).toBe(400);
+    expect(afterEnd.body.code).toBe('DEADLINE_AFTER_END');
+
+    // The stored value did not move on either refusal.
+    const [row] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, created.body.id));
+    expect(row.invitationDeadline).toBe(dayFrom(5));
+  });
+
+  it('accepts a deadline that is only legal once the campaign ends later, and refuses the same deadline alone', async () => {
+    const created = await createCampaign();
+    // Ends on day 21. A deadline on day 30 is refused on its own...
+    const alone = await request(ctx.http()).patch(`/v1/brand/campaigns/${created.body.id}`).set(brand()).send({ invitationDeadline: dayFrom(30) });
+    expect(alone.body.code).toBe('DEADLINE_AFTER_END');
+    // ...and accepted in the same patch that moves endsOn past it, because the rule is about the campaign's
+    // endsOn when the write lands, not the one it had when the screen was drawn.
+    const together = await request(ctx.http())
+      .patch(`/v1/brand/campaigns/${created.body.id}`)
+      .set(brand())
+      .send({ endsOn: dayFrom(40), invitationDeadline: dayFrom(30) });
+    expect(together.status).toBe(200);
+    expect(together.body.invitationDeadline).toBe(dayFrom(30));
+  });
+
   it('derives the campaign currency from its branches', async () => {
     const res = await createCampaign();
     expect(res.status).toBe(201);
