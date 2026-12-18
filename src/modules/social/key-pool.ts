@@ -3,6 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, schema, type Db } from '../../db/db.js';
 import { ProviderCredentialKeyMissing, openScrapingSecret, providerSealingConfigured } from './scraping-secret.js';
+import { spentFromLimits, type ProviderLimits } from './provider-headers.js';
 
 /**
  * The pool of scraping accounts, and the two ceilings each one carries.
@@ -65,6 +66,23 @@ export type PoolKey = {
 
 /** A key as the caller sees it: the secret, and nothing about whose plan it is. */
 export type LeasedKey = { id: string; provider: string; secret: string };
+
+/**
+ * How a reserved call ended, as the caller can honestly tell it.
+ *
+ * The distinction that matters is between a failure the provider certainly did not count and one where
+ * nobody can know. `unspent` gives the reservation back; `unknown` keeps it. Collapsing the two would
+ * either over-spend a plan or block a pool that is working fine.
+ */
+export type CallOutcome =
+  /** The provider answered: the request was spent, and its own numbers are the truth about the meter. */
+  | { kind: 'consumed'; limits?: ProviderLimits | null }
+  /** The request never reached the provider's meter: a 5xx before any body, a refused connection, a timeout before the response. */
+  | { kind: 'unspent'; code: string }
+  /** The request may or may not have been counted: a connection that dropped after it was sent. */
+  | { kind: 'unknown'; code: string }
+  | { kind: 'rate_limited'; retryAfterSeconds?: number | null; code?: string }
+  | { kind: 'refused'; code: string };
 
 export type AcquireResult =
   | { ok: true; key: LeasedKey }
@@ -296,6 +314,113 @@ export class ScrapingKeyPool {
       select (select count(*) from hour_ok)::int as "hourOk", (select count(*) from month_ok)::int as "monthOk"
     `)) as unknown as { rows: { hourOk: number; monthOk: number }[] };
     return (rows[0]?.monthOk ?? 0) > 0;
+  }
+
+  /**
+   * Gives back a slot that was reserved but demonstrably never spent.
+   *
+   * The reservation is taken before the call, so that two workers cannot both take the last unit of a
+   * quota. That ordering has a cost: a call that fails before the provider could have counted it - a 5xx
+   * before any body, a refused connection, a timeout before the response - leaves a unit reserved for a
+   * request nobody answered. The unit is given back here, and only here: this method exists for the
+   * failures where the provider certainly did not consume the request.
+   *
+   * The case it deliberately does not cover is the one where the outcome is unknown - a connection that
+   * drops after the request was sent. Then the reservation stands. Losing one request of quota is the
+   * cheap failure; a counter that drifts the other way lets the pool overspend a plan it cannot see.
+   *
+   * Both windows are decremented, floored at zero, and only for rows that exist: a legacy configuration
+   * key has no usage row to correct, so there is nothing to give back.
+   */
+  async release(keyId: string, now = new Date()): Promise<boolean> {
+    if (!UUID.test(keyId)) return false;
+    const { rows } = (await this.db.execute(sql`
+      with hour_back as (
+        update social_key_usage set used = used - 1
+        where key_id = ${keyId} and "window" = 'hour' and window_start = ${hourWindow(now)} and used > 0
+        returning used
+      ), month_back as (
+        update social_key_usage set used = used - 1
+        where key_id = ${keyId} and "window" = 'month' and window_start = ${monthWindow(now)} and used > 0
+        returning used
+      )
+      select (select count(*) from hour_back)::int as "hourBack", (select count(*) from month_back)::int as "monthBack"
+    `)) as unknown as { rows: { hourBack: number; monthBack: number }[] };
+    const row = rows[0];
+    return (row?.hourBack ?? 0) > 0 || (row?.monthBack ?? 0) > 0;
+  }
+
+  /**
+   * Takes the provider's own numbers over the pool's count.
+   *
+   * Called with what the response said about its meter. When the provider's spent count differs from the
+   * stored one, the stored one is corrected and the correction is returned, so the caller can record it
+   * rather than letting a mistyped ceiling turn into a stream of 429s nobody can explain. Nothing is
+   * corrected from half a report: both numbers or neither.
+   */
+  async reconcile(
+    keyId: string,
+    limits: ProviderLimits | null,
+    now = new Date(),
+  ): Promise<{ corrected: boolean; storedUsed: number | null; observedUsed: number | null }> {
+    const observedUsed = spentFromLimits(limits);
+    if (observedUsed === null || !UUID.test(keyId)) {
+      return { corrected: false, storedUsed: null, observedUsed };
+    }
+    const { rows: stored } = (await this.db.execute(sql`
+      select used from social_key_usage
+      where key_id = ${keyId} and "window" = 'month' and window_start = ${monthWindow(now)}
+    `)) as unknown as { rows: { used: number }[] };
+    const storedUsed = stored[0]?.used ?? 0;
+    if (storedUsed === observedUsed) return { corrected: false, storedUsed, observedUsed };
+    await this.db.execute(sql`
+      insert into social_key_usage (key_id, "window", window_start, used)
+      values (${keyId}, 'month', ${monthWindow(now)}, ${observedUsed})
+      on conflict (key_id, "window", window_start) do update set used = excluded.used
+    `);
+    return { corrected: true, storedUsed, observedUsed };
+  }
+
+  /**
+   * The three ways a reserved call can end, settled in one place.
+   *
+   * `consumed` keeps the reservation and takes the provider's numbers; `unspent` gives the reservation
+   * back because the provider cannot have counted the request; `unknown` keeps it, because that is the
+   * case the reservation exists for. Rate limits and refusals are the pool's own vocabulary for what the
+   * provider said, and they keep the reservation: a 429 is a request the provider counted.
+   */
+  async settle(
+    keyId: string,
+    outcome: CallOutcome,
+    now = new Date(),
+  ): Promise<{ released: boolean; corrected: boolean; storedUsed: number | null; observedUsed: number | null }> {
+    switch (outcome.kind) {
+      case 'consumed': {
+        await this.reportOk(keyId, now);
+        const correction = await this.reconcile(keyId, outcome.limits ?? null, now);
+        return { released: false, ...correction };
+      }
+      case 'unspent': {
+        const released = await this.release(keyId, now);
+        await this.reportFailure(keyId, outcome.code, now);
+        return { released, corrected: false, storedUsed: null, observedUsed: null };
+      }
+      case 'rate_limited': {
+        await this.reportRateLimited(keyId, outcome.retryAfterSeconds ?? null, now, outcome.code);
+        return { released: false, corrected: false, storedUsed: null, observedUsed: null };
+      }
+      case 'refused': {
+        await this.reportAuthRejected(keyId, outcome.code, now);
+        return { released: false, corrected: false, storedUsed: null, observedUsed: null };
+      }
+      case 'unknown':
+      default: {
+        // Nothing is given back and nothing is corrected: the request may or may not have been counted,
+        // and the reservation is the only thing that keeps the pool on the safe side of that question.
+        await this.reportFailure(keyId, outcome.kind === 'unknown' ? outcome.code : 'UNKNOWN', now);
+        return { released: false, corrected: false, storedUsed: null, observedUsed: null };
+      }
+    }
   }
 
   /**
