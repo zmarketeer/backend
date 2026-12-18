@@ -615,8 +615,12 @@ export class CampaignsService {
    *   and a row that has moved returns nothing.
    * - The release itself refuses to release twice: `release()` answers ALREADY_RELEASED for a campaign that
    *   already has its release row, so a second run cannot credit the brand's wallet again.
-   * - A campaign whose end date passed before this job ever ran is picked up on the first run, because the
-   *   filter is "ends on or before today", not "ended today".
+   * - A campaign whose end date passed before this job ever ran is picked up on the first run: the filter is
+   *   `ends_on < today`, not `ends_on = today`, so nothing waits for a run that never happened.
+   *
+   * The comparison is strict on purpose. A campaign is still running on its own end date, so one ending today
+   * closes on the night after - closing it on the day itself would end it early. Read this before treating a
+   * campaign that ended today as one the job missed.
    */
   async closeDueCampaigns(now = new Date()): Promise<{ closed: string[]; failed: { id: string; error: string }[] }> {
     const today = now.toISOString().slice(0, 10);
