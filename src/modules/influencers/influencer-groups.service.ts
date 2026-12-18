@@ -165,9 +165,16 @@ export class InfluencerGroupsService {
         .values([...new Set(input.influencerIds)].map((influencerId) => ({ groupId: group.id, influencerId })))
         .onConflictDoNothing();
     }
-    await this.record(brandId, userId, 'GROUP_CREATED', group.id, null, {
-      name: group.name,
-      memberIds: [...new Set(input.influencerIds ?? [])],
+    await this.record({
+      brandId,
+      actorUserId: userId,
+      action: 'GROUP_CREATED',
+      groupId: group.id,
+      from: null,
+      to: {
+        name: group.name,
+        memberIds: [...new Set(input.influencerIds ?? [])],
+      },
     });
     const page = await this.members(group.id, 1, 100);
     return { id: group.id, name: group.name, memberCount: page.total, updatedAt: group.updatedAt, ...page };
@@ -188,7 +195,14 @@ export class InfluencerGroupsService {
       .set({ name: name.trim(), nameKey: key, updatedAt: new Date() })
       .where(eq(schema.influencerGroups.id, group.id))
       .returning();
-    await this.record(brandId, null, 'GROUP_RENAMED', group.id, { name: group.name }, { name: updated.name });
+    await this.record({
+      brandId,
+      actorUserId: null,
+      action: 'GROUP_RENAMED',
+      groupId: group.id,
+      from: { name: group.name },
+      to: { name: updated.name },
+    });
     return { id: updated.id, name: updated.name, memberCount: await this.memberCount(updated.id), updatedAt: updated.updatedAt };
   }
 
@@ -203,7 +217,14 @@ export class InfluencerGroupsService {
       .returning({ id: schema.influencerGroupMembers.id });
     await this.db.update(schema.influencerGroups).set({ updatedAt: new Date() }).where(eq(schema.influencerGroups.id, group.id));
     if (inserted.length) {
-      await this.record(brandId, null, 'GROUP_MEMBERS_ADDED', group.id, null, { influencerIds: wanted, added: inserted.length });
+      await this.record({
+        brandId,
+        actorUserId: null,
+        action: 'GROUP_MEMBERS_ADDED',
+        groupId: group.id,
+        from: null,
+        to: { influencerIds: wanted, added: inserted.length },
+      });
     }
     return { added: inserted.length, alreadyIn: wanted.length - inserted.length };
   }
@@ -216,7 +237,14 @@ export class InfluencerGroupsService {
       .returning({ id: schema.influencerGroupMembers.id });
     await this.db.update(schema.influencerGroups).set({ updatedAt: new Date() }).where(eq(schema.influencerGroups.id, group.id));
     if (removed.length) {
-      await this.record(brandId, null, 'GROUP_MEMBERS_REMOVED', group.id, { influencerIds }, null);
+      await this.record({
+        brandId,
+        actorUserId: null,
+        action: 'GROUP_MEMBERS_REMOVED',
+        groupId: group.id,
+        from: { influencerIds },
+        to: null,
+      });
     }
     return { removed: removed.length };
   }
@@ -227,26 +255,40 @@ export class InfluencerGroupsService {
     const members = await this.members(group.id, 1, 100);
     await this.db.delete(schema.influencerGroups).where(eq(schema.influencerGroups.id, group.id));
     // The group is gone, so the row is the only place its name and its size survive.
-    await this.record(brandId, null, 'GROUP_DELETED', group.id, { name: group.name, memberCount: members.total }, null);
+    await this.record({
+      brandId,
+      actorUserId: null,
+      action: 'GROUP_DELETED',
+      groupId: group.id,
+      from: { name: group.name, memberCount: members.total },
+      to: null,
+    });
     return { deleted: true };
   }
 
   /** Group changes are a brand's own bookkeeping, written under its organization so it can read them. */
-  private async record(brandId: string, actorUserId: string | null, action: string, groupId: string, from: unknown, to: unknown) {
+  private async record(entry: {
+    brandId: string;
+    actorUserId: string | null;
+    action: string;
+    groupId: string;
+    from: unknown;
+    to: unknown;
+  }) {
     const [brand] = await this.db
       .select({ organizationId: schema.brands.organizationId })
       .from(schema.brands)
-      .where(eq(schema.brands.id, brandId));
+      .where(eq(schema.brands.id, entry.brandId));
     await recordAudit(this.db, {
       scope: 'BRAND',
       organizationId: brand?.organizationId ?? null,
-      actorUserId,
-      action,
+      actorUserId: entry.actorUserId,
+      action: entry.action,
       subjectKind: 'INFLUENCER_GROUP',
-      subjectId: groupId,
-      from,
-      to,
-      metadata: { brandId },
+      subjectId: entry.groupId,
+      from: entry.from,
+      to: entry.to,
+      metadata: { brandId: entry.brandId },
     });
   }
 

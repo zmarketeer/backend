@@ -47,7 +47,7 @@ function instant(country: string, dayOfWeek: number, hhmm: string): Date {
   const [hour, minute] = hhmm.split(':').map(Number);
   const offsets = [9, 10, 11, 12, 13, 14, 15, 16, -1, -2, -3, -4, -5, -6];
   for (const offset of offsets) {
-    const at = instantInZone(country, offset, hour, minute);
+    const at = instantInZone({ countryCode: country, daysFromNow: offset, hour, minute });
     if (zonedVisitSlot(country, at).dayOfWeek === dayOfWeek) return at;
   }
   throw new Error(`no day ${dayOfWeek} in the next two weeks`);

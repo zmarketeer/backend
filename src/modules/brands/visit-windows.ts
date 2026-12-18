@@ -12,6 +12,11 @@
  * sets the capacity on the window itself.
  */
 
+import { asc, eq } from 'drizzle-orm';
+import { schema, type Db } from '../../db/db.js';
+
+type DbExecutor = Pick<Db, 'select'>;
+
 /** Day names as this product reads a week: Sunday first, matching `dayOfWeek`. */
 export const DAY_NAMES = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
@@ -47,4 +52,21 @@ export function hasOpenVisitHours(rows: WorkingHoursRow[]): boolean {
 /** The visit days the branch prints as closed, named for a message a person reads. */
 export function closedVisitDayNames(rows: WorkingHoursRow[]): string[] {
   return rows.filter((r) => r.kind === 'VISIT' && r.isClosed).map((r) => DAY_NAMES[r.dayOfWeek] ?? String(r.dayOfWeek));
+}
+
+/** Loads a branch's working and visit hours ordered by kind and day of week. */
+export async function loadBranchWorkingHours(exec: DbExecutor, branchId: string) {
+  return exec
+    .select({
+      id: schema.branchWorkingHours.id,
+      branchId: schema.branchWorkingHours.branchId,
+      kind: schema.branchWorkingHours.kind,
+      dayOfWeek: schema.branchWorkingHours.dayOfWeek,
+      isClosed: schema.branchWorkingHours.isClosed,
+      opensAt: schema.branchWorkingHours.opensAt,
+      closesAt: schema.branchWorkingHours.closesAt,
+    })
+    .from(schema.branchWorkingHours)
+    .where(eq(schema.branchWorkingHours.branchId, branchId))
+    .orderBy(asc(schema.branchWorkingHours.kind), asc(schema.branchWorkingHours.dayOfWeek));
 }

@@ -91,13 +91,14 @@ export function endOfDayOn(countryCode: string | null | undefined, isoDate: stri
  * the inverse of zonedVisitSlot: seeded data is written as the local time a person reads on the
  * branch's clock, so it can never fall outside the window the branch publishes.
  */
-export function instantInZone(
-  countryCode: string | null | undefined,
-  daysFromNow: number,
-  hour: number,
-  minute = 0,
-  now: Date = new Date(),
-): Date {
+export function instantInZone(input: {
+  countryCode: string | null | undefined;
+  daysFromNow: number;
+  hour: number;
+  minute?: number;
+  now?: Date;
+}): Date {
+  const { countryCode, daysFromNow, hour, minute = 0, now = new Date() } = input;
   const zone = countryCode ? COUNTRY_TIMEZONE[countryCode] : undefined;
   if (!zone) {
     throw new BadRequestException(`No timezone is configured for country ${countryCode ?? '(none)'}, so a local time is undefined`);

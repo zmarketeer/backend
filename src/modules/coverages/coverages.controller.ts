@@ -118,13 +118,13 @@ export class BrandCoveragesController {
   @Get('search')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   hubPage(@Req() req: any, @Query(new ZodPipe(coveragePageQuery)) query: z.infer<typeof coveragePageQuery>) {
-    return this.coverages.hubPage(
-      req.brand,
-      { page: query.page, pageSize: query.pageSize },
-      query.status,
-      query.campaignId,
-      query.platform,
-    );
+    return this.coverages.hubPage(req.brand, {
+      page: query.page,
+      pageSize: query.pageSize,
+      status: query.status,
+      campaignId: query.campaignId,
+      platform: query.platform,
+    });
   }
 
   @ZodApi({ summary: 'Approve, request a revision or reject a coverage', body: reviewSchema, response: reviewQueueItemSchema })

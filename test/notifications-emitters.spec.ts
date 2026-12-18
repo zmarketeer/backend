@@ -4,7 +4,7 @@ import { and, desc, eq, notExists } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { schema } from '../src/db/db.js';
 import { NotificationsService } from '../src/modules/notifications/notifications.service.js';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { renderBody } from '../src/modules/notifications/journal.js';
 import { coverageReviewedRows, invitationAnsweredRows, invitationCreatedRows } from '../src/modules/notifications/emitters.js';
 import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
@@ -276,7 +276,11 @@ describe('the coverage emitters', () => {
  * caught here rather than on the console.
  */
 describe('every notification template has a value behind its placeholders', () => {
-  const source = readFileSync(new URL('../src/modules/notifications/emitters.ts', import.meta.url), 'utf8');
+  const emittersDir = new URL('../src/modules/notifications/emitters/', import.meta.url);
+  const source = readdirSync(emittersDir)
+    .filter((file) => file.endsWith('.ts'))
+    .map((file) => readFileSync(new URL(file, emittersDir), 'utf8'))
+    .join('\n');
 
   /** The keys of every bodyParams/subjectNames object literal in the file. */
   const suppliedKeys = () => {

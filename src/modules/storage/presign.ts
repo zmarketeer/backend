@@ -15,16 +15,19 @@ const hmac = (key: Buffer | string, value: string) => createHmac('sha256', key).
 const uriEncode = (value: string) =>
   encodeURIComponent(value).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
+interface SignRequest {
+  cfg: PresignConfig;
+  method: 'PUT' | 'GET' | 'HEAD' | 'DELETE';
+  canonicalUri: string;
+  extra?: Record<string, string>;
+  expiresIn: number;
+  now: Date;
+}
+
 /** One signed request, whichever shape the caller needs. The three public functions below are the only
  *  callers, so the signing rules live in one place and a new shape cannot quietly sign differently. */
-function sign(
-  cfg: PresignConfig,
-  method: 'PUT' | 'GET' | 'HEAD' | 'DELETE',
-  canonicalUri: string,
-  extra: Record<string, string>,
-  expiresIn: number,
-  now: Date,
-) {
+function sign(req: SignRequest) {
+  const { cfg, method, canonicalUri, extra = {}, expiresIn, now } = req;
   const host = new URL(cfg.endpoint).host;
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
   const dateStamp = amzDate.slice(0, 8);
@@ -61,11 +64,11 @@ export function presignUrl(
   cfg: PresignConfig,
   method: 'PUT' | 'GET' | 'HEAD',
   key: string,
-  expiresIn = 900,
-  now = new Date(),
+  options: { expiresIn?: number; now?: Date } = {},
 ): { url: string; key: string; method: 'PUT' | 'GET' | 'HEAD'; expiresAt: string } {
+  const { expiresIn = 900, now = new Date() } = options;
   const canonicalUri = `/${cfg.bucket}/${key.split('/').map(uriEncode).join('/')}`;
-  const { url, expiresAt } = sign(cfg, method, canonicalUri, {}, expiresIn, now);
+  const { url, expiresAt } = sign({ cfg, method, canonicalUri, expiresIn, now });
   return { url, key, method, expiresAt };
 }
 
@@ -79,7 +82,7 @@ export function presignUrl(
 export function presignList(cfg: PresignConfig, prefix: string, expiresIn = 900, now = new Date()) {
   const query: Record<string, string> = { 'list-type': '2' };
   if (prefix) query.prefix = prefix;
-  const { url, expiresAt } = sign(cfg, 'GET', `/${cfg.bucket}`, query, expiresIn, now);
+  const { url, expiresAt } = sign({ cfg, method: 'GET', canonicalUri: `/${cfg.bucket}`, extra: query, expiresIn, now });
   return { url, expiresAt };
 }
 
@@ -87,6 +90,6 @@ export function presignList(cfg: PresignConfig, prefix: string, expiresIn = 900,
  *  everything and calls it a policy. */
 export function presignDelete(cfg: PresignConfig, key: string, expiresIn = 900, now = new Date()) {
   const canonicalUri = `/${cfg.bucket}/${key.split('/').map(uriEncode).join('/')}`;
-  const { url, expiresAt } = sign(cfg, 'DELETE', canonicalUri, {}, expiresIn, now);
+  const { url, expiresAt } = sign({ cfg, method: 'DELETE', canonicalUri, expiresIn, now });
   return { url, key, expiresAt };
 }

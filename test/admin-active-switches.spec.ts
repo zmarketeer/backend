@@ -82,7 +82,7 @@ describe('the staff account switch', () => {
       .values({ email: 'second-admin@zmarketeer.com', passwordHash: 'unused', fullName: 'مدير ثانٍ', role: 'PLATFORM_ADMIN', isActive: false });
     const [me] = await ctx.db.select().from(schema.users).where(eq(schema.users.email, 'admin@zmarketeer.com'));
     const service = ctx.app.get(AdminService);
-    await expect(service.updateStaffActive(me.id, false, '00000000-0000-4000-8000-000000000001')).rejects.toThrow('آخر حساب إدارة');
+    await expect(service.suspendStaff(me.id, '00000000-0000-4000-8000-000000000001')).rejects.toThrow('آخر حساب إدارة');
     const [after] = await ctx.db.select().from(schema.users).where(eq(schema.users.id, me.id));
     expect(after.isActive).toBe(true);
   });

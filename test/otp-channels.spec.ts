@@ -36,7 +36,7 @@ describe('choosing the channel for a login code', () => {
   it('uses WhatsApp first when it is enabled and connected', async () => {
     const whatsapp = sender('whatsapp');
     const email = sender('email');
-    const res = await deliverOtp([whatsapp, email], { ...allOff, whatsapp: { enabled: true }, email: { enabled: true } }, to, '1234', 10);
+    const res = await deliverOtp({ senders: [whatsapp, email], settings: { ...allOff, whatsapp: { enabled: true }, email: { enabled: true } }, to, code: '1234', lifetimeMinutes: 10 });
     expect(res.channel).toBe('whatsapp');
     expect(email.calls).toBe(0);
   });
@@ -44,7 +44,7 @@ describe('choosing the channel for a login code', () => {
   it('falls to email when WhatsApp is enabled but not connected, and says so in the attempts', async () => {
     const whatsapp = sender('whatsapp', { configured: false });
     const email = sender('email');
-    const res = await deliverOtp([whatsapp, email], { ...allOff, whatsapp: { enabled: true }, email: { enabled: true } }, to, '1234', 10);
+    const res = await deliverOtp({ senders: [whatsapp, email], settings: { ...allOff, whatsapp: { enabled: true }, email: { enabled: true } }, to, code: '1234', lifetimeMinutes: 10 });
     expect(res.channel).toBe('email');
     expect(res.attempts[0]).toMatchObject({ channel: 'whatsapp', outcome: 'not-configured' });
   });
@@ -52,7 +52,7 @@ describe('choosing the channel for a login code', () => {
   it('falls through a provider that fails, rather than reporting a code that never left', async () => {
     const whatsapp = sender('whatsapp', { fails: true });
     const email = sender('email');
-    const res = await deliverOtp([whatsapp, email], { ...allOff, whatsapp: { enabled: true }, email: { enabled: true } }, to, '1234', 10);
+    const res = await deliverOtp({ senders: [whatsapp, email], settings: { ...allOff, whatsapp: { enabled: true }, email: { enabled: true } }, to, code: '1234', lifetimeMinutes: 10 });
     expect(res.channel).toBe('email');
     expect(res.attempts[0]).toMatchObject({ channel: 'whatsapp', outcome: 'send-failed' });
   });
@@ -60,7 +60,7 @@ describe('choosing the channel for a login code', () => {
   it('refuses instead of falling back to email when the chosen channel is not connected and email is off', async () => {
     const whatsapp = sender('whatsapp', { configured: false });
     const email = sender('email');
-    const attempt = deliverOtp([whatsapp, email], { ...allOff, whatsapp: { enabled: true } }, to, '1234', 10);
+    const attempt = deliverOtp({ senders: [whatsapp, email], settings: { ...allOff, whatsapp: { enabled: true } }, to, code: '1234', lifetimeMinutes: 10 });
     await expect(attempt).rejects.toBeInstanceOf(OtpUndeliverableError);
     await expect(attempt).rejects.toThrow(/WhatsApp channel is not connected/);
     expect(email.calls).toBe(0);
@@ -70,14 +70,14 @@ describe('choosing the channel for a login code', () => {
     const whatsapp = sender('whatsapp');
     const email = sender('email');
     const sms = sender('sms');
-    await expect(deliverOtp([whatsapp, email, sms], allOff, to, '1234', 10)).rejects.toBeInstanceOf(OtpUndeliverableError);
+    await expect(deliverOtp({ senders: [whatsapp, email, sms], settings: allOff, to, code: '1234', lifetimeMinutes: 10 })).rejects.toBeInstanceOf(OtpUndeliverableError);
     expect(whatsapp.calls + email.calls + sms.calls).toBe(0);
   });
 
   it('skips a channel the person cannot be reached on', async () => {
     const email = sender('email');
     // No address for email means no send: the attempt records why, and nothing is claimed as sent.
-    await expect(deliverOtp([email], { ...allOff, email: { enabled: true } }, { email: null, phone: '+201000000000' }, '1234', 10)).rejects.toMatchObject({
+    await expect(deliverOtp({ senders: [email], settings: { ...allOff, email: { enabled: true } }, to: { email: null, phone: '+201000000000' }, code: '1234', lifetimeMinutes: 10 })).rejects.toMatchObject({
       attempts: [{ channel: 'email', outcome: 'no-address' }],
     });
     expect(email.calls).toBe(0);

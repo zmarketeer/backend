@@ -44,6 +44,8 @@ export type NotificationListQuery = {
 
 @Injectable()
 export class NotificationsService {
+  private readonly logger = new Logger(NotificationsService.name);
+
   constructor(
     @Inject(DB) private readonly db: Db,
     // Optional because the worker builds this service by hand and a test wants the journal without
@@ -94,10 +96,9 @@ export class NotificationsService {
     try {
       written = await this.write(exec, rows);
     } catch (err) {
-      // A stable marker plus the rows' identity, so a lost notification can be counted later
-      // instead of hunted for: this line is what a check watches when the deploy signal exists.
+      // A stable marker plus the rows' identity so a failed notification write is observable in logs.
       const ids = rows.map((r) => `${r.subjectType}:${r.subjectId ?? '-'}->${r.userId}`).join(',');
-      new Logger('notifications').error(`NOTIFICATION_WRITE_FAILED ${ids} :: ${(err as Error).message}`);
+      this.logger.error(`NOTIFICATION_WRITE_FAILED ${ids} :: ${(err as Error).message}`);
       return [];
     }
     return written.map((row, index) => ({ notificationId: row.id, row: rows[index] })).filter((pair) => pair.row);

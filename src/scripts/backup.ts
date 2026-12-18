@@ -59,7 +59,7 @@ async function main() {
   try {
     const bytes = await dumpDatabase({ databaseUrl: cfg.DATABASE_URL, target: file });
     log('dumped', { key, bytes });
-    await put(presignUrl(store, 'PUT', key, 900, now).url, file);
+    await put(presignUrl(store, 'PUT', key, { expiresIn: 900, now }).url, file);
     log('uploaded', { key, bytes, bucket: store.bucket });
     // Checked against the bucket configuration says the dump belongs in, not against the store that wrote
     // it: the writer must not be the only witness that the write happened.

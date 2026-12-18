@@ -1,0 +1,294 @@
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { and, desc, eq } from 'drizzle-orm';
+import { DB, schema, type Db } from '../../db/db.js';
+import { SettingsService } from '../platform/settings.service.js';
+import { resolveRates, singleCountry, vatAmountFor, vatBase, type ResolvedRates } from './rates.js';
+import { agreedAmount, type AgreedAmount } from './settlements.service.js';
+import type { CampaignStatusValue } from './state.js';
+
+export function computeCost(input: { influencerCost: number; feeRateBp: number | null; vatAmount: number | null }): {
+  influencerCost: number;
+  serviceFee: number | null;
+  vatAmount: number | null;
+  totalDue: number | null;
+} {
+  if (input.feeRateBp === null) {
+    return { influencerCost: input.influencerCost, serviceFee: null, vatAmount: input.vatAmount, totalDue: null };
+  }
+  const serviceFee = Math.round((input.influencerCost * input.feeRateBp) / 10_000);
+  const totalDue = input.influencerCost + serviceFee + (input.vatAmount ?? 0);
+  return { influencerCost: input.influencerCost, serviceFee, vatAmount: input.vatAmount, totalDue };
+}
+
+export function computeGiftCost(input: {
+  participants: number;
+  giftFeeAmount: number | null;
+  vatRateBp: number | null;
+}): { influencerCost: number; serviceFee: number; vatAmount: number | null; totalDue: number } {
+  if (input.giftFeeAmount === null) {
+    throw new BadRequestException({
+      code: 'GIFT_FEE_NOT_SET',
+      message: 'This country has no gift fee set, so a gift campaign cannot be priced here',
+    });
+  }
+  const influencerCost = 0;
+  const serviceFee = input.participants * input.giftFeeAmount;
+  const vatAmount = vatAmountFor(vatBase({ influencerCost, serviceFee }), input.vatRateBp);
+  return { influencerCost, serviceFee, vatAmount, totalDue: influencerCost + serviceFee + (vatAmount ?? 0) };
+}
+
+@Injectable()
+export class CampaignPricingService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly settings: SettingsService,
+  ) {}
+
+  async campaignRates(campaignId: string): Promise<ResolvedRates> {
+    const codes = await this.db
+      .select({ countryCode: schema.branches.countryCode })
+      .from(schema.campaignBranches)
+      .innerJoin(schema.branches, eq(schema.branches.id, schema.campaignBranches.branchId))
+      .where(eq(schema.campaignBranches.campaignId, campaignId));
+    const countryCode = singleCountry(codes.map((r) => r.countryCode));
+    const [country] = countryCode
+      ? await this.db
+          .select({
+            countryCode: schema.countries.code,
+            feeRateBp: schema.countries.feeRateBp,
+            taxRateBp: schema.countries.taxRateBp,
+            vatEnabled: schema.countries.vatEnabled,
+            giftFeeAmount: schema.countries.giftFeeAmount,
+          })
+          .from(schema.countries)
+          .where(eq(schema.countries.code, countryCode))
+      : [];
+    const global = await this.settings.get('billing');
+    return resolveRates(country ?? null, global.feeRateBp);
+  }
+
+  async responsesClosed(campaignId: string): Promise<{ closed: boolean; openUntil: Date | null; unanswered: number }> {
+    const rows = await this.db
+      .select({ status: schema.invitations.status, expiresAt: schema.invitations.expiresAt })
+      .from(schema.invitations)
+      .where(and(eq(schema.invitations.campaignId, campaignId), eq(schema.invitations.lateAddition, false)));
+    const now = Date.now();
+    const answering = rows.filter((row) => !['COMPLETED', 'DECLINED', 'EXPIRED', 'CANCELED'].includes(row.status));
+    const stillOpen = answering.filter((row) => !row.expiresAt || row.expiresAt.getTime() > now);
+    const latestExpiry = rows
+      .map((row) => row.expiresAt?.getTime() ?? null)
+      .filter((at): at is number => at !== null)
+      .sort((a, b) => b - a)[0];
+    const everyoneAnswered = rows.length > 0 && answering.length === 0;
+    const closed = stillOpen.length === 0 || everyoneAnswered;
+    return { closed, openUntil: latestExpiry ? new Date(latestExpiry) : null, unanswered: stillOpen.length };
+  }
+
+  async influencerCost(campaignId: string) {
+    const [campaign] = await this.db
+      .select({ id: schema.campaigns.id, currency: schema.campaigns.currency, budget: schema.campaigns.budget })
+      .from(schema.campaigns)
+      .where(eq(schema.campaigns.id, campaignId));
+    if (!campaign) throw new NotFoundException('Campaign not found');
+    const rows = await this.db
+      .select({
+        offerNet: schema.invitations.offerNet,
+        proposedNet: schema.invitations.proposedNet,
+        priceApprovedAt: schema.invitations.priceApprovedAt,
+        status: schema.invitations.status,
+      })
+      .from(schema.invitations)
+      .where(and(eq(schema.invitations.campaignId, campaignId), eq(schema.invitations.lateAddition, false)));
+    const agreed = rows
+      .filter((row) => row.status === 'COMPLETED')
+      .map((row) => agreedAmount(row))
+      .filter((amount): amount is AgreedAmount => amount !== null);
+    return {
+      campaignId,
+      currency: campaign.currency,
+      agreedInvitations: agreed.length,
+      pendingInvitations: rows.filter((row) => ['PENDING', 'PRICED', 'ACCEPTED'].includes(row.status)).length,
+      completedInvitations: rows.filter((row) => row.status === 'COMPLETED').length,
+      influencerCost: agreed.reduce((total, amount) => total + amount.amount, 0),
+      budget: campaign.budget,
+    };
+  }
+
+  async costLines(campaignId: string) {
+    const rows = await this.db
+      .select({
+        invitationId: schema.invitations.id,
+        influencerId: schema.invitations.influencerId,
+        displayName: schema.influencers.displayName,
+        status: schema.invitations.status,
+        offerNet: schema.invitations.offerNet,
+        proposedNet: schema.invitations.proposedNet,
+        priceApprovedAt: schema.invitations.priceApprovedAt,
+      })
+      .from(schema.invitations)
+      .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
+      .where(and(eq(schema.invitations.campaignId, campaignId), eq(schema.invitations.lateAddition, false)));
+    return rows
+      .filter((row) => row.status === 'COMPLETED')
+      .map((row) => {
+        const agreed = agreedAmount(row);
+        return {
+          invitationId: row.invitationId,
+          influencerId: row.influencerId,
+          displayName: row.displayName,
+          amount: agreed?.amount ?? 0,
+          basis: agreed?.basis ?? ('GIFT' as const),
+          invitationStatus: row.status,
+        };
+      })
+      .sort((a, b) => b.amount - a.amount);
+  }
+
+  async costRead(campaignId: string) {
+    const cost = await this.influencerCost(campaignId);
+    const lines = await this.costLines(campaignId);
+    const lineTotal = lines.reduce((total, line) => total + line.amount, 0);
+    const [campaign] = await this.db
+      .select({ status: schema.campaigns.status, compensation: schema.campaigns.compensation })
+      .from(schema.campaigns)
+      .where(eq(schema.campaigns.id, campaignId));
+    if (!campaign) throw new NotFoundException('Campaign not found');
+    const rates = await this.campaignRates(campaignId);
+    const [latest] = await this.db
+      .select()
+      .from(schema.campaignPayments)
+      .where(and(eq(schema.campaignPayments.campaignId, campaignId), eq(schema.campaignPayments.kind, 'CAMPAIGN')))
+      .orderBy(desc(schema.campaignPayments.submittedAt))
+      .limit(1);
+
+    const common = {
+      campaignId,
+      campaignStatus: campaign.status as CampaignStatusValue,
+      compensation: campaign.compensation,
+      currency: cost.currency,
+      agreedInvitations: cost.agreedInvitations,
+      pendingInvitations: cost.pendingInvitations,
+      budget: cost.budget,
+      influencerCost: lineTotal,
+      linesTotal: lineTotal,
+      lines,
+    };
+
+    if (latest) {
+      const source: 'country' | 'global' | 'unset' | 'stored' =
+        latest.feeRateBp === rates.feeRateBp ? rates.feeRateSource : 'stored';
+      return {
+        ...common,
+        feeRateBp: latest.feeRateBp,
+        feeRateSource: source,
+        feeAmount: latest.serviceFee,
+        vatRateBp: latest.vatRateBp,
+        vatAmount: latest.vatAmount,
+        totalDue: latest.amount,
+        source: 'payment' as const,
+        paymentId: latest.id,
+      };
+    }
+
+    if (campaign.compensation === 'GIFT') {
+      const gift =
+        rates.giftFeeAmount === null
+          ? null
+          : computeGiftCost({ participants: cost.completedInvitations, giftFeeAmount: rates.giftFeeAmount, vatRateBp: rates.vatRateBp });
+      return {
+        ...common,
+        influencerCost: 0,
+        feeRateBp: rates.feeRateBp,
+        feeRateSource: rates.feeRateSource,
+        feeAmount: gift?.serviceFee ?? null,
+        vatRateBp: rates.vatRateBp,
+        vatAmount: gift?.vatAmount ?? null,
+        totalDue: gift?.totalDue ?? null,
+        giftFeeAmount: rates.giftFeeAmount,
+        giftParticipants: cost.completedInvitations,
+        source: 'provisional' as const,
+        paymentId: null,
+      };
+    }
+
+    const feeOnly = computeCost({ influencerCost: cost.influencerCost, feeRateBp: rates.feeRateBp, vatAmount: null });
+    const vatAmount = vatAmountFor(
+      vatBase({ influencerCost: cost.influencerCost, serviceFee: feeOnly.serviceFee }),
+      rates.vatRateBp,
+    );
+    const amounts = computeCost({ influencerCost: cost.influencerCost, feeRateBp: rates.feeRateBp, vatAmount });
+    return {
+      ...common,
+      feeRateBp: rates.feeRateBp,
+      feeRateSource: rates.feeRateSource,
+      feeAmount: amounts.serviceFee,
+      vatRateBp: rates.vatRateBp,
+      vatAmount: amounts.vatAmount,
+      totalDue: amounts.totalDue,
+      source: 'provisional' as const,
+      paymentId: null,
+    };
+  }
+
+  async priceCampaign(
+    campaign: { id: string; budget: number | null; currency: string; compensation: string },
+    costOverride?: { influencerCost: number; completedInvitations: number },
+  ) {
+    const rates = await this.campaignRates(campaign.id);
+    const cost = costOverride ?? (await this.influencerCost(campaign.id));
+    if (campaign.compensation === 'GIFT') {
+      const gift =
+        rates.giftFeeAmount === null
+          ? null
+          : computeGiftCost({
+              participants: cost.completedInvitations,
+              giftFeeAmount: rates.giftFeeAmount,
+              vatRateBp: rates.vatRateBp,
+            });
+      return {
+        influencerCost: 0,
+        feeRateBp: null as number | null,
+        feeRateSource: rates.feeRateSource,
+        feeAmount: gift?.serviceFee ?? null,
+        vatRateBp: rates.vatRateBp,
+        vatAmount: gift?.vatAmount ?? null,
+        totalDue: gift?.totalDue ?? null,
+        giftFeeAmount: rates.giftFeeAmount,
+        giftParticipants: cost.completedInvitations,
+        budget: campaign.budget,
+        currency: campaign.currency,
+      };
+    }
+    if (rates.feeRateBp === null) {
+      return {
+        influencerCost: cost.influencerCost,
+        feeRateBp: null as number | null,
+        feeRateSource: rates.feeRateSource,
+        feeAmount: null,
+        vatRateBp: rates.vatRateBp,
+        vatAmount: null,
+        totalDue: null,
+        giftFeeAmount: null,
+        giftParticipants: 0,
+        budget: campaign.budget,
+        currency: campaign.currency,
+      };
+    }
+    const feeOnly = computeCost({ influencerCost: cost.influencerCost, feeRateBp: rates.feeRateBp, vatAmount: null });
+    const vatAmount = vatAmountFor(vatBase({ influencerCost: cost.influencerCost, serviceFee: feeOnly.serviceFee }), rates.vatRateBp);
+    const amounts = computeCost({ influencerCost: cost.influencerCost, feeRateBp: rates.feeRateBp, vatAmount });
+    return {
+      influencerCost: amounts.influencerCost,
+      feeRateBp: rates.feeRateBp,
+      feeRateSource: rates.feeRateSource,
+      feeAmount: amounts.serviceFee,
+      vatRateBp: rates.vatRateBp,
+      vatAmount: amounts.vatAmount,
+      totalDue: amounts.totalDue,
+      giftFeeAmount: null,
+      giftParticipants: 0,
+      budget: campaign.budget,
+      currency: campaign.currency,
+    };
+  }
+}

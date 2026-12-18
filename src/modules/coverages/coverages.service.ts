@@ -480,11 +480,15 @@ export class CoveragesService {
    */
   async hubPage(
     ctx: BrandContext,
-    paging: { page: number; pageSize: number },
-    status?: 'PENDING' | 'APPROVED' | 'REVISION_REQUESTED' | 'REJECTED',
-    campaignId?: string,
-    platform?: CoveragePlatform,
+    query: {
+      page: number;
+      pageSize: number;
+      status?: 'PENDING' | 'APPROVED' | 'REVISION_REQUESTED' | 'REJECTED';
+      campaignId?: string;
+      platform?: CoveragePlatform;
+    },
   ) {
+    const { page, pageSize, status, campaignId, platform } = query;
     const filters = this.hubFilters(ctx, status, campaignId, platform);
     const [counted] = await this.db
       .select({ total: sql<number>`count(*)::int` })
@@ -498,8 +502,8 @@ export class CoveragesService {
     // one row twice and miss another. Every other paged list here breaks ties on the id the same way.
     const items = await this.hubRows(filters)
       .orderBy(desc(schema.coverages.createdAt), desc(schema.coverages.id))
-      .limit(paging.pageSize)
-      .offset((paging.page - 1) * paging.pageSize);
+      .limit(pageSize)
+      .offset((page - 1) * pageSize);
     const facetRows = await this.db
       .select({ platform: schema.coverages.platform, count: sql<number>`count(*)::int` })
       .from(schema.coverages)
@@ -508,7 +512,7 @@ export class CoveragesService {
       .where(and(...this.hubFilters(ctx, status, campaignId)))
       .groupBy(schema.coverages.platform);
     const facets = facetRows.map((row) => ({ platform: row.platform, count: Number(row.count) }));
-    return { items, total: Number(counted?.total ?? 0), page: paging.page, pageSize: paging.pageSize, facets };
+    return { items, total: Number(counted?.total ?? 0), page, pageSize, facets };
   }
 
   async listForInvitation(influencerId: string, invitationId: string) {

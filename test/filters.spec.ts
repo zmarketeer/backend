@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { campaignStatus } from '../src/db/schema/enums.js';
 import { campaignSearchSchema, campaignStatusFilter } from '../src/modules/campaigns/campaigns.service.js';
+import { compileFilter, filterNodeSchema } from '../src/modules/influencers/filters.js';
 import { profilePatch } from '../src/modules/influencers/influencers.controller.js';
 import { GENDERS } from '../src/modules/platform/settings-shapes.js';
 
@@ -46,5 +48,25 @@ describe('the influencer profile patch', () => {
 
   it('still refuses a value the taxonomy does not own', () => {
     expect(() => profilePatch.parse({ gender: 'UNKNOWN' })).toThrow();
+  });
+});
+
+describe('influencer category filter compilation', () => {
+  const dialect = new PgDialect();
+  const ctx = { brandId: '00000000-0000-4000-8000-000000000001' };
+
+  it('compiles category with op=in using jsonb ?| array[...]::text[]', () => {
+    const node = filterNodeSchema.parse({ type: 'condition', field: 'category', op: 'in', value: ['Food', 'Tech'] });
+    const compiled = dialect.sqlToQuery(compileFilter(node, ctx));
+    expect(compiled.sql).toContain('?| array[');
+    expect(compiled.sql).toContain('::text[]');
+    expect(compiled.params).toEqual(['Food', 'Tech']);
+  });
+
+  it('compiles category with op=eq using jsonb ?| array[...]::text[]', () => {
+    const node = filterNodeSchema.parse({ type: 'condition', field: 'category', op: 'eq', value: 'Food' });
+    const compiled = dialect.sqlToQuery(compileFilter(node, ctx));
+    expect(compiled.sql).toContain('?| array[');
+    expect(compiled.params).toEqual(['Food']);
   });
 });

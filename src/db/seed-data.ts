@@ -52,7 +52,7 @@ const visitDayOffset = (rnd: () => number, country: string, when: 'any' | 'past'
   // and the demo's booked visit has to be ahead of us or the QR screen has nothing to show.
   const start = when === 'past' ? between(rnd, -6, -1) : when === 'ahead' ? between(rnd, 1, 6) : between(rnd, -5, 6);
   for (let offset = start; offset <= start + 7; offset++) {
-    const { dayOfWeek } = zonedVisitSlot(country, instantInZone(country, offset, 16));
+    const { dayOfWeek } = zonedVisitSlot(country, instantInZone({ countryCode: country, daysFromNow: offset, hour: 16 }));
     if ((VISIT_DAYS as readonly number[]).includes(dayOfWeek)) return offset;
   }
   return start;
@@ -719,11 +719,11 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       const visitCountry = branchCountry.get(branchId);
       const visitAt =
         booked && visitCountry
-          ? instantInZone(
-              visitCountry,
-              visitDayOffset(planRnd, visitCountry, demoRevision || plan.status === 'COMPLETED' ? 'past' : demoBooked ? 'ahead' : 'any'),
-              between(planRnd, 16, 18),
-            )
+          ? instantInZone({
+              countryCode: visitCountry,
+              daysFromNow: visitDayOffset(planRnd, visitCountry, demoRevision || plan.status === 'COMPLETED' ? 'past' : demoBooked ? 'ahead' : 'any'),
+              hour: between(planRnd, 16, 18),
+            })
           : null;
       // The status follows the visit date; it is never seeded as an independent claim. The one
       // exception is the demo revision, whose invitation sits past check-in by construction.
@@ -941,7 +941,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       await db
         .update(schema.invitations)
         .set({
-          visitAt: instantInZone(country as string, offset, 16 + (seated % 3)),
+          visitAt: instantInZone({ countryCode: country as string, daysFromNow: offset, hour: 16 + (seated % 3) }),
           // Seating an invitation is an agreement that then books: both axes move, so the row never
           // reads as a booked visit nobody agreed to.
           status: 'COMPLETED',
@@ -962,7 +962,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     for (const window of fillable.windows) {
       const offset = country ? dayByWeekday.get(window.dayOfWeek) : undefined;
       if (offset === undefined) continue;
-      const visible = zonedVisitSlot(country as string, instantInZone(country as string, offset, 16));
+      const visible = zonedVisitSlot(country as string, instantInZone({ countryCode: country as string, daysFromNow: offset, hour: 16 }));
       const count = seatedThere.filter((row) => {
         if (!row.visitAt) return false;
         const slot = zonedVisitSlot(country as string, new Date(row.visitAt));
@@ -999,7 +999,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     const row = bookable.rows.find(bookableRow);
     let seat: { offset: number; windowId: string } | undefined;
     for (let offset = 1; offset <= 7 && !seat; offset += 1) {
-      const { dayOfWeek } = zonedVisitSlot(bookableCountry, instantInZone(bookableCountry, offset, 17));
+      const { dayOfWeek } = zonedVisitSlot(bookableCountry, instantInZone({ countryCode: bookableCountry, daysFromNow: offset, hour: 17 }));
       const window = bookable.windows.find((w) => w.dayOfWeek === dayOfWeek);
       if (window) seat = { offset, windowId: window.id };
     }
@@ -1007,7 +1007,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       await db
         .update(schema.invitations)
         .set({
-          visitAt: instantInZone(bookableCountry, seat.offset, 17),
+          visitAt: instantInZone({ countryCode: bookableCountry, daysFromNow: seat.offset, hour: 17 }),
           status: 'COMPLETED',
           executionStatus: 'BOOKED',
           qrToken: `qr-${row.id.slice(0, 8)}`,

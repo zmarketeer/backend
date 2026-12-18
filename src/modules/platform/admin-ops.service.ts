@@ -1,0 +1,172 @@
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { withInstants } from '../../common/instant.js';
+import { DB, schema, type Db } from '../../db/db.js';
+import { recordAudit } from './audit.service.js';
+
+const rows = <T>(result: unknown): T[] => (((result as { rows?: T[] }).rows ?? result) as T[]);
+
+@Injectable()
+export class AdminOpsService {
+  constructor(@Inject(DB) private readonly db: Db) {}
+
+  async userDevices(userId: string) {
+    const [user] = await this.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.id, userId));
+    if (!user) throw new NotFoundException('User not found');
+    const deviceRows = await this.db
+      .select({
+        id: schema.deviceTokens.id,
+        platform: schema.deviceTokens.platform,
+        registeredAt: schema.deviceTokens.createdAt,
+        lastSeenAt: schema.deviceTokens.lastSeenAt,
+      })
+      .from(schema.deviceTokens)
+      .where(and(eq(schema.deviceTokens.userId, userId), isNull(schema.deviceTokens.revokedAt)))
+      .orderBy(desc(schema.deviceTokens.lastSeenAt));
+    return {
+      userId,
+      devices: deviceRows,
+      note: deviceRows.length === 0 ? 'لا يوجد جهاز مسجّل لهذا الحساب، فلن يصل أي إشعار حتى يسجّل التطبيق جهازه.' : null,
+    };
+  }
+
+  async stats() {
+    const [row] = rows<Record<string, number>>(
+      await this.db.execute(sql`
+        select
+          (select count(*)::int from organizations) as organizations,
+          (select count(*)::int from brands) as brands,
+          (select count(*)::int from branches where is_active) as active_branches,
+          (select count(*)::int from influencers) as influencers,
+          (select count(*)::int from influencers where is_verified) as verified_influencers,
+          (select count(*)::int from influencers where license_status = 'VERIFIED') as licensed_influencers,
+          (select count(*)::int from campaigns where status = 'ACTIVE') as active_campaigns,
+          (select count(*)::int from invitations) as invitations,
+          (select count(*)::int from coverages where status = 'PENDING') as pending_coverages,
+          (select count(*)::int from influencers where approval_status = 'PENDING') as pending_influencers,
+          (select count(*)::int from verification_requests where status = 'PENDING') as pending_verifications
+      `),
+    );
+    return row;
+  }
+
+  async reportsSummary() {
+    const [row] = rows<{ completedCampaigns: number; sent: number; accepted: number }>(
+      await this.db.execute(sql`
+        select
+          (select count(*)::int from campaigns where status = 'COMPLETED') as "completedCampaigns",
+          (select count(*)::int from invitations) as sent,
+          (select count(*)::int from invitations where status in (
+            'ACCEPTED', 'PRICED', 'VISIT_BOOKED', 'CHECKED_IN', 'CONTENT_SUBMITTED', 'PUBLISHED', 'COMPLETED'
+          )) as accepted
+      `),
+    );
+    return { completedCampaigns: row.completedCampaigns, invitations: { sent: row.sent, accepted: row.accepted } };
+  }
+
+  async staff(query: { page: number; pageSize: number }) {
+    const [{ total }] = rows<{ total: number }>(
+      await this.db.execute(sql`select count(*)::int as total from users where role = 'PLATFORM_ADMIN'`),
+    );
+    const items = rows(
+      await this.db.execute(sql`
+        select u.id, u.full_name as "fullName", u.email, u.role, u.is_active as "isActive",
+          u.created_at as "createdAt",
+          (select max(rt.created_at) from refresh_tokens rt where rt.user_id = u.id) as "lastSessionAt"
+        from users u
+        where u.role = 'PLATFORM_ADMIN'
+        order by u.created_at asc, u.id
+        limit ${query.pageSize} offset ${(query.page - 1) * query.pageSize}
+      `),
+    );
+    return {
+      items: items.map((row) => withInstants(row as Record<string, unknown>, ['createdAt', 'lastSessionAt'])),
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+    };
+  }
+
+  async pushDeliveries(query: { page: number; pageSize: number; status?: 'SENT' | 'FAILED' | 'SKIPPED' }) {
+    const status = query.status ?? null;
+    const result = rows<Record<string, unknown>>(
+      await this.db.execute(sql`
+        select d.id, d.created_at as "createdAt", d.status, d.platform,
+          d.error_code as "errorCode", d.error_message as "errorMessage",
+          d.provider_message_id as "providerMessageId", d.notification_id as "notificationId",
+          n.title as "notificationTitle", n.category as "notificationCategory",
+          u.email as "userEmail",
+          right(t.token, 6) as "tokenTail",
+          count(*) over () as "total"
+        from push_deliveries d
+        left join notifications n on n.id = d.notification_id
+        left join users u on u.id = d.user_id
+        left join device_tokens t on t.id = d.device_id
+        where (${status}::text is null or d.status = ${status}::push_delivery_status)
+        order by d.created_at desc, d.id
+        limit ${query.pageSize} offset ${(query.page - 1) * query.pageSize}
+      `),
+    );
+    const total = Number(result[0]?.total ?? 0);
+    return {
+      items: result.map(({ total: _t, ...rest }) => withInstants(rest, ['createdAt'])),
+      total,
+      page: query.page,
+      pageSize: query.pageSize,
+    };
+  }
+
+  async suspendStaff(id: string, actorUserId: string) {
+    const target = await this.requireStaffTarget(id);
+    if (target.id === actorUserId) {
+      throw new BadRequestException('لا يمكنك إيقاف حسابك أنت. اطلب من مدير آخر أن يوقفه.');
+    }
+    const [{ count }] = rows<{ count: number }>(
+      await this.db.execute(sql`select count(*)::int as count from users where role = 'PLATFORM_ADMIN' and is_active`),
+    );
+    if (count <= 1) {
+      throw new BadRequestException('لا يمكن إيقاف آخر حساب إدارة نشط. أضف مديراً آخر أولاً.');
+    }
+    return this.applyStaffActiveState(target, false, actorUserId);
+  }
+
+  async restoreStaff(id: string, actorUserId: string) {
+    const target = await this.requireStaffTarget(id);
+    return this.applyStaffActiveState(target, true, actorUserId);
+  }
+
+  private async requireStaffTarget(id: string) {
+    const [target] = rows<{ id: string; role: string; isActive: boolean }>(
+      await this.db.execute(sql`select id, role, is_active as "isActive" from users where id = ${id}::uuid`),
+    );
+    if (!target || target.role !== 'PLATFORM_ADMIN') throw new NotFoundException('Staff account not found');
+    return target;
+  }
+
+  private async applyStaffActiveState(target: { id: string; isActive: boolean }, isActive: boolean, actorUserId: string) {
+    if (target.isActive === isActive) return { id: target.id, isActive };
+    await this.db.execute(sql`update users set is_active = ${isActive}, updated_at = now() where id = ${target.id}::uuid`);
+    await recordAudit(this.db, {
+      scope: 'PLATFORM',
+      actorUserId,
+      actorKind: 'USER',
+      action: isActive ? 'STAFF_RESTORED' : 'STAFF_SUSPENDED',
+      subjectKind: 'USER',
+      subjectId: target.id,
+      from: { isActive: target.isActive },
+      to: { isActive },
+    });
+    return { id: target.id, isActive };
+  }
+
+  async updateCountry(code: string, body: Partial<typeof schema.countries.$inferInsert>) {
+    if (Object.keys(body).length === 0) throw new BadRequestException('Nothing to update');
+    const [row] = await this.db
+      .update(schema.countries)
+      .set(body)
+      .where(eq(schema.countries.code, code.toUpperCase()))
+      .returning();
+    if (!row) throw new BadRequestException('Unknown country');
+    return row;
+  }
+}

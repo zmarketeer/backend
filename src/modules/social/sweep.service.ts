@@ -82,6 +82,19 @@ export class SocialSweepService {
       blocked: null,
     };
 
+    const due = this.selectDueGrants(rows, now, summary);
+    const budget = await this.preflightMeteredBudget(due, now, summary);
+    if (!budget.ok) return summary;
+
+    const day = now.toISOString().slice(0, 10);
+    for (const row of due) {
+      const stop = await this.sweepSingleGrant({ row, day, now, billedUsd: budget.billedUsd, summary });
+      if (stop) break;
+    }
+    return summary;
+  }
+
+  private selectDueGrants(rows: GrantRow[], now: Date, summary: SweepSummary): GrantRow[] {
     const due: GrantRow[] = [];
     for (const row of rows) {
       const state: ProfileSyncState | null =
@@ -92,150 +105,170 @@ export class SocialSweepService {
               handleAtLastOk: row.handleAtLastOk ?? '',
               grantUpdatedAt: new Date(row.stateGrantUpdatedAt ?? row.grantUpdatedAt),
             };
-      const candidate = { handle: row.handle, grantUpdatedAt: new Date(row.grantUpdatedAt) };
-      if (profileDue(state, candidate, now)) due.push(row);
-      else summary.skipped += 1;
+      if (profileDue(state, { handle: row.handle, grantUpdatedAt: new Date(row.grantUpdatedAt) }, now)) {
+        due.push(row);
+      } else {
+        summary.skipped += 1;
+      }
     }
+    return due;
+  }
 
-    // Only a metered route needs the ceiling read, and a deployment with no metered platform due makes
-    // no provider call at all - so it neither needs a budget nor blocks on one it cannot read.
+  private async preflightMeteredBudget(
+    due: GrantRow[],
+    now: Date,
+    summary: SweepSummary,
+  ): Promise<{ ok: true; billedUsd: number } | { ok: false }> {
     const meteredDue = due.filter((row) => this.accounts.metered(row.platform));
-    let billedUsd = 0;
-    if (meteredDue.length > 0) {
-      const billed = await this.spend.readBilled(now);
-      if (!billed.ok) {
-        // Not the last known value, and not "the reservation covers it": a bill that cannot be read is
-        // a month whose total is unknown, and unknown is the one thing a ceiling cannot absorb.
-        summary.blocked = { code: 'USAGE_UNREADABLE', detail: billed.detail };
-        this.logger.error(`social sweep blocked: ${billed.detail}`);
-        return summary;
-      }
-      billedUsd = billed.usd;
-      summary.billedUsd = billed.usd;
-      this.spend.logMonthToDate(billed.usd, now);
-      if (this.spend.monthlyCapUsd() === null) {
-        summary.blocked = { code: 'NO_CAP', detail: 'No monthly budget is configured, so no metered call may be made' };
-        this.logger.warn(`social sweep blocked: ${summary.blocked.detail}`);
-        return summary;
-      }
-      if (this.spend.worstCaseUsd() === null) {
-        summary.blocked = { code: 'NO_PRICE', detail: 'The cost of one result is not configured, so a call cannot be reserved for' };
-        this.logger.warn(`social sweep blocked: ${summary.blocked.detail}`);
-        return summary;
-      }
+    if (meteredDue.length === 0) return { ok: true, billedUsd: 0 };
+
+    const billed = await this.spend.readBilled(now);
+    if (!billed.ok) {
+      summary.blocked = { code: 'USAGE_UNREADABLE', detail: billed.detail };
+      this.logger.error(`social sweep blocked: ${billed.detail}`);
+      return { ok: false };
+    }
+    summary.billedUsd = billed.usd;
+    this.spend.logMonthToDate(billed.usd, now);
+    if (this.spend.monthlyCapUsd() === null) {
+      summary.blocked = { code: 'NO_CAP', detail: 'No monthly budget is configured, so no metered call may be made' };
+      this.logger.warn(`social sweep blocked: ${summary.blocked.detail}`);
+      return { ok: false };
+    }
+    if (this.spend.worstCaseUsd() === null) {
+      summary.blocked = { code: 'NO_PRICE', detail: 'The cost of one result is not configured, so a call cannot be reserved for' };
+      this.logger.warn(`social sweep blocked: ${summary.blocked.detail}`);
+      return { ok: false };
+    }
+    return { ok: true, billedUsd: billed.usd };
+  }
+
+  private async sweepSingleGrant(input: {
+    row: GrantRow;
+    day: string;
+    now: Date;
+    billedUsd: number;
+    summary: SweepSummary;
+  }): Promise<boolean> {
+    const { row, day, now, billedUsd, summary } = input;
+    const grant: AccountGrant & { accountId: string } = {
+      accountId: row.accountId,
+      platform: row.platform,
+      externalAccountId: row.externalAccountId,
+      handle: row.handle,
+      accessToken: row.accessToken,
+      refreshToken: row.refreshToken,
+      expiresAt: row.expiresAt === null ? null : new Date(row.expiresAt),
+      scopes: row.scopes ?? [],
+    };
+
+    const slot = await this.reserveMeteredSlot(row, billedUsd, now, summary);
+    if (!slot.ok) return true;
+
+    const result = await this.accounts.collect(grant, slot.limits);
+    summary.read += 1;
+
+    if (!result.ok) {
+      await this.recordGrantFailure({ grant, result, reservationId: slot.reservationId, summary });
+      return false;
     }
 
-    const day = now.toISOString().slice(0, 10);
-    for (const row of due) {
-      const grant: AccountGrant & { accountId: string } = {
-        accountId: row.accountId,
-        platform: row.platform,
-        externalAccountId: row.externalAccountId,
-        handle: row.handle,
-        accessToken: row.accessToken,
-        refreshToken: row.refreshToken,
-        expiresAt: row.expiresAt === null ? null : new Date(row.expiresAt),
-        scopes: row.scopes ?? [],
-      };
+    await this.recordGrantSuccess({ grant, row, result, day, now, reservationId: slot.reservationId });
+    summary.written += 1;
+    return false;
+  }
 
-      const metered = this.accounts.metered(row.platform);
-      const worstCase = metered ? this.spend.worstCaseUsd() : null;
-      const limits: PullLimits | undefined =
-        worstCase === null ? undefined : { maxItems: this.spend.maxResultsPerCall(), maxTotalChargeUsd: worstCase };
-      let reservationId: string | null = null;
-      if (metered) {
-        if (worstCase === null) {
-          summary.blocked = { code: 'NO_PRICE', detail: 'The cost of one result is not configured, so a call cannot be reserved for' };
-          break;
-        }
-        const reserved = await this.spend.reserve({
-          dispatchId: randomUUID(),
-          reservedUsd: worstCase,
-          billedUsd,
-          now,
-        });
-        if (!reserved.ok) {
-          summary.blocked = { code: reserved.code, detail: reserved.detail };
-          this.logger.warn(`social sweep stopped at ${row.accountId}: ${reserved.detail}`);
-          break;
-        }
-        reservationId = reserved.id;
-      }
-
-      const result = await this.accounts.collect(grant, limits);
-      summary.read += 1;
-
-      if (!result.ok) {
-        if (result.failure.code === 'NOT_CONFIGURED' && !summary.unconfigured.includes(result.platform)) {
-          summary.unconfigured.push(result.platform);
-        }
-        summary.failed.push({
-          platform: result.platform,
-          accountId: grant.accountId,
-          code: result.failure.code,
-          detail: result.failure.detail,
-        });
-        // A failure that provably cost nothing gives its reservation back. Anything else keeps it: a
-        // provider that timed out may still have charged, and the month has to assume it did.
-        if (reservationId) {
-          await this.spend.close(
-            reservationId,
-            FREE_FAILURES.has(result.failure.code) ? 'released' : 'unknown',
-            result.failure.code,
-          );
-        }
-        await this.db.execute(sql`
-          insert into social_fetch_log (account_id, platform, ok, failure_code, failure_detail, fetched_at)
-          values (${grant.accountId}::uuid, ${result.platform}, false, ${result.failure.code}, ${result.failure.detail}, now())
-        `);
-        continue;
-      }
-
-      const reading = result.reading;
-      // The snapshot is the chart's row: one per account per day, replaced when the same day is read
-      // twice, so a re-run corrects the day rather than adding a second point to it.
-      // A null follower count stays null: it used to be written as 0, which put a real-looking number on
-      // the chart for a reading the platform never published.
-      await this.db.execute(sql`
-        insert into metric_snapshots (account_id, day, followers, avg_views, avg_likes, avg_comments)
-        values (${grant.accountId}::uuid, ${day}::date, ${reading.followers}, ${reading.avgViews}, ${reading.avgLikes}, ${reading.avgComments})
-        on conflict (account_id, day) do update set
-          followers = excluded.followers,
-          avg_views = excluded.avg_views,
-          avg_likes = excluded.avg_likes,
-          avg_comments = excluded.avg_comments
-      `);
-      // The pull itself, with the provider's own item kept whole: this is what makes the stored number
-      // traceable back to the answer that produced it.
-      await this.db.execute(sql`
-        insert into social_fetch_log (account_id, platform, strategy, ok, fetched_at, raw, pool, scraping_account_id, items)
-        values (
-          ${grant.accountId}::uuid,
-          ${result.platform},
-          ${result.provenance?.strategy ?? null},
-          true,
-          ${result.provenance?.fetchedAt ?? new Date()},
-          ${result.provenance?.raw === undefined ? null : JSON.stringify(result.provenance.raw)}::jsonb,
-          ${result.provenance?.pool ?? null},
-          ${result.provenance?.scrapingAccountId ?? null}::uuid,
-          ${result.provenance?.items ?? null}
-        )
-      `);
-      // The account row carries the two numbers a card draws without the chart. A null reading leaves
-      // the stored value alone: the platform did not publish it, which is not the same as zero.
-      if (reading.followers !== null) {
-        await this.db.execute(sql`update influencer_accounts set followers = ${reading.followers} where id = ${grant.accountId}::uuid`);
-      }
-      if (reading.avatarUrl !== null) {
-        await this.db.execute(sql`update influencer_accounts set avatar_url = ${reading.avatarUrl} where id = ${grant.accountId}::uuid`);
-      }
-      // The clock starts at the read that produced numbers, never at a failure: an account whose read
-      // failed is due again on the next sweep rather than resting for a fortnight on nothing.
-      await this.recordSyncState(grant.accountId, now, grant.handle, new Date(row.grantUpdatedAt));
-      if (reservationId) await this.spend.close(reservationId, 'spent');
-      summary.written += 1;
+  private async reserveMeteredSlot(
+    row: GrantRow,
+    billedUsd: number,
+    now: Date,
+    summary: SweepSummary,
+  ): Promise<{ ok: true; limits?: PullLimits; reservationId: string | null } | { ok: false }> {
+    if (!this.accounts.metered(row.platform)) return { ok: true, reservationId: null };
+    const worstCase = this.spend.worstCaseUsd();
+    if (worstCase === null) {
+      summary.blocked = { code: 'NO_PRICE', detail: 'The cost of one result is not configured, so a call cannot be reserved for' };
+      return { ok: false };
     }
-    return summary;
+    const reserved = await this.spend.reserve({ dispatchId: randomUUID(), reservedUsd: worstCase, billedUsd, now });
+    if (!reserved.ok) {
+      summary.blocked = { code: reserved.code, detail: reserved.detail };
+      this.logger.warn(`social sweep stopped at ${row.accountId}: ${reserved.detail}`);
+      return { ok: false };
+    }
+    return {
+      ok: true,
+      limits: { maxItems: this.spend.maxResultsPerCall(), maxTotalChargeUsd: worstCase },
+      reservationId: reserved.id,
+    };
+  }
+
+  private async recordGrantFailure(input: {
+    grant: AccountGrant & { accountId: string };
+    result: Extract<Awaited<ReturnType<AccountCollectorService['collect']>>, { ok: false }>;
+    reservationId: string | null;
+    summary: SweepSummary;
+  }) {
+    const { grant, result, reservationId, summary } = input;
+    if (result.failure.code === 'NOT_CONFIGURED' && !summary.unconfigured.includes(result.platform)) {
+      summary.unconfigured.push(result.platform);
+    }
+    summary.failed.push({
+      platform: result.platform,
+      accountId: grant.accountId,
+      code: result.failure.code,
+      detail: result.failure.detail,
+    });
+    if (reservationId) {
+      await this.spend.close(reservationId, FREE_FAILURES.has(result.failure.code) ? 'released' : 'unknown', result.failure.code);
+    }
+    await this.db.execute(sql`
+      insert into social_fetch_log (account_id, platform, ok, failure_code, failure_detail, fetched_at)
+      values (${grant.accountId}::uuid, ${result.platform}, false, ${result.failure.code}, ${result.failure.detail}, now())
+    `);
+  }
+
+  private async recordGrantSuccess(input: {
+    grant: AccountGrant & { accountId: string };
+    row: GrantRow;
+    result: Extract<Awaited<ReturnType<AccountCollectorService['collect']>>, { ok: true }>;
+    day: string;
+    now: Date;
+    reservationId: string | null;
+  }) {
+    const { grant, row, result, day, now, reservationId } = input;
+    const { reading } = result;
+    await this.db.execute(sql`
+      insert into metric_snapshots (account_id, day, followers, avg_views, avg_likes, avg_comments)
+      values (${grant.accountId}::uuid, ${day}::date, ${reading.followers}, ${reading.avgViews}, ${reading.avgLikes}, ${reading.avgComments})
+      on conflict (account_id, day) do update set
+        followers = excluded.followers,
+        avg_views = excluded.avg_views,
+        avg_likes = excluded.avg_likes,
+        avg_comments = excluded.avg_comments
+    `);
+    await this.db.execute(sql`
+      insert into social_fetch_log (account_id, platform, strategy, ok, fetched_at, raw, pool, scraping_account_id, items)
+      values (
+        ${grant.accountId}::uuid,
+        ${result.platform},
+        ${result.provenance?.strategy ?? null},
+        true,
+        ${result.provenance?.fetchedAt ?? new Date()},
+        ${result.provenance?.raw === undefined ? null : JSON.stringify(result.provenance.raw)}::jsonb,
+        ${result.provenance?.pool ?? null},
+        ${result.provenance?.scrapingAccountId ?? null}::uuid,
+        ${result.provenance?.items ?? null}
+      )
+    `);
+    if (reading.followers !== null) {
+      await this.db.execute(sql`update influencer_accounts set followers = ${reading.followers} where id = ${grant.accountId}::uuid`);
+    }
+    if (reading.avatarUrl !== null) {
+      await this.db.execute(sql`update influencer_accounts set avatar_url = ${reading.avatarUrl} where id = ${grant.accountId}::uuid`);
+    }
+    await this.recordSyncState(grant.accountId, now, grant.handle, new Date(row.grantUpdatedAt));
+    if (reservationId) await this.spend.close(reservationId, 'spent');
   }
 
   /** Every grant, with whatever the cadence knows about its last successful read. */

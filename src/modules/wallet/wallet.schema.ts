@@ -373,3 +373,26 @@ export const addPayoutMethodSchema = z
   .superRefine((value, ctx) => railIssues(value, ctx));
 
 export const payoutMethodRemovedSchema = z.object({ id: z.string(), removed: z.boolean() });
+
+export const brandWalletFigureSchema = z.object({
+  currency: z.string().length(3),
+  received: z.number().int(),
+  spent: z.number().int(),
+  released: z.number().int(),
+  returned: z.number().int(),
+  refunded: z.number().int(),
+  available: z.number().int(),
+});
+
+export const brandWalletSchema = z.object({ currencies: z.array(brandWalletFigureSchema) });
+
+export const brandLedgerEntryBaseSchema = z.object({
+  id: z.string().uuid(),
+  kind: z.enum(['TRANSFER_IN', 'SPEND', 'RELEASE', 'RETURN', 'REFUND']),
+  amount: z.number().int(),
+  currency: z.string().length(3),
+  reason: z.string(),
+  externalRef: z.string().nullable(),
+  occurredAt: z.coerce.date(),
+  campaignId: z.string().uuid().nullable(),
+});

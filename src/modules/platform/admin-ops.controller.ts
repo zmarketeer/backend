@@ -1,0 +1,206 @@
+import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Query, Req, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { z } from 'zod';
+import { ZodApi } from '../../common/openapi.js';
+import { Roles, RolesGuard } from '../../common/roles.guard.js';
+import { ZodPipe } from '../../common/zod.js';
+import { schema } from '../../db/db.js';
+import { journalRowSchema, toJournalRow } from '../notifications/journal.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { AdminOpsService } from './admin-ops.service.js';
+import { pageQuerySchema } from './admin.service.js';
+
+const staffActiveSchema = z.object({ isActive: z.boolean() });
+
+const adminNotificationQuery = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(20),
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+  search: z.string().trim().min(1).max(120).optional(),
+  unread: z.coerce.boolean().optional(),
+  category: z.union([z.string(), z.array(z.string())]).optional(),
+  categories: z.union([z.string(), z.array(z.string())]).optional(),
+});
+
+function notificationCategories(
+  single?: string | string[],
+  list?: string | string[],
+): (typeof schema.notificationCategory.enumValues)[number][] | undefined {
+  const raw = [...(Array.isArray(single) ? single : single ? [single] : []), ...(Array.isArray(list) ? list : list ? [list] : [])]
+    .flatMap((value) => value.split(','))
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (raw.length === 0) return undefined;
+  const allowed = schema.notificationCategory.enumValues;
+  const unknown = raw.filter((value) => !allowed.includes(value as never));
+  if (unknown.length) throw new BadRequestException(`Unknown notification category: ${unknown.join(', ')}`);
+  return [...new Set(raw)] as (typeof schema.notificationCategory.enumValues)[number][];
+}
+
+const adminNotificationPage = z.object({
+  rows: z.array(journalRowSchema),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  total: z.number().int(),
+  unread: z.number().int(),
+  counts: z.object({
+    total: z.number().int(),
+    unread: z.number().int(),
+    byCategory: z.record(z.string(), z.number().int()),
+  }),
+});
+
+const pushDeliveryRow = z.object({
+  id: z.string().uuid(),
+  createdAt: z.coerce.date(),
+  status: z.string(),
+  platform: z.string(),
+  errorCode: z.string().nullable(),
+  errorMessage: z.string().nullable(),
+  providerMessageId: z.string().nullable(),
+  notificationId: z.string().uuid().nullable(),
+  notificationTitle: z.string().nullable(),
+  notificationCategory: z.string().nullable(),
+  userEmail: z.string().nullable(),
+  tokenTail: z.string().nullable(),
+});
+
+const pushDeliveryQuery = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(50),
+  status: z.enum(['SENT', 'FAILED', 'SKIPPED']).optional(),
+});
+
+@ApiTags('admin')
+@ApiBearerAuth()
+@UseGuards(RolesGuard)
+@Roles('PLATFORM_ADMIN')
+@Controller('v1/admin')
+export class AdminOpsController {
+  constructor(
+    private readonly ops: AdminOpsService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  @ZodApi({
+    summary: 'Platform counters, the same numbers the console tiles read',
+    response: z.object({
+      organizations: z.number().int(),
+      brands: z.number().int(),
+      active_branches: z.number().int(),
+      influencers: z.number().int(),
+      verified_influencers: z.number().int(),
+      licensed_influencers: z.number().int(),
+      active_campaigns: z.number().int(),
+      invitations: z.number().int(),
+      pending_coverages: z.number().int(),
+      pending_influencers: z.number().int(),
+      pending_verifications: z.number().int(),
+    }),
+  })
+  @Get('stats')
+  stats() {
+    return this.ops.stats();
+  }
+
+  @ZodApi({
+    summary: 'The three counts the reports screen opens with: completed campaigns, invitations sent and accepted',
+    response: z.object({
+      completedCampaigns: z.number().int(),
+      invitations: z.object({ sent: z.number().int(), accepted: z.number().int() }),
+    }),
+  })
+  @Get('reports/summary')
+  reportsSummary() {
+    return this.ops.reportsSummary();
+  }
+
+  @ZodApi({
+    summary: 'One page of platform staff, with the total',
+    query: pageQuerySchema,
+    response: z.object({
+      items: z.array(
+        z.object({
+          id: z.string().uuid(),
+          fullName: z.string(),
+          email: z.string(),
+          role: z.string(),
+          isActive: z.boolean(),
+          createdAt: z.coerce.date(),
+          lastSessionAt: z.coerce.date().nullable(),
+        }),
+      ),
+      page: z.number().int(),
+      pageSize: z.number().int(),
+      total: z.number().int(),
+    }),
+  })
+  @Get('staff')
+  staff(@Query(new ZodPipe(pageQuerySchema)) query: z.infer<typeof pageQuerySchema>) {
+    return this.ops.staff(query);
+  }
+
+  @ZodApi({
+    summary: 'Suspend or restore a platform admin account, refusing self-lockout and the last active admin',
+    body: staffActiveSchema,
+    response: z.object({ id: z.string().uuid(), isActive: z.boolean() }),
+  })
+  @Patch('staff/:id')
+  updateStaff(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(staffActiveSchema)) body: z.infer<typeof staffActiveSchema>,
+  ) {
+    return body.isActive ? this.ops.restoreStaff(id, req.user.id) : this.ops.suspendStaff(id, req.user.id);
+  }
+
+  @ZodApi({
+    summary: 'Recent push attempts: what left, what the provider answered, and for whom',
+    query: pushDeliveryQuery,
+    response: z.object({ items: z.array(pushDeliveryRow), total: z.number().int(), page: z.number().int(), pageSize: z.number().int() }),
+  })
+  @Get('push-deliveries')
+  pushDeliveries(@Query(new ZodPipe(pushDeliveryQuery)) query: z.infer<typeof pushDeliveryQuery>) {
+    return this.ops.pushDeliveries(query);
+  }
+
+  @ZodApi({
+    summary: 'The devices one account has registered for push, and a sentence when it has none',
+    response: z.object({
+      userId: z.string().uuid(),
+      devices: z.array(
+        z.object({
+          id: z.string().uuid(),
+          platform: z.string(),
+          registeredAt: z.coerce.date(),
+          lastSeenAt: z.coerce.date().nullable(),
+        }),
+      ),
+      note: z.string().nullable(),
+    }),
+  })
+  @Get('users/:id/devices')
+  userDevices(@Param('id', ParseUUIDPipe) id: string) {
+    return this.ops.userDevices(id);
+  }
+
+  @ZodApi({
+    summary: 'The notification centre page: rows, the whole-window category counts, the unread total',
+    query: adminNotificationQuery,
+    response: adminNotificationPage,
+  })
+  @Get('notifications')
+  async notificationFeed(@Req() req: any, @Query(new ZodPipe(adminNotificationQuery)) q: z.infer<typeof adminNotificationQuery>) {
+    const { rows, unread, counts, total, page, pageSize } = await this.notifications.list(req.user.id, {
+      categories: notificationCategories(q.category, q.categories),
+      from: q.from,
+      to: q.to,
+      search: q.search,
+      unreadOnly: q.unread,
+      page: q.page,
+      pageSize: q.pageSize,
+    });
+    return { rows: rows.map(toJournalRow), page, pageSize, total, unread, counts };
+  }
+}

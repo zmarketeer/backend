@@ -1,0 +1,182 @@
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { eq, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { withInstants } from '../../common/instant.js';
+import { DB, schema, type Db } from '../../db/db.js';
+import { campaignStatus, coverageStatus } from '../../db/schema/enums.js';
+import { CoveragesService } from '../coverages/coverages.service.js';
+import { ReportsService } from '../reports/reports.service.js';
+import { PLATFORMS } from './settings-shapes.js';
+
+const rows = <T>(result: unknown): T[] => (((result as { rows?: T[] }).rows ?? result) as T[]);
+
+export const coverageReviewSchema = z.object({
+  status: z.enum(['APPROVED', 'REVISION_REQUESTED', 'REJECTED']),
+  feedback: z.string().max(2000).nullable().optional(),
+});
+
+@Injectable()
+export class AdminCampaignsService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly coverageReview: CoveragesService,
+    private readonly reports: ReportsService,
+  ) {}
+
+  async campaigns(query: { status?: string; page: number; pageSize: number }) {
+    const { page, pageSize } = query;
+    const filter = campaignStatus.enumValues.includes(query.status as never) ? query.status : null;
+    const [{ total }] = rows<{ total: number }>(
+      await this.db.execute(sql`
+        select count(*)::int as total from campaigns c
+        where (${filter}::text is null or c.status = ${filter}::campaign_status)
+      `),
+    );
+    const items = rows(
+      await this.db.execute(sql`
+        select c.id, c.name, c.status, c.starts_on as "startsOn", c.ends_on as "endsOn", c.currency, c.budget,
+          c.decision_reason as "decisionReason",
+          b.name as "brandName", o.name as "organizationName",
+          (select count(*)::int from invitations i where i.campaign_id = c.id) as "invitationCount",
+          (select count(*)::int from coverages cv join invitations i on i.id = cv.invitation_id where i.campaign_id = c.id and cv.status = 'PENDING') as "pendingCoverages"
+        from campaigns c join brands b on b.id = c.brand_id join organizations o on o.id = b.organization_id
+        where (${filter}::text is null or c.status = ${filter}::campaign_status)
+        order by c.created_at desc, c.id
+        limit ${pageSize} offset ${(page - 1) * pageSize}
+      `),
+    );
+    return { items, page, pageSize, total };
+  }
+
+  async campaign(id: string) {
+    const [row] = rows<Record<string, unknown>>(
+      await this.db.execute(sql`
+        select c.id, c.name, c.status, c.decision_reason as "decisionReason",
+          c.starts_on as "startsOn", c.ends_on as "endsOn", c.currency, c.budget, c.brief,
+          c.landing_url as "landingUrl", c.payment_model as "paymentModel", c.compensation,
+          c.amount_per_influencer as "amountPerInfluencer", c.created_at as "createdAt",
+          b.name as "brandName", o.name as "organizationName",
+          (select count(*)::int from invitations i where i.campaign_id = c.id) as "invitationCount",
+          (select count(*)::int from coverages cv join invitations i on i.id = cv.invitation_id
+            where i.campaign_id = c.id and cv.status = 'PENDING') as "pendingCoverages"
+        from campaigns c join brands b on b.id = c.brand_id join organizations o on o.id = b.organization_id
+        where c.id = ${id}::uuid
+      `),
+    );
+    if (!row) throw new NotFoundException('Campaign not found');
+    const types = rows<{ type: string }>(
+      await this.db.execute(sql`select type from campaign_types where campaign_id = ${id}::uuid order by type`),
+    ).map((entry) => entry.type);
+    const branches = rows<{ id: string; name: string; city: string | null }>(
+      await this.db.execute(sql`
+        select br.id, br.name, br.city
+        from campaign_branches cb join branches br on br.id = cb.branch_id
+        where cb.campaign_id = ${id}::uuid
+        order by br.name, br.id
+      `),
+    );
+    return { ...withInstants(row, ['createdAt']), types, branches, topInfluencers: await this.reports.topInfluencers(id) };
+  }
+
+  async campaignInvitations(id: string) {
+    const [campaign] = rows<{ id: string }>(
+      await this.db.execute(sql`select id from campaigns where id = ${id}::uuid`),
+    );
+    if (!campaign) throw new NotFoundException('Campaign not found');
+    const items = rows<Record<string, unknown>>(
+      await this.db.execute(sql`
+        select i.id, i.status, i.execution_status as "executionStatus",
+          i.offer_net as "offerNet", i.accepted_at as "acceptedAt",
+          i.visit_at as "visitAt", i.checked_in_at as "checkedInAt", i.expires_at as "expiresAt",
+          i.created_at as "createdAt",
+          inf.id as "influencerId", inf.display_name as "influencerName",
+          br.name as "branchName",
+          (select count(*)::int from coverages cv where cv.invitation_id = i.id) as "coverageCount"
+        from invitations i
+        join influencers inf on inf.id = i.influencer_id
+        left join branches br on br.id = i.branch_id
+        where i.campaign_id = ${id}::uuid
+        order by i.created_at desc, i.id
+      `),
+    );
+    return {
+      items: items.map((row) => withInstants(row, ['acceptedAt', 'visitAt', 'checkedInAt', 'expiresAt', 'createdAt'])),
+      total: items.length,
+    };
+  }
+
+  async coverages(query: { status?: string; platform?: string; influencerId?: string; page: number; pageSize: number }) {
+    const { page, pageSize } = query;
+    const filter = coverageStatus.enumValues.includes(query.status as never) ? query.status : 'PENDING';
+    const platformFilter = PLATFORMS.includes(query.platform as never) ? query.platform : null;
+    const influencer = query.influencerId ?? null;
+    const [{ total }] = rows<{ total: number }>(
+      await this.db.execute(sql`
+        select count(*)::int as total from coverages cv
+        join invitations ci on ci.id = cv.invitation_id
+        where (${influencer}::uuid is null or ci.influencer_id = ${influencer}::uuid)
+          and (${influencer}::uuid is not null or cv.status = ${filter}::coverage_status)
+          and (${platformFilter}::text is null or cv.platform = ${platformFilter}::platform_key)
+      `),
+    );
+    const items = rows(
+      await this.db.execute(sql`
+        select cv.id, cv.platform, cv.format, cv.url, cv.status, cv.feedback, cv.created_at as "createdAt",
+          cv.reviewed_at as "reviewedAt",
+          cv.views, cv.likes, cv.comments, cv.metrics_read_at as "metricsReadAt", cv.metrics_note as "metricsNote",
+          exists (select 1 from coverages c2 where c2.supersedes_id = cv.id) as "superseded",
+          inf.display_name as "influencerName", c.name as "campaignName", b.name as "brandName",
+          br.name as "branchName"
+        from coverages cv
+        join invitations i on i.id = cv.invitation_id
+        join influencers inf on inf.id = i.influencer_id
+        join campaigns c on c.id = i.campaign_id
+        join brands b on b.id = c.brand_id
+        left join branches br on br.id = i.branch_id
+        where (${influencer}::uuid is null or i.influencer_id = ${influencer}::uuid)
+          and (${influencer}::uuid is not null or cv.status = ${filter}::coverage_status)
+          and (${platformFilter}::text is null or cv.platform = ${platformFilter}::platform_key)
+        order by cv.created_at asc, cv.id
+        limit ${pageSize} offset ${(page - 1) * pageSize}
+      `),
+    );
+    return {
+      items: items.map((row) =>
+        withInstants(row as Record<string, unknown>, ['createdAt', 'reviewedAt', 'metricsReadAt']),
+      ),
+      page,
+      pageSize,
+      total,
+    };
+  }
+
+  async reviewCoverage(id: string, body: z.infer<typeof coverageReviewSchema>, reviewerId: string) {
+    return this.coverageReview.reviewAsPlatform(id, { status: body.status, feedback: body.feedback ?? undefined }, reviewerId);
+  }
+
+  async recordCoverageMetrics(
+    id: string,
+    body: { views?: number | null; likes?: number | null; comments?: number | null; note?: string | null },
+  ) {
+    const [row] = await this.db
+      .update(schema.coverages)
+      .set({
+        views: body.views ?? null,
+        likes: body.likes ?? null,
+        comments: body.comments ?? null,
+        metricsReadAt: new Date(),
+        metricsNote: body.note ?? null,
+      })
+      .where(eq(schema.coverages.id, id))
+      .returning({
+        id: schema.coverages.id,
+        views: schema.coverages.views,
+        likes: schema.coverages.likes,
+        comments: schema.coverages.comments,
+        metricsReadAt: schema.coverages.metricsReadAt,
+        metricsNote: schema.coverages.metricsNote,
+      });
+    if (!row) throw new NotFoundException('Coverage not found');
+    return row;
+  }
+}

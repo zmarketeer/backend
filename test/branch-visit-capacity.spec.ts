@@ -27,7 +27,7 @@ beforeAll(async () => {
   countryCode = branch.countryCode;
   // A date inside the picker's horizon, at a local hour inside the window, in the branch's own zone,
   // so the guard, the booking rule and the picker all agree on which date this is.
-  const at = instantInZone(countryCode, 3, 17);
+  const at = instantInZone({ countryCode, daysFromNow: 3, hour: 17 });
   const slot = zonedVisitSlot(countryCode, at);
   dateKey = slot.dateKey;
   dayOfWeek = slot.dayOfWeek;

@@ -1,0 +1,73 @@
+import { Global, Module } from '@nestjs/common';
+import { loadConfig } from '../../config.js';
+import { CapturingTransport, MAIL_TRANSPORT, MailService, SmtpTransport } from '../../mail/mail.service.js';
+import { CountriesController } from '../countries/countries.controller.js';
+import { CountriesService } from '../countries/countries.service.js';
+import { DevicesController } from '../devices/devices.controller.js';
+import { DevicesService } from '../devices/devices.service.js';
+import { HealthController } from '../health/health.controller.js';
+import { NotificationsController } from '../notifications/notifications.controller.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { PushService } from '../push/push.service.js';
+import { StorageController } from '../storage/storage.controller.js';
+import { StorageService } from '../storage/storage.service.js';
+import { WhatsAppSessionService } from '../whatsapp/whatsapp-session.service.js';
+import { AdminWhatsAppController } from '../whatsapp/whatsapp.controller.js';
+import { AdminAuditController, BrandAuditController } from './audit.controller.js';
+import { AuditService } from './audit.service.js';
+import { AdminGuaranteeController } from './guarantee.controller.js';
+import { GuaranteeService } from './guarantee.service.js';
+import { IntegrationsService } from './integrations.service.js';
+import { SettingsService } from './settings.service.js';
+import { TaxonomyController } from './taxonomy.controller.js';
+
+@Global()
+@Module({
+  controllers: [
+    HealthController,
+    CountriesController,
+    TaxonomyController,
+    NotificationsController,
+    DevicesController,
+    StorageController,
+    AdminWhatsAppController,
+    AdminGuaranteeController,
+    AdminAuditController,
+    BrandAuditController,
+  ],
+  providers: [
+    CountriesService,
+    SettingsService,
+    GuaranteeService,
+    IntegrationsService,
+    AuditService,
+    NotificationsService,
+    WhatsAppSessionService,
+    PushService,
+    DevicesService,
+    StorageService,
+    MailService,
+    {
+      provide: MAIL_TRANSPORT,
+      useFactory: () => {
+        const cfg = loadConfig();
+        return cfg.SMTP_HOST ? new SmtpTransport(cfg) : new CapturingTransport();
+      },
+    },
+  ],
+  exports: [
+    CountriesService,
+    SettingsService,
+    GuaranteeService,
+    IntegrationsService,
+    AuditService,
+    NotificationsService,
+    WhatsAppSessionService,
+    PushService,
+    DevicesService,
+    StorageService,
+    MailService,
+    MAIL_TRANSPORT,
+  ],
+})
+export class PlatformCoreModule {}
