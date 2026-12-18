@@ -121,6 +121,11 @@ const workingHourSchema = z.object({
 // own list row is how a blank line gets drawn on the screen that matters most.
 const offerDetailSchema = offerRowSchema.extend({
   campaignBrief: z.string().nullable(),
+  /** What she must post. Plain text, beside the deliverable it governs, because that is where she decides. */
+  campaignInstructions: z.string().nullable(),
+  /** Stored without the # and @; the screen adds the sigil when it draws them. */
+  hashtags: z.array(z.string()),
+  mentions: z.array(z.string()),
   branchName: z.string().nullable(),
   branchAddress: z.string().nullable(),
   branchCity: z.string().nullable(),

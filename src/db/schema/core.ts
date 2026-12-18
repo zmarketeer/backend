@@ -615,6 +615,18 @@ export const campaigns = pgTable('campaigns', {
   currency: varchar('currency', { length: 3 }).notNull(),
   budget: integer('budget'),
   brief: text('brief'),
+  // What the campaign asks her to post, in writing. Separate from the brief: the brief is why the campaign
+  // exists, this is what the deliverable must contain, and the review step needs the second one to have
+  // anything to review against.
+  //
+  // Authored here and read through the invitation rather than copied onto it. The deliverables below are
+  // copied on purpose - they are what she agreed to - but a brief that is copied is a brief with two
+  // versions the first time a brand fixes a typo.
+  contentInstructions: text('content_instructions'),
+  // Stored without the leading # and @: the sigil is a rendering choice, and comparing a stripped list is
+  // one operation instead of a parse in every reader.
+  hashtags: text('hashtags').array().notNull().default(sql`'{}'::text[]`),
+  mentions: text('mentions').array().notNull().default(sql`'{}'::text[]`),
   landingUrl: text('landing_url'),
   // How this campaign pays money; null when it offers none (a gift-only campaign is a real choice in
   // the design). Existing rows were all budget-based, so the migration backfills them to CAMPAIGN_TOTAL.

@@ -617,6 +617,13 @@
       "when": 1797712800000,
       "tag": "0087_brand_payment_methods",
       "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1797716400000,
+      "tag": "0088_campaign_content_brief",
+      "breakpoints": true
     }
   ]
 }

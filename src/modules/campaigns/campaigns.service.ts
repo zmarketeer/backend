@@ -111,10 +111,45 @@ export const campaignGiftInputSchema = z.object({
   price: z.number().int().min(0).optional(),
 });
 
+/**
+ * A hashtag or a mention, as the brand typed it and as it is stored.
+ *
+ * The sigil is a rendering choice, not data: stored without it, so counting and comparing are one operation
+ * and two readers cannot disagree about whether "#summer" and "summer" are the same tag. Duplicates are
+ * dropped case-insensitively, keeping the brand's own casing for display, because a list that renders the
+ * same tag twice is a list nobody proof-reads.
+ */
+const handleList = (sigil: '#' | '@') =>
+  z
+    .array(z.string().trim().min(1).max(80))
+    .max(30)
+    .optional()
+    .transform((list) => {
+      if (!list) return undefined;
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const raw of list) {
+        const value = raw.startsWith(sigil) ? raw.slice(1).trim() : raw.trim();
+        if (!value) continue;
+        const key = value.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(value);
+      }
+      return out;
+    });
+
 export const createCampaignSchema = z
   .object({
     name: z.string().min(1),
     brief: z.string().max(5000).optional(),
+    /**
+     * What the campaign asks her to post, in writing. Plain text on purpose: there is no renderer in the API,
+     * and a rich-text field nobody sanitises is a stored XSS waiting for the first console that renders it.
+     */
+    contentInstructions: z.string().max(5000).optional(),
+    hashtags: handleList('#'),
+    mentions: handleList('@'),
     landingUrl: z.string().url().optional(),
     startsOn: isoDate,
     endsOn: isoDate,
@@ -198,6 +233,9 @@ export const createCampaignSchema = z
 export const updateCampaignSchema = z.object({
   name: z.string().min(1).optional(),
   brief: z.string().max(5000).optional(),
+  contentInstructions: z.string().max(5000).optional(),
+  hashtags: handleList('#'),
+  mentions: handleList('@'),
   landingUrl: z.string().url().optional(),
   startsOn: isoDate.optional(),
   endsOn: isoDate.optional(),
@@ -280,6 +318,9 @@ export class CampaignsService {
           brandId: ctx.brandId,
           name: input.name,
           brief: input.brief,
+          contentInstructions: input.contentInstructions ?? null,
+          hashtags: input.hashtags ?? [],
+          mentions: input.mentions ?? [],
           landingUrl: input.landingUrl,
           startsOn: input.startsOn,
           endsOn: input.endsOn,

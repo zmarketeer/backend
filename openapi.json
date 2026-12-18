@@ -24186,6 +24186,24 @@
               "null"
             ]
           },
+          "contentInstructions": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hashtags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mentions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "budget": {
             "type": "number"
           },
@@ -24250,6 +24268,9 @@
           "brandId",
           "name",
           "brief",
+          "contentInstructions",
+          "hashtags",
+          "mentions",
           "budget",
           "currency",
           "status",
@@ -24336,6 +24357,24 @@
                     "null"
                   ]
                 },
+                "contentInstructions": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "hashtags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "mentions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "budget": {
                   "type": "number"
                 },
@@ -24400,6 +24439,9 @@
                 "brandId",
                 "name",
                 "brief",
+                "contentInstructions",
+                "hashtags",
+                "mentions",
                 "budget",
                 "currency",
                 "status",
@@ -24453,6 +24495,12 @@
             "type": "string",
             "maxLength": 5000
           },
+          "contentInstructions": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "hashtags": {},
+          "mentions": {},
           "landingUrl": {
             "type": "string",
             "format": "uri"
@@ -24591,6 +24639,8 @@
         },
         "required": [
           "name",
+          "hashtags",
+          "mentions",
           "startsOn",
           "endsOn",
           "types"
@@ -24618,6 +24668,24 @@
               "string",
               "null"
             ]
+          },
+          "contentInstructions": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hashtags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mentions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "budget": {
             "type": "number"
@@ -24683,6 +24751,9 @@
           "brandId",
           "name",
           "brief",
+          "contentInstructions",
+          "hashtags",
+          "mentions",
           "budget",
           "currency",
           "status",
@@ -24721,6 +24792,24 @@
               "string",
               "null"
             ]
+          },
+          "contentInstructions": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hashtags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mentions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "budget": {
             "type": "number"
@@ -24977,6 +25066,9 @@
           "brandId",
           "name",
           "brief",
+          "contentInstructions",
+          "hashtags",
+          "mentions",
           "budget",
           "currency",
           "status",
@@ -25280,6 +25372,12 @@
             "type": "string",
             "maxLength": 5000
           },
+          "contentInstructions": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "hashtags": {},
+          "mentions": {},
           "landingUrl": {
             "type": "string",
             "format": "uri"
@@ -25307,6 +25405,10 @@
             }
           }
         },
+        "required": [
+          "hashtags",
+          "mentions"
+        ],
         "additionalProperties": false
       },
       "CampaignsController_update_Response": {
@@ -25330,6 +25432,24 @@
               "string",
               "null"
             ]
+          },
+          "contentInstructions": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hashtags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mentions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "budget": {
             "type": "number"
@@ -25395,6 +25515,9 @@
           "brandId",
           "name",
           "brief",
+          "contentInstructions",
+          "hashtags",
+          "mentions",
           "budget",
           "currency",
           "status",
@@ -25469,6 +25592,24 @@
               "null"
             ]
           },
+          "contentInstructions": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hashtags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mentions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "budget": {
             "type": "number"
           },
@@ -25533,6 +25674,9 @@
           "brandId",
           "name",
           "brief",
+          "contentInstructions",
+          "hashtags",
+          "mentions",
           "budget",
           "currency",
           "status",
@@ -29316,6 +29460,24 @@
               "null"
             ]
           },
+          "campaignInstructions": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hashtags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mentions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "branchName": {
             "type": [
               "string",
@@ -29562,6 +29724,9 @@
           "branchCity",
           "late",
           "campaignBrief",
+          "campaignInstructions",
+          "hashtags",
+          "mentions",
           "branchName",
           "branchAddress",
           "branchLatitude",
