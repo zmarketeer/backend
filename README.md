@@ -81,7 +81,7 @@ characters, and no password is stored in this repository.
 ## Images and deployment
 `ghcr.io/zmarketeer/backend` is published by `.github/workflows/deploy.yml` on every push to `main`
 and on `v*.*.*` tags, for `linux/amd64` and `linux/arm64`. Tags: `latest`, `sha-<short>`, and semver.
-Ready pull requests run the unit-test shards only; draft pull requests run no CI jobs. After merge, the workflow runs the full quality gates, builds the release image, and publishes it.
+Ready pull requests run lint, typecheck and the unit-test shards; draft pull requests run no CI jobs. After merge, the workflow runs the full quality gates, builds the release image, and publishes it.
 
 The image runs either entrypoint, so the API and the worker share one build:
 ```

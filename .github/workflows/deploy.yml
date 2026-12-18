@@ -45,9 +45,11 @@ permissions:
 jobs:
   quality:
     name: Lint and typecheck
-    # Draft pull requests do not allocate a runner. On a ready pull request this job is delivery-only;
-    # the unit-test matrix below is the sole PR check. Full quality remains on the post-merge path.
-    if: github.event_name != 'pull_request'
+    # Draft pull requests do not allocate a runner; a ready one does, because lint and typecheck are the
+    # cheapest gate there is and today they earned it twice - an openapi document that had drifted from the
+    # routes, and a wallet fixture that could not have been produced by the product. Neither was a runtime
+    # bug; both would have landed on main and been found after merge instead of before.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     # Pinned to the ARM64 runners, the same set the shards use and for the same reason: those are the
     # machines with the record of surviving.
     #
