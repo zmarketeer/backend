@@ -330,6 +330,14 @@ describe('the admin decision', () => {
     expect(refused.body).toMatchObject({ code: 'WITHDRAWAL_NOT_COVERED', missing: 2000 });
     const [unchanged] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, res.body.id));
     expect(unchanged.status).toBe('REQUESTED');
+    // The refusal left a trace. Thrown inside the transaction it would have been rolled back with it, and a
+    // refusal that moves no money and writes nothing is indistinguishable from a request that never arrived.
+    const [audit] = await ctx.db
+      .select()
+      .from(schema.auditEvents)
+      .where(and(eq(schema.auditEvents.action, 'WITHDRAWAL_APPROVAL_REFUSED'), eq(schema.auditEvents.subjectId, res.body.id)));
+    expect(audit).toBeTruthy();
+    expect(audit.metadata).toMatchObject({ code: 'WITHDRAWAL_NOT_COVERED' });
   });
 });
 

@@ -884,13 +884,35 @@ export class WalletService {
    * than sending less than she asked for under an approval that says otherwise.
    */
   async approve(id: string, adminUserId: string, body: z.infer<typeof approveWithdrawalSchema>) {
-    const decided = await this.db.transaction(async (tx) => {
-      const withdrawal = await this.loadRequestedWithdrawal(tx, id);
-      await tx.select({ id: schema.influencers.id }).from(schema.influencers).where(eq(schema.influencers.id, withdrawal.influencerId)).for('update');
-      const allocations = await this.allocatePayableSettlements(tx, withdrawal);
-      await this.settleWithdrawalAllocations(tx, { withdrawalId: id, adminUserId, transferReference: body.transferReference, allocations });
-      return this.finalizeWithdrawalApproval(tx, { withdrawalId: id, adminUserId, transferReference: body.transferReference, allocations });
-    });
+    let decided;
+    try {
+      decided = await this.db.transaction(async (tx) => {
+        const withdrawal = await this.loadRequestedWithdrawal(tx, id);
+        await tx.select({ id: schema.influencers.id }).from(schema.influencers).where(eq(schema.influencers.id, withdrawal.influencerId)).for('update');
+        const allocations = await this.allocatePayableSettlements(tx, withdrawal);
+        await this.settleWithdrawalAllocations(tx, { withdrawalId: id, adminUserId, transferReference: body.transferReference, allocations });
+        return this.finalizeWithdrawalApproval(tx, { withdrawalId: id, adminUserId, transferReference: body.transferReference, allocations });
+      });
+    } catch (error) {
+      // A refusal thrown inside the transaction takes its own audit row down with it: the rollback undoes the
+      // write that would have said why. A refusal that moves no money and leaves no trace is indistinguishable
+      // from a request that never arrived - so it is recorded on the caller's connection, outside the
+      // transaction that refused, and then rethrown unchanged.
+      if (error instanceof ConflictException) {
+        const response = error.getResponse() as { code?: string; message?: string };
+        if (response?.code === 'WITHDRAWAL_NOT_COVERED') {
+          await recordAudit(this.db, {
+            scope: 'PLATFORM',
+            actorUserId: adminUserId,
+            action: 'WITHDRAWAL_APPROVAL_REFUSED',
+            subjectKind: 'WITHDRAWAL',
+            subjectId: id,
+            metadata: { code: response.code, message: response.message },
+          });
+        }
+      }
+      throw error;
+    }
     await this.notifications.emit(this.db, await withdrawalDecidedRows(this.db, id, 'APPROVED', null));
     return decided;
   }

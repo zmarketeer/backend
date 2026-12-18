@@ -348,7 +348,23 @@ export class CampaignTopupsService {
     }
     const cost = covered.reduce((total, row) => total + (agreedAmount(row)?.amount ?? 0), 0);
     if (campaign.compensation !== 'GIFT' && cost !== payment.influencerCost) {
-      throw new ConflictException({ code: 'TOPUP_OUT_OF_DATE', message: 'The agreed amounts changed after this top-up was filed; reject it so the brand can file again' });
+      // Two different causes reach this line, and they send an operator to two different places. A stored zero
+      // is a missing figure - the payment never recorded what it covers - and telling the operator the agreed
+      // amounts changed sends them to check agreements that are correct, after which they distrust the screen.
+      if (payment.influencerCost === 0 && cost > 0) {
+        throw new ConflictException({
+          code: 'TOPUP_OUT_OF_DATE',
+          message: `This top-up was filed with no influencer cost recorded, but the participants it covers are owed ${cost} ${campaign.currency}. Reject it so the brand can file again, and report the missing figure - it is not a change in what was agreed`,
+          storedInfluencerCost: payment.influencerCost,
+          actualInfluencerCost: cost,
+        });
+      }
+      throw new ConflictException({
+        code: 'TOPUP_OUT_OF_DATE',
+        message: `The agreed amounts changed after this top-up was filed: it was priced at ${payment.influencerCost} ${campaign.currency} and the participants it covers are now owed ${cost} ${campaign.currency}. Reject it so the brand can file again`,
+        storedInfluencerCost: payment.influencerCost,
+        actualInfluencerCost: cost,
+      });
     }
   }
 
