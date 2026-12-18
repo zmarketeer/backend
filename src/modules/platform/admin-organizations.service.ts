@@ -271,7 +271,7 @@ export class AdminOrganizationsService {
       await this.db.execute(sql`
         select br.id, br.name, br.country_code as "countryCode", br.city, br.phone, br.currency,
           br.is_default as "isDefault", br.is_active as "isActive",
-          b.name as "brandName", o.name as "organizationName"
+          br.brand_id as "brandId", b.name as "brandName", o.name as "organizationName"
         from branches br join brands b on b.id = br.brand_id join organizations o on o.id = b.organization_id
         where (${org}::uuid is null or b.organization_id = ${org}::uuid)
         order by o.name, b.name, br.name, br.id
