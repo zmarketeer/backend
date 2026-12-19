@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { eq, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { createTestApp, dayFrom, headers, seededContext, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 
