@@ -203,3 +203,19 @@ describe('the card carries the two channels the drawing prints', () => {
     if (hit) expect(hit.accounts).toEqual([]);
   });
 });
+
+describe('the card prints the band the profile prints', () => {
+  it('carries the follower band on every row, computed from the same setting', async () => {
+    const res = await search({ pageSize: 20 });
+    expect(res.status).toBe(201);
+    const rows = res.body.items as any[];
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(row).toHaveProperty('followerBand');
+      if (row.followerBand) {
+        expect(typeof row.followerBand.labelAr).toBe('string');
+        expect(row.followers).toBeGreaterThanOrEqual(row.followerBand.minFollowers);
+      }
+    }
+  });
+});

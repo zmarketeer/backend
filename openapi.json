@@ -15881,6 +15881,48 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "followerBand": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "labelAr": {
+                          "type": "string"
+                        },
+                        "minFollowers": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "maxFollowers": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "labelAr",
+                        "minFollowers",
+                        "maxFollowers"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -15901,7 +15943,8 @@
                 "handle",
                 "views",
                 "avatarUrl",
-                "accounts"
+                "accounts",
+                "followerBand"
               ],
               "additionalProperties": false
             }
@@ -16312,6 +16355,48 @@
               "additionalProperties": false
             }
           },
+          "followerBand": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "labelAr": {
+                    "type": "string"
+                  },
+                  "minFollowers": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "maxFollowers": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "labelAr",
+                  "minFollowers",
+                  "maxFollowers"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "userId": {
             "anyOf": [
               {
@@ -16512,48 +16597,6 @@
               "count"
             ],
             "additionalProperties": false
-          },
-          "followerBand": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "labelAr": {
-                    "type": "string"
-                  },
-                  "minFollowers": {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
-                  },
-                  "maxFollowers": {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "minimum": -9007199254740991,
-                        "maximum": 9007199254740991
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "name",
-                  "labelAr",
-                  "minFollowers",
-                  "maxFollowers"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "required": [
@@ -16575,6 +16618,7 @@
           "views",
           "avatarUrl",
           "accounts",
+          "followerBand",
           "userId",
           "bio",
           "birthYear",
@@ -16583,8 +16627,7 @@
           "charts",
           "lookalikes",
           "workedWithBrandCampaigns",
-          "advertiserRating",
-          "followerBand"
+          "advertiserRating"
         ],
         "additionalProperties": false
       },
@@ -36111,6 +36154,48 @@
               "additionalProperties": false
             }
           },
+          "followerBand": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "labelAr": {
+                    "type": "string"
+                  },
+                  "minFollowers": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "maxFollowers": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "labelAr",
+                  "minFollowers",
+                  "maxFollowers"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "userId": {
             "anyOf": [
               {
@@ -36311,48 +36396,6 @@
               "count"
             ],
             "additionalProperties": false
-          },
-          "followerBand": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  },
-                  "labelAr": {
-                    "type": "string"
-                  },
-                  "minFollowers": {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
-                  },
-                  "maxFollowers": {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "minimum": -9007199254740991,
-                        "maximum": 9007199254740991
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "name",
-                  "labelAr",
-                  "minFollowers",
-                  "maxFollowers"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "required": [
@@ -36374,6 +36417,7 @@
           "views",
           "avatarUrl",
           "accounts",
+          "followerBand",
           "userId",
           "bio",
           "birthYear",
@@ -36382,8 +36426,7 @@
           "charts",
           "lookalikes",
           "workedWithBrandCampaigns",
-          "advertiserRating",
-          "followerBand"
+          "advertiserRating"
         ],
         "additionalProperties": false
       },
