@@ -196,6 +196,24 @@ export class BrandLedgerService {
   }
 
   /**
+   * The platform sends a brand's remaining balance back to its bank account, by hand, after a closure review.
+   *
+   * The kind is REFUND - money leaving the platform - and the person who moved it is named in `actorUserId`,
+   * never left null: a manual return without a name is a number that appeared. `externalRef` is the transfer's
+   * own reference and `reason` is the method agreed with the client, in words the brand will read on its wallet.
+   */
+  async creditRefund(tx: Handle, entry: {
+    brandId: string;
+    currency: string;
+    amount: number;
+    reason: string;
+    actorUserId: string;
+    externalRef?: string | null;
+  }) {
+    return this.write(tx, { ...entry, kind: 'REFUND' });
+  }
+
+  /**
    * A settlement row was voided, so its money comes back now rather than at the campaign's close.
    *
    * The amount is the row plus the fee and the VAT that were charged on it: all three were part of what the

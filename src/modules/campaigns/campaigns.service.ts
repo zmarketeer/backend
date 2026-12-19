@@ -11,6 +11,7 @@ import { CountriesService } from '../countries/countries.service.js';
 import { assertCampaignTransition, type CampaignStatusValue } from './state.js';
 import { campaignStatusChangedRows, invitationCreatedRows } from '../notifications/emitters.js';
 import { SettlementsService } from './settlements.service.js';
+import { BrandClosureService } from '../wallet/brand-closure.service.js';
 import { BrandLedgerService } from '../wallet/brand-ledger.service.js';
 import { NotificationsService, type Executor, type NotificationRow, type StagedPush } from '../notifications/notifications.service.js';
 import { SettingsService } from '../platform/settings.service.js';
@@ -295,6 +296,7 @@ export class CampaignsService {
     private readonly settings: SettingsService,
     private readonly settlements: SettlementsService,
     private readonly brandLedger: BrandLedgerService,
+    private readonly closure: BrandClosureService,
     private readonly invitations: InvitationsService,
     private readonly visits: VisitsService,
     private readonly metrics: CampaignMetricsService,
@@ -341,6 +343,9 @@ export class CampaignsService {
   }
 
   async create(ctx: BrandContext, input: z.infer<typeof createCampaignSchema>) {
+    // A brand on its way out does not open new commitments: the closure request freezes spend, and this is the
+    // first of the three places that would otherwise let it keep trading while the review reads its balance.
+    await this.closure.assertCanSpend(ctx.brandId, 'CAMPAIGN');
     const { currency, branchIds } = await this.resolveCurrency(ctx, input.branchIds);
     // A caller that names no payment model still has to mean something: a budget means the campaign pays
     // a total, and no budget means it offers no money. Every row that existed before the column was
