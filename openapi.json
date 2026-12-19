@@ -89,7 +89,7 @@
         "tags": [
           "public"
         ],
-        "summary": "Category and content-profile codes with their Arabic labels"
+        "summary": "Category and content-profile codes with their Arabic and English titles"
       }
     },
     "/v1/notifications": {
@@ -11888,11 +11888,22 @@
                 },
                 "labelAr": {
                   "type": "string"
+                },
+                "labelEn": {
+                  "type": "string"
+                },
+                "parentCode": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
                 "code",
-                "labelAr"
+                "labelAr",
+                "labelEn",
+                "parentCode"
               ],
               "additionalProperties": false
             }
