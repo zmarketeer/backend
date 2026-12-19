@@ -52,6 +52,15 @@ describe('saved filters', () => {
     expect(empty.status).toBe(400);
   });
 
+  // The rail's demographics section. These three keys were accepted by the search endpoint long before the
+  // screen drew them, so the whitelist has to carry them or a filter a brand can see on screen is refused
+  // the moment it is saved.
+  it('keeps a filter that carries the demographics section', async () => {
+    const created = await create({ name: 'شباب الرياض', params: { gender: 'FEMALE', minAge: '22', maxAge: '34', city: 'الرياض' } });
+    expect(created.status).toBe(201);
+    expect(created.body.params).toMatchObject({ gender: 'FEMALE', minAge: '22', maxAge: '34' });
+  });
+
   it('keeps one brand out of another brand\'s filters, including the delete', async () => {
     const created = await create({ name: 'فلتر براند تاني', params: { city: 'دبي' } }, otherBrand());
     expect(created.status).toBe(201);
