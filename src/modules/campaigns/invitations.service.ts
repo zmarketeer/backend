@@ -49,7 +49,10 @@ export const inviteSchema = z
 
 export type AuditInvitationEntry = {
   exec: Executor;
-  invitation: { id: string; campaignId: string };
+  // The row the change was made to. `influencerId`, `offerNet` and `proposedNet` are optional because a
+  // caller may hold only the identity of the invitation; when they are here the record carries who was
+  // invited and for how much, which is what a brand reads a trail for.
+  invitation: { id: string; campaignId: string; influencerId?: string; offerNet?: number | null; proposedNet?: number | null };
   action: string;
   actorUserId: string | null;
   from: unknown;
@@ -203,7 +206,7 @@ export class InvitationsService {
 
   async auditInvitation(entry: AuditInvitationEntry) {
     const [campaign] = await entry.exec
-      .select({ brandId: schema.campaigns.brandId })
+      .select({ brandId: schema.campaigns.brandId, currency: schema.campaigns.currency })
       .from(schema.campaigns)
       .where(eq(schema.campaigns.id, entry.invitation.campaignId));
     if (!campaign) return;
@@ -221,7 +224,16 @@ export class InvitationsService {
       subjectId: entry.invitation.id,
       from: entry.from,
       to: entry.to,
-      metadata: { campaignId: entry.invitation.campaignId, ...(entry.metadata ?? {}) },
+      // Who, which campaign, and how much: the three things a reader of an invitation's history asks
+      // before the state, so they travel on every row rather than on the writers that happen to have them.
+      metadata: {
+        campaignId: entry.invitation.campaignId,
+        influencerId: entry.invitation.influencerId ?? null,
+        // The price that binds the agreement: what she asked for once she has, the offer before that.
+        amount: entry.invitation.proposedNet ?? entry.invitation.offerNet ?? null,
+        currency: campaign.currency,
+        ...(entry.metadata ?? {}),
+      },
     });
   }
 
