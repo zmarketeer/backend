@@ -761,6 +761,28 @@ describe('the pay window', () => {
     expect(paid.body.amount).toBe(55000);
     const rows = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.campaignId, id));
     expect(rows.filter((row) => row.status === 'PENDING')).toHaveLength(0);
+
+    // The press closed somebody's invitation, so it is recorded - one event per invitation it moved, with the
+    // state it came from, who was waiting, and the amount that was on the table.
+    const expiring = rows.find((row) => row.influencerId === other.id);
+    const events = await ctx.db
+      .select()
+      .from(schema.auditEvents)
+      .where(and(eq(schema.auditEvents.subjectKind, 'INVITATION'), eq(schema.auditEvents.subjectId, expiring!.id)));
+    const expiry = events.find((event) => event.action === 'INVITATION_EXPIRED');
+    expect(expiry).toMatchObject({
+      scope: 'BRAND',
+      actorKind: 'USER',
+      fromValue: { status: 'PENDING' },
+      toValue: { status: 'EXPIRED' },
+    });
+    expect(expiry!.metadata).toMatchObject({
+      campaignId: id,
+      influencerId: other.id,
+      amount: 9_999,
+      currency: 'EGP',
+      reason: 'CAMPAIGN_PAID',
+    });
   });
 });
 

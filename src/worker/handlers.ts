@@ -74,11 +74,14 @@ export async function expireInvitations(db: Db, now = new Date()) {
     .returning({
       id: schema.invitations.id,
       campaignId: schema.invitations.campaignId,
+      influencerId: schema.invitations.influencerId,
+      offerNet: schema.invitations.offerNet,
+      proposedNet: schema.invitations.proposedNet,
       expiresAt: schema.invitations.expiresAt,
     });
   for (const row of expired) {
     const [campaign] = await db
-      .select({ brandId: schema.campaigns.brandId })
+      .select({ brandId: schema.campaigns.brandId, currency: schema.campaigns.currency })
       .from(schema.campaigns)
       .where(eq(schema.campaigns.id, row.campaignId));
     if (!campaign) continue;
@@ -96,7 +99,15 @@ export async function expireInvitations(db: Db, now = new Date()) {
       subjectId: row.id,
       from: { status: 'PENDING' },
       to: { status: 'EXPIRED', expiredAt: now },
-      metadata: { campaignId: row.campaignId, expiresAt: row.expiresAt },
+      // Who and for how much, as every invitation event carries them: an expiry that says only "PENDING
+      // became EXPIRED" leaves a brand unable to tell which offer went unanswered.
+      metadata: {
+        campaignId: row.campaignId,
+        influencerId: row.influencerId,
+        amount: row.proposedNet ?? row.offerNet ?? null,
+        currency: campaign.currency,
+        expiresAt: row.expiresAt,
+      },
     });
   }
   return { expired: expired.length };
