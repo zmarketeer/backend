@@ -58,6 +58,11 @@ const influencerCardSchema = z.object({
   // The two largest verified channels with their follower counts, largest first - what the card's
   // «المنصات» block draws. Empty when she has no verified channel.
   accounts: z.array(z.object({ platform: z.string(), followers: z.number().int() })),
+  // The size band the card prints («ماكرو», «ميكرو»). Null when she falls outside every configured band
+  // or has no channels at all - the card draws no chip rather than guessing the nearest band.
+  followerBand: z
+    .object({ name: z.string(), labelAr: z.string(), minFollowers: z.number().int(), maxFollowers: z.number().int().nullable() })
+    .nullable(),
 });
 
 const accountSchema = z.object({

@@ -308,7 +308,15 @@ export class InfluencersService {
     // The tier is computed here, not read from the row: the bands are the rule, and the stored column
     // is a leftover an operator used to type into.
     const bands = await this.settings.get('tiers');
-    const items = rows.map((row) => ({ ...row, tier: tierForBands(bands, { followers: row.followers, engagementRate: row.engagementRate }) }));
+    // The band the card prints next to the performance index. It was only on the detail read, so every
+    // card on the discovery screen drew an empty space where «ماكرو» belongs. Computed for the page from
+    // the same setting the profile uses, so a card and the profile it opens cannot disagree.
+    const followerBands = await this.settings.get('followerBands');
+    const items = rows.map((row) => ({
+      ...row,
+      tier: tierForBands(bands, { followers: row.followers, engagementRate: row.engagementRate }),
+      followerBand: bandForFollowers(followerBands, row.followers ?? null),
+    }));
     return { items, total: count, page: input.page, pageSize: input.pageSize };
   }
 
