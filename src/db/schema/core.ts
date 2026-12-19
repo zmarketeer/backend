@@ -3,7 +3,7 @@ import {
   boolean, check, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { brandPaymentMethod, auditActorKind, auditScope, brandLedgerKind, brandMemberEventAction, collaborationType, licenseCategory, paymentFundingSource, campaignCompensation, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus } from './enums.js';
+import { brandPaymentMethod, auditActorKind, auditScope, brandLedgerKind, brandMemberEventAction, collaborationType, licenseCategory, paymentFundingSource, campaignCompensation, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus, whatsappMessageDirection } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -1253,6 +1253,69 @@ export const whatsappSession = pgTable('whatsapp_session', {
   unlinkRequestedAt: timestamp('unlink_requested_at', { withTimezone: true }),
   updatedAt: updatedAt(),
 }, (t) => [uniqueIndex('whatsapp_session_singleton_uq').on(t.singleton)]);
+
+/**
+ * One message that crossed the WhatsApp line, in either direction.
+ *
+ * Nothing stored the conversation before this: the console could say the number was linked and could not
+ * say a single thing that was said over it. Three facts decide the shape here.
+ *
+ * The line is on the row. The number that carried the message is stored per row rather than looked up from
+ * the session, because the session holds "the number linked now" and a message's line is a fact about the
+ * message: re-pairing to another SIM must not relabel yesterday's conversations as having happened on the
+ * new one. Today the linked number is a stand-in, and that is exactly the case where the distinction pays.
+ *
+ * The provider id is the identity. WhatsApp redelivers after a reconnect and the library emits the same
+ * message again, so the unique key is (line, provider id) and a second delivery is not a second row.
+ *
+ * Media is described, never copied. The row says what kind of thing arrived, its type and its caption; the
+ * bytes stay on WhatsApp. A console that wants to show a picture later will ask for that one message and
+ * store it deliberately, which is a decision nobody has made yet.
+ */
+export const whatsappMessages = pgTable('whatsapp_messages', {
+  id: id(),
+  // The number this message arrived on, or was sent from, as WhatsApp registered it (digits, no plus).
+  lineNumber: text('line_number').notNull(),
+  // The other side of the conversation: a person's jid, or a group's. Not the platform's own jid, so a
+  // group message and a direct message can never share a conversation by accident.
+  conversationJid: text('conversation_jid').notNull(),
+  // WhatsApp's id for this message. The only thing that tells a redelivery from a second sentence.
+  providerMessageId: text('provider_message_id').notNull(),
+  direction: whatsappMessageDirection('direction').notNull(),
+  // Who wrote it. In a group the sender is the participant, not the group, so this is the column that says
+  // whose sentence it is; in a direct chat it repeats the conversation.
+  senderJid: text('sender_jid'),
+  // The name WhatsApp gave for the sender when the message arrived. Absent for most outbound messages and
+  // for anyone who has not shared a profile name, which is why the console falls back to the number.
+  senderName: text('sender_name'),
+  // What was said. Empty for a media-only message: the body is the words, and a placeholder like
+  // "[image]" would be invented text that a search would then match.
+  body: text('body').notNull().default(''),
+  // IMAGE, VIDEO, AUDIO, DOCUMENT, STICKER, LOCATION or CONTACT, as the payload named it. Null means text.
+  mediaKind: text('media_kind'),
+  mediaMime: text('media_mime'),
+  // A document's file name, or the caption a photo carried. Both are words the sender wrote, so they are
+  // kept even though the file itself is not.
+  mediaName: text('media_name'),
+  mediaCaption: text('media_caption'),
+  // When WhatsApp says it was sent, and when this process wrote it down. They differ on a redelivery and on
+  // a phone that was offline, and the difference is the only way to notice either.
+  sentAt: timestamp('sent_at', { withTimezone: true }).notNull(),
+  receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  // The de-duplication key. WhatsApp's ids are unique per message, and pairing the line with the id keeps a
+  // re-paired number's ids from colliding with the old one's.
+  uniqueIndex('whatsapp_messages_provider_uq').on(t.lineNumber, t.providerMessageId),
+  // Every read is "this conversation, newest first", so the index is that shape.
+  index('whatsapp_messages_conversation_idx').on(t.conversationJid, t.sentAt),
+  // A media kind with no type is a card the console cannot draw, and a type with no kind is a file nobody
+  // knows how to render. Half of the description is refused here rather than discovered by a screen.
+  check(
+    'whatsapp_messages_media_ck',
+    sql`(${t.mediaKind} IS NULL AND ${t.mediaMime} IS NULL AND ${t.mediaName} IS NULL AND ${t.mediaCaption} IS NULL)
+     OR (${t.mediaKind} IS NOT NULL AND ${t.mediaMime} IS NOT NULL)`,
+  ),
+]);
 
 /**
  * One app install that can receive an OS-level notification. The token is the platform's own: an FCM

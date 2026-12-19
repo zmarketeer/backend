@@ -154,3 +154,10 @@ export const licenseCategory = pgEnum('license_category', ['TRUSTED_INDIVIDUAL_A
 // thing, and the receipt's name is the one on the money. BALANCE is not here on purpose: a balance is not a
 // destination a brand saves, it is money already in the account.
 export const brandPaymentMethod = pgEnum('brand_payment_method', ['TRANSFER', 'INSTAPAY', 'DIGITAL_WALLET']);
+
+// Which way a WhatsApp message crossed the line.
+//
+// Stored rather than derived from who sent it: a message the console sends and a message typed on the
+// phone itself are both OUTBOUND, and a reader that asked "was the sender the platform" would file the
+// second one as inbound and show a person their own words coming back.
+export const whatsappMessageDirection = pgEnum('whatsapp_message_direction', ['INBOUND', 'OUTBOUND']);

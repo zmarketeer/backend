@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { createTestApp, type TestCtx } from './helpers.js';
 import { WhatsAppSessionService } from '../src/modules/whatsapp/whatsapp-session.service.js';
+import { WhatsAppMessagesService } from '../src/modules/whatsapp/whatsapp-messages.service.js';
 import {
   WHATSAPP_SOCKET_LOCK_KEY,
   WhatsAppSocket,
@@ -18,6 +19,7 @@ import {
  */
 let ctx: TestCtx;
 let sessions: WhatsAppSessionService;
+let messages: WhatsAppMessagesService;
 
 /** A lock that behaves like one: the second holder is refused until the first releases. */
 function fakePool() {
@@ -85,6 +87,7 @@ const socketFor = (input: {
   const socket = new WhatsAppSocket({
     pool: pool as never,
     sessions,
+    messages,
     connect: () => {
       const next = fakeSocket();
       created.push(next);
@@ -106,6 +109,7 @@ const socketFor = (input: {
 beforeAll(async () => {
   ctx = await createTestApp();
   sessions = new WhatsAppSessionService(ctx.db);
+  messages = new WhatsAppMessagesService(ctx.db);
 }, 120_000);
 
 afterAll(async () => {
@@ -304,6 +308,7 @@ describe('the WhatsApp socket', () => {
       const socket = new WhatsAppSocket({
         pool: input.pool as never,
         sessions,
+        messages,
         connect: () => {
           const next = fakeSocket();
           created.push(next);
