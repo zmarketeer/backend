@@ -15,6 +15,7 @@ import { WhatsAppSessionService } from '../whatsapp/whatsapp-session.service.js'
 import { AdminWhatsAppController } from '../whatsapp/whatsapp.controller.js';
 import { AdminAuditController, BrandAuditController } from './audit.controller.js';
 import { AuditService } from './audit.service.js';
+import { AdminCategoriesController } from './categories.controller.js';
 import { CategoriesService } from './categories.service.js';
 import { AdminGuaranteeController } from './guarantee.controller.js';
 import { GuaranteeService } from './guarantee.service.js';
@@ -35,6 +36,7 @@ import { TaxonomyController } from './taxonomy.controller.js';
     AdminGuaranteeController,
     AdminAuditController,
     BrandAuditController,
+    AdminCategoriesController,
   ],
   providers: [
     CountriesService,
