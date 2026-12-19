@@ -25,6 +25,18 @@ export type WhatsAppIncomingMessage = {
   message?: Record<string, unknown> | null;
 };
 
+
+/** One conversation as the console lists it: the last thing said, and how much is behind it. */
+export type WhatsAppConversationRow = {
+  conversationJid: string;
+  /** The name WhatsApp gave the other side, when it gave one; the console falls back to the number. */
+  displayName: string | null;
+  lastBody: string;
+  lastAt: Date;
+  lastDirection: 'INBOUND' | 'OUTBOUND';
+  messageCount: number;
+};
+
 /** What the store knows how to write. Nothing here decides whether the message is worth keeping. */
 export type WhatsAppMessageRow = {
   lineNumber: string;
