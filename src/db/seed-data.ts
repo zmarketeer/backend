@@ -703,15 +703,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       const demoRevision = idx === 0 && demoRevisionPlan === index && !demoRevisionTaken;
       if (demoRevision) demoRevisionTaken = true;
       const demoBooked = idx === 0 && demoBookedPlan === index && !demoRevision;
-      // The pending coverage the console moderates is seeded on purpose rather than left to a roll: it used to
-      // depend on some invitation on this campaign happening to land on a past visit, and the day the visit
-      // bucket shifted the queue came up empty and four admin tests failed. The demo row is a fixture, so it
-      // says so here.
-      const demoPendingInvite = idx === 0 && index === demoPendingPlan && !demoRevision && !demoPendingTaken;
-      if (demoPendingInvite) demoPendingTaken = true;
       const status = demoRevision
-        ? 'CONTENT_SUBMITTED'
-        : demoPendingInvite
         ? 'CONTENT_SUBMITTED'
         : demoBooked
           ? 'VISIT_BOOKED'
@@ -737,8 +729,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
           : null;
       // The status follows the visit date; it is never seeded as an independent claim. The one
       // exception is the demo revision, whose invitation sits past check-in by construction.
-      const finalStatus =
-        demoRevision || demoPendingInvite ? 'CONTENT_SUBMITTED' : visitAt ? statusForVisit(visitAt, new Date()) : unbooked ? 'PENDING' : status;
+      const finalStatus = demoRevision ? 'CONTENT_SUBMITTED' : visitAt ? statusForVisit(visitAt, new Date()) : unbooked ? 'PENDING' : status;
       return {
         campaignId: campaign.id,
         influencerId: influencers[idx].id,
@@ -766,8 +757,11 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
         // has to be undecided: it is the state the workspace's step 2 chip shows.
         const revision =
           invitation.influencerId === influencers[0]?.id && invitation.executionStatus === 'CONTENT_SUBMITTED';
-        const demoPending =
-          !revision && !demoPendingTaken && index === demoPendingPlan && invitation.executionStatus === 'CONTENT_SUBMITTED';
+        // The pending coverage the console moderates is seeded on purpose rather than left to a roll. It used to
+        // also require the invitation to have reached CONTENT_SUBMITTED, which depended on a visit landing in the
+        // past: after midnight the queue came up empty and four admin tests failed with it. Any submitted
+        // coverage on the demo campaign can be the one still waiting, so the row is chosen here and says so.
+        const demoPending = !revision && !demoPendingTaken && index === demoPendingPlan;
         if (demoPending) demoPendingTaken = true;
         const status: CoverageStatus = revision
           ? 'REVISION_REQUESTED'
