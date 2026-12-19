@@ -138,8 +138,9 @@ describe('an inbound message', () => {
     await socket.stop();
   });
 
-  it('is stored once when WhatsApp redelivers it after a reconnect', async () => {
-    const { socket, library } = await started();
+  it('is stored once when WhatsApp redelivers it after a reconnect, and the duplicate is not an error', async () => {
+    const events: { event: string; detail?: Record<string, unknown> }[] = [];
+    const { socket, library } = await started(events);
     const message = {
       key: { id: 'IN-2', remoteJid: CONTACT, fromMe: false },
       messageTimestamp: 1_766_000_100,
@@ -153,6 +154,15 @@ describe('an inbound message', () => {
     const { whatsappMessages } = await import('../src/db/schema/index.js');
     const rows = await ctx.db.select().from(whatsappMessages);
     expect(rows).toHaveLength(1);
+    // The duplicate has to be a no-op, not an insert the unique index refused: a refused insert surfaces as a
+    // store failure, and a link that logged one of those after every reconnect would be reporting a fault
+    // that is really the normal case.
+    const summaries = events.filter((e) => e.event === 'whatsapp.messages_stored').map((e) => e.detail);
+    expect(summaries).toEqual([
+      expect.objectContaining({ received: 1, stored: 1, duplicates: 0 }),
+      expect.objectContaining({ received: 1, stored: 0, duplicates: 1 }),
+    ]);
+    expect(events.map((e) => e.event)).not.toContain('whatsapp.message_store_failed');
     await socket.stop();
   });
 
