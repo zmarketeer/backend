@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { openWith, sealWith } from '../../common/crypto.js';
+import { decodeAuthValue, encodeAuthValue } from './whatsapp-auth-codec.js';
 import { loadConfig } from '../../config.js';
 import { DB, schema, type Db } from '../../db/db.js';
 
@@ -131,15 +132,17 @@ export class WhatsAppSessionService {
    */
   async readAuth(): Promise<{ creds: unknown | null; keys: Record<string, Record<string, unknown>> }> {
     const row = await this.row();
-    const creds = row?.credsSealed ? JSON.parse(openWith(this.sealKey, row.credsSealed) ?? 'null') : null;
-    const keys = row?.keysSealed ? (JSON.parse(openWith(this.sealKey, row.keysSealed) ?? '{}') as Record<string, Record<string, unknown>>) : {};
+    // Through the codec, never a bare parse: the library's keys are binary, and a plain parse hands the
+    // socket its own credentials with every Buffer flattened into an object it rejects.
+    const creds = row?.credsSealed ? decodeAuthValue(openWith(this.sealKey, row.credsSealed) ?? 'null') : null;
+    const keys = row?.keysSealed ? decodeAuthValue<Record<string, Record<string, unknown>>>(openWith(this.sealKey, row.keysSealed) ?? '{}') : {};
     return { creds, keys };
   }
 
   /** The credentials, rewritten whenever the library changes them. */
   async writeCreds(creds: unknown, now = new Date()) {
     const row = await this.row();
-    const values = { credsSealed: sealWith(this.sealKey, JSON.stringify(creds)), updatedAt: now };
+    const values = { credsSealed: sealWith(this.sealKey, encodeAuthValue(creds)), updatedAt: now };
     if (row) await this.db.update(schema.whatsappSession).set(values).where(eq(schema.whatsappSession.id, row.id));
     else await this.db.insert(schema.whatsappSession).values(values);
   }
@@ -147,7 +150,7 @@ export class WhatsAppSessionService {
   /** The signal keys, rewritten on every batch the library learns. */
   async writeKeys(keys: Record<string, Record<string, unknown>>, now = new Date()) {
     const row = await this.row();
-    const values = { keysSealed: sealWith(this.sealKey, JSON.stringify(keys)), updatedAt: now };
+    const values = { keysSealed: sealWith(this.sealKey, encodeAuthValue(keys)), updatedAt: now };
     if (row) await this.db.update(schema.whatsappSession).set(values).where(eq(schema.whatsappSession.id, row.id));
     else await this.db.insert(schema.whatsappSession).values(values);
   }
@@ -252,7 +255,7 @@ export class WhatsAppSessionService {
   async markLinked(creds: unknown, phoneNumber: string, now = new Date()) {
     const row = await this.row();
     const values = {
-      credsSealed: sealWith(this.sealKey, JSON.stringify(creds)),
+      credsSealed: sealWith(this.sealKey, encodeAuthValue(creds)),
       phoneNumber,
       linkedAt: now,
       heartbeatAt: now,
