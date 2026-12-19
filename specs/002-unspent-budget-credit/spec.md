@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-19
 
-**Status**: Draft - settled except one open question (what happens to the balance when a brand closes its account)
+**Status**: Draft - all questions settled
 
 **Input**: Ahmed's answer at 15:42 on 2026-12-19, relayed by Main: the unspent part of a campaign budget
 becomes a **credit balance on the brand's wallet** when the campaign closes. Not a refund to the brand's bank
@@ -60,9 +60,13 @@ money for campaigns and nothing else.
 **D4. It is not cashable.** A brand cannot turn a credit into a transfer out. `REFUND` stays what it is - support
 returning money to a bank account, by hand - and this feature never writes one.
 
-**Open, and his to answer:** what happens to the balance if a brand closes its account - returned or forfeited.
-The spec does not guess it, and nothing in the build may assume either: the close path leaves the balance alone
-until that answer exists.
+**D5. Closing an account is a manual review, not an automatic rule.** His answer: an account is not closed
+until a deletion or closure request is sent, and on that the administration does a manual financial review and
+returns the remaining balances by whatever method is agreed with the client, amicably.
+
+So nothing in the system forfeits, expires, sweeps or zeroes a balance on closure. The request is what starts
+the review, the balance stays on the ledger while it happens, and the return is a manual act whose method is
+agreed case by case - not a rule a job applies.
 
 ## Requirements
 
@@ -87,11 +91,23 @@ draws it down and the ledger records the spend against the campaign. No path let
 
 **R8.** The credit is not cashable (D4). No transfer out, no refund path, no withdrawal method reads it.
 
-**R9.** Closing a brand's account leaves the balance untouched until his answer on the open question is in. The
-close path must not quietly zero it, and must not quietly carry it either: it waits.
+**R9.** A closure or deletion request is what triggers the review, and it carries the wallet balance with it: the
+request a person reads shows the balance, in its currency, so the manual review has the number in front of it
+without anybody querying the database by hand.
 
-**R10.** Nothing about this creates a payout: no invoice is issued, no PDF is rendered, and no tax document is
-produced. That stays out of scope until he says otherwise.
+**R10.** A manual return is a ledger entry like any other: the amount, the admin who did it, the method agreed
+with the client, and the date. Money does not leave the system without a row that says who moved it and how.
+
+**R11.** No automatic rule touches the balance at closure (D5): not forfeited, not expired, not swept. The close
+path leaves it on the ledger until a person returns it, and that return is R10's entry.
+
+**R12.** The admin screen that shows a closure request beside the balance waits for the console redesign, which is
+paused. The API and the ledger entry do not wait: a request carries the balance and a return writes its row
+whether or not a screen draws them yet.
+
+**R13.** Nothing about this creates a payout document: no invoice is issued, no PDF is rendered, and no tax
+document is produced. That stays out of scope until he says otherwise. A manual return is a ledger entry and a
+transfer a person makes, not an invoice.
 
 ## Out of scope
 
