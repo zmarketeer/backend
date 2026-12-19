@@ -2,7 +2,7 @@ import { eq, sql } from 'drizzle-orm';
 import { hashPassword } from '../common/password.js';
 import { statusForVisit } from '../common/visit-status.js';
 import { coverageStatusFor, type CoverageStatus } from '../common/coverage-status.js';
-import { asHHMM, endOfDayInZone, instantInZone, zonedVisitSlot } from '../common/local-day.js';
+import { asHHMM, endOfDayInZone, instantInZone, todayInOperatingZone, zonedVisitSlot } from '../common/local-day.js';
 import { DEFAULT_SETTINGS } from '../modules/platform/settings.service.js';
 import { schema, type Db } from './db.js';
 import { deriveVisitWindows } from '../modules/brands/visit-windows.js';
@@ -32,11 +32,12 @@ function mulberry32(seed: number) {
 
 const pick = <T>(rnd: () => number, list: readonly T[]): T => list[Math.floor(rnd() * list.length)];
 const between = (rnd: () => number, min: number, max: number) => Math.floor(min + rnd() * (max - min));
+// The seed's days are the operating zone's days, not the server's. Built from the UTC day it wrote a demo
+// campaign starting "today" at 02:00 Cairo, which put it on the wrong side of the day boundary for two hours
+// every night and left the seeded coverage queue empty.
 const dayOffset = (days: number) => {
-  const d = new Date();
-  d.setUTCHours(0, 0, 0, 0);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d;
+  const [year, month, day] = todayInOperatingZone().split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days));
 };
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -702,7 +703,15 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       const demoRevision = idx === 0 && demoRevisionPlan === index && !demoRevisionTaken;
       if (demoRevision) demoRevisionTaken = true;
       const demoBooked = idx === 0 && demoBookedPlan === index && !demoRevision;
+      // The pending coverage the console moderates is seeded on purpose rather than left to a roll: it used to
+      // depend on some invitation on this campaign happening to land on a past visit, and the day the visit
+      // bucket shifted the queue came up empty and four admin tests failed. The demo row is a fixture, so it
+      // says so here.
+      const demoPendingInvite = idx === 0 && index === demoPendingPlan && !demoRevision && !demoPendingTaken;
+      if (demoPendingInvite) demoPendingTaken = true;
       const status = demoRevision
+        ? 'CONTENT_SUBMITTED'
+        : demoPendingInvite
         ? 'CONTENT_SUBMITTED'
         : demoBooked
           ? 'VISIT_BOOKED'
@@ -728,7 +737,8 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
           : null;
       // The status follows the visit date; it is never seeded as an independent claim. The one
       // exception is the demo revision, whose invitation sits past check-in by construction.
-      const finalStatus = demoRevision ? 'CONTENT_SUBMITTED' : visitAt ? statusForVisit(visitAt, new Date()) : unbooked ? 'PENDING' : status;
+      const finalStatus =
+        demoRevision || demoPendingInvite ? 'CONTENT_SUBMITTED' : visitAt ? statusForVisit(visitAt, new Date()) : unbooked ? 'PENDING' : status;
       return {
         campaignId: campaign.id,
         influencerId: influencers[idx].id,
