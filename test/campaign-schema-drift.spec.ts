@@ -15,18 +15,17 @@ import { createCampaignSchema, updateCampaignSchema } from '../src/modules/campa
  * editing, unless it is named below with the reason it is not.
  */
 
-/** Fields that exist at creation and deliberately cannot be changed afterwards, each with its reason. */
-const CREATE_ONLY: Record<string, string> = {
-  // The money terms. Changing them under a campaign that has already been priced would rewrite what a brand
-  // agreed to pay and what the fee was charged on, so they are fixed at creation and a different campaign is
-  // the way to express a different deal.
-  paymentModel: 'fixes the pricing shape the campaign was quoted on',
-  compensation: 'cash or gift decides how every invitation is priced',
-  amountPerInfluencer: 'the per-influencer figure the fee was charged on',
-  // Copied onto each invitation when it is sent, so the campaign's copy is the authoring original: editing it
-  // after invitations exist would change what future invitations say and leave the sent ones disagreeing.
-  deliverables: 'snapshotted onto invitations at send time',
-};
+/**
+ * Fields that exist at creation and deliberately cannot be changed afterwards, each with its reason.
+ *
+ * Empty now, and the reason is worth keeping: the money terms (`paymentModel`, `compensation`,
+ * `amountPerInfluencer`) and `deliverables` were here because changing them under a campaign that had
+ * already been priced would rewrite what a brand agreed to pay. The draft lifecycle made that impossible
+ * instead of forbidden - `update()` refuses any campaign that is not `DRAFT`, and pricing happens after
+ * submit - so the wizard's money step can be saved, which it could not before, and the risk the list was
+ * guarding no longer exists. A field belongs here only while something real still stops it being editable.
+ */
+const CREATE_ONLY: Record<string, string> = {};
 
 /** Fields an update accepts that creation does not. Empty, and asserted empty so an addition must be argued. */
 const UPDATE_ONLY: Record<string, string> = {};

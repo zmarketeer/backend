@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { COUNTRY_TIMEZONE, endOfDayOn, startOfDayOn } from '../../common/local-day.js';
 import { withLate } from './lateness.js';
+import { missingBeforeSubmit } from './campaign-readiness.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { campaignCompensation, campaignPaymentModel, campaignStatus, campaignTypeKey } from '../../db/schema/enums.js';
 import { CountriesService } from '../countries/countries.service.js';
@@ -151,8 +152,12 @@ export const createCampaignSchema = z
     hashtags: handleList('#'),
     mentions: handleList('@'),
     landingUrl: z.string().url().optional(),
-    startsOn: isoDate,
-    endsOn: isoDate,
+    /**
+     * Optional, because a draft is created with a name and filled in over the wizard's four steps. The
+     * period is required at submit instead, where `missingBeforeSubmit` names it in the screen's own words.
+     */
+    startsOn: isoDate.optional(),
+    endsOn: isoDate.optional(),
     /**
      * The last day an invitation is accepted. Optional because a campaign written before the field existed
      * has none; when it is given it must fall on or before the campaign's own end, because a deadline that
@@ -194,11 +199,13 @@ export const createCampaignSchema = z
     compensation: z.enum(campaignCompensation.enumValues).optional(),
     gift: campaignGiftInputSchema.optional(),
   })
-  .refine((v) => v.startsOn <= v.endsOn, { message: 'endsOn must be on or after startsOn' })
+  .refine((v) => v.startsOn === undefined || v.endsOn === undefined || v.startsOn <= v.endsOn, {
+    message: 'endsOn must be on or after startsOn',
+  })
   // The deadline is checked against the campaign's own end, not against today: a campaign created for a
   // season can legitimately set its deadline weeks ahead, and refusing a past-looking date here would stop
   // a brand from backfilling a campaign that already ran.
-  .refine((v) => v.invitationDeadline === undefined || v.invitationDeadline <= v.endsOn, {
+  .refine((v) => v.invitationDeadline === undefined || v.endsOn === undefined || v.invitationDeadline <= v.endsOn, {
     message: 'invitationDeadline must be on or before endsOn',
   })
   .superRefine((v, ctx) => {
@@ -250,7 +257,32 @@ export const updateCampaignSchema = z.object({
    * patch, so the comparison is against the endsOn the campaign will have, not the one it had.
    */
   invitationDeadline: isoDate.nullable().optional(),
-  budget: z.number().int().min(0).optional(),
+  /**
+   * The money block, which is the wizard's second step and could not be saved at all before this.
+   *
+   * Every one of these accepts an explicit null as well as being omitted, and the two mean different
+   * things: omitted is "this patch does not touch it", null is "the brand removed it". A brand who takes
+   * the money out of a campaign and finds it back on the page is the same lie as one whose typed budget
+   * never reached the row.
+   */
+  budget: z.number().int().min(0).nullable().optional(),
+  paymentModel: z.enum(campaignPaymentModel.enumValues).nullable().optional(),
+  amountPerInfluencer: z.number().int().min(1).nullable().optional(),
+  compensation: z.enum(campaignCompensation.enumValues).optional(),
+  gift: campaignGiftInputSchema.nullable().optional(),
+  types: z.array(z.enum(campaignTypeKey.enumValues)).optional(),
+  deliverables: z
+    .array(
+      z.object({
+        key: z.string().trim().min(1).max(60),
+        platform: z.string().trim().min(1).max(30),
+        format: z.string().trim().min(1).max(30),
+        quantity: z.number().int().min(1).max(20).default(1),
+      }),
+    )
+    .max(20)
+    .nullable()
+    .optional(),
   branchIds: z.array(z.string().uuid()).min(1).optional(),
 });
 
@@ -586,18 +618,96 @@ export class CampaignsService {
     if (!campaign) throw new NotFoundException('Campaign not found');
     if (campaign.status !== 'DRAFT') throw new ConflictException('Only draft campaigns can be edited');
     this.assertEditableDates(campaign, patch);
-    const { branchIds, ...fields } = patch;
-    const [updated] = await this.db
-      .update(schema.campaigns)
-      .set({ ...fields, updatedAt: new Date() })
-      .where(eq(schema.campaigns.id, id))
-      .returning();
+    const { branchIds, types, gift, ...fields } = patch;
+    // The money columns are written as one decision, not as whatever the patch happened to carry: a
+    // budget under a per-influencer model is the contradiction `create` already refuses, and a clearing
+    // (an explicit null) has to move the model with it rather than leaving a model with no amount.
+    const money = this.moneyAfter(campaign, patch);
+    const updated = await this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(schema.campaigns)
+        .set({ ...fields, ...money, updatedAt: new Date() })
+        .where(eq(schema.campaigns.id, id))
+        .returning();
+      if (types !== undefined) {
+        await tx.delete(schema.campaignTypes).where(eq(schema.campaignTypes.campaignId, id));
+        if (types.length > 0) {
+          await tx.insert(schema.campaignTypes).values(types.map((type) => ({ campaignId: id, type })));
+        }
+      }
+      // Null and absent differ here for the same reason they do on the money columns: a gift removed is a
+      // gift deleted, and a patch that never mentioned it leaves it alone.
+      if (gift !== undefined) {
+        await tx.delete(schema.campaignGifts).where(eq(schema.campaignGifts.campaignId, id));
+        if (gift) await tx.insert(schema.campaignGifts).values({ campaignId: id, ...gift, currency: campaign.currency });
+      }
+      return row;
+    });
     if (branchIds) {
       const { branchIds: resolved } = await this.resolveCurrency(ctx, branchIds);
       await this.db.delete(schema.campaignBranches).where(eq(schema.campaignBranches.campaignId, id));
       await this.db.insert(schema.campaignBranches).values(resolved.map((branchId) => ({ campaignId: id, branchId })));
     }
     return updated;
+  }
+
+  /**
+   * The money columns after this patch, read against the row it lands on.
+   *
+   * Omitted means untouched; an explicit null means the brand cleared it, and clearing the budget clears
+   * the model with it, because a model with no amount is a decision nobody made. A gift campaign pays per
+   * influencer and carries no amount or budget at all - the gift is the value.
+   */
+  private moneyAfter(
+    campaign: typeof schema.campaigns.$inferSelect,
+    patch: z.infer<typeof updateCampaignSchema>,
+  ): { compensation: typeof campaign.compensation; paymentModel: typeof campaign.paymentModel; amountPerInfluencer: number | null; budget: number | null } {
+    const compensation = patch.compensation ?? campaign.compensation;
+    if (compensation === 'GIFT') {
+      return { compensation, paymentModel: 'PER_INFLUENCER', amountPerInfluencer: null, budget: null };
+    }
+    const paymentModel =
+      patch.paymentModel !== undefined
+        ? patch.paymentModel
+        : patch.budget === null
+          ? null
+          : patch.budget !== undefined
+            ? 'CAMPAIGN_TOTAL'
+            : campaign.paymentModel;
+    const budget = paymentModel === 'PER_INFLUENCER' ? null : patch.budget !== undefined ? patch.budget : campaign.budget;
+    const amountPerInfluencer =
+      paymentModel === 'PER_INFLUENCER'
+        ? patch.amountPerInfluencer !== undefined
+          ? patch.amountPerInfluencer
+          : campaign.amountPerInfluencer
+        : null;
+    return { compensation, paymentModel, amountPerInfluencer, budget };
+  }
+
+  /**
+   * The gaps that stop a campaign being submitted, in the wizard's order.
+   *
+   * Submitting is what sends the invitations, so it is the one move that cannot be undone quietly: a
+   * campaign that goes out with no budget or no period is a campaign people answer and then cannot be paid
+   * for. Every gap comes back in one refusal - see `campaign-readiness.ts` for why, and for the rule that
+   * keeps an item off the list until a screen can satisfy it.
+   */
+  private async assertReadyToSubmit(campaign: typeof schema.campaigns.$inferSelect) {
+    const [branches] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(schema.campaignBranches)
+      .where(eq(schema.campaignBranches.campaignId, campaign.id));
+    const missing = missingBeforeSubmit({
+      name: campaign.name,
+      startsOn: campaign.startsOn,
+      endsOn: campaign.endsOn,
+      branchCount: branches?.count ?? 0,
+      compensation: campaign.compensation,
+      paymentModel: campaign.paymentModel,
+      budget: campaign.budget,
+      amountPerInfluencer: campaign.amountPerInfluencer,
+    });
+    if (missing.length > 0) throw new ConflictException({ code: 'CAMPAIGN_NOT_READY', missing });
   }
 
   async transition(ctx: BrandContext, id: string, to: CampaignStatusValue) {
@@ -612,6 +722,9 @@ export class CampaignsService {
     if (campaign.status === 'DRAFT' && to === 'ACTIVE') {
       throw new ForbiddenException('A campaign goes live through payment, not by switching its status');
     }
+    // Checked before the transition table so an incomplete draft is refused with the list of what it
+    // needs, rather than a state-machine message about a move it was entitled to make.
+    if (to === 'COLLECTING_RESPONSES') await this.assertReadyToSubmit(campaign);
     assertCampaignTransition(campaign.status, to);
     if (to === 'ACTIVE') await this.assertStartNotPassed(campaign);
     const organizationId = await this.organizationOf(ctx.brandId);
