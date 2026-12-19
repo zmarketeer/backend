@@ -337,6 +337,32 @@ export const influencerGroups = pgTable(
   (table) => [uniqueIndex('influencer_groups_brand_name_key').on(table.brandId, table.nameKey)],
 );
 
+/**
+ * A filter a brand saved, so it can come back to the same list tomorrow.
+ *
+ * `params` is the discovery address the screen rebuilds - the same flat string map the page reads from
+ * the URL - rather than a compiled filter tree. The API does not interpret it: it stores what the brand
+ * chose, and the screen that produced it is the screen that can open it. Storing a tree would make the
+ * API the owner of the screen's vocabulary, and the two would drift the first time a filter is renamed.
+ */
+export const savedFilters = pgTable(
+  'saved_filters',
+  {
+    id: id(),
+    brandId: uuid('brand_id')
+      .notNull()
+      .references(() => brands.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    // lower(trim(name)): the uniqueness key, so a brand cannot hold two saved filters that look identical.
+    nameKey: text('name_key').notNull(),
+    params: jsonb('params').$type<Record<string, string>>().notNull(),
+    createdBy: uuid('created_by').references(() => users.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [uniqueIndex('saved_filters_brand_name_key').on(table.brandId, table.nameKey)],
+);
+
 export const influencerGroupMembers = pgTable(
   'influencer_group_members',
   {
