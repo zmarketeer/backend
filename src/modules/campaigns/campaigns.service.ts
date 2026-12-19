@@ -1155,6 +1155,10 @@ export class CampaignsService {
     return this.visits.bookVisit(invitationId, visitAt, actorUserId);
   }
 
+  rejectPrice(ctx: BrandContext, campaignId: string, invitationId: string, actorUserId: string | null = null, note: string | null = null) {
+    return this.invitations.rejectPrice(ctx, campaignId, invitationId, actorUserId, note);
+  }
+
   proposePrice(invitationId: string, net: number, actorUserId: string | null = null) {
     return this.invitations.proposePrice(invitationId, net, actorUserId);
   }
@@ -1218,20 +1222,59 @@ export async function releaseQueuedInvitees(db: Db, campaignId: string, notify?:
     throw new ConflictException(`These queued influencers would be invited into a campaign that is already over: ${expired.join(', ')}`);
   }
 
-  const offerNet = campaign.paymentModel === 'PER_INFLUENCER' ? campaign.amountPerInfluencer : null;
-  const inserted = await db
-    .insert(schema.invitations)
-    .values(
-      queued.map((row) => ({
-        campaignId,
-        influencerId: row.influencerId,
-        branchId: row.branchId,
-        offerNet,
-        expiresAt: expiry.get(row.branchId as string) as Date,
-      })),
-    )
-    .onConflictDoNothing()
-    .returning();
+  // The offer is HER rate, not the campaign's. Ahmed's answer on 2026-12-19: the invitation carries the price
+  // she published on her profile, and the brand never types a per-person number. Two people in one campaign are
+  // therefore offered two different amounts, and neither was chosen by the brand.
+  //
+  // A person who cannot be offered a real number is refused by name rather than invited with a blank one: no
+  // rate set, or a rate in another currency. The refusal is per person - the rest of the queue still goes - and
+  // the caller gets the list back so a screen can say who and why.
+  const profiles = await db
+    .select({
+      id: schema.influencers.id,
+      displayName: schema.influencers.displayName,
+      hasRate: schema.influencers.hasRate,
+      ratePerCampaignNet: schema.influencers.ratePerCampaignNet,
+      rateCurrency: schema.influencers.rateCurrency,
+    })
+    .from(schema.influencers)
+    .where(inArray(schema.influencers.id, queued.map((row) => row.influencerId)));
+  const byId = new Map(profiles.map((profile) => [profile.id, profile]));
+  const refused: { influencerId: string; displayName: string | null; reason: 'NO_RATE' | 'RATE_CURRENCY_MISMATCH' }[] = [];
+  const offerable: { row: (typeof queued)[number]; offerNet: number | null }[] = [];
+  for (const row of queued) {
+    // A gift campaign offers no money at all: the gift is the value, and an offer of 0 would read as a price.
+    if (campaign.compensation === 'GIFT') {
+      offerable.push({ row, offerNet: null });
+      continue;
+    }
+    const profile = byId.get(row.influencerId);
+    if (!profile || !profile.hasRate || profile.ratePerCampaignNet === null) {
+      refused.push({ influencerId: row.influencerId, displayName: profile?.displayName ?? null, reason: 'NO_RATE' });
+      continue;
+    }
+    // No conversion, no invented exchange rate: her rate is in a currency or it is not this campaign's.
+    if (profile.rateCurrency !== campaign.currency) {
+      refused.push({ influencerId: row.influencerId, displayName: profile.displayName, reason: 'RATE_CURRENCY_MISMATCH' });
+      continue;
+    }
+    offerable.push({ row, offerNet: profile.ratePerCampaignNet });
+  }
+  const inserted = offerable.length === 0
+    ? []
+    : await db
+        .insert(schema.invitations)
+        .values(
+          offerable.map(({ row, offerNet }) => ({
+            campaignId,
+            influencerId: row.influencerId,
+            branchId: row.branchId,
+            offerNet,
+            expiresAt: expiry.get(row.branchId as string) as Date,
+          })),
+        )
+        .onConflictDoNothing()
+        .returning();
   // The influencer is the only person who can answer an invitation, and until this call nobody told
   // her one existed. The journal row is written in the same transaction as the invitations, so a row
   // that says she was invited cannot outlive an invitation that failed to be written; the push waits
@@ -1241,5 +1284,5 @@ export async function releaseQueuedInvitees(db: Db, campaignId: string, notify?:
       ? await notify.stage(db, await invitationCreatedRows(db, inserted.map((row) => row.id)))
       : [];
   await db.delete(schema.campaignInvitees).where(eq(schema.campaignInvitees.campaignId, campaignId));
-  return { created: inserted.length, skipped: queued.length - inserted.length, derivedVisitWindows, staged };
+  return { created: inserted.length, skipped: queued.length - inserted.length, refused, derivedVisitWindows, staged };
 }

@@ -504,6 +504,15 @@ export class InvitationsService {
         message: 'This participant was added after the cost was fixed, so the offered price is the price',
       });
     }
+    // One counter, and it is hers to use once. Ahmed's answer on 2026-12-19: she accepts the offer or counters
+    // it, the brand approves or rejects, and that is the whole negotiation - a second counter would be a
+    // different lifecycle and a different screen.
+    if (invitation.proposedAt !== null) {
+      throw new ConflictException({
+        code: 'COUNTER_OFFER_ALREADY_USED',
+        message: 'This invitation has already carried a counter-offer: it can be accepted or rejected, not countered again',
+      });
+    }
     assertAgreementTransition(invitation.status as never, 'PRICED');
     const [updated] = await this.db
       .update(schema.invitations)
@@ -586,6 +595,42 @@ export class InvitationsService {
       from: { status: invitation.status, proposedNet: invitation.proposedNet },
       to: { status: updated.status, agreedNet: invitation.proposedNet, currency: campaign.currency },
       metadata: { campaignId, brandId: ctx.brandId, offerNet: invitation.offerNet },
+    });
+    return updated;
+  }
+
+  /**
+   * The brand says no to her counter.
+   *
+   * The invitation goes back to the offer it started from - her own rate - so she can still accept that, and the
+   * counter stays on the row as the record of what she asked. A rejection is not a cancellation: the campaign
+   * still wants her, at the price it offered.
+   */
+  async rejectPrice(ctx: BrandContext, campaignId: string, invitationId: string, actorUserId: string | null = null, note: string | null = null) {
+    const [invitation] = await this.db
+      .select()
+      .from(schema.invitations)
+      .where(and(eq(schema.invitations.id, invitationId), eq(schema.invitations.campaignId, campaignId)));
+    if (!invitation) throw new NotFoundException('Invitation not found');
+    if (invitation.status !== 'PRICED') {
+      throw new ConflictException({ code: 'NO_COUNTER_TO_REJECT', message: 'This invitation carries no counter-offer to reject' });
+    }
+    const [updated] = await this.db
+      .update(schema.invitations)
+      .set({ status: 'PENDING', updatedAt: new Date() })
+      .where(eq(schema.invitations.id, invitationId))
+      .returning();
+    await recordAudit(this.db, {
+      scope: 'BRAND',
+      organizationId: await this.organizationOf(ctx.brandId),
+      actorUserId,
+      actorKind: actorUserId ? 'USER' : 'SYSTEM',
+      action: 'INVITATION_PRICE_REJECTED',
+      subjectKind: 'INVITATION',
+      subjectId: invitationId,
+      from: { status: invitation.status, proposedNet: invitation.proposedNet },
+      to: { status: updated?.status ?? 'PENDING', offerNet: invitation.offerNet },
+      metadata: { campaignId, brandId: ctx.brandId, note },
     });
     return updated;
   }

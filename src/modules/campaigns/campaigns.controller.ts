@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { campaignStatus } from '../../db/schema/enums.js';
@@ -199,6 +199,23 @@ export class CampaignsController {
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   approvePrice(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Param('invitationId', ParseUUIDPipe) invitationId: string) {
     return this.campaigns.approvePrice(req.brand, id, invitationId, req.user?.id ?? null);
+  }
+
+  @ZodApi({
+    summary: 'Reject the price an influencer proposed; the invitation returns to the price it was offered',
+    body: z.object({ note: z.string().trim().max(1000).optional() }),
+    response: invitationSchema,
+  })
+  @HttpCode(200)
+  @Post(':id/invitations/:invitationId/reject-price')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  rejectPrice(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('invitationId', ParseUUIDPipe) invitationId: string,
+    @Body(new ZodPipe(z.object({ note: z.string().trim().max(1000).optional() }))) body: { note?: string },
+  ) {
+    return this.campaigns.rejectPrice(req.brand, id, invitationId, req.user?.id ?? null, body?.note ?? null);
   }
 
   @ZodApi({

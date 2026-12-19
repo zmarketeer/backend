@@ -1264,6 +1264,12 @@ describe('the queue a draft carries', () => {
     expect(created.status).toBe(201);
     const campaignId = created.body.id as string;
     const [influencerId] = await visibleInfluencers(1);
+    // The offer is her own rate now, so she has to have one: the demo profiles do not, and an invitation with
+    // no offer is refused by name rather than sent blank.
+    await ctx.db
+      .update(schema.influencers)
+      .set({ hasRate: true, ratePerCampaignNet: 5_000, rateCurrency: 'EGP' })
+      .where(eq(schema.influencers.id, influencerId));
 
     const queued = await request(ctx.http())
       .put(`/v1/brand/campaigns/${campaignId}/invitees`)
@@ -1356,6 +1362,13 @@ describe('the queue a draft carries', () => {
       .send({ invitees: [{ influencerId }] });
     expect(unassigned.status).toBe(400);
     expect(JSON.stringify(unassigned.body)).toContain('needs the branch');
+
+    // An invitation now carries HER rate, so a person with no rate cannot be invited at all: the offer would be
+    // nothing. The demo profiles have no rate set, so this one gets one before the queue is released.
+    await ctx.db
+      .update(schema.influencers)
+      .set({ hasRate: true, ratePerCampaignNet: 5_000, rateCurrency: 'EGP' })
+      .where(eq(schema.influencers.id, influencerId));
 
     const queued = await request(ctx.http())
       .put(`/v1/brand/campaigns/${created.body.id}/invitees`)
