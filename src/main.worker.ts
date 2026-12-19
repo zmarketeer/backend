@@ -1,5 +1,6 @@
 import './env.js';
 import 'reflect-metadata';
+import { Logger } from '@nestjs/common';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -48,18 +49,25 @@ async function main() {
   const db = drizzle(new Pool({ connectionString: cfg.DATABASE_URL, max: cfg.DATABASE_POOL_MAX }), { schema }) as any;
 
   // Keep the queue and its consumer off until a bounded rollout has been approved and verified.
-  const socialSweep = process.env.SOCIAL_SWEEP_ENABLED === 'true' ? () => {
+  const socialSweep = process.env.SOCIAL_SWEEP_ENABLED === 'true' ? async () => {
     // One key pool for the deployment: the client spends keys from it and the spend service reads the
     // billed month through the same pool, so a call and the ceiling it is charged against cannot end
     // up on two different accounts.
     const pool = new ScrapingKeyPool(db);
     const pools = new ScrapingPoolsService(db, pool);
     const registry = new PlatformRegistry(createAdapters(new ScraperClient(pools)));
-    return new SocialSweepService(
+    const summary = await new SocialSweepService(
       db,
       new AccountCollectorService(new AdapterOrchestrator(registry), registry),
       new SocialSpendService(db, pools),
     ).run();
+    // The service logs the run in detail. This line is the queue's own record that the handler ran and
+    // returned, which is what proves the summary is not dropped on the floor between them - the way a
+    // sweep that could not read anything used to disappear without a trace.
+    new Logger('social-sweep').log(
+      `social sweep handler finished: ${summary.read} read, ${summary.written} written, ${summary.failed.length} failed`,
+    );
+    return summary;
   } : undefined;
   const plan = queuePlan({
     metricsSnapshot: () => runMetricsSnapshot(db),

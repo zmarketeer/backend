@@ -91,7 +91,40 @@ export class SocialSweepService {
       const stop = await this.sweepSingleGrant({ row, day, now, billedUsd: budget.billedUsd, summary });
       if (stop) break;
     }
+    this.report(summary);
     return summary;
+  }
+
+  /**
+   * What this run did, said in the worker's own log.
+   *
+   * Without this line a sweep that could not read anything looks exactly like a sweep that read and found
+   * nothing new: the failure detail went to `social_fetch_log` and nowhere else, so the only surface that
+   * could tell them apart was a screen somebody had to think to open. The summary is the difference
+   * between "no new posts" and "we could not ask", and the log is where an operator looks first.
+   */
+  private report(summary: SweepSummary) {
+    const counts = [
+      `read ${summary.read}`,
+      `written ${summary.written}`,
+      `failed ${summary.failed.length}`,
+      `unconfigured ${summary.unconfigured.length}`,
+      `skipped ${summary.skipped}`,
+      `billed ${summary.billedUsd === null ? 'unknown' : `$${summary.billedUsd.toFixed(2)}`}`,
+    ].join(', ');
+    if (summary.blocked) {
+      this.logger.error(`social sweep: ${counts}; stopped early: ${summary.blocked.code} - ${summary.blocked.detail}`);
+    } else if (summary.failed.length > 0) {
+      const first = summary.failed[0]!;
+      this.logger.warn(`social sweep: ${counts}; first failure: ${first.platform} ${first.code} - ${first.detail}`);
+    } else {
+      this.logger.log(`social sweep: ${counts}`);
+    }
+    // Named one per line, because this is the case that reads as silence: a platform with a grant and
+    // nothing configured to read it with is not "no new posts", it is a sweep that could not ask.
+    for (const platform of summary.unconfigured) {
+      this.logger.error(`social sweep: ${platform} has a grant but nothing to read it with, so it was not swept`);
+    }
   }
 
   private selectDueGrants(rows: GrantRow[], now: Date, summary: SweepSummary): GrantRow[] {
