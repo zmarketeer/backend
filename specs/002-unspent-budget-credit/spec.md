@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-19
 
-**Status**: Draft - the build waits on four wallet questions listed at the end, which are his to answer
+**Status**: Draft - settled except one open question (what happens to the balance when a brand closes its account)
 
 **Input**: Ahmed's answer at 15:42 on 2026-12-19, relayed by Main: the unspent part of a campaign budget
 becomes a **credit balance on the brand's wallet** when the campaign closes. Not a refund to the brand's bank
@@ -39,9 +39,30 @@ the credit it creates.
 - Wallet money is already spendable: `payment_funding_source` has `BALANCE` beside the transfer kinds, so a
   brand can pay for a campaign out of its balance without a new receipt.
 
-So the change this decision needs is not a new money path. It is (a) proving the credit is spendable end to end
-- close, credit, then a campaign paid from the balance - and (b) settling the four questions below, because they
-decide what the credit *is* rather than where it goes.
+So the change this decision needs is not a new money path. It is proving the credit is spendable end to end -
+close, credit, then a campaign paid from the balance - against a definition of the credit that is now settled
+rather than open.
+
+## Decisions
+
+Settled by Main on 2026-12-19, from his answer at 15:42. These are decisions, not options:
+
+**D1. A credit is a ledger entry against the brand.** The balance is the sum of entries. There is no balance
+column that a second code path maintains, because a column and a ledger disagree the first time an entry is
+corrected, and the one that goes stale is always the column.
+
+**D2. It never expires.** No job removes it, no period runs it out, and nothing tells a brand its money is about
+to disappear.
+
+**D3. It can be spent on a campaign budget only.** Not on a platform fee, not on a subscription. The wallet is
+money for campaigns and nothing else.
+
+**D4. It is not cashable.** A brand cannot turn a credit into a transfer out. `REFUND` stays what it is - support
+returning money to a bank account, by hand - and this feature never writes one.
+
+**Open, and his to answer:** what happens to the balance if a brand closes its account - returned or forfeited.
+The spec does not guess it, and nothing in the build may assume either: the close path leaves the balance alone
+until that answer exists.
 
 ## Requirements
 
@@ -50,34 +71,27 @@ the brand's wallet with exactly the unspent part, once, in the closing transacti
 
 **R2.** The amount credited equals the release row's `released`. No second calculation, no rounding at the wallet.
 
-**R3.** The currency is the campaign's own. A credit in EGP is not spendable on a campaign priced in SAR, and the
+**R3.** The credit is a ledger entry (D1): the balance is read as the sum of the brand's entries in that currency,
+and no other column holds a second opinion about it.
+
+**R4.** The currency is the campaign's own. A credit in EGP is not spendable on a campaign priced in SAR, and the
 wallet shows them apart rather than summing them into one number.
 
-**R4.** The credit is visible to the brand as its own kind, named in words a brand can read, with the campaign it
+**R5.** The credit is visible to the brand as its own kind, named in words a brand can read, with the campaign it
 came from - so a brand asking "where did this come from" gets an answer, not a number.
 
-**R5.** The credit can be spent: a campaign paid from the balance draws it down, and the ledger records the spend
-against the campaign, so the balance after the spend is the sum of its entries and nothing else.
+**R6.** The credit can be spent on a campaign budget and on nothing else (D3): a campaign paid from the balance
+draws it down and the ledger records the spend against the campaign. No path lets it pay a fee or a subscription.
 
-**R6.** A credit never expires silently and is never removed by a job. If a decision below says otherwise, the
-change is to the ledger's vocabulary first and the code second.
+**R7.** The credit never expires and is never removed by a job (D2).
 
-**R7.** Nothing about this creates a payout: no invoice is issued, no PDF is rendered, and no tax document is
+**R8.** The credit is not cashable (D4). No transfer out, no refund path, no withdrawal method reads it.
+
+**R9.** Closing a brand's account leaves the balance untouched until his answer on the open question is in. The
+close path must not quietly zero it, and must not quietly carry it either: it waits.
+
+**R10.** Nothing about this creates a payout: no invoice is issued, no PDF is rendered, and no tax document is
 produced. That stays out of scope until he says otherwise.
-
-## The four questions, for him
-
-These are the ones with money in them, and the build waits on the answers rather than inventing them:
-
-1. **What is a credit?** A ledger entry against the brand (so the balance is a sum of entries and can always be
-   explained), or a balance column the ledger maintains? The first is what exists; the second is what most
-   dashboards assume, and the two disagree the first time an entry is corrected.
-2. **What can it be spent on?** A top-up on a future campaign, presumably - and nothing outside the platform. Is
-   there any case where it should pay for something other than a campaign budget (a fee, a subscription)?
-3. **What happens to it if the brand is closed or its account is deleted?** Forfeited, refundable on request, or
-   carried against the record indefinitely?
-4. **Does it ever expire?** Never, or after a stated period - and if it expires, what the brand is told before
-   it does.
 
 ## Out of scope
 

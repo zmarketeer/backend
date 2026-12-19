@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-19
 
-**Status**: Draft - the build waits on four questions listed at the end
+**Status**: Draft - settled, no open questions
 
 **Input**: Ahmed's answer at 15:42 on 2026-12-19, relayed by Main: the invitation carries **the influencer's own
 rate from her profile**. She can accept it or modify it, and a modification is a change request to the
@@ -42,6 +42,23 @@ work:
   (`campaigns.service.ts:1221`). On a campaign-budget campaign the offer is `null`, so she is invited to a
   campaign with no price at all. That is not a placeholder any more; his answer makes it wrong.
 
+## Decisions
+
+Settled by Main on 2026-12-19, from his answer at 15:42. These are decisions, not options:
+
+**D1. No rate, no invitation.** A brand cannot invite an influencer who has not set a rate on her profile. The
+invite path refuses with a sentence that names the reason, rather than sending an offer of nothing.
+
+**D2. A rate in another currency is refused at invite time.** No conversion and no invented exchange rate: her
+rate currency must be the campaign's currency, or the invitation is refused and the brand is told which person
+and which currency.
+
+**D3. The campaign's per-influencer amount goes.** The budget ceiling is the limit. The brand's per-person figure
+cannot be both the ceiling and the offer, and after this change the offer is hers.
+
+**D4. One counter only.** She accepts the offer or counters it once. The brand then approves or rejects, and a
+rejection ends the negotiation on that invitation.
+
 ## Requirements
 
 **R1.** An invitation to a money campaign carries an offer equal to the influencer's own published rate for the
@@ -54,35 +71,30 @@ invite screen, and the API does not accept one.
 **R3.** A campaign-budget campaign is no exception: every invitation carries an offer. `null` is reserved for
 compensation that is not money (a gift campaign), and the two must not look alike.
 
-**R4.** She accepts the offer, or counters it with a single number. A counter moves the invitation to a state
-that says a decision is pending, and the brand sees the number she asked for beside the number she was offered.
+**R4.** An influencer with no rate is refused at invite time, by name, with a sentence a brand can act on (D1).
+The refusal is per person, not per campaign: the rest of the invitees still go.
 
-**R5.** The brand approves or rejects. Approving settles the invitation at her number and records when; rejecting
-returns it to the offered state with the reason recorded, and the invitation is not settled at either number
-until one of those happens.
+**R5.** A rate whose currency is not the campaign's is refused at invite time, naming the person and the currency
+(D2). Nothing is converted.
 
-**R6.** The cost the brand is charged follows the agreed number, not the offered one: an approved counter raises
+**R6.** She accepts the offer, or counters it with a single number. A counter moves the invitation to a state that
+says a decision is pending, and the brand sees the number she asked for beside the number she was offered.
+
+**R7.** The brand approves or rejects. Approving settles the invitation at her number and records when; rejecting
+returns it to the offered state with the reason recorded. A rejected counter cannot be followed by another
+counter on that invitation (D4).
+
+**R8.** The cost the brand is charged follows the agreed number, not the offered one: an approved counter raises
 what the campaign owes for that person, and the payment path reads the agreed figure (`payments.service.ts:561`
-already does).
+already does). The campaign's budget ceiling still bounds the campaign - a counter that would take it over the
+ceiling is the brand's decision to make when it approves, and the approval must say so rather than failing
+later at payment time.
 
-**R7.** A counter that arrives after the campaign's cost was fixed is refused with a readable reason - the
+**R9.** A counter that arrives after the campaign's cost was fixed is refused with a readable reason - the
 late-addition rule stays exactly as it is.
 
-**R8.** Nothing about a counter changes who may read the conversation: it is a lifecycle event on the
+**R10.** Nothing about a counter changes who may read the conversation: it is a lifecycle event on the
 invitation, with its own audit row and its own notification, not a message in a thread.
-
-## The four questions, for him
-
-1. **What happens when her profile has no rate?** She may be invited today (the campaign supplies the number)
-   and his answer says the offer is her rate, always. So: can a brand invite someone who has not set a rate, and
-   if so what is she offered - nothing until she sets one, or the campaign's amount as a fallback?
-2. **What if her rate currency is not the campaign's?** Her rate carries its own currency. Is a mismatch refused
-   at invite time, converted at a stated rate, or is the campaign currency what she is paid in regardless?
-3. **Does the campaign's per-influencer amount survive?** It is the brand's budget figure today and it is what
-   the offer is built from. After this change it can still be the ceiling the campaign is costed against, or it
-   can go entirely - but it cannot be both the ceiling and the offer.
-4. **How many counters?** One, after which the brand's reject ends it; or can she counter again? A second counter
-   is a different lifecycle and a different screen.
 
 ## Out of scope
 
