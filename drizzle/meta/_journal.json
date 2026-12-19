@@ -652,6 +652,13 @@
       "when": 1797727200000,
       "tag": "0092_website_cms",
       "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1797729000000,
+      "tag": "0092_brand_closure_requests",
+      "breakpoints": true
     }
   ]
 }
