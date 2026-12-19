@@ -272,7 +272,12 @@ describe('openapi document', () => {
     const res = await request(ctx.http()).get('/v1/public/taxonomy');
     expect(res.status).toBe(200);
     expect(() => taxonomyResponse.parse(res.body)).not.toThrow();
-    // The codes are wire values; the labels are what a person reads, and both are present.
-    expect(res.body.categories[0]).toEqual({ code: expect.any(String), labelAr: expect.any(String) });
+    // The codes are wire values; the titles are what a person reads, and both languages are present.
+    expect(res.body.categories[0]).toEqual({
+      code: expect.any(String),
+      labelAr: expect.any(String),
+      labelEn: expect.any(String),
+      parentCode: null,
+    });
   });
 });

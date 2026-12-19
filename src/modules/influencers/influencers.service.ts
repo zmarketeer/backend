@@ -3,6 +3,7 @@ import { and, asc, desc, eq, gte, ilike, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
+import { CategoriesService } from '../platform/categories.service.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { DISCOVERY_SORTS } from '../platform/settings-shapes.js';
 import { compileFilter, filterNodeSchema, PLATFORMS, withoutPlatform } from './filters.js';
@@ -191,6 +192,7 @@ export class InfluencersService {
     @Inject(DB) private readonly db: Db,
     private readonly settings: SettingsService,
     private readonly storage: StorageService,
+    private readonly categories: CategoriesService,
   ) {}
 
   /**
@@ -814,6 +816,16 @@ export class InfluencersService {
 
   /** Influencer edits their own profile. Licensing and verification stay platform-controlled. */
   async updateMe(userId: string, patch: Record<string, unknown>) {
+    // A category that is not in the table is refused by name before anything is written: the constant made an
+    // unknown code impossible, and the table has to do it explicitly or a brand's screen shows a blank category.
+    if (Array.isArray(patch.categories)) {
+      const [current] = await this.db
+        .select({ categories: schema.influencers.categories })
+        .from(schema.influencers)
+        .where(eq(schema.influencers.userId, userId));
+      const held = Array.isArray(current?.categories) ? (current.categories as string[]) : [];
+      await this.categories.assertKnown(patch.categories as string[], held);
+    }
     const values: Record<string, unknown> = { ...patch };
     // A field she cleared arrives as an empty string. Storing "" would read as an answer on every screen, so
     // it becomes null: "not answered" and "answered with nothing" must not look the same.
