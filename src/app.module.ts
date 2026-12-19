@@ -10,6 +10,7 @@ import { JwtAuthGuard } from './modules/auth/jwt-auth.guard.js';
 import { BrandsModule } from './modules/brands/brands.module.js';
 import { CampaignsModule } from './modules/campaigns/campaigns.module.js';
 import { ChatModule } from './modules/chat/chat.module.js';
+import { CmsModule } from './modules/cms/cms.module.js';
 import { InfluencersModule } from './modules/influencers/influencers.module.js';
 import { PlatformAdminModule } from './modules/platform/platform-admin.module.js';
 import { PlatformCoreModule } from './modules/platform/platform-core.module.js';
@@ -44,6 +45,7 @@ export class AppModule {
         WalletModule,
         CampaignsModule,
         PlatformAdminModule,
+        CmsModule,
       ],
       providers: [
         BuildIdentityMiddleware,

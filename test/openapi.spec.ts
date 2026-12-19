@@ -40,6 +40,9 @@ const BODYLESS_POSTS = new Set([
   // nothing for the console to send, and the request itself is the whole call.
   'post /v1/admin/whatsapp/pair',
   'post /v1/admin/whatsapp/unlink',
+  // Publishing or discarding a CMS draft acts on the page/locale in the path with no body arguments.
+  'post /v1/admin/cms/pages/{pageKey}/{locale}/publish',
+  'post /v1/admin/cms/pages/{pageKey}/{locale}/discard-draft',
 ]);
 const VERBS = ['get', 'post', 'put', 'patch', 'delete'];
 
@@ -211,6 +214,9 @@ describe('openapi document', () => {
       // every row, a brand over its own organization, which is why the query is one shape on both.
       'get /v1/admin/audit-events': ['scope', 'action', 'subjectKind', 'subjectId', 'actorUserId', 'from', 'to', 'page', 'pageSize'],
       'get /v1/brand/audit-events': ['scope', 'action', 'subjectKind', 'subjectId', 'actorUserId', 'from', 'to', 'page', 'pageSize'],
+      // Public website CMS reads require the locale in the query string.
+      'get /v1/public/content/site': ['locale'],
+      'get /v1/public/content/pages/{pageKey}': ['locale'],
     };
     const found: Record<string, string[]> = {};
     for (const { key, op } of operations(doc)) {

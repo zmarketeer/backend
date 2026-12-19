@@ -161,3 +161,8 @@ export const brandPaymentMethod = pgEnum('brand_payment_method', ['TRANSFER', 'I
 // phone itself are both OUTBOUND, and a reader that asked "was the sender the platform" would file the
 // second one as inbound and show a person their own words coming back.
 export const whatsappMessageDirection = pgEnum('whatsapp_message_direction', ['INBOUND', 'OUTBOUND']);
+
+// Which website chrome menu a CMS link belongs to.
+export const cmsMenuKey = pgEnum('cms_menu_key', ['HEADER', 'FOOTER_PLATFORM', 'FOOTER_LEGAL']);
+// Visual tone of a CMS contact channel badge on the website contact page.
+export const cmsBadgeVariant = pgEnum('cms_badge_variant', ['PRIMARY', 'TINTED', 'MONO']);

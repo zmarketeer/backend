@@ -6,6 +6,7 @@ import { asHHMM, endOfDayInZone, instantInZone, zonedVisitSlot } from '../common
 import { DEFAULT_SETTINGS } from '../modules/platform/settings.service.js';
 import { schema, type Db } from './db.js';
 import { deriveVisitWindows } from '../modules/brands/visit-windows.js';
+import { seedCmsDefaults } from '../modules/cms/cms-seed.js';
 
 /**
  * The demo accounts' password comes from the environment and has no literal here: this repository is
@@ -1060,6 +1061,8 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       });
     }
   }
+
+  await seedCmsDefaults(db);
 
   return {
     countries: 2,
