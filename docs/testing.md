@@ -39,3 +39,16 @@ When a change alters a contract on purpose, the specs that pinned the old contra
 have to change with it, and the diff should say which behaviour is now expected
 instead of deleting the case. If you cannot say why the old assertion was wrong, you
 have not finished deciding the change.
+
+## Regenerate `openapi.json` when a request or response shape changes
+
+`test/openapi.spec.ts` compares the committed `openapi.json` against what the routes
+declare, so any change to a request or response schema owes the regenerated file in the
+same commit:
+
+    pnpm build && WHATSAPP_CREDENTIAL_KEY=<any 32+ chars> node dist/openapi/export.js
+
+`pnpm openapi` does both steps, but its build needs `WHATSAPP_CREDENTIAL_KEY`, which the
+repo `.env` does not carry - so either export it for that one command or run the export
+against the build the same command produced. The failure without it is shard 4 going red
+on a schema change that was otherwise correct.
