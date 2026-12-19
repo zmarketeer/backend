@@ -150,6 +150,7 @@ export const influencerCardColumns = {
   // the handle on one card always describe the same channel - and restricted to VERIFIED accounts for the
   // reason the column's own comment gives: a handle she typed and nobody checked must not reach a brand.
   // Null when no verified account exists, which the portal draws as a name alone rather than as "@".
+  handle: sql<string | null>`(select a.handle from influencer_accounts a where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED' order by ${avatarRank} limit 1)`.as('handle'),
   // The two largest verified channels, for the card's «المنصات» block. The drawing prints a
   // per-platform follower figure on each card and the projection carried only the largest channel's
   // total, so the block could not be drawn without one request per card. Ordered by followers and
