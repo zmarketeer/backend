@@ -69,6 +69,31 @@ An admin route that writes a `REFUND` entry through the existing `brandLedger.wr
 
 Then the request moves to `RETURNED` with the entry's id, in the same transaction.
 
+### The wind-down, and why the snapshot needs it
+
+A closure request that is a note in a table while the brand keeps trading makes the number in the review
+decorative: the snapshot says what was owed when the request was made, and the live balance moves away from it
+in the one direction that looks like a mistake to whoever reads it. So an open request freezes spend, in three
+places and no more:
+
+- **No new campaign submitted** by that brand, and no top-up approved on an existing one.
+- **No balance spend**: a campaign cannot be paid out of the wallet while the request is open.
+- **Existing campaigns keep running.** The freeze stops new commitments, not work in flight; a campaign that
+  should stop is cancelled by the same manual review, deliberately and by a person, not as a side effect of the
+  request.
+
+Two consequences worth writing down rather than discovering:
+
+- **Withdrawal lifts the freeze in the same transaction.** A brand that withdraws its request trades again
+  immediately, and the request row keeps the snapshot it took so the history says what was owed when it was
+  asked.
+- **If the balance moves anyway while the request is open** - a campaign closing and crediting a release, a
+  settlement voided - the request is not silently stale. The return writes against the balance read at that
+  moment, and the review sees both numbers: what was owed at the request, and what is owed now.
+
+This is one paragraph of behaviour and one query in three places, and it is the difference between a closure
+process and a comment. It is in this build unless Main says otherwise.
+
 ### What is deliberately not here
 
 - No automatic anything at closure: no job, no sweep, no expiry. D5 and R11 of the spec.
