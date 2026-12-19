@@ -1233,7 +1233,6 @@ export async function releaseQueuedInvitees(db: Db, campaignId: string, notify?:
     .select({
       id: schema.influencers.id,
       displayName: schema.influencers.displayName,
-      hasRate: schema.influencers.hasRate,
       ratePerCampaignNet: schema.influencers.ratePerCampaignNet,
       rateCurrency: schema.influencers.rateCurrency,
     })
@@ -1249,7 +1248,10 @@ export async function releaseQueuedInvitees(db: Db, campaignId: string, notify?:
       continue;
     }
     const profile = byId.get(row.influencerId);
-    if (!profile || !profile.hasRate || profile.ratePerCampaignNet === null) {
+    // The number the discovery card shows is this one - `ratePerCampaignNet` - so the offer reads exactly what a
+    // brand saw. `hasRate` is not a gate here: it is a screen switch on her profile, and a person whose card
+    // draws 70,000 EGP must not be refused an invitation for "no rate" while that number is on the card.
+    if (!profile || profile.ratePerCampaignNet === null) {
       refused.push({ influencerId: row.influencerId, displayName: profile?.displayName ?? null, reason: 'NO_RATE' });
       continue;
     }
