@@ -1,5 +1,5 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
 import { BrandLedgerService, type BrandWalletFigure } from './brand-ledger.service.js';
 

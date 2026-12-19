@@ -2,12 +2,13 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Post, Req, UseGuards } 
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
+import { ZodPipe } from '../../common/zod.js';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
 import { BrandClosureService } from './brand-closure.service.js';
 import { brandClosureRequestSchema } from './wallet.schema.js';
 
-const requestBody = z.object({ reason: z.string().trim().max(2000).optional() }).optional();
+const closureRequestBody = z.object({ reason: z.string().trim().max(2000).optional() });
 const returnBody = z.object({
   currency: z.string().length(3),
   // Whole units, like every other amount on this platform: the ledger stores integers, and a fractional return
@@ -41,11 +42,15 @@ export class BrandClosureController {
     return this.closure.openFor(req.brand.brandId).then((row) => row ?? null);
   }
 
-  @ZodApi({ summary: 'Ask to close this brand. Freezes new spend until withdrawn or returned', response: brandClosureRequestSchema })
+  @ZodApi({
+    summary: 'Ask to close this brand. Freezes new spend until withdrawn or returned',
+    body: closureRequestBody,
+    response: brandClosureRequestSchema,
+  })
   @BrandRoles('ORG_OWNER')
   @Post()
-  request(@Req() req: any, @Body() body: z.infer<typeof requestBody>) {
-    return this.closure.request(req.brand.brandId, req.user?.userId ?? null, body?.reason ?? null);
+  request(@Req() req: any, @Body(new ZodPipe(closureRequestBody)) body: z.infer<typeof closureRequestBody>) {
+    return this.closure.request(req.brand.brandId, req.user?.userId ?? null, body.reason ?? null);
   }
 
   @ZodApi({ summary: 'Withdraw the request and lift the freeze in the same transaction', response: brandClosureRequestSchema })
@@ -73,7 +78,7 @@ export class AdminBrandClosureController {
 
   @ZodApi({ summary: 'Every closure request for a brand, newest first', response: z.object({ items: z.array(brandClosureRequestSchema) }) })
   @Get()
-  async list(@Param('brandId') brandId: string) {
+  async list(@Param('brandId') _brandId: string) {
     return { items: await this.closure.list() };
   }
 
@@ -86,15 +91,14 @@ export class AdminBrandClosureController {
 
   @ZodApi({
     summary: 'Send the remaining balance back: one REFUND ledger entry naming the admin, the method and the date',
+    body: returnBody,
     response: z.object({ request: brandClosureRequestSchema, entry: z.any() }),
   })
   @HttpCode(200)
   @Post(':requestId/return')
-  send(
-    @Param('requestId') requestId: string,
-    @Req() req: any,
-    @Body() body: z.infer<typeof returnBody>,
-  ) {
+  send(@Param('requestId') requestId: string, @Req() req: any, @Body(new ZodPipe(returnBody)) body: z.infer<typeof returnBody>) {
+    // The body is validated by ZodPipe before it reaches this line: the amount is money and the currency decides
+    // which balance it comes out of, so a malformed body is a 400 before anything is read.
     return this.closure.returnBalance(requestId, req.user.userId, {
       currency: body.currency,
       amount: body.amount,
