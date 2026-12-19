@@ -84,6 +84,10 @@ describe('freshness', () => {
 
     // But not fresh, so the loader is asked again.
     let calls = 0;
+    // The instant the replacement is written at, passed to the read as well. A pinned write read back at
+    // the real clock is a test that expires: the row it just stored goes stale against today's date, the
+    // read answers null and the assertion fails at midnight without a line of code changing.
+    const now = new Date('2026-12-18T00:00:00.000Z');
     const result = await facts.readThrough(
       'instagram',
       who,
@@ -92,11 +96,11 @@ describe('freshness', () => {
         calls += 1;
         return { followers: 2 };
       },
-      { now: new Date('2026-12-18T00:00:00.000Z') },
+      { now },
     );
     expect(result.source).toBe('provider');
     expect(calls).toBe(1);
-    expect((await facts.get<{ followers: number }>('instagram', who, 'PROFILE'))?.followers).toBe(2);
+    expect((await facts.get<{ followers: number }>('instagram', who, 'PROFILE', now))?.followers).toBe(2);
   });
 
   it('leaves the stored fact alone when the provider fails', async () => {
