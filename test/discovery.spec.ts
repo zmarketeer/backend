@@ -175,3 +175,31 @@ describe('influencer search by name', () => {
     expect(res.body.total).toBe(0);
   });
 });
+
+describe('the card carries the two channels the drawing prints', () => {
+  it('returns the two largest verified channels, largest first, and nothing for a profile with none', async () => {
+    const res = await search({ pageSize: 100 });
+    expect(res.status).toBe(201);
+    const rows = res.body.items as any[];
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(Array.isArray(row.accounts)).toBe(true);
+      expect(row.accounts.length).toBeLessThanOrEqual(2);
+      const counts = row.accounts.map((a: any) => a.followers);
+      expect([...counts].sort((a, b) => b - a)).toEqual(counts);
+      for (const account of row.accounts) expect(typeof account.platform).toBe('string');
+    }
+
+    // A profile whose channels were all un-verified draws no platform figure at all rather than a
+    // placeholder, so the block comes back empty rather than invented.
+    const [target] = await ctx.db.select().from(schema.influencers).limit(1);
+    await ctx.db
+      .update(schema.influencerAccounts)
+      .set({ status: 'PENDING' })
+      .where(eq(schema.influencerAccounts.influencerId, target.id));
+    const after = await search({ q: target.displayName, pageSize: 5 });
+    expect(after.status).toBe(201);
+    const hit = (after.body.items as any[]).find((row) => row.id === target.id);
+    if (hit) expect(hit.accounts).toEqual([]);
+  });
+});

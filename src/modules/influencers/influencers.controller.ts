@@ -55,6 +55,9 @@ const influencerCardSchema = z.object({
   views: z.number().int().nullable(),
   // The first linked account's avatar in the product's platform order, or null when none has one.
   avatarUrl: z.string().nullable(),
+  // The two largest verified channels with their follower counts, largest first - what the card's
+  // «المنصات» block draws. Empty when she has no verified channel.
+  accounts: z.array(z.object({ platform: z.string(), followers: z.number().int() })),
 });
 
 const accountSchema = z.object({
