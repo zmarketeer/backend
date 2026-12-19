@@ -698,10 +698,13 @@ export class PaymentsService {
       });
     }
     const staged: StagedPush[] = [];
+    // Paying out of the balance is spend, so a brand on its way out cannot do it: the closure request froze new
+    // commitments, and this is the second of the three places that would otherwise let it keep going. Read
+    // BEFORE the transaction opens: a transaction holds a pool connection, and asking this on `this.db` from
+    // inside it makes the query wait for the connection the transaction is holding - the hang that took shard 1
+    // red on the first CI run of this branch.
+    await this.closure.assertCanSpend(brand.brandId, 'BALANCE');
     const paid = await this.db.transaction(async (tx) => {
-      // Paying out of the balance is spend, so a brand on its way out cannot do it: the closure request froze
-      // new commitments, and this is the second of the three places that would otherwise let it keep going.
-      await this.closure.assertCanSpend(brand.brandId, 'BALANCE');
       // The brand row is the lock, so two payments made at the same moment cannot both read the same
       // balance and both pass the check.
       const [locked] = await tx.select({ id: schema.brands.id }).from(schema.brands).where(eq(schema.brands.id, brand.brandId)).for('update');
