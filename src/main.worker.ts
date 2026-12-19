@@ -18,6 +18,7 @@ import { AdapterOrchestrator } from './modules/social/orchestrator.js';
 import { PlatformRegistry } from './modules/social/registry.js';
 import { ScraperClient } from './modules/social/scraper.client.js';
 import { createAdapters } from './modules/social/social.module.js';
+import { WhatsAppMessagesService } from './modules/whatsapp/whatsapp-messages.service.js';
 import { WhatsAppSessionService } from './modules/whatsapp/whatsapp-session.service.js';
 import { WhatsAppSocket, whatsappSocketEnabled, type WhatsAppSocketLike } from './modules/whatsapp/whatsapp-socket.js';
 import { SocialSpendService } from './modules/social/spend.service.js';
@@ -35,6 +36,7 @@ async function startWhatsAppSocket(databaseUrl: string, db: any): Promise<WhatsA
   const socket = new WhatsAppSocket({
     pool: new Pool({ connectionString: databaseUrl, max: 1 }),
     sessions: new WhatsAppSessionService(db),
+    messages: new WhatsAppMessagesService(db),
     connect: (auth) => makeWASocket({ auth, printQRInTerminal: false }) as unknown as WhatsAppSocketLike,
     qrToDataUrl: (payload) => QRCode.toDataURL(payload),
   });

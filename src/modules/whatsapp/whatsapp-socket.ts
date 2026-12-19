@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 import type { AuthenticationState } from '@whiskeysockets/baileys';
 import type { WhatsAppSessionService } from './whatsapp-session.service.js';
+import type { WhatsAppIncomingMessage, WhatsAppMessagesService } from './whatsapp-messages.service.js';
 import { DbAuthState } from './whatsapp-auth-state.js';
 
 /**
@@ -67,7 +68,12 @@ export type WhatsAppSocketLike = {
   logout: (message?: string) => Promise<void>;
   end: (error?: Error) => void;
   ws?: { close: () => void };
+  /** Present on a real socket; a test that never sends does not have to provide one. */
+  sendMessage?: (jid: string, content: { text: string }) => Promise<{ key?: { id?: string | null } } | undefined>;
 };
+
+/** What a `messages.upsert` event carries, narrowed to the part this file reads. */
+export type MessagesUpsert = { messages?: WhatsAppIncomingMessage[]; type?: string };
 
 /** What a connection update carries, narrowed to the fields this file acts on. */
 export type ConnectionUpdate = {
@@ -80,6 +86,12 @@ export type WhatsAppSocketDeps = {
   /** A pool, not a client: the lock needs a connection of its own, held for the socket's lifetime. */
   pool: Pick<Pool, 'connect'>;
   sessions: WhatsAppSessionService;
+  /**
+   * Where a message goes once the socket has it. Required, not optional: a socket with no store is a
+   * deployment that looks linked and keeps nothing, which is the state this work exists to end. A caller
+   * that has nothing to write passes a store that says so out loud.
+   */
+  messages: Pick<WhatsAppMessagesService, 'recordInbound' | 'recordOutbound'>;
   /** The library, behind a seam so the whole lifecycle can be tested without a phone. */
   connect: (auth: AuthenticationState) => WhatsAppSocketLike;
   /** Turns the library's QR payload into something a console can draw. */
@@ -236,6 +248,9 @@ export class WhatsAppSocket {
       socket.ev.on('connection.update', ((update: ConnectionUpdate) => {
         void this.onConnectionUpdate(generation, update);
       }) as never);
+      socket.ev.on('messages.upsert', ((event: MessagesUpsert) => {
+        void this.onMessagesUpsert(generation, event);
+      }) as never);
       this.log('whatsapp.connecting', { generation });
     } catch (error) {
       this.log('whatsapp.connect_failed', { message: (error as Error).message });
@@ -285,6 +300,81 @@ export class WhatsAppSocket {
       }
     } catch (error) {
       this.log('whatsapp.update_failed', { message: (error as Error).message });
+    }
+  }
+
+  /**
+   * Every message the library hands over, written down before anything else happens to it.
+   *
+   * The line comes from the credentials WhatsApp registered, because that is the number the message
+   * actually crossed; the session row is the fallback for the moment between a reconnect and the credentials
+   * being saved. When neither can name a line the message is not stored and the log says so - a row whose
+   * line is unknown would be a message attributed to whatever number is linked next.
+   *
+   * A failure to store one message is logged and does not stop the rest: a store that throws on one odd
+   * payload must not lose the four messages behind it, and the log is where the gap becomes visible.
+   */
+  private async onMessagesUpsert(generation: number, event: MessagesUpsert): Promise<void> {
+    if (generation !== this.generation || this.stopping) return;
+    const messages = event.messages ?? [];
+    if (messages.length === 0) return;
+    const lineNumber = this.auth?.registeredPhone() ?? (await this.deps.sessions.row().catch(() => undefined))?.phoneNumber ?? null;
+    if (!lineNumber) {
+      this.log('whatsapp.messages_without_line', { count: messages.length, reason: 'no linked number to attribute them to' });
+      return;
+    }
+    let stored = 0;
+    let duplicates = 0;
+    let skipped = 0;
+    for (const message of messages) {
+      try {
+        const { inserted, row } = await this.deps.messages.recordInbound(lineNumber, message);
+        if (!row) skipped += 1;
+        else if (inserted) stored += 1;
+        else duplicates += 1;
+      } catch (error) {
+        this.log('whatsapp.message_store_failed', {
+          lineNumber,
+          providerMessageId: message.key?.id ?? null,
+          message: (error as Error).message,
+        });
+      }
+    }
+    // One line per upsert rather than one per message: a reconnect redelivers a page of messages at once,
+    // and a log that answered with a hundred lines would hide the one that failed.
+    this.log('whatsapp.messages_stored', { lineNumber, received: messages.length, stored, duplicates, skipped });
+  }
+
+  /**
+   * Send one message and write it down.
+   *
+   * The row is written from what WhatsApp returned, not from what was asked for: the provider id is the
+   * library's answer, and a message the console believes it sent but WhatsApp refused is exactly the case a
+   * console must not draw. Answers null when there is no open socket or the send failed, having logged why.
+   */
+  async send(conversationJid: string, text: string): Promise<{ providerMessageId: string } | null> {
+    const socket = this.socket;
+    if (!socket || typeof socket.sendMessage !== 'function') {
+      this.log('whatsapp.send_without_socket', { conversationJid });
+      return null;
+    }
+    const lineNumber = this.auth?.registeredPhone() ?? null;
+    if (!lineNumber) {
+      this.log('whatsapp.send_without_line', { conversationJid });
+      return null;
+    }
+    try {
+      const sent = await socket.sendMessage(conversationJid, { text });
+      const providerMessageId = sent?.key?.id ?? null;
+      if (!providerMessageId) {
+        this.log('whatsapp.send_unidentified', { conversationJid });
+        return null;
+      }
+      await this.deps.messages.recordOutbound({ lineNumber, conversationJid, providerMessageId, body: text });
+      return { providerMessageId };
+    } catch (error) {
+      this.log('whatsapp.send_failed', { conversationJid, message: (error as Error).message });
+      return null;
     }
   }
 
