@@ -23,6 +23,9 @@ const BODYLESS_POSTS = new Set([
   // Approving a self-signed-up influencer carries no argument either: the profile being approved is
   // the one in the path, and the decision is the call.
   'post /v1/admin/influencers/{id}/approve',
+  // Recording that a person reviewed a brand's closure request is a timestamp and an admin, both of which the
+  // session supplies: the request is in the path and the call is the whole fact.
+  'post /v1/admin/brands/{brandId}/closure-requests/{requestId}/review',
   // Opening a conversation and marking one read are the same shape: the thread is in the path and the
   // call is the whole decision. There is nothing for a caller to send that the server would not
   // ignore, so there is no body to describe.

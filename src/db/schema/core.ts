@@ -3,7 +3,7 @@ import {
   boolean, check, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { brandPaymentMethod, auditActorKind, auditScope, brandLedgerKind, brandMemberEventAction, collaborationType, licenseCategory, paymentFundingSource, campaignCompensation, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus, whatsappMessageDirection } from './enums.js';
+import { brandPaymentMethod, auditActorKind, auditScope, brandLedgerKind, brandMemberEventAction, collaborationType, licenseCategory, paymentFundingSource, campaignCompensation, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus, whatsappMessageDirection, brandClosureStatus } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -1315,6 +1315,47 @@ export const whatsappMessages = pgTable('whatsapp_messages', {
     sql`(${t.mediaKind} IS NULL AND ${t.mediaMime} IS NULL AND ${t.mediaName} IS NULL AND ${t.mediaCaption} IS NULL)
      OR (${t.mediaKind} IS NOT NULL AND ${t.mediaMime} IS NOT NULL)`,
   ),
+]);
+
+/**
+ * A brand's request to leave, and the money it is owed when it asked.
+ *
+ * Two decisions are stored here rather than derived. The balance is a snapshot taken at the moment of the
+ * request, because the manual review has to see what was owed then - not what is left after somebody spent it
+ * in the days between the request and the review. And the request is a row with a status rather than a flag on
+ * the brand, because "someone looked at it" and "the money went back" are different facts and a flag cannot say
+ * both.
+ *
+ * An open request freezes spend: no new campaign submitted, no top-up approved, nothing paid out of the wallet.
+ * That is what makes the snapshot mean anything - a closure request that lets the brand keep trading turns the
+ * number in the review into decoration. Withdrawing lifts the freeze in the same transaction and leaves this row
+ * behind with its snapshot, so the history still says what was owed when it was asked.
+ */
+export const brandClosureRequests = pgTable('brand_closure_requests', {
+  id: id(),
+  brandId: uuid('brand_id').notNull().references(() => brands.id, { onDelete: 'cascade' }),
+  // Who asked. Nullable so the request outlives the account that made it.
+  requestedByUserId: uuid('requested_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  reason: text('reason'),
+  /**
+   * The wallet, per currency, as it stood when the request was written: `[{ currency, available }]`.
+   *
+   * Stored rather than derived for the reason above, and per currency because nothing on this platform converts
+   * - a single total across two currencies would be a number with an invented exchange rate behind it.
+   */
+  balance: jsonb('balance').notNull().default([]),
+  status: brandClosureStatus('status').notNull().default('PENDING'),
+  reviewedByUserId: uuid('reviewed_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  // The ledger entry that sent the money back. One request returns once, and this is what ties the two.
+  refundEntryId: uuid('refund_entry_id').references(() => brandLedgerEntries.id, { onDelete: 'set null' }),
+  withdrawnAt: timestamp('withdrawn_at', { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  // One open request per brand: two of them is two people reviewing the same money.
+  uniqueIndex('brand_closure_requests_open_uq').on(t.brandId).where(sql`${t.status} = 'PENDING'`),
+  index('brand_closure_requests_brand_idx').on(t.brandId, t.createdAt),
 ]);
 
 /**

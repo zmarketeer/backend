@@ -396,3 +396,20 @@ export const brandLedgerEntryBaseSchema = z.object({
   occurredAt: z.coerce.date(),
   campaignId: z.string().uuid().nullable(),
 });
+
+/** A brand's request to leave, as the console and the brand both read it. */
+export const brandClosureRequestSchema = z.object({
+  id: z.string().uuid(),
+  brandId: z.string().uuid(),
+  requestedByUserId: z.string().uuid().nullable(),
+  reason: z.string().nullable(),
+  // Per currency, as it stood when the request was written: nothing on this platform converts.
+  balance: z.array(z.object({ currency: z.string(), available: z.number().int() })),
+  status: z.enum(['PENDING', 'REVIEWED', 'RETURNED', 'WITHDRAWN']),
+  reviewedByUserId: z.string().uuid().nullable(),
+  reviewedAt: z.string().datetime().nullable(),
+  refundEntryId: z.string().uuid().nullable(),
+  withdrawnAt: z.string().datetime().nullable(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});

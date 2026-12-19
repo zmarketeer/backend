@@ -6,6 +6,7 @@ import { ChatService } from '../chat/chat.service.js';
 import { paymentReviewedRows, paymentSubmittedRows } from '../notifications/emitters.js';
 import { NotificationsService, type NotificationRow } from '../notifications/notifications.service.js';
 import { recordAudit } from '../platform/audit.service.js';
+import { BrandClosureService } from '../wallet/brand-closure.service.js';
 import { BrandLedgerService } from '../wallet/brand-ledger.service.js';
 import { CampaignPricingService } from './campaign-pricing.service.js';
 import { agreedAmount, SettlementsService } from './settlements.service.js';
@@ -25,6 +26,7 @@ export class CampaignTopupsService {
     private readonly pricing: CampaignPricingService,
     private readonly notifications: NotificationsService,
     private readonly brandLedger: BrandLedgerService,
+    private readonly closure: BrandClosureService,
     private readonly settlementsService: SettlementsService,
     private readonly chat: ChatService,
   ) {}
@@ -146,6 +148,9 @@ export class CampaignTopupsService {
   }
 
   async submitTopup(campaignId: string, brand: BrandContext, userId: string, funding: TopupFunding) {
+    // A top-up is a new commitment, so a brand on its way out cannot add one: the closure request froze spend,
+    // and this is the third of the three places that would otherwise let it keep going.
+    await this.closure.assertCanSpend(brand.brandId, 'TOPUP');
     const campaign = await this.requireBrandCampaign(campaignId, brand);
     if (!['ACTIVE', 'AWAITING_PAYMENT'].includes(campaign.status)) {
       throw new ConflictException({ code: 'CAMPAIGN_NOT_PAYABLE', message: 'This campaign cannot take a top-up in its current state' });

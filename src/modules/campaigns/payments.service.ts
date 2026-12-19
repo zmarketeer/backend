@@ -7,6 +7,7 @@ import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { StorageService } from '../storage/storage.service.js';
+import { BrandClosureService } from '../wallet/brand-closure.service.js';
 import { BrandLedgerService } from '../wallet/brand-ledger.service.js';
 import { NotificationsService, type NotificationRow, type StagedPush } from '../notifications/notifications.service.js';
 import { paymentReviewedRows, paymentSubmittedRows } from '../notifications/emitters.js';
@@ -131,6 +132,7 @@ export class PaymentsService {
     private readonly storage: StorageService,
     private readonly notifications: NotificationsService,
     private readonly brandLedger: BrandLedgerService,
+    private readonly closure: BrandClosureService,
     private readonly pricing: CampaignPricingService,
     private readonly topups: CampaignTopupsService,
   ) {}
@@ -696,6 +698,12 @@ export class PaymentsService {
       });
     }
     const staged: StagedPush[] = [];
+    // Paying out of the balance is spend, so a brand on its way out cannot do it: the closure request froze new
+    // commitments, and this is the second of the three places that would otherwise let it keep going. Read
+    // BEFORE the transaction opens: a transaction holds a pool connection, and asking this on `this.db` from
+    // inside it makes the query wait for the connection the transaction is holding - the hang that took shard 1
+    // red on the first CI run of this branch.
+    await this.closure.assertCanSpend(brand.brandId, 'BALANCE');
     const paid = await this.db.transaction(async (tx) => {
       // The brand row is the lock, so two payments made at the same moment cannot both read the same
       // balance and both pass the check.

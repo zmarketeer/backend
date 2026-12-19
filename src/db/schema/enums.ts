@@ -166,3 +166,8 @@ export const whatsappMessageDirection = pgEnum('whatsapp_message_direction', ['I
 export const cmsMenuKey = pgEnum('cms_menu_key', ['HEADER', 'FOOTER_PLATFORM', 'FOOTER_LEGAL']);
 // Visual tone of a CMS contact channel badge on the website contact page.
 export const cmsBadgeVariant = pgEnum('cms_badge_variant', ['PRIMARY', 'TINTED', 'MONO']);
+
+// Where a brand's request to leave has got to. Four states rather than a boolean: "someone looked at it" and
+// "the money went back" are different facts, and a request that was withdrawn is not a request that was
+// refused - the brand is still trading.
+export const brandClosureStatus = pgEnum('brand_closure_status', ['PENDING', 'REVIEWED', 'RETURNED', 'WITHDRAWN']);
