@@ -68,8 +68,8 @@ docker compose --profile infra --profile api up -d --build
 - Campaigns with a state machine, invitations with a state machine, QR check-in, coupons, tracking redirects
 - Coverages with approval, revision request and rejection plus feedback
 - Campaign reports: KPIs, daily series, funnel, leaderboard, before/after brand snapshots
-- Admin: platform settings (tier thresholds, feature flags), country toggles
-- Public: enabled countries and the currency list derived from them
+- Admin: platform settings (tier thresholds, feature flags), country toggles, and Website CMS (`/v1/admin/cms/pages`, `/v1/admin/cms/navigation`, `/v1/admin/cms/contact`, `/v1/admin/cms/site`)
+- Public: enabled countries, the currency list derived from them, and published Website CMS content (`GET /v1/public/content/site`, `GET /v1/public/content/pages/:pageKey`)
 
 ## Seed
 `pnpm db:seed` builds demo data: Egypt and Saudi Arabia only, 3 advertisers with brands and branches,

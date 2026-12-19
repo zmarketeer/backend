@@ -10784,6 +10784,492 @@
           }
         }
       }
+    },
+    "/v1/admin/cms/pages": {
+      "get": {
+        "operationId": "CmsAdminController_listPages",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CmsAdminController_listPages_Response"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "List all website CMS pages across both locales"
+      }
+    },
+    "/v1/admin/cms/pages/{pageKey}/{locale}": {
+      "get": {
+        "operationId": "CmsAdminController_getPage",
+        "parameters": [
+          {
+            "name": "pageKey",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CmsAdminController_getPage_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Read a single website CMS page draft and published document"
+      }
+    },
+    "/v1/admin/cms/pages/{pageKey}/{locale}/draft": {
+      "put": {
+        "operationId": "CmsAdminController_saveDraft",
+        "parameters": [
+          {
+            "name": "pageKey",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CmsAdminController_saveDraft_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Save a validated website CMS page draft",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CmsAdminController_saveDraft_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/cms/pages/{pageKey}/{locale}/publish": {
+      "post": {
+        "operationId": "CmsAdminController_publishPage",
+        "parameters": [
+          {
+            "name": "pageKey",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CmsAdminController_publishPage_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Publish the current CMS page draft"
+      }
+    },
+    "/v1/admin/cms/pages/{pageKey}/{locale}/discard-draft": {
+      "post": {
+        "operationId": "CmsAdminController_discardDraft",
+        "parameters": [
+          {
+            "name": "pageKey",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CmsAdminController_discardDraft_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Discard unpublished draft changes and restore published copy"
+      }
+    },
+    "/v1/admin/cms/navigation": {
+      "get": {
+        "operationId": "CmsAdminController_getNavigation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CmsAdminController_getNavigation_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Read all website navigation menus"
+      },
+      "put": {
+        "operationId": "CmsAdminController_replaceNavigation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CmsAdminController_replaceNavigation_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Replace website header and footer navigation menus",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CmsAdminController_replaceNavigation_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/cms/contact": {
+      "get": {
+        "operationId": "CmsAdminController_getContact",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CmsAdminController_getContact_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Read website contact channels and site contact details"
+      },
+      "put": {
+        "operationId": "CmsAdminController_replaceContact",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CmsAdminController_replaceContact_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Replace website contact channels",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CmsAdminController_replaceContact_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/cms/site": {
+      "get": {
+        "operationId": "CmsAdminController_getSite",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CmsAdminController_getSite_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Read website global site settings"
+      },
+      "put": {
+        "operationId": "CmsAdminController_updateSite",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CmsAdminController_updateSite_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Update website global site settings",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CmsAdminController_updateSite_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/public/content/site": {
+      "get": {
+        "operationId": "CmsPublicController_getSite",
+        "parameters": [
+          {
+            "name": "locale",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ar",
+                "en"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CmsPublicController_getSite_Response"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "public"
+        ],
+        "summary": "Published website chrome (site settings, navigation, contact channels) for a locale"
+      }
+    },
+    "/v1/public/content/pages/{pageKey}": {
+      "get": {
+        "operationId": "CmsPublicController_getPage",
+        "parameters": [
+          {
+            "name": "pageKey",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ar",
+                "en"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CmsPublicController_getPage_Response"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "public"
+        ],
+        "summary": "Published website CMS page document for a page key and locale"
+      }
     }
   },
   "info": {
@@ -39923,6 +40409,1700 @@
         "required": [
           "poolId",
           "accountId"
+        ],
+        "additionalProperties": false
+      },
+      "CmsAdminController_listPages_Response": {
+        "type": "object",
+        "properties": {
+          "pageKey": {
+            "type": "string",
+            "enum": [
+              "home",
+              "how-it-works",
+              "influencers",
+              "contact",
+              "privacy-policy",
+              "terms"
+            ]
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "ar",
+              "en"
+            ]
+          },
+          "seeded": {
+            "type": "boolean"
+          },
+          "hasUnpublishedChanges": {
+            "type": "boolean"
+          },
+          "draftUpdatedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "publishedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "pageKey",
+          "locale",
+          "seeded",
+          "hasUnpublishedChanges",
+          "draftUpdatedAt",
+          "publishedAt"
+        ],
+        "additionalProperties": false
+      },
+      "CmsAdminController_getPage_Response": {
+        "type": "object",
+        "properties": {
+          "pageKey": {
+            "type": "string",
+            "enum": [
+              "home",
+              "how-it-works",
+              "influencers",
+              "contact",
+              "privacy-policy",
+              "terms"
+            ]
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "ar",
+              "en"
+            ]
+          },
+          "draft": {
+            "type": "object",
+            "properties": {
+              "metaTitle": {
+                "type": "string"
+              },
+              "metaDescription": {
+                "type": "string"
+              },
+              "content": {}
+            },
+            "required": [
+              "metaTitle",
+              "metaDescription",
+              "content"
+            ],
+            "additionalProperties": false
+          },
+          "published": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "metaTitle": {
+                    "type": "string"
+                  },
+                  "metaDescription": {
+                    "type": "string"
+                  },
+                  "content": {}
+                },
+                "required": [
+                  "metaTitle",
+                  "metaDescription",
+                  "content"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hasUnpublishedChanges": {
+            "type": "boolean"
+          },
+          "draftUpdatedAt": {
+            "type": "string"
+          },
+          "publishedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "pageKey",
+          "locale",
+          "draft",
+          "published",
+          "hasUnpublishedChanges",
+          "draftUpdatedAt",
+          "publishedAt"
+        ],
+        "additionalProperties": false
+      },
+      "CmsAdminController_saveDraft_Body": {
+        "type": "object",
+        "properties": {
+          "metaTitle": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "metaDescription": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "content": {}
+        },
+        "required": [
+          "metaTitle",
+          "metaDescription",
+          "content"
+        ],
+        "additionalProperties": false
+      },
+      "CmsAdminController_saveDraft_Response": {
+        "type": "object",
+        "properties": {
+          "pageKey": {
+            "type": "string",
+            "enum": [
+              "home",
+              "how-it-works",
+              "influencers",
+              "contact",
+              "privacy-policy",
+              "terms"
+            ]
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "ar",
+              "en"
+            ]
+          },
+          "seeded": {
+            "type": "boolean"
+          },
+          "hasUnpublishedChanges": {
+            "type": "boolean"
+          },
+          "draftUpdatedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "publishedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "pageKey",
+          "locale",
+          "seeded",
+          "hasUnpublishedChanges",
+          "draftUpdatedAt",
+          "publishedAt"
+        ],
+        "additionalProperties": false
+      },
+      "CmsAdminController_publishPage_Response": {
+        "type": "object",
+        "properties": {
+          "pageKey": {
+            "type": "string",
+            "enum": [
+              "home",
+              "how-it-works",
+              "influencers",
+              "contact",
+              "privacy-policy",
+              "terms"
+            ]
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "ar",
+              "en"
+            ]
+          },
+          "seeded": {
+            "type": "boolean"
+          },
+          "hasUnpublishedChanges": {
+            "type": "boolean"
+          },
+          "draftUpdatedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "publishedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "pageKey",
+          "locale",
+          "seeded",
+          "hasUnpublishedChanges",
+          "draftUpdatedAt",
+          "publishedAt"
+        ],
+        "additionalProperties": false
+      },
+      "CmsAdminController_discardDraft_Response": {
+        "type": "object",
+        "properties": {
+          "pageKey": {
+            "type": "string",
+            "enum": [
+              "home",
+              "how-it-works",
+              "influencers",
+              "contact",
+              "privacy-policy",
+              "terms"
+            ]
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "ar",
+              "en"
+            ]
+          },
+          "seeded": {
+            "type": "boolean"
+          },
+          "hasUnpublishedChanges": {
+            "type": "boolean"
+          },
+          "draftUpdatedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "publishedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "pageKey",
+          "locale",
+          "seeded",
+          "hasUnpublishedChanges",
+          "draftUpdatedAt",
+          "publishedAt"
+        ],
+        "additionalProperties": false
+      },
+      "CmsAdminController_getNavigation_Response": {
+        "type": "object",
+        "properties": {
+          "header": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "labelAr": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "labelEn": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "routeKey": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "home",
+                        "how-it-works",
+                        "influencers",
+                        "contact",
+                        "privacy-policy",
+                        "terms"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "href": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(#|\\/|https:\\/\\/)"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sortOrder": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "labelAr",
+                "labelEn",
+                "routeKey",
+                "href",
+                "sortOrder",
+                "enabled"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "footerPlatform": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "labelAr": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "labelEn": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "routeKey": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "home",
+                        "how-it-works",
+                        "influencers",
+                        "contact",
+                        "privacy-policy",
+                        "terms"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "href": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(#|\\/|https:\\/\\/)"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sortOrder": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "labelAr",
+                "labelEn",
+                "routeKey",
+                "href",
+                "sortOrder",
+                "enabled"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "footerLegal": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "labelAr": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "labelEn": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "routeKey": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "home",
+                        "how-it-works",
+                        "influencers",
+                        "contact",
+                        "privacy-policy",
+                        "terms"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "href": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(#|\\/|https:\\/\\/)"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sortOrder": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "labelAr",
+                "labelEn",
+                "routeKey",
+                "href",
+                "sortOrder",
+                "enabled"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "header",
+          "footerPlatform",
+          "footerLegal"
+        ],
+        "additionalProperties": false
+      },
+      "CmsAdminController_replaceNavigation_Body": {
+        "type": "object",
+        "properties": {
+          "header": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "labelAr": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "labelEn": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "routeKey": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "home",
+                        "how-it-works",
+                        "influencers",
+                        "contact",
+                        "privacy-policy",
+                        "terms"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "href": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(#|\\/|https:\\/\\/)"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sortOrder": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "labelAr",
+                "labelEn",
+                "routeKey",
+                "href",
+                "sortOrder",
+                "enabled"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "footerPlatform": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "labelAr": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "labelEn": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "routeKey": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "home",
+                        "how-it-works",
+                        "influencers",
+                        "contact",
+                        "privacy-policy",
+                        "terms"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "href": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(#|\\/|https:\\/\\/)"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sortOrder": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "labelAr",
+                "labelEn",
+                "routeKey",
+                "href",
+                "sortOrder",
+                "enabled"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "footerLegal": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "labelAr": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "labelEn": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "routeKey": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "home",
+                        "how-it-works",
+                        "influencers",
+                        "contact",
+                        "privacy-policy",
+                        "terms"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "href": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(#|\\/|https:\\/\\/)"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sortOrder": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "labelAr",
+                "labelEn",
+                "routeKey",
+                "href",
+                "sortOrder",
+                "enabled"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "header",
+          "footerPlatform",
+          "footerLegal"
+        ],
+        "additionalProperties": false
+      },
+      "CmsAdminController_replaceNavigation_Response": {
+        "type": "object",
+        "properties": {
+          "header": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "labelAr": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "labelEn": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "routeKey": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "home",
+                        "how-it-works",
+                        "influencers",
+                        "contact",
+                        "privacy-policy",
+                        "terms"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "href": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(#|\\/|https:\\/\\/)"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sortOrder": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "labelAr",
+                "labelEn",
+                "routeKey",
+                "href",
+                "sortOrder",
+                "enabled"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "footerPlatform": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "labelAr": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "labelEn": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "routeKey": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "home",
+                        "how-it-works",
+                        "influencers",
+                        "contact",
+                        "privacy-policy",
+                        "terms"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "href": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(#|\\/|https:\\/\\/)"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sortOrder": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "labelAr",
+                "labelEn",
+                "routeKey",
+                "href",
+                "sortOrder",
+                "enabled"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "footerLegal": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "labelAr": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "labelEn": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "routeKey": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "home",
+                        "how-it-works",
+                        "influencers",
+                        "contact",
+                        "privacy-policy",
+                        "terms"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "href": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^(#|\\/|https:\\/\\/)"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sortOrder": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "labelAr",
+                "labelEn",
+                "routeKey",
+                "href",
+                "sortOrder",
+                "enabled"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "header",
+          "footerPlatform",
+          "footerLegal"
+        ],
+        "additionalProperties": false
+      },
+      "CmsAdminController_getContact_Response": {
+        "type": "object",
+        "properties": {
+          "channels": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "labelAr": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "labelEn": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "valueAr": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 240
+                },
+                "valueEn": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 240
+                },
+                "href": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "badgeAr": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "badgeEn": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "badgeVariant": {
+                  "type": "string",
+                  "enum": [
+                    "PRIMARY",
+                    "TINTED",
+                    "MONO"
+                  ]
+                },
+                "sortOrder": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "labelAr",
+                "labelEn",
+                "valueAr",
+                "valueEn",
+                "href",
+                "badgeAr",
+                "badgeEn",
+                "badgeVariant",
+                "sortOrder",
+                "enabled"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "site": {
+            "type": "object",
+            "properties": {
+              "taglineAr": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400
+              },
+              "taglineEn": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400
+              },
+              "contactEmail": {
+                "type": "string",
+                "maxLength": 200,
+                "format": "email",
+                "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+              },
+              "addressAr": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              },
+              "addressEn": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              },
+              "copyrightAr": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              },
+              "copyrightEn": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              }
+            },
+            "required": [
+              "taglineAr",
+              "taglineEn",
+              "contactEmail",
+              "addressAr",
+              "addressEn",
+              "copyrightAr",
+              "copyrightEn"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "channels",
+          "site"
+        ],
+        "additionalProperties": false
+      },
+      "CmsAdminController_replaceContact_Body": {
+        "type": "object",
+        "properties": {
+          "channels": {
+            "maxItems": 12,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "labelAr": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "labelEn": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "valueAr": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 240
+                },
+                "valueEn": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 240
+                },
+                "href": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "badgeAr": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "badgeEn": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "badgeVariant": {
+                  "type": "string",
+                  "enum": [
+                    "PRIMARY",
+                    "TINTED",
+                    "MONO"
+                  ]
+                },
+                "sortOrder": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "labelAr",
+                "labelEn",
+                "valueAr",
+                "valueEn",
+                "href",
+                "badgeAr",
+                "badgeEn",
+                "badgeVariant",
+                "sortOrder",
+                "enabled"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "channels"
+        ],
+        "additionalProperties": false
+      },
+      "CmsAdminController_replaceContact_Response": {
+        "type": "object",
+        "properties": {
+          "channels": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "labelAr": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "labelEn": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "valueAr": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 240
+                },
+                "valueEn": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 240
+                },
+                "href": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "badgeAr": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "badgeEn": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "badgeVariant": {
+                  "type": "string",
+                  "enum": [
+                    "PRIMARY",
+                    "TINTED",
+                    "MONO"
+                  ]
+                },
+                "sortOrder": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "labelAr",
+                "labelEn",
+                "valueAr",
+                "valueEn",
+                "href",
+                "badgeAr",
+                "badgeEn",
+                "badgeVariant",
+                "sortOrder",
+                "enabled"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "channels"
+        ],
+        "additionalProperties": false
+      },
+      "CmsAdminController_getSite_Response": {
+        "type": "object",
+        "properties": {
+          "taglineAr": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "taglineEn": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "contactEmail": {
+            "type": "string",
+            "maxLength": 200,
+            "format": "email",
+            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+          },
+          "addressAr": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "addressEn": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "copyrightAr": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "copyrightEn": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          }
+        },
+        "required": [
+          "taglineAr",
+          "taglineEn",
+          "contactEmail",
+          "addressAr",
+          "addressEn",
+          "copyrightAr",
+          "copyrightEn"
+        ],
+        "additionalProperties": false
+      },
+      "CmsAdminController_updateSite_Body": {
+        "type": "object",
+        "properties": {
+          "taglineAr": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "taglineEn": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "contactEmail": {
+            "type": "string",
+            "maxLength": 200,
+            "format": "email",
+            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+          },
+          "addressAr": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "addressEn": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "copyrightAr": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "copyrightEn": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          }
+        },
+        "required": [
+          "taglineAr",
+          "taglineEn",
+          "contactEmail",
+          "addressAr",
+          "addressEn",
+          "copyrightAr",
+          "copyrightEn"
+        ],
+        "additionalProperties": false
+      },
+      "CmsAdminController_updateSite_Response": {
+        "type": "object",
+        "properties": {
+          "taglineAr": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "taglineEn": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "contactEmail": {
+            "type": "string",
+            "maxLength": 200,
+            "format": "email",
+            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+          },
+          "addressAr": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "addressEn": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "copyrightAr": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "copyrightEn": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          }
+        },
+        "required": [
+          "taglineAr",
+          "taglineEn",
+          "contactEmail",
+          "addressAr",
+          "addressEn",
+          "copyrightAr",
+          "copyrightEn"
+        ],
+        "additionalProperties": false
+      },
+      "CmsPublicController_getSite_Query": {
+        "type": "object",
+        "properties": {
+          "locale": {
+            "type": "string",
+            "enum": [
+              "ar",
+              "en"
+            ]
+          }
+        },
+        "required": [
+          "locale"
+        ],
+        "additionalProperties": false
+      },
+      "CmsPublicController_getSite_Response": {
+        "type": "object",
+        "properties": {
+          "locale": {
+            "type": "string",
+            "enum": [
+              "ar",
+              "en"
+            ]
+          },
+          "site": {
+            "type": "object",
+            "properties": {
+              "tagline": {
+                "type": "string"
+              },
+              "contactEmail": {
+                "type": "string"
+              },
+              "address": {
+                "type": "string"
+              },
+              "copyright": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tagline",
+              "contactEmail",
+              "address",
+              "copyright"
+            ],
+            "additionalProperties": false
+          },
+          "navigation": {
+            "type": "object",
+            "properties": {
+              "header": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "routeKey": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "home",
+                            "how-it-works",
+                            "influencers",
+                            "contact",
+                            "privacy-policy",
+                            "terms"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "href": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "sortOrder": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "routeKey",
+                    "href",
+                    "sortOrder"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "footerPlatform": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "routeKey": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "home",
+                            "how-it-works",
+                            "influencers",
+                            "contact",
+                            "privacy-policy",
+                            "terms"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "href": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "sortOrder": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "routeKey",
+                    "href",
+                    "sortOrder"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "footerLegal": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "routeKey": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "home",
+                            "how-it-works",
+                            "influencers",
+                            "contact",
+                            "privacy-policy",
+                            "terms"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "href": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "sortOrder": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "routeKey",
+                    "href",
+                    "sortOrder"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "header",
+              "footerPlatform",
+              "footerLegal"
+            ],
+            "additionalProperties": false
+          },
+          "contactChannels": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                },
+                "href": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "badge": {
+                  "type": "string"
+                },
+                "badgeVariant": {
+                  "type": "string",
+                  "enum": [
+                    "primary",
+                    "tinted",
+                    "mono"
+                  ]
+                },
+                "sortOrder": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "label",
+                "value",
+                "href",
+                "badge",
+                "badgeVariant",
+                "sortOrder"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "locale",
+          "site",
+          "navigation",
+          "contactChannels"
+        ],
+        "additionalProperties": false
+      },
+      "CmsPublicController_getPage_Query": {
+        "type": "object",
+        "properties": {
+          "locale": {
+            "type": "string",
+            "enum": [
+              "ar",
+              "en"
+            ]
+          }
+        },
+        "required": [
+          "locale"
+        ],
+        "additionalProperties": false
+      },
+      "CmsPublicController_getPage_Response": {
+        "type": "object",
+        "properties": {
+          "pageKey": {
+            "type": "string",
+            "enum": [
+              "home",
+              "how-it-works",
+              "influencers",
+              "contact",
+              "privacy-policy",
+              "terms"
+            ]
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "ar",
+              "en"
+            ]
+          },
+          "metaTitle": {
+            "type": "string"
+          },
+          "metaDescription": {
+            "type": "string"
+          },
+          "content": {},
+          "publishedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pageKey",
+          "locale",
+          "metaTitle",
+          "metaDescription",
+          "content",
+          "publishedAt"
         ],
         "additionalProperties": false
       }
