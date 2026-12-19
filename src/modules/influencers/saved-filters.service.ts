@@ -23,6 +23,12 @@ export const SAVED_FILTER_KEYS = [
   'maxFollowers',
   'minEngagement',
   'maxEngagement',
+  // The rail's demographics section. `gender` and `age` are filter fields the search endpoint has always
+  // accepted (`MALE`/`FEMALE`, and an age derived from the birth year); the screen did not draw them, so
+  // no address carried them and a saved filter could not hold them.
+  'gender',
+  'minAge',
+  'maxAge',
   'match',
 ] as const;
 
