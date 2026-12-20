@@ -67,15 +67,19 @@ describe('the chat action target on stored notifications', () => {
     }
   });
 
-  it('is the migration that carries it, and it is the newest entry in the journal', () => {
+  it('is the migration that carries it, and the journal applies it in order', () => {
     const journal = JSON.parse(readFileSync(join(root, 'drizzle/meta/_journal.json'), 'utf8')) as {
       entries: { idx: number; tag: string; when: number }[];
     };
     const entry = journal.entries.find((row) => row.tag === '0097_notification_chat_target');
     expect(entry).toBeDefined();
     // Appended, never inserted: the migrator applies by timestamp and a later entry with an earlier one would be
-    // skipped on a database that has already moved past it.
-    expect(journal.entries[journal.entries.length - 1].tag).toBe('0097_notification_chat_target');
+    // skipped on a database that has already moved past it. 0097 was the newest entry when it landed; a later
+    // migration now follows it, which is the normal life of a migration and not a reason to move it. What
+    // matters is that it is in the journal, in order, and still carrying the correction.
+    const index = journal.entries.findIndex((row) => row.tag === '0097_notification_chat_target');
+    expect(index).toBeGreaterThanOrEqual(0);
+    expect(journal.entries.slice(index + 1).every((row) => row.when > entry!.when)).toBe(true);
     const sqlText = readFileSync(join(root, 'drizzle/0097_notification_chat_target.sql'), 'utf8');
     expect(sqlText).toContain('action_target');
     expect(sqlText).toContain("'/chats'");
