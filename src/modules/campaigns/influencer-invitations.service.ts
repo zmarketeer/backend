@@ -1,7 +1,7 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import QRCode from 'qrcode';
 import { and, asc, desc, eq, inArray, isNotNull, notInArray, sql } from 'drizzle-orm';
-import { asHHMM, zonedVisitSlot } from '../../common/local-day.js';
+import { asHHMM, todayInOperatingZone, zonedVisitSlot } from '../../common/local-day.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { loadBranchWorkingHours } from '../brands/visit-windows.js';
 import { InfluencersService } from '../influencers/influencers.service.js';
@@ -19,8 +19,14 @@ export const ORG_RATING_TAGS = [
   { code: 'FAST_PAYMENT', label: 'سرعة الدفع' },
 ] as const;
 
+/**
+ * The deadline is a calendar day in the operating zone, so the day it is compared against comes from that same
+ * calendar. Read in UTC it was up to two hours behind between midnight and two in the morning, so her list kept
+ * saying PENDING for an offer whose campaign had already stopped taking answers - a person waiting on an answer
+ * that could no longer come.
+ */
 function effectiveStatus<T extends { status: string; invitationDeadline?: string | null }>(rows: T[]): T[] {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInOperatingZone();
   return rows.map((row) =>
     row.status === 'PENDING' && row.invitationDeadline && row.invitationDeadline < today ? { ...row, status: 'EXPIRED' } : row,
   );
