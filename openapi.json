@@ -35563,6 +35563,12 @@
                   "type": "boolean"
                 },
                 "createdAt": {},
+                "country": {
+                  "type": "string"
+                },
+                "industry": {
+                  "type": "string"
+                },
                 "brandCount": {
                   "type": "integer",
                   "minimum": -9007199254740991,
@@ -35579,6 +35585,8 @@
                 "name",
                 "isActive",
                 "createdAt",
+                "country",
+                "industry",
                 "brandCount",
                 "branchCount"
               ],

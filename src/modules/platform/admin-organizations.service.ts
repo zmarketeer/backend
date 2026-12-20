@@ -52,6 +52,15 @@ export class AdminOrganizationsService {
     const items = rows(
       await this.db.execute(sql`
         select o.id, o.name, o.created_at as "createdAt", o.is_active as "isActive",
+          -- The row has to carry the two answers the list can already be filtered by. The column on the console
+          -- is الدولة والنشاط, and it is how a person tells a Cairo restaurant group from a Saudi holding: the
+          -- filters existed, so the values were reachable, and a row that cannot show what it can be filtered
+          -- by is a column the console cannot draw. Aggregated exactly as the CSV export does, so the screen
+          -- and the downloaded file agree rather than drifting apart.
+          coalesce((select string_agg(distinct br.country_code, ' · ') from branches br
+            join brands b on b.id = br.brand_id where b.organization_id = o.id), '') as country,
+          coalesce((select string_agg(distinct b.industry, ' · ') from brands b
+            where b.organization_id = o.id and b.industry is not null), '') as industry,
           (select count(*)::int from brands b where b.organization_id = o.id) as "brandCount",
           (select count(*)::int from branches br join brands b on b.id = br.brand_id where b.organization_id = o.id) as "branchCount"
         from organizations o
