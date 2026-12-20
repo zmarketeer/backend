@@ -5,6 +5,8 @@ import { z } from 'zod';
 
 import { DB, type Db } from '../../db/db.js';
 import { schema } from '../../db/db.js';
+import { currentClientIp } from '../../common/request-context.js';
+import { severityOf } from './audit-severity.js';
 
 /**
  * One page of the audit trail.
@@ -64,6 +66,9 @@ export async function recordAudit(db: Db, entry: AuditEntry) {
     fromValue: (entry.from ?? null) as never,
     toValue: (entry.to ?? null) as never,
     metadata: (entry.metadata ?? {}) as never,
+    // Captured from the request being served, when there is one: a scheduled sweep has no caller, and a
+    // null there is a fact about the row rather than a missing value.
+    ipAddress: currentClientIp(),
   });
 }
 
@@ -103,6 +108,7 @@ export class AuditService {
         from: schema.auditEvents.fromValue,
         to: schema.auditEvents.toValue,
         createdAt: schema.auditEvents.createdAt,
+        ipAddress: schema.auditEvents.ipAddress,
       })
       .from(schema.auditEvents)
       .where(where)
@@ -113,7 +119,9 @@ export class AuditService {
       .select({ count: sql<number>`count(*)::int` })
       .from(schema.auditEvents)
       .where(where);
-    return { items: rows, total: count, page, pageSize };
+    // The level is computed here rather than stored: it is a judgement about the row, and a judgement that
+    // improves should improve the whole trail, not only the rows written after it.
+    return { items: rows.map((row) => ({ ...row, severity: severityOf(row.action) })), total: count, page, pageSize };
   }
 
   /** The organization a brand's rows are read under: its own, never a value the caller supplies. */
