@@ -36340,6 +36340,16 @@
                   "minimum": -9007199254740991,
                   "maximum": 9007199254740991
                 },
+                "activeCampaignCount": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "finishedCampaignCount": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
                 "currencies": {
                   "type": "array",
                   "items": {
@@ -36357,6 +36367,8 @@
                 "organizationName",
                 "branchCount",
                 "campaignCount",
+                "activeCampaignCount",
+                "finishedCampaignCount",
                 "currencies"
               ],
               "additionalProperties": false

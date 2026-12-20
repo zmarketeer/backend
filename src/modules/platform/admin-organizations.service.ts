@@ -111,6 +111,13 @@ export class AdminOrganizationsService {
         select b.id, b.name, b.industry, o.name as "organizationName", o.id as "organizationId",
           (select count(*)::int from branches br where br.brand_id = b.id) as "branchCount",
           (select count(*)::int from campaigns c where c.brand_id = b.id) as "campaignCount",
+          -- The two words the console's column carries, each true to what it says. A campaign that is live is
+          -- نشطة; one that will not move again is منتهية, and that includes a canceled one because finished
+          -- means over rather than went well. A draft is neither, and the column deliberately does not pretend
+          -- one of its words covers it: the row's campaigns link (the organization filter on the campaign list)
+          -- is how a person sees the drafts. The counts therefore do not add up to campaignCount, on purpose.
+          (select count(*)::int from campaigns c where c.brand_id = b.id and c.status in ('ACTIVE', 'PAUSED')) as "activeCampaignCount",
+          (select count(*)::int from campaigns c where c.brand_id = b.id and c.status in ('COMPLETED', 'CANCELED')) as "finishedCampaignCount",
           (select coalesce(json_agg(distinct br.currency), '[]'::json) from branches br where br.brand_id = b.id) as currencies
         from brands b join organizations o on o.id = b.organization_id
         where (${org}::uuid is null or b.organization_id = ${org}::uuid)

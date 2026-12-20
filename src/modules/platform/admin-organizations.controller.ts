@@ -67,6 +67,10 @@ const brandRow = z.object({
   organizationName: z.string(),
   branchCount: z.number().int(),
   campaignCount: z.number().int(),
+  // The column's two numbers. They do not add up to campaignCount and are not meant to: a draft is neither
+  // نشطة nor منتهية, and the row's campaigns link is where the drafts are read.
+  activeCampaignCount: z.number().int(),
+  finishedCampaignCount: z.number().int(),
   currencies: z.array(z.string().length(3)),
 });
 
