@@ -1371,6 +1371,10 @@ export const whatsappMessages = pgTable('whatsapp_messages', {
   uniqueIndex('whatsapp_messages_provider_uq').on(t.lineNumber, t.providerMessageId),
   // Every read is "this conversation, newest first", so the index is that shape.
   index('whatsapp_messages_conversation_idx').on(t.conversationJid, t.sentAt),
+  // The list and the thread both start at the line, because a re-paired number must not inherit the previous
+  // line's conversations. An index that leads with the jid cannot narrow anything by line - a jid is unique
+  // across the table - so the line-scoped read needs its own: line first, then the conversation, then time.
+  index('whatsapp_messages_line_conversation_idx').on(t.lineNumber, t.conversationJid, t.sentAt),
   // A media kind with no type is a card the console cannot draw, and a type with no kind is a file nobody
   // knows how to render. Half of the description is refused here rather than discovered by a screen.
   check(

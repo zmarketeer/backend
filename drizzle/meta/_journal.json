@@ -715,6 +715,13 @@
       "when": 1797738720000,
       "tag": "0101_whatsapp_conversations_write_grant",
       "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1797738780000,
+      "tag": "0102_whatsapp_messages_line_index",
+      "breakpoints": true
     }
   ]
 }
