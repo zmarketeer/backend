@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { ConflictException } from '@nestjs/common';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { CampaignsService } from '../src/modules/campaigns/campaigns.service.js';
 import { instantInZone, zonedVisitSlot } from '../src/common/local-day.js';
@@ -9,8 +9,7 @@ let ctx: TestCtx;
 let bookings: CampaignsService;
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  await seededContext(ctx);
+  ({ ctx: ctx } = await createSeededTestApp());
   bookings = ctx.app.get(CampaignsService);
 }, 240000);
 

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { localWrite } from '../src/modules/storage/local-storage.js';
 import { DEFAULT_SETTINGS } from '../src/modules/platform/settings.service.js';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, seededContext, type TestCtx } from './helpers.js';
 
 /**
  * Her own profile photo: the ticket the app asks for, the key it submits, and the two doors that set and
@@ -29,8 +29,7 @@ let seed: Awaited<ReturnType<typeof seededContext>>;
 const asHer = () => ({ Authorization: `Bearer ${seed.influencerToken}` });
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  seed = await seededContext(ctx);
+  ({ ctx: ctx, seed: seed } = await createSeededTestApp());
 }, 240000);
 afterAll(async () => {
   await ctx.close();

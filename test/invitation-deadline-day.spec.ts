@@ -3,7 +3,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
 import { CampaignsService } from '../src/modules/campaigns/campaigns.service.js';
 import { todayInOperatingZone } from '../src/common/local-day.js';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, type TestCtx } from './helpers.js';
 
 /**
  * The campaign's last day for accepting an invitation is a calendar day in the operating zone.
@@ -18,8 +18,7 @@ let ctx: TestCtx;
 let campaigns: CampaignsService;
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  await seededContext(ctx);
+  ({ ctx: ctx } = await createSeededTestApp());
   campaigns = ctx.app.get(CampaignsService);
 }, 240000);
 

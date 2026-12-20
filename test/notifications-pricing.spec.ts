@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
 import { CampaignsService } from '../src/modules/campaigns/campaigns.service.js';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, seededContext, type TestCtx } from './helpers.js';
 import type { BrandContext } from '../src/common/auth.types.js';
 
 let ctx: TestCtx;
@@ -55,8 +55,7 @@ const influencerUserOf = async (influencerId: string) =>
     .userId!;
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  seed = await seededContext(ctx);
+  ({ ctx: ctx, seed: seed } = await createSeededTestApp());
   campaigns = ctx.app.get(CampaignsService);
   brandUserIds = (
     await ctx.db.select({ userId: schema.brandMembers.userId }).from(schema.brandMembers).where(eq(schema.brandMembers.brandId, seed.brandId))

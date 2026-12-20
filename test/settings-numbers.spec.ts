@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { StorageService } from '../src/modules/storage/storage.service.js';
 import { SettingsService } from '../src/modules/platform/settings.service.js';
 import { ChatService } from '../src/modules/chat/chat.service.js';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, type TestCtx } from './helpers.js';
 
 /**
  * Numbers that decide behaviour are settings, and the setting is what the code reads.
@@ -25,8 +25,7 @@ let storage: StorageService;
 let chat: ChatService;
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  await seededContext(ctx);
+  ({ ctx: ctx } = await createSeededTestApp());
   settings = ctx.app.get(SettingsService);
   storage = ctx.app.get(StorageService);
   chat = ctx.app.get(ChatService);

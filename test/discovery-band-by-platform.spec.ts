@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { schema } from '../src/db/db.js';
-import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 
 /**
  * A card's band belongs to the platform the view is filtered by.
@@ -16,8 +16,7 @@ let seed: Awaited<ReturnType<typeof seededContext>>;
 const brand = () => headers(seed.ownerToken, seed.brandId);
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  seed = await seededContext(ctx);
+  ({ ctx: ctx, seed: seed } = await createSeededTestApp());
 }, 240000);
 
 afterAll(async () => {

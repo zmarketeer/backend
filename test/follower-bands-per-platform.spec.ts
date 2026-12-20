@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
 import { bandsForPlatform, DEFAULT_BAND_PLATFORM, SettingsService } from '../src/modules/platform/settings.service.js';
 import { bandForFollowers } from '../src/modules/influencers/influencers.service.js';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, seededContext, type TestCtx } from './helpers.js';
 
 /**
  * The follower bands are per platform, and their boundaries are inclusive at both ends.
@@ -20,8 +20,7 @@ let seed: Awaited<ReturnType<typeof seededContext>>;
 const settings = () => ctx.app.get(SettingsService);
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  seed = await seededContext(ctx);
+  ({ ctx: ctx, seed: seed } = await createSeededTestApp());
 }, 240000);
 
 afterAll(async () => {

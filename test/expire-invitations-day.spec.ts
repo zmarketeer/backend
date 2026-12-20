@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
 import { expireInvitations } from '../src/worker/handlers.js';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, type TestCtx } from './helpers.js';
 
 /**
  * The invitation sweep reads the campaign's deadline day in the operating zone.
@@ -16,8 +16,7 @@ import { createTestApp, seededContext, type TestCtx } from './helpers.js';
 let ctx: TestCtx;
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  await seededContext(ctx);
+  ({ ctx: ctx } = await createSeededTestApp());
 }, 240000);
 
 afterAll(async () => {

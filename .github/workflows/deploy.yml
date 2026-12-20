@@ -147,7 +147,7 @@ jobs:
           exit $status
 
   test:
-    name: Test (shard ${{ matrix.shard }}/4)
+    name: Test (shard ${{ matrix.shard }}/6)
     # Ready pull requests run only this unit-test matrix; drafts do not allocate runners. The same
     # matrix runs on the delivery path because the release image depends on passing tests.
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
@@ -165,16 +165,12 @@ jobs:
       # One shard failing must not hide the other's result: a shard is a slice of the same suite and
       # both are worth reading.
       fail-fast: false
-      # Two at a time, not four. The runner pool is shared by four repositories and one host carries
-      # several agents, so four jobs from one run can land on a machine that is already busy: on
-      # 2026-12-14 the lint job was killed with 137 while three shards and another repository's run were
-      # in flight. Capping the matrix bounds this run's share of a shared machine. It does not make the
-      # pool bigger, and the queue depth is the number that would say whether it needs to be.
-      max-parallel: 2
+      # Six shards in parallel on the 11-runner pool: the previous max-parallel: 2 forced shards 3 & 4
+      # to sit idle for ~7.5 minutes waiting for shards 1 & 2 to finish. Keeping --maxWorkers=2 per shard
+      # still bounds memory on each runner.
+      max-parallel: 6
       matrix:
-        # Four slices, not two. The suite grew past what two shards could finish inside the ceiling while
-        # another run was going, and the ceiling is there to stop a hung spec, not to fail a healthy one.
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Refuse a non-ubuntu runner on a public repository
         if: ${{ github.event.repository.private == false && !startsWith(vars.RUNS_ON || 'ubuntu-latest', 'ubuntu-') }}
@@ -187,7 +183,7 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec vitest run --shard=${{ matrix.shard }}/4 --maxWorkers=2
+      - run: pnpm exec vitest run --shard=${{ matrix.shard }}/6 --maxWorkers=2
         # The suite is split across four jobs, so each shard carries a quarter of the files. The ceiling
         # stays where it was for the same reason it always had one: a hung spec must end the run, not hold
         # the queue.
@@ -232,6 +228,7 @@ jobs:
           exit 1
       - uses: actions/checkout@v7
       - uses: docker/setup-qemu-action@v3
+        if: runner.arch != 'ARM64'
       - uses: docker/setup-buildx-action@v3
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'

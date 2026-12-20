@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { eq, ne, sql } from 'drizzle-orm';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, seededContext, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 
 let ctx: TestCtx;
@@ -17,8 +17,7 @@ async function campaignStatus(status: 'ACTIVE' | 'COMPLETED') {
 const auth = () => ({ Authorization: `Bearer ${seed.influencerToken}` });
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  seed = await seededContext(ctx, 24);
+  ({ ctx: ctx, seed: seed } = await createSeededTestApp());
   const [row] = await ctx.db
     .select({ invitationId: schema.invitations.id, campaignId: schema.campaigns.id })
     .from(schema.invitations)

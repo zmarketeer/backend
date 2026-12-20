@@ -1,7 +1,7 @@
 import { beforeEach } from 'vitest';
 import request from 'supertest';
 import { and, eq } from 'drizzle-orm';
-import { createTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
+import { createSeededTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { ChatService } from '../src/modules/chat/chat.service.js';
 
@@ -21,8 +21,7 @@ const activateAsPlatform = (id: string) => request(ctx.http()).post(`/v1/admin/c
 const collectAsPlatform = (id: string) => request(ctx.http()).post(`/v1/admin/campaigns/${id}/status`).set(platform()).send({ status: 'COLLECTING_RESPONSES' });
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  seed = await seededContext(ctx, 24);
+  ({ ctx: ctx, seed: seed } = await createSeededTestApp());
 }, 120000);
 afterAll(async () => {
   await ctx.close();

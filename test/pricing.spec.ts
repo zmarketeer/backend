@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { ConflictException, NotFoundException } from '@nestjs/common';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, seededContext, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { CampaignsService } from '../src/modules/campaigns/campaigns.service.js';
 import type { BrandContext } from '../src/common/auth.types.js';
@@ -10,8 +10,7 @@ let campaigns: CampaignsService;
 let seeded: Awaited<ReturnType<typeof seededContext>>;
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  seeded = await seededContext(ctx);
+  ({ ctx: ctx, seed: seeded } = await createSeededTestApp());
   campaigns = ctx.app.get(CampaignsService);
 }, 240000);
 

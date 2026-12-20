@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Logger } from '@nestjs/common';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, type TestCtx } from './helpers.js';
 import type { AdapterCapabilities, PlatformAdapter, PullResult, SocialPlatform } from '../src/modules/social/platform.js';
 import { schema } from '../src/db/db.js';
 import { AccountCollectorService } from '../src/modules/social/account-collector.service.js';
@@ -55,8 +55,7 @@ class UnconfiguredStub implements PlatformAdapter {
 }
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  await seededContext(ctx);
+  ({ ctx: ctx } = await createSeededTestApp());
   // A grant with nothing to serve it: no adapter is registered for its platform, which is the shape a
   // platform reaches when its adapter is unconfigured or gone.
   const [account] = await ctx.db.select().from(schema.influencerAccounts).limit(1);

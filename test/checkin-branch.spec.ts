@@ -3,7 +3,7 @@ import { ConflictException } from '@nestjs/common';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
 import { CampaignsService } from '../src/modules/campaigns/campaigns.service.js';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, seededContext, type TestCtx } from './helpers.js';
 import type { BrandContext } from '../src/common/auth.types.js';
 
 let ctx: TestCtx;
@@ -14,8 +14,7 @@ let seed: Awaited<ReturnType<typeof seededContext>>;
 const brandWide = (brandId: string): BrandContext => ({ brandId, role: 'ORG_OWNER' as never, branchIds: [] });
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  seed = await seededContext(ctx);
+  ({ ctx: ctx, seed: seed } = await createSeededTestApp());
   campaigns = ctx.app.get(CampaignsService);
 }, 240000);
 

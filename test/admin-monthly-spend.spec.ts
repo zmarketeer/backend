@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { schema } from '../src/db/db.js';
 import { AdminOpsService } from '../src/modules/platform/admin-ops.service.js';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, seededContext, type TestCtx } from './helpers.js';
 
 /**
  * The dashboard's monthly spend is money, so it is returned per currency and never added up across them.
@@ -20,8 +20,7 @@ let seed: Awaited<ReturnType<typeof seededContext>>;
 let ops: AdminOpsService;
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  seed = await seededContext(ctx);
+  ({ ctx: ctx, seed: seed } = await createSeededTestApp());
   ops = ctx.app.get(AdminOpsService);
 }, 240000);
 

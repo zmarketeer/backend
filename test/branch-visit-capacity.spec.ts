@@ -3,7 +3,7 @@ import request from 'supertest';
 import { eq, inArray } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
 import { instantInZone, zonedVisitSlot } from '../src/common/local-day.js';
-import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 
 let ctx: TestCtx;
 let seed: Awaited<ReturnType<typeof seededContext>>;
@@ -20,8 +20,7 @@ const put = (rows: { dayOfWeek: number; startsAt: string; endsAt: string; maxVis
     .send(rows);
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  seed = await seededContext(ctx);
+  ({ ctx: ctx, seed: seed } = await createSeededTestApp());
   branchId = seed.branchIds[0];
   const [branch] = await ctx.db.select().from(schema.branches).where(eq(schema.branches.id, branchId));
   countryCode = branch.countryCode;

@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { sweepNoShows } from '../src/worker/handlers.js';
 import { instantInZone } from '../src/common/local-day.js';
@@ -8,8 +8,7 @@ import { OCCUPYING_EXECUTION } from '../src/modules/campaigns/state.js';
 let ctx: TestCtx;
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  await seededContext(ctx);
+  ({ ctx: ctx } = await createSeededTestApp());
 }, 240000);
 
 afterAll(async () => {

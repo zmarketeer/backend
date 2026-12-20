@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { and, eq } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
-import { createTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
+import { createSeededTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
 
 /**
  * The audit trail answers "who changed this, when, and from what to what" for the three classes of
@@ -20,8 +20,7 @@ const brand = () => headers(seed.ownerToken, seed.brandId);
 const admin = () => ({ Authorization: `Bearer ${seed.adminToken}` });
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  seed = await seededContext(ctx, 24);
+  ({ ctx: ctx, seed: seed } = await createSeededTestApp());
 }, 120000);
 
 afterAll(async () => {

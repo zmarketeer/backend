@@ -7,7 +7,7 @@ import { NotificationsService } from '../src/modules/notifications/notifications
 import { readFileSync, readdirSync } from 'node:fs';
 import { renderBody } from '../src/modules/notifications/journal.js';
 import { coverageReviewedRows, invitationAnsweredRows, invitationCreatedRows } from '../src/modules/notifications/emitters.js';
-import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 
 const successor = alias(schema.coverages, 'successor');
 
@@ -25,8 +25,7 @@ const brandUserIdsFor = async (id: string) =>
   );
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  seed = await seededContext(ctx);
+  ({ ctx: ctx, seed: seed } = await createSeededTestApp());
 
   // An invitation that belongs to a brand this test holds a token for, put in the state a coverage
   // can be submitted from. The event under test is the submission, not the check-in.

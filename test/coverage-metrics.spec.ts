@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { eq } from 'drizzle-orm';
-import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 
 let ctx: TestCtx;
@@ -8,8 +8,7 @@ let seed: Awaited<ReturnType<typeof seededContext>>;
 let coverageId: string;
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  seed = await seededContext(ctx, 24);
+  ({ ctx: ctx, seed: seed } = await createSeededTestApp());
   // A coverage the demo brand can read: the queue is per brand, so the row has to be its own.
   const [row] = await ctx.db
     .select({ id: schema.coverages.id })

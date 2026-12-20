@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { and, eq } from 'drizzle-orm';
-import { createTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
+import { createSeededTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
 import { schema } from '../src/db/db.js';
 
 /**
@@ -14,8 +14,7 @@ const brand = () => headers(seed.ownerToken, seed.brandId);
 const platform = () => ({ Authorization: `Bearer ${seed.adminToken}` });
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  seed = await seededContext(ctx, 24);
+  ({ ctx: ctx, seed: seed } = await createSeededTestApp());
 }, 120000);
 afterAll(async () => {
   await ctx.close();
