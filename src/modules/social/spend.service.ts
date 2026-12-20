@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { DB, type Db } from '../../db/db.js';
 import { ScrapingPoolsService } from './scraping-pools.service.js';
+import { utcDayKey } from '../../common/local-day.js';
 
 /**
  * The money side of a metered provider: one monthly ceiling, and a reservation per call.
@@ -126,7 +127,7 @@ export class SocialSpendService {
   async readBilled(now: Date = new Date()): Promise<BilledRead> {
     const lease = await this.pools.acquireProvider(this.provider);
     if (!lease.ok) return { ok: false, detail: lease.detail };
-    const date = now.toISOString().slice(0, 10);
+    const date = utcDayKey(now);
     let response: Response;
     try {
       response = await this.fetchImpl(`${MONTHLY_USAGE_URL}?date=${date}`, {
@@ -248,7 +249,7 @@ export class SocialSpendService {
   logMonthToDate(billedUsd: number, now: Date = new Date()): void {
     const cap = this.config.monthlyCapUsd;
     this.logger.log(
-      `social spend: billed ${billedUsd.toFixed(4)} USD month-to-date${cap === null ? ' (no ceiling configured)' : ` of ${cap.toFixed(2)} USD`} for ${now.toISOString().slice(0, 10)}`,
+      `social spend: billed ${billedUsd.toFixed(4)} USD month-to-date${cap === null ? ' (no ceiling configured)' : ` of ${cap.toFixed(2)} USD`} for ${utcDayKey(now)}`,
     );
   }
 }
