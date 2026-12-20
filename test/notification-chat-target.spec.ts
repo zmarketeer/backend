@@ -5,7 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 /**
  * The chat notification target is /chats, and rows written before the fix are corrected.
@@ -47,24 +47,31 @@ const targetOf = async (db: ReturnType<typeof drizzle>, id: string) =>
     .rows[0].action_target;
 
 describe('the chat action target on stored notifications', () => {
+  // Building the database is schema work, so it runs on the hook budget (120s) rather than out of the test's own
+  // 30 seconds. Every other PGlite spec in the suite does its migrations in a hook for the same reason: on a loaded
+  // runner the journal alone can cross 30s, and a test that spends its clock on setup fails for load, not for code.
+  let db: Awaited<ReturnType<typeof migratedDatabase>>['db'];
+  let cleanup: () => void;
+
+  beforeAll(async () => {
+    ({ db, cleanup } = await migratedDatabase());
+  }, 120000);
+
+  afterAll(() => cleanup());
+
   it('moves /chat to /chats and leaves a correct target alone', async () => {
-    const { db, cleanup } = await migratedDatabase();
-    try {
-      const stale = '00000000-0000-4000-8000-0000000000b1';
-      const correct = '00000000-0000-4000-8000-0000000000b2';
-      await notificationWithTarget(db, stale, '/chat');
-      await notificationWithTarget(db, correct, '/chats');
+    const stale = '00000000-0000-4000-8000-0000000000b1';
+    const correct = '00000000-0000-4000-8000-0000000000b2';
+    await notificationWithTarget(db, stale, '/chat');
+    await notificationWithTarget(db, correct, '/chats');
 
-      // The correction, exactly as the migration runs it.
-      await db.execute(sql`
-        update notifications set action_target = '/chats' where action_target = '/chat'
-      `);
+    // The correction, exactly as the migration runs it.
+    await db.execute(sql`
+      update notifications set action_target = '/chats' where action_target = '/chat'
+    `);
 
-      expect(await targetOf(db, stale)).toBe('/chats');
-      expect(await targetOf(db, correct)).toBe('/chats');
-    } finally {
-      cleanup();
-    }
+    expect(await targetOf(db, stale)).toBe('/chats');
+    expect(await targetOf(db, correct)).toBe('/chats');
   });
 
   it('is the migration that carries it, and the journal applies it in order', () => {
