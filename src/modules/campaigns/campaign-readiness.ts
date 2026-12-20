@@ -30,7 +30,7 @@ export type ReadinessFacts = {
   startsOn: string | null;
   endsOn: string | null;
   branchCount: number;
-  compensation: 'CASH' | 'GIFT';
+  compensation: 'CASH' | 'GIFT' | 'VOUCHER';
   paymentModel: 'CAMPAIGN_TOTAL' | 'PER_INFLUENCER' | null;
   budget: number | null;
   amountPerInfluencer: number | null;

@@ -16,6 +16,7 @@ import { SettingsService } from '../platform/settings.service.js';
 import { SettlementsService } from './settlements.service.js';
 import { assertAgreementTransition, OCCUPYING_EXECUTION } from './state.js';
 import { ensureBranchVisitWindows } from './visits.service.js';
+import { offersCash } from './compensation.js';
 
 export const inviteeSelectionSchema = z.object({
   invitees: z
@@ -549,10 +550,12 @@ export class InvitationsService {
       .select({ compensation: schema.campaigns.compensation })
       .from(schema.campaigns)
       .where(eq(schema.campaigns.id, campaignId));
-    if (campaign?.compensation === 'GIFT') {
+    // In kind is in kind: a voucher campaign offers no amount any more than a gift one does, so there is
+    // nothing to counter-offer. The code stays GIFT_CAMPAIGN_HAS_NO_PRICE because clients switch on it.
+    if (campaign && !offersCash(campaign.compensation)) {
       throw new ConflictException({
         code: 'GIFT_CAMPAIGN_HAS_NO_PRICE',
-        message: 'This campaign pays in gifts, so there is no amount to counter-offer',
+        message: 'This campaign pays in kind, so there is no amount to counter-offer',
       });
     }
     if (offerNet === null) {

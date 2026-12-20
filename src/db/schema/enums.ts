@@ -61,7 +61,14 @@ export const campaignTypeKey = pgEnum('campaign_type_key', [
 export const campaignPaymentModel = pgEnum('campaign_payment_model', ['PER_INFLUENCER', 'CAMPAIGN_TOTAL']);
 // Whether the campaign pays money at all. Separate from `payment_model`, which says how a budget is
 // expressed: a gift campaign is still per influencer, so the two questions are not the same one.
-export const campaignCompensation = pgEnum('campaign_compensation', ['CASH', 'GIFT']);
+// CASH pays the influencer money. GIFT and VOUCHER pay in kind - the gift or the voucher is the value - so
+// neither carries an amount and the platform's revenue on both is the fixed fee per participant. VOUCHER was
+// added for the portal's third compensation card; it shares the gift-only money path rather than growing a
+// second one, which is why every branch that used to test `=== 'GIFT'` now asks `offersCash()`.
+export const campaignCompensation = pgEnum('campaign_compensation', ['CASH', 'GIFT', 'VOUCHER']);
+// The language a campaign asks for in its content. Null is a real answer: a campaign created before this
+// column existed has no language recorded, and giving it one would be inventing an instruction to influencers.
+export const campaignContentLanguage = pgEnum('campaign_content_language', ['AR', 'AR_EN', 'EN']);
 export const licenseStatus = pgEnum('license_status', ['NONE', 'PENDING', 'VERIFIED', 'REJECTED', 'EXPIRED']);
 // Whether an influencer profile has been approved by the platform. An influencer signs herself up,
 // so the profile starts PENDING and no advertiser sees her until an operator approves it. The column

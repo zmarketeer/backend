@@ -3,7 +3,7 @@ import {
   boolean, check, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { brandPaymentMethod, auditActorKind, auditScope, brandLedgerKind, brandMemberEventAction, collaborationType, licenseCategory, paymentFundingSource, campaignCompensation, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus, whatsappMessageDirection, brandClosureStatus } from './enums.js';
+import { brandPaymentMethod, auditActorKind, auditScope, brandLedgerKind, brandMemberEventAction, collaborationType, licenseCategory, paymentFundingSource, campaignCompensation, campaignContentLanguage, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus, whatsappMessageDirection, brandClosureStatus } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -698,6 +698,17 @@ export const campaigns = pgTable('campaigns', {
   compensation: campaignCompensation('compensation').notNull().default('CASH'),
   // The per-influencer amount, in the campaign's currency. Null unless the model is PER_INFLUENCER.
   amountPerInfluencer: integer('amount_per_influencer'),
+  // The language the campaign's content is expected in. Null means nobody has said - which is what every
+  // campaign that existed before this column did, and is not the same as "Arabic".
+  contentLanguage: campaignContentLanguage('content_language'),
+  // Whether the content has to be reviewed before it counts. Stored and read back; nothing gates on it yet,
+  // and the default is false so no campaign starts waiting for an approval nobody built.
+  requiresContentReview: boolean('requires_content_review').notNull().default(false),
+  // A voucher campaign's terms. The value is in the campaign's own currency, which comes from its branches,
+  // so there is no second currency column to disagree with it. Null on a cash or gift campaign.
+  voucherName: text('voucher_name'),
+  voucherDescription: text('voucher_description'),
+  voucherValue: integer('voucher_value'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [index('campaigns_brand_idx').on(t.brandId)]);
@@ -706,6 +717,23 @@ export const campaignBranches = pgTable('campaign_branches', {
   campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
   branchId: uuid('branch_id').notNull().references(() => branches.id, { onDelete: 'cascade' }),
 }, (t) => [primaryKey({ columns: [t.campaignId, t.branchId] })]);
+
+// The hours a campaign can be worked at one of its branches: one row per window, several per branch, and
+// nothing at all for a branch that is included without a window. Weekday is 0 (Sunday) to 6, the way the
+// branch's own opening hours are read; a window is a local wall-clock time at that branch, not an instant.
+export const campaignBranchSlots = pgTable('campaign_branch_slots', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
+  branchId: uuid('branch_id').notNull().references(() => branches.id, { onDelete: 'cascade' }),
+  weekday: integer('weekday').notNull(),
+  startsAt: time('starts_at').notNull(),
+  endsAt: time('ends_at').notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  index('campaign_branch_slots_campaign_idx').on(t.campaignId),
+  // The same window twice is a duplicate a screen would draw twice, so the table refuses it.
+  uniqueIndex('campaign_branch_slots_window_uq').on(t.campaignId, t.branchId, t.weekday, t.startsAt, t.endsAt),
+]);
 
 // What the campaign asks for, as a set: a campaign can want a branch visit and a post share at once.
 export const campaignTypes = pgTable('campaign_types', {

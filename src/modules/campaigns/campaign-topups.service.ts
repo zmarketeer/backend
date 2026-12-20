@@ -10,6 +10,7 @@ import { BrandClosureService } from '../wallet/brand-closure.service.js';
 import { BrandLedgerService } from '../wallet/brand-ledger.service.js';
 import { CampaignPricingService } from './campaign-pricing.service.js';
 import { agreedAmount, SettlementsService } from './settlements.service.js';
+import { offersCash } from './compensation.js';
 
 type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
@@ -95,7 +96,7 @@ export class CampaignTopupsService {
     rows: Array<{ offerNet: number | null; proposedNet: number | null; priceApprovedAt: Date | null }>,
   ) {
     const amounts = rows.map((row) => agreedAmount(row));
-    if (campaign.compensation !== 'GIFT' && amounts.some((amount) => amount === null)) {
+    if (offersCash(campaign.compensation) && amounts.some((amount) => amount === null)) {
       throw new ConflictException({
         code: 'LATE_ROW_HAS_NO_PRICE',
         message: 'A participant added late has no agreed amount, so there is nothing to charge for',
@@ -103,7 +104,7 @@ export class CampaignTopupsService {
     }
     const influencerCost = amounts.reduce((total, amount) => total + (amount?.amount ?? 0), 0);
     const priced = await this.pricing.priceCampaign(campaign, { influencerCost, completedInvitations: rows.length });
-    if (campaign.compensation === 'GIFT' && priced.giftFeeAmount === null) {
+    if (!offersCash(campaign.compensation) && priced.giftFeeAmount === null) {
       throw new BadRequestException({
         code: 'GIFT_FEE_NOT_SET',
         message: 'This country has no gift fee set, so a gift campaign cannot be priced here',
@@ -389,7 +390,7 @@ export class CampaignTopupsService {
       throw new ConflictException({ code: 'LATE_ROWS_CHANGED', message: 'The participants this top-up covers are no longer agreed and unpaid; reject it instead' });
     }
     const cost = covered.reduce((total, row) => total + (agreedAmount(row)?.amount ?? 0), 0);
-    if (campaign.compensation !== 'GIFT' && cost !== payment.influencerCost) {
+    if (offersCash(campaign.compensation) && cost !== payment.influencerCost) {
       // Two different causes reach this line, and they send an operator to two different places. A stored zero
       // is a missing figure - the payment never recorded what it covers - and telling the operator the agreed
       // amounts changed sends them to check agreements that are correct, after which they distrust the screen.

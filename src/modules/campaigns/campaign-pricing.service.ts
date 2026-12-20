@@ -5,6 +5,7 @@ import { SettingsService } from '../platform/settings.service.js';
 import { resolveRates, singleCountry, vatAmountFor, vatBase, type ResolvedRates } from './rates.js';
 import { agreedAmount, type AgreedAmount } from './settlements.service.js';
 import type { CampaignStatusValue } from './state.js';
+import { offersCash } from './compensation.js';
 
 export function computeCost(input: { influencerCost: number; feeRateBp: number | null; vatAmount: number | null }): {
   influencerCost: number;
@@ -190,7 +191,9 @@ export class CampaignPricingService {
       };
     }
 
-    if (campaign.compensation === 'GIFT') {
+    // GIFT and VOUCHER both pay in kind: the influencer's cost is zero and the platform charges its fixed
+    // fee per participant. One branch, asked once through offersCash(), so a voucher cannot grow a second.
+    if (!offersCash(campaign.compensation)) {
       const gift =
         rates.giftFeeAmount === null
           ? null
@@ -236,7 +239,7 @@ export class CampaignPricingService {
   ) {
     const rates = await this.campaignRates(campaign.id);
     const cost = costOverride ?? (await this.influencerCost(campaign.id));
-    if (campaign.compensation === 'GIFT') {
+    if (!offersCash(campaign.compensation)) {
       const gift =
         rates.giftFeeAmount === null
           ? null

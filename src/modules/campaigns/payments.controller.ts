@@ -8,7 +8,7 @@ import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard
 import { PaymentsService, reviewSchema, submitReceiptSchema } from './payments.service.js';
 import { CampaignsService } from './campaigns.service.js';
 import type { CampaignStatusValue } from './state.js';
-import { campaignStatus, paymentStatus } from '../../db/schema/enums.js';
+import { campaignCompensation, campaignStatus, paymentStatus } from '../../db/schema/enums.js';
 
 const bankSchema = z
   .object({ bankName: z.string(), accountName: z.string(), iban: z.string() })
@@ -248,7 +248,7 @@ export class AdminCampaignReviewController {
       campaignStatus: z.string(),
       // Cash or gift. The console must never infer it from a zero influencer cost: that is the guess a
       // money screen cannot make.
-      compensation: z.enum(['CASH', 'GIFT']),
+      compensation: z.enum(campaignCompensation.enumValues),
       currency: z.string(),
       agreedInvitations: z.number().int(),
       pendingInvitations: z.number().int(),

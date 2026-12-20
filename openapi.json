@@ -26928,6 +26928,73 @@
               "type": "string"
             }
           },
+          "compensation": {
+            "type": "string"
+          },
+          "contentLanguage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "requiresContentReview": {
+            "type": "boolean"
+          },
+          "voucherName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "voucherDescription": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "voucherValue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "branchSlots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "branchId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "weekday": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "startsAt": {
+                  "type": "string"
+                },
+                "endsAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "branchId",
+                "weekday",
+                "startsAt",
+                "endsAt"
+              ],
+              "additionalProperties": false
+            }
+          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -26951,6 +27018,13 @@
           "reach",
           "platforms",
           "types",
+          "compensation",
+          "contentLanguage",
+          "requiresContentReview",
+          "voucherName",
+          "voucherDescription",
+          "voucherValue",
+          "branchSlots",
           "createdAt",
           "updatedAt"
         ],
@@ -27099,6 +27173,73 @@
                     "type": "string"
                   }
                 },
+                "compensation": {
+                  "type": "string"
+                },
+                "contentLanguage": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "requiresContentReview": {
+                  "type": "boolean"
+                },
+                "voucherName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "voucherDescription": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "voucherValue": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "branchSlots": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "branchId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "weekday": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "startsAt": {
+                        "type": "string"
+                      },
+                      "endsAt": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "branchId",
+                      "weekday",
+                      "startsAt",
+                      "endsAt"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
                 "createdAt": {},
                 "updatedAt": {}
               },
@@ -27122,6 +27263,13 @@
                 "reach",
                 "platforms",
                 "types",
+                "compensation",
+                "contentLanguage",
+                "requiresContentReview",
+                "voucherName",
+                "voucherDescription",
+                "voucherValue",
+                "branchSlots",
                 "createdAt",
                 "updatedAt"
               ],
@@ -27273,7 +27421,8 @@
             "type": "string",
             "enum": [
               "CASH",
-              "GIFT"
+              "GIFT",
+              "VOUCHER"
             ]
           },
           "gift": {
@@ -27303,6 +27452,64 @@
               "giftName"
             ],
             "additionalProperties": false
+          },
+          "contentLanguage": {
+            "type": "string",
+            "enum": [
+              "AR",
+              "AR_EN",
+              "EN"
+            ]
+          },
+          "requiresContentReview": {
+            "type": "boolean"
+          },
+          "voucherName": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "voucherDescription": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "voucherValue": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "branchSlots": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "branchId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "weekday": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 6
+                },
+                "startsAt": {
+                  "type": "string",
+                  "pattern": "^\\d{2}:\\d{2}(:\\d{2})?$"
+                },
+                "endsAt": {
+                  "type": "string",
+                  "pattern": "^\\d{2}:\\d{2}(:\\d{2})?$"
+                }
+              },
+              "required": [
+                "branchId",
+                "weekday",
+                "startsAt",
+                "endsAt"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -27409,6 +27616,73 @@
               "type": "string"
             }
           },
+          "compensation": {
+            "type": "string"
+          },
+          "contentLanguage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "requiresContentReview": {
+            "type": "boolean"
+          },
+          "voucherName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "voucherDescription": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "voucherValue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "branchSlots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "branchId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "weekday": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "startsAt": {
+                  "type": "string"
+                },
+                "endsAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "branchId",
+                "weekday",
+                "startsAt",
+                "endsAt"
+              ],
+              "additionalProperties": false
+            }
+          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -27432,6 +27706,13 @@
           "reach",
           "platforms",
           "types",
+          "compensation",
+          "contentLanguage",
+          "requiresContentReview",
+          "voucherName",
+          "voucherDescription",
+          "voucherValue",
+          "branchSlots",
           "createdAt",
           "updatedAt"
         ],
@@ -27531,6 +27812,73 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          },
+          "compensation": {
+            "type": "string"
+          },
+          "contentLanguage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "requiresContentReview": {
+            "type": "boolean"
+          },
+          "voucherName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "voucherDescription": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "voucherValue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "branchSlots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "branchId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "weekday": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "startsAt": {
+                  "type": "string"
+                },
+                "endsAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "branchId",
+                "weekday",
+                "startsAt",
+                "endsAt"
+              ],
+              "additionalProperties": false
             }
           },
           "createdAt": {},
@@ -27747,6 +28095,13 @@
           "reach",
           "platforms",
           "types",
+          "compensation",
+          "contentLanguage",
+          "requiresContentReview",
+          "voucherName",
+          "voucherDescription",
+          "voucherValue",
+          "branchSlots",
           "createdAt",
           "updatedAt",
           "branchIds",
@@ -28109,7 +28464,8 @@
             "type": "string",
             "enum": [
               "CASH",
-              "GIFT"
+              "GIFT",
+              "VOUCHER"
             ]
           },
           "gift": {
@@ -28210,6 +28566,92 @@
               "type": "string",
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "contentLanguage": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "AR",
+                  "AR_EN",
+                  "EN"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requiresContentReview": {
+            "type": "boolean"
+          },
+          "voucherName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "voucherDescription": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "voucherValue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "branchSlots": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "branchId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "weekday": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 6
+                },
+                "startsAt": {
+                  "type": "string",
+                  "pattern": "^\\d{2}:\\d{2}(:\\d{2})?$"
+                },
+                "endsAt": {
+                  "type": "string",
+                  "pattern": "^\\d{2}:\\d{2}(:\\d{2})?$"
+                }
+              },
+              "required": [
+                "branchId",
+                "weekday",
+                "startsAt",
+                "endsAt"
+              ],
+              "additionalProperties": false
             }
           }
         },
@@ -28315,6 +28757,73 @@
               "type": "string"
             }
           },
+          "compensation": {
+            "type": "string"
+          },
+          "contentLanguage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "requiresContentReview": {
+            "type": "boolean"
+          },
+          "voucherName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "voucherDescription": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "voucherValue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "branchSlots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "branchId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "weekday": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "startsAt": {
+                  "type": "string"
+                },
+                "endsAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "branchId",
+                "weekday",
+                "startsAt",
+                "endsAt"
+              ],
+              "additionalProperties": false
+            }
+          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -28338,6 +28847,13 @@
           "reach",
           "platforms",
           "types",
+          "compensation",
+          "contentLanguage",
+          "requiresContentReview",
+          "voucherName",
+          "voucherDescription",
+          "voucherValue",
+          "branchSlots",
           "createdAt",
           "updatedAt"
         ],
@@ -28474,6 +28990,73 @@
               "type": "string"
             }
           },
+          "compensation": {
+            "type": "string"
+          },
+          "contentLanguage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "requiresContentReview": {
+            "type": "boolean"
+          },
+          "voucherName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "voucherDescription": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "voucherValue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "branchSlots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "branchId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "weekday": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "startsAt": {
+                  "type": "string"
+                },
+                "endsAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "branchId",
+                "weekday",
+                "startsAt",
+                "endsAt"
+              ],
+              "additionalProperties": false
+            }
+          },
           "createdAt": {},
           "updatedAt": {}
         },
@@ -28497,6 +29080,13 @@
           "reach",
           "platforms",
           "types",
+          "compensation",
+          "contentLanguage",
+          "requiresContentReview",
+          "voucherName",
+          "voucherDescription",
+          "voucherValue",
+          "branchSlots",
           "createdAt",
           "updatedAt"
         ],
@@ -31994,7 +32584,8 @@
             "type": "string",
             "enum": [
               "CASH",
-              "GIFT"
+              "GIFT",
+              "VOUCHER"
             ]
           },
           "currency": {
