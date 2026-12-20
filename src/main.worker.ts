@@ -21,7 +21,7 @@ import { createAdapters } from './modules/social/social.module.js';
 import { WhatsAppMessagesService } from './modules/whatsapp/whatsapp-messages.service.js';
 import { WhatsAppOutboxService } from './modules/whatsapp/whatsapp-outbox.service.js';
 import { WhatsAppSessionService } from './modules/whatsapp/whatsapp-session.service.js';
-import { WhatsAppSocket, whatsappSocketEnabled, type WhatsAppSocketLike } from './modules/whatsapp/whatsapp-socket.js';
+import { WhatsAppSocket, whatsappConnectOptions, whatsappSocketEnabled, type WhatsAppSocketLike } from './modules/whatsapp/whatsapp-socket.js';
 import { SocialSpendService } from './modules/social/spend.service.js';
 import { SocialSweepService } from './modules/social/sweep.service.js';
 
@@ -49,7 +49,7 @@ async function startWhatsAppSocket(databaseUrl: string, db: any): Promise<WhatsA
      * need a re-link to take effect anyway. If the conversation list ever needs to start before the pairing
      * date, that is the change, and it belongs with the number, not here.
      */
-    connect: (auth) => makeWASocket({ auth, printQRInTerminal: false }) as unknown as WhatsAppSocketLike,
+    connect: (auth) => makeWASocket(whatsappConnectOptions(auth)) as unknown as WhatsAppSocketLike,
     qrToDataUrl: (payload) => QRCode.toDataURL(payload),
   });
   const owned = await socket.start();
