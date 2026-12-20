@@ -1,6 +1,5 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, eq } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
 import { createSeededTestApp, type TestCtx } from './helpers.js';
 
@@ -30,7 +29,10 @@ afterAll(async () => {
 });
 
 /** A pending request for a person of our own, so the components are known exactly. */
-async function requestFor(accounts: { platform: string; status: 'VERIFIED' | 'PENDING'; followers: number }[], fill: { bio?: string; city?: string } = {}) {
+async function requestFor(
+  accounts: { platform: 'INSTAGRAM' | 'TIKTOK' | 'SNAPCHAT'; status: 'VERIFIED' | 'PENDING'; followers: number }[],
+  fill: { bio?: string; city?: string } = {},
+) {
   const [person] = await ctx.db
     .insert(schema.influencers)
     .values({ displayName: 'مؤثرة للتقييم', countryCode: 'EG', bio: fill.bio ?? null, city: fill.city ?? null, categories: ['BEAUTY'] })
