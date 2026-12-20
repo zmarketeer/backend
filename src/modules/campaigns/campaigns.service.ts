@@ -830,7 +830,11 @@ export class CampaignsService {
    * campaign that ended today as one the job missed.
    */
   async closeDueCampaigns(now = new Date()): Promise<{ closed: string[]; failed: { id: string; error: string }[] }> {
-    const today = now.toISOString().slice(0, 10);
+    // `endsOn` is a calendar day in the operating zone, so the day it is compared against comes from that same
+    // calendar. Read in UTC it was up to two hours behind between midnight and two in the morning, and a campaign
+    // that ended yesterday waited those two hours before closing and returning the brand's unspent money.
+    // Compare against the same source that produced the value: a calendar day beside a calendar day.
+    const today = todayInOperatingZone(now);
     const due = await this.db
       .select({ id: schema.campaigns.id, status: schema.campaigns.status, endsOn: schema.campaigns.endsOn, brandId: schema.campaigns.brandId })
       .from(schema.campaigns)
