@@ -26,7 +26,7 @@ export const WITHDRAWAL_STATES = ['REQUESTED', 'APPROVED', 'REJECTED', 'FAILED']
  * - `accrued` is an agreement whose work has not been recorded yet.
  * - `paid` is what has been sent to her, all time.
  */
-export const currencyWalletSchema = z.object({
+export const currencyFiguresSchema = z.object({
   currency: z.string().length(3),
   available: z.number().int(),
   payable: z.number().int(),
@@ -38,6 +38,20 @@ export const currencyWalletSchema = z.object({
   accrued: z.number().int(),
   paid: z.number().int(),
   minimumWithdrawal: z.number().int(),
+});
+
+/** The figures without the fees: what the ledger computes, before a screen's prices are joined onto it. */
+export type CurrencyFigures = z.infer<typeof currencyFiguresSchema>;
+
+/**
+ * One currency as the wallet route answers it: the ledger's figures plus what each rail charges to move them out.
+ *
+ * The fees are separate from the figures on purpose - the ledger knows nothing about prices - and a null is a rail
+ * nobody has priced, which is zero - free is the default, and a number the screen can print is worth more than a
+ * gap it has to interpret.
+ */
+export const currencyWalletSchema = currencyFiguresSchema.extend({
+  withdrawalFees: z.record(z.enum(WITHDRAWAL_METHODS), z.number().int()),
 });
 
 export type CurrencyWallet = z.infer<typeof currencyWalletSchema>;
@@ -52,7 +66,10 @@ export const walletSchema = z.object({
 export const withdrawalSchema = z.object({
   id: z.string().uuid(),
   currency: z.string().length(3),
+  /** What left her wallet. */
   amount: z.number().int(),
+  /** The rail's charge as it stood when this was requested: a snapshot, so a later price change cannot rewrite it. */
+  feeAmount: z.number().int(),
   method: z.enum(WITHDRAWAL_METHODS),
   // Exactly one of these is filled, the one the method needs.
   iban: z.string().nullable(),
@@ -324,6 +341,11 @@ export const requestWithdrawalSchema = z
     instapayAddress: z.string().trim().min(1).max(120).optional(),
     walletProvider: z.enum(WALLET_PROVIDERS).optional(),
     walletPhone: z.string().transform(normalizeWalletPhone).optional(),
+    /**
+     * The fee the screen showed her, so a price that moved between the quote and the confirm is refused instead of
+     * silently charged. Optional: a caller that never quoted a fee is not lying about one, it simply did not ask.
+     */
+    expectedFee: z.number().int().min(0).optional(),
   })
   .superRefine((value, ctx) => {
     // A saved method carries its own rail, so the rail rules below only apply when she is typing one in.
