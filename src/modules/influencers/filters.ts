@@ -255,6 +255,33 @@ const platformOnlyUnderAnd = (node: FilterNode): boolean =>
  * Returns undefined when nothing is left, which means "no filter" - the counts then describe every profile,
  * which is what a rail that has only a platform chosen should show.
  */
+/**
+ * The platforms a filter has narrowed to, when it narrows to a set at one `and` level.
+ *
+ * The band a card shows depends on which platform's followers are being read, so the list has to know which
+ * platform the view is filtered by. A platform condition under an `or` or a `not` does not name a set of
+ * platforms a person is looking at - it names a condition - so this answers nothing for those and the caller
+ * falls back to her largest channel.
+ */
+export function selectedPlatforms(node: FilterNode | undefined): string[] {
+  if (!node) return [];
+  const found = new Set<string>();
+  const walk = (current: FilterNode): void => {
+    if (current.type === 'condition') {
+      if (current.field !== 'platform') return;
+      const value = current.value;
+      if (Array.isArray(value)) for (const entry of value) found.add(String(entry));
+      else if (value !== null && value !== undefined) found.add(String(value));
+      return;
+    }
+    if (current.type === 'not') return;
+    for (const child of current.children) walk(child);
+  };
+  if (!platformOnlyUnderAnd(node)) return [];
+  walk(node);
+  return [...found];
+}
+
 export function withoutPlatform(node: FilterNode): FilterNode | undefined {
   if (!platformOnlyUnderAnd(node)) return node;
 
