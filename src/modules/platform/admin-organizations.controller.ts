@@ -7,6 +7,7 @@ import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { ZodPipe } from '../../common/zod.js';
 import { AdminOrganizationsService } from './admin-organizations.service.js';
 import { organizationExportQuerySchema, organizationQuerySchema, pageQuerySchema } from './admin.service.js';
+import { dateKeyInOperatingZone } from '../../common/local-day.js';
 
 const createOrganizationBrandSchema = z.object({
   name: z.string().min(2).max(120),
@@ -129,7 +130,8 @@ export class AdminOrganizationsController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const { csv } = await this.orgs.organizationsCsv(query);
-    const stamp = new Date().toISOString().slice(0, 10);
+    // The operator who downloads this reads the date in their own day.
+    const stamp = dateKeyInOperatingZone(new Date());
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="organizations-${stamp}.csv"`);
     return csv;
