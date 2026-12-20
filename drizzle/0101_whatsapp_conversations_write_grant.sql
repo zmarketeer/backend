@@ -1,6 +1,6 @@
 -- Give conversations.write to the people who already hold conversations.read.
 --
--- The permission shipped in 0099 with no holder, which is a feature that is dead on arrival and looks
+-- The permission shipped in 0100 with no holder, which is a feature that is dead on arrival and looks
 -- finished: the console draws the reply box, the api refuses the request, and the person who built it is the
 -- first to see a 403. A permission without a grant is the same class of mistake as a route without a caller.
 --

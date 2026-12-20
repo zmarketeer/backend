@@ -1548,6 +1548,18 @@ export const auditEvents = pgTable('audit_events', {
   /** Written for the audience the scope names; a brand row never carries a platform note. */
   metadata: jsonb('metadata').notNull().default(sql`'{}'::jsonb`),
   /**
+   * The address the request came from, as the edge in front of us reported it. Null on every row written
+   * before this column existed: the fact was never captured, so there is nothing to backfill it from and
+   * nothing here is guessed. A null is drawn as "not recorded", which is the truth about those rows.
+   */
+  ipAddress: text('ip_address'),
+  /**
+   * Where that address came from: CF_HEADER, FORWARDED or SOCKET. A header is set by the caller unless the
+   * origin refuses traffic that did not come through Cloudflare, so a value without its provenance would be
+   * an unlabelled claim. Null exactly when the address is null.
+   */
+  ipSource: text('ip_source'),
+  /**
    * What the subject looked like before and after, as columns rather than as keys every writer invents
    * in metadata. "Who changed this, when, and from what to what" is the question this table exists to
    * answer, and the last half of it has to be the same shape whichever action wrote the row.

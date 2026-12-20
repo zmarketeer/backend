@@ -35,7 +35,7 @@ afterAll(async () => {
   await ctx.close();
 });
 
-const grantSql = readFileSync(join(process.cwd(), 'drizzle/0100_whatsapp_conversations_write_grant.sql'), 'utf8');
+const grantSql = readFileSync(join(process.cwd(), 'drizzle/0101_whatsapp_conversations_write_grant.sql'), 'utf8');
 
 const permissionsOf = async (email: string): Promise<string[]> => {
   const { rows } = (await ctx.db.execute(sql`

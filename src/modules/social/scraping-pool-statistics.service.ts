@@ -3,6 +3,7 @@ import { eq, inArray, sql } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
 import { hourWindow, monthWindow } from './key-pool.js';
 import { monthStartUtc } from './spend.service.js';
+import { utcDayKey } from '../../common/local-day.js';
 
 /**
  * What a pool did, derived from the rows the collectors already write.
@@ -142,7 +143,7 @@ export class ScrapingPoolStatisticsService {
     `)) as unknown as { rows: { day: string; calls: number; successes: number; items: number }[] };
     const daily: PoolStatistics['daily'] = [];
     for (let offset = 6; offset >= 0; offset -= 1) {
-      const day = new Date(now.getTime() - offset * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const day = utcDayKey(new Date(now.getTime() - offset * 24 * 60 * 60 * 1000));
       const found = seriesRows.find((row) => row.day === day);
       const calls = found?.calls ?? 0;
       const successes = found?.successes ?? 0;
