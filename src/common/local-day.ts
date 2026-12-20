@@ -133,6 +133,15 @@ export function instantInZone(input: {
 }
 
 /**
+ * The zone a branch's own day is read in: its country's, or the platform's operating zone when there is no
+ * country to read. A missing field must not quietly become a third clock - it falls back to the same answer
+ * everything else uses, never to UTC and never to whatever the server's clock happens to be.
+ */
+export function branchZone(countryCode: string | null | undefined): string {
+  return (countryCode ? COUNTRY_TIMEZONE[countryCode] : undefined) ?? OPERATING_TIMEZONE;
+}
+
+/**
  * The day and wall-clock time a visit falls on in the branch's own country. Bookings are held
  * against the branch's visit windows, which are written as local days and local times, so an
  * instant has to be read in that zone before it can be matched to one.
@@ -145,6 +154,29 @@ export function zonedVisitSlot(
   if (!zone) {
     throw new BadRequestException(`No timezone is configured for country ${countryCode ?? '(none)'}, so a visit time is undefined`);
   }
+  return slotInZone(zone, at);
+}
+
+/**
+ * Whether a booked visit falls on today, both read on the branch's own clock.
+ *
+ * The slot was written on that clock by zonedVisitSlot - a booking is the local day and local time a person
+ * reads on the branch's wall - so the day it is checked against is read on that same clock, through the same
+ * function, and the two cannot drift apart again. Read on the server's UTC day instead, a visit booked just
+ * after midnight was refused for the rest of its own day, and a visit from the previous evening was accepted
+ * just after midnight.
+ *
+ * This is the first place a check-in reads a per-brand zone rather than the platform's operating zone. The note
+ * on OPERATING_TIMEZONE above explains why that is the exception and what the general answer would be: the zone
+ * belongs to the brand or the branch, and every caller that has one should pass it. Here it is the branch's own
+ * country, because the slot being checked was created in that zone.
+ */
+export function isVisitToday(countryCode: string | null | undefined, visitAt: Date, now: Date = new Date()): boolean {
+  const zone = branchZone(countryCode);
+  return slotInZone(zone, visitAt).dateKey === todayInOperatingZone(now, zone);
+}
+
+function slotInZone(zone: string, at: Date): { dateKey: string; dayOfWeek: number; hhmm: string } {
   const p = zonedParts(at, zone);
   const dateKey = `${p.year}-${p.month}-${p.day}`;
   const dayOfWeek = new Date(Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day))).getUTCDay();
