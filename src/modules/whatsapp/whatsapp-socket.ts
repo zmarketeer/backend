@@ -2,6 +2,7 @@ import type { Pool, PoolClient } from 'pg';
 import type { AuthenticationState } from '@whiskeysockets/baileys';
 import type { WhatsAppSessionService } from './whatsapp-session.service.js';
 import type { WhatsAppIncomingMessage, WhatsAppMessagesService } from './whatsapp-messages.service.js';
+import type { WhatsAppOutboxService } from './whatsapp-outbox.service.js';
 import { DbAuthState } from './whatsapp-auth-state.js';
 
 /**
@@ -40,6 +41,15 @@ export const WHATSAPP_HEARTBEAT_INTERVAL_MS = 15_000;
 
 /** How often the row is read for a pairing request the console left there. */
 export const WHATSAPP_PAIR_POLL_MS = 3_000;
+
+/**
+ * How often the socket looks for a message the console asked it to send.
+ *
+ * Two seconds, shorter than the pairing poll: a person waiting on a reply they just wrote is watching the
+ * thread, and three seconds of nothing reads as a send that did not work. The claim is atomic, so a poll this
+ * frequent costs a statement and cannot double-send.
+ */
+export const WHATSAPP_SEND_POLL_MS = 2_000;
 
 /**
  * How long a code the socket produced is drawn before the console should ask for another.
@@ -92,12 +102,20 @@ export type WhatsAppSocketDeps = {
    * that has nothing to write passes a store that says so out loud.
    */
   messages: Pick<WhatsAppMessagesService, 'recordInbound' | 'recordOutbound'>;
+  /**
+   * Where a send the console asked for waits.
+   *
+   * Required for the same reason `messages` is: a deployment that can read a conversation and cannot answer it
+   * is a screen that shows a person their own messages and offers a box that does nothing.
+   */
+  outbox: Pick<WhatsAppOutboxService, 'claim' | 'markSent' | 'markFailed' | 'sweepStaleSending'>;
   /** The library, behind a seam so the whole lifecycle can be tested without a phone. */
   connect: (auth: AuthenticationState) => WhatsAppSocketLike;
   /** Turns the library's QR payload into something a console can draw. */
   qrToDataUrl: (payload: string) => Promise<string>;
   heartbeatEveryMs?: number;
   pairPollMs?: number;
+  sendPollMs?: number;
   qrTtlMs?: number;
   reconnectDelaysMs?: number[];
   log?: (event: string, detail?: Record<string, unknown>) => void;
@@ -120,6 +138,9 @@ export class WhatsAppSocket {
   private generation = 0;
   private heartbeat: NodeJS.Timeout | null = null;
   private pairPoll: NodeJS.Timeout | null = null;
+  private sendPoll: NodeJS.Timeout | null = null;
+  /** One outbox poll at a time: a slow send must not let the next tick claim a second batch. */
+  private sending = false;
   private reconnectTimer: NodeJS.Timeout | null = null;
   private reconnectAttempt = 0;
   private stopping = false;
@@ -394,14 +415,22 @@ export class WhatsAppSocket {
       void this.pollPairRequest();
     }, pairEvery);
     this.pairPoll.unref?.();
+    const sendEvery = this.deps.sendPollMs ?? WHATSAPP_SEND_POLL_MS;
+    this.sendPoll = setInterval(() => {
+      if (this.stopping) return;
+      void this.pollOutbox();
+    }, sendEvery);
+    this.sendPoll.unref?.();
   }
 
   private stopTimers(): void {
     if (this.heartbeat) clearInterval(this.heartbeat);
     if (this.pairPoll) clearInterval(this.pairPoll);
+    if (this.sendPoll) clearInterval(this.sendPoll);
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.heartbeat = null;
     this.pairPoll = null;
+    this.sendPoll = null;
     this.reconnectTimer = null;
   }
 
@@ -436,6 +465,41 @@ export class WhatsAppSocket {
       await this.open();
     } catch (error) {
       this.log('whatsapp.pair_poll_failed', { message: (error as Error).message });
+    }
+  }
+
+  /**
+   * A message the console asked for, sent and written down.
+   *
+   * The api cannot call this process, so the request is a row and this is the poll that answers it. The row is
+   * claimed before the send, which is what makes a second poller - a worker that restarted before the old one
+   * finished dying - stand down instead of sending the same sentence twice.
+   *
+   * A send that fails is marked failed with the reason rather than retried here. WhatsApp refusing a message is
+   * usually a fact about the number (not on WhatsApp, blocked, logged out), and a poll that retried every two
+   * seconds would turn one refusal into a stream of them. A send that throws before WhatsApp answers is the
+   * same row with the error on it, and a person decides.
+   */
+  private async pollOutbox(): Promise<void> {
+    if (this.sending) return;
+    this.sending = true;
+    try {
+      // A row left in SENDING is a worker that died between the claim and the answer. Swept first, so it is
+      // marked unconfirmed instead of being read as in-flight forever.
+      const swept = await this.deps.outbox.sweepStaleSending();
+      if (swept > 0) this.log('whatsapp.outbox_unconfirmed', { rows: swept });
+      const lineNumber = this.auth?.registeredPhone() ?? null;
+      if (!lineNumber) return;
+      const claimed = await this.deps.outbox.claim(lineNumber);
+      for (const row of claimed) {
+        const sent = await this.send(row.conversationJid, row.body);
+        if (sent) await this.deps.outbox.markSent(row.id, sent.providerMessageId);
+        else await this.deps.outbox.markFailed(row.id, 'SEND_FAILED');
+      }
+    } catch (error) {
+      this.log('whatsapp.outbox_poll_failed', { message: (error as Error).message });
+    } finally {
+      this.sending = false;
     }
   }
 

@@ -19,6 +19,7 @@ import { PlatformRegistry } from './modules/social/registry.js';
 import { ScraperClient } from './modules/social/scraper.client.js';
 import { createAdapters } from './modules/social/social.module.js';
 import { WhatsAppMessagesService } from './modules/whatsapp/whatsapp-messages.service.js';
+import { WhatsAppOutboxService } from './modules/whatsapp/whatsapp-outbox.service.js';
 import { WhatsAppSessionService } from './modules/whatsapp/whatsapp-session.service.js';
 import { WhatsAppSocket, whatsappSocketEnabled, type WhatsAppSocketLike } from './modules/whatsapp/whatsapp-socket.js';
 import { SocialSpendService } from './modules/social/spend.service.js';
@@ -37,6 +38,17 @@ async function startWhatsAppSocket(databaseUrl: string, db: any): Promise<WhatsA
     pool: new Pool({ connectionString: databaseUrl, max: 1 }),
     sessions: new WhatsAppSessionService(db),
     messages: new WhatsAppMessagesService(db),
+    outbox: new WhatsAppOutboxService(db),
+    /**
+     * Live messages only, and the missing options are the point.
+     *
+     * The library can also hand over a number's existing conversations, and we do not ask for them: no
+     * `syncFullHistory`, and no listener for its history event. On a line that is still somebody's own number,
+     * turning that on would pull their older conversations into this table in one go - a privacy decision about
+     * the number, not a feature of the store - and it only happens while a number is being linked, so it would
+     * need a re-link to take effect anyway. If the conversation list ever needs to start before the pairing
+     * date, that is the change, and it belongs with the number, not here.
+     */
     connect: (auth) => makeWASocket({ auth, printQRInTerminal: false }) as unknown as WhatsAppSocketLike,
     qrToDataUrl: (payload) => QRCode.toDataURL(payload),
   });

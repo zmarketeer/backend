@@ -9,6 +9,15 @@
 export const PERMISSIONS = {
   /** Read the platform's WhatsApp conversations: every message that crossed the line, both directions. */
   CONVERSATIONS_READ: 'conversations.read',
+  /**
+   * Answer a conversation on the platform's WhatsApp line, as the platform.
+   *
+   * A separate permission from reading, and deliberately so: reading other people's messages is a reason
+   * to be careful, and writing as the platform into someone's phone is a different act with a different
+   * consequence. A person trusted with the first is not automatically trusted with the second, and the
+   * permission is the only place that distinction can live.
+   */
+  CONVERSATIONS_WRITE: 'conversations.write',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
