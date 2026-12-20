@@ -38,6 +38,9 @@ export const organizationQuerySchema = pageQuerySchema.extend({
   q: z.string().trim().max(120).optional(),
   countryCode: z.string().trim().length(2).optional(),
   industry: z.string().trim().max(64).optional(),
+  // The console offers نشط/موقوف. The column has always been there (`is_active`, with suspend and restore behind
+  // it); what was missing was a way to ask the list for it, so the select filtered nothing.
+  isActive: z.enum(['true', 'false']).optional(),
 });
 
 export const organizationExportQuerySchema = organizationQuerySchema.omit({ page: true, pageSize: true });
