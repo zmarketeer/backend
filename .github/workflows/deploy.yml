@@ -50,22 +50,21 @@ jobs:
     # routes, and a wallet fixture that could not have been produced by the product. Neither was a runtime
     # bug; both would have landed on main and been found after merge instead of before.
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    # Pinned to the ARM64 runners, the same set the shards use and for the same reason: those are the
-    # machines with the record of surviving.
+    # RUNS_ON selects the runner. ARM64 is the proven choice for this job:
     #
     # Bare [self-hosted] was a lottery between two families. On 2026-12-16 the same job was SIGKILLed at
     # 3m06s on replyableVPS (X64 - the log shows node-cache-Linux-x64) and finished in 105s on an oracle-vm
     # ARM64 box minutes later, which is also why this job read 93s one run and 539s the next. A deterministic
     # job on proven hardware beats a lucky job on a bigger pool.
-    runs-on: [self-hosted, Linux, ARM64]
+    runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
     steps:
       - name: Refuse a self-hosted runner on a public repository
         # This job runs on a self-hosted runner unconditionally now, so the only safe state for the
         # repository is private. A public repository plus a self-hosted runner lets any fork pull request run
         # code on the host that also runs Coolify and the database.
-        if: ${{ github.event.repository.private == false }}
+        if: ${{ github.event.repository.private == false && !startsWith(vars.RUNS_ON || 'ubuntu-latest', 'ubuntu-') }}
         run: |
-          echo "::error::This repository is public and this job runs on a self-hosted runner. Make the repository private again, or move the job to an ubuntu- runner."
+          echo "::error::This repository is public and the resolved runner is '${{ vars.RUNS_ON || 'ubuntu-latest' }}', which is not an ubuntu- runner. Set RUNS_ON to ubuntu-latest, or make the repository private again."
           exit 1
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
@@ -150,7 +149,7 @@ jobs:
     # Ready pull requests run only this unit-test matrix; drafts do not allocate runners. The same
     # matrix runs on the delivery path because the release image depends on passing tests.
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    # Pinned to the ARM64 runners, because the X64 boxes are the ones that die.
+    # RUNS_ON selects the runner; ARM64 has been the proven choice because the X64 boxes are the ones that die.
     #
     # On 2026-12-14, at two workers per shard, shards 1 and 3 passed on an ARM64 runner while shards 2 and 4
     # on replyableVPS (X64) failed: one worker was SIGKILLed in openapi.spec.ts, and two suites timed out in
@@ -159,7 +158,7 @@ jobs:
     #
     # The suite is architecture-blind, so which architecture runs it does not matter to the tests. It matters
     # to the box: the ARM64 machines carry the image build and stay healthy under it, and the X64 ones do not.
-    runs-on: [self-hosted, Linux, ARM64]
+    runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
     strategy:
       # One shard failing must not hide the other's result: a shard is a slice of the same suite and
       # both are worth reading.
@@ -203,7 +202,7 @@ jobs:
     needs: [quality, test]
     # Images are release artifacts and are built only on the post-merge delivery path.
     if: github.event_name != 'pull_request'
-    # Pinned to the ARM64 runners on purpose, and this is the only job that is.
+    # RUNS_ON selects the runner; ARM64 is the preferred choice for the native image build.
     #
     # The image is built for linux/arm64 because the deployed host is aarch64. On an ARM64 runner that is a
     # native build: measured at 139 to 213 seconds. On an X64 runner the same build goes through QEMU, and on
@@ -216,7 +215,7 @@ jobs:
     # machine were healthy; on 2026-12-14 the X64 boxes took the SIGKILLs and the timeouts in three runs in a
     # row while the ARM64 ones passed, so the shards moved. A Node suite still does not care which
     # architecture runs it; the box it runs on does.
-    runs-on: [self-hosted, Linux, ARM64]
+    runs-on: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
     outputs:
       digest: ${{ steps.build.outputs.digest }}
     steps:
