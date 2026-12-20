@@ -71,15 +71,18 @@ function successSchema(op: Op): any {
   return null;
 }
 
-describe('the committed document', () => {
+describe('openapi document', () => {
   let ctx: TestCtx;
+  let doc: any;
 
   beforeAll(async () => {
     ctx = await createTestApp();
-    await seededContext(ctx);
+    await seededContext(ctx, 2);
+    doc = buildDocument(ctx.app);
   }, 60000);
+
   afterAll(async () => {
-    await ctx.close();
+    await ctx?.close();
   });
 
   /**
@@ -87,24 +90,9 @@ describe('the committed document', () => {
    * worse than no file: it looks authoritative and the screens silently miss whole endpoints. This
    * fails when the file and the routes disagree; `pnpm openapi` rewrites it.
    */
-  it('is what the routes say it is', () => {
+  it('matches the committed openapi.json', () => {
     const committed = JSON.parse(readFileSync(new URL('../openapi.json', import.meta.url), 'utf8'));
-    expect(committed).toEqual(buildDocument(ctx.app));
-  });
-});
-
-describe('openapi document', () => {
-  let ctx: TestCtx;
-  let doc: any;
-
-  beforeAll(async () => {
-    ctx = await createTestApp();
-    await seededContext(ctx);
-    doc = buildDocument(ctx.app);
-  }, 60000);
-
-  afterAll(async () => {
-    await ctx?.close();
+    expect(committed).toEqual(doc);
   });
 
   it('describes a response schema for every operation', () => {
