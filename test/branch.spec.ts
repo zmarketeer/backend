@@ -1,7 +1,5 @@
 import request from 'supertest';
-import { eq } from 'drizzle-orm';
 import { createTestApp, dayFrom, headers, seededContext, type TestCtx } from './helpers.js';
-import { schema } from '../src/db/db.js';
 
 /**
  * The branch screen: the list page and its card counts, and the country a branch cannot leave with a
