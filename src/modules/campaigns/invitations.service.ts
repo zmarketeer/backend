@@ -7,6 +7,7 @@ import { DB, schema, type Db } from '../../db/db.js';
 import { MailService } from '../../mail/mail.service.js';
 import { ChatService } from '../chat/chat.service.js';
 import { bandForFollowers, influencerCardColumns } from '../influencers/influencers.service.js';
+import { bandsForPlatform } from '../platform/settings.service.js';
 import { invitationAnsweredRows, priceApprovedRows, priceProposedRows } from '../notifications/emitters.js';
 import { NotificationsService, type Executor, type StagedPush } from '../notifications/notifications.service.js';
 import { appUrl } from '../platform/app-urls.js';
@@ -200,7 +201,7 @@ export class InvitationsService {
       .where(eq(schema.campaignInvitees.campaignId, campaignId))
       .orderBy(asc(schema.campaignInvitees.createdAt), asc(schema.campaignInvitees.influencerId));
     const bands = await this.settings.get('followerBands');
-    const items = rows.map((row) => ({ ...row, band: bandForFollowers(bands, row.followers ?? null) }));
+    const items = rows.map((row) => ({ ...row, band: bandForFollowers(bandsForPlatform(bands, row.largestPlatform ?? null), row.followers ?? null) }));
     return { items, count: items.length };
   }
 

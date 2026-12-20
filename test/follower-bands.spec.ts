@@ -17,7 +17,10 @@ afterAll(async () => {
 
 describe('follower bands', () => {
   it('ships four bands, ordered, with Arabic labels', async () => {
-    const bands = await settings().get('followerBands');
+    const stored = await settings().get('followerBands');
+    // Per platform: Instagram ships the four bands the product has always had, and every other platform reads
+    // them until it is given its own.
+    const bands = stored.INSTAGRAM;
     expect(bands.map((b) => b.name)).toEqual(['NANO', 'MICRO', 'MACRO', 'MEGA']);
     expect(bands.map((b) => b.labelAr)).toEqual(['نانو', 'مايكرو', 'ماكرو', 'ميجا']);
     expect(bands[0]).toMatchObject({ minFollowers: 1000, maxFollowers: 10000 });
@@ -32,7 +35,8 @@ describe('follower bands', () => {
     const largest = Math.max(...res.body.accounts.map((a: any) => a.followers));
     const band = res.body.followerBand;
     expect(largest).toBeGreaterThanOrEqual(band.minFollowers);
-    if (band.maxFollowers !== null) expect(largest).toBeLessThan(band.maxFollowers);
+    // Inclusive at both ends: a person with exactly the boundary count is in the band that ends there.
+    if (band.maxFollowers !== null) expect(largest).toBeLessThanOrEqual(band.maxFollowers);
   });
 
   it('returns null for a profile outside every band rather than the nearest one', async () => {

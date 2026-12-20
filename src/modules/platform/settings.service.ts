@@ -1,5 +1,5 @@
 import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, schema, type Db } from '../../db/db.js';
 import { CATEGORIES, CONTENT_PROFILES, DISCOVERY_SORTS, GENDERS, PLATFORMS, matrixSchema, taxonomySchema } from './settings-shapes.js';
@@ -36,6 +36,41 @@ export const tierSchema = z.object({
   minEngagementRate: z.number().min(0).max(100),
 });
 
+/** The platform whose band list a platform without one of its own reads. */
+export const DEFAULT_BAND_PLATFORM = 'INSTAGRAM';
+
+const followerBandSchema = z.object({
+  name: z.string().min(1),
+  labelAr: z.string().min(1),
+  minFollowers: z.number().int().min(0),
+  maxFollowers: z.number().int().min(1).nullable(),
+  sortOrder: z.number().int().min(0),
+});
+
+/** One platform's bands: ordered, non-overlapping, and each ending above where it starts. */
+const followerBandList = z
+  .array(followerBandSchema)
+  .min(1)
+  .refine((rows) => rows.every((r) => r.maxFollowers === null || r.maxFollowers > r.minFollowers), 'A band must end above where it starts')
+  .refine((rows) => new Set(rows.map((r) => r.name)).size === rows.length, 'Duplicate band name')
+  .refine((rows) => {
+    const sorted = [...rows].sort((a, b) => a.minFollowers - b.minFollowers);
+    return sorted.every((row, i) => i === 0 || row.minFollowers > (sorted[i - 1].maxFollowers ?? Infinity) - 1);
+  }, 'Bands may not overlap');
+
+export type FollowerBand = z.infer<typeof followerBandSchema>;
+
+/**
+ * The bands a platform's profiles are measured against: its own, or Instagram's where it has none.
+ *
+ * One function so the rule cannot be answered two ways in two places - the same reason the operating zone is one
+ * function. A platform key that is absent is inheritance, not an empty list: a band list that came back empty
+ * would make every profile on that platform band-less without anyone choosing it.
+ */
+export function bandsForPlatform(bands: Record<string, FollowerBand[]>, platform: string | null | undefined): FollowerBand[] {
+  return bands[platform ?? ''] ?? bands[DEFAULT_BAND_PLATFORM] ?? [];
+}
+
 export const settingsSchemas = {
   tiers: z.array(tierSchema).min(1).refine((rows) => new Set(rows.map((r) => r.name)).size === rows.length, 'Duplicate tier name'),
   features: z.object({ chat: z.boolean(), supportTicketSystem: z.boolean(), supportContactUrl: z.string().url().nullable() }),
@@ -44,25 +79,19 @@ export const settingsSchemas = {
   taxonomies: taxonomySchema,
   // The platform's fee, in basis points, and the account brands transfer to. A null rate means the
   // fee is not configured, and nothing may show a total until it is.
-  // The follower bands a profile's الفئة comes from. Admin-editable like the commission rate, so
-  // the boundaries can move without a deploy. maxFollowers null means the band is open-ended.
+  // The follower bands a profile's الفئة comes from, per platform. Admin-editable like the commission rate,
+  // so the boundaries can move without a deploy. maxFollowers null means the band is open-ended.
+  //
+  // Per platform because the frame asks for it and because follower size means different things on Instagram
+  // and TikTok: 100,000 followers is a large account on one and an ordinary one on the other. A platform with no
+  // list of its own reads Instagram's - that fallback is deliberate, so a band shown on a TikTok profile means
+  // "inherited", not "not configured".
+  //
+  // A stored value that is a bare list is the shape this setting had before it was per platform, and it is read
+  // as Instagram's list: every stored value keeps working, and nothing has to be migrated for a screen to draw.
   followerBands: z
-    .array(
-      z.object({
-        name: z.string().min(1),
-        labelAr: z.string().min(1),
-        minFollowers: z.number().int().min(0),
-        maxFollowers: z.number().int().min(1).nullable(),
-        sortOrder: z.number().int().min(0),
-      }),
-    )
-    .min(1)
-    .refine((rows) => rows.every((r) => r.maxFollowers === null || r.maxFollowers > r.minFollowers), 'A band must end above where it starts')
-    .refine((rows) => new Set(rows.map((r) => r.name)).size === rows.length, 'Duplicate band name')
-    .refine((rows) => {
-      const sorted = [...rows].sort((a, b) => a.minFollowers - b.minFollowers);
-      return sorted.every((row, i) => i === 0 || row.minFollowers >= (sorted[i - 1].maxFollowers ?? Infinity));
-    }, 'Bands may not overlap'),
+    .union([followerBandList, z.record(z.string().min(1), followerBandList)])
+    .transform((value) => (Array.isArray(value) ? { [DEFAULT_BAND_PLATFORM]: value } : value)),
   // The fixed list behind the brand's sector. Codes are Latin and stable, labels are what a person
   // reads; a brand stores the code so a filter chip can never be a typo.
   industries: z
@@ -215,12 +244,14 @@ export const DEFAULT_SETTINGS = {
     resendWaitSeconds: 60,
     channels: { whatsapp: { enabled: false }, email: { enabled: true }, sms: { enabled: false } },
   },
-  followerBands: [
-    { name: 'NANO', labelAr: 'نانو', minFollowers: 1000, maxFollowers: 10000, sortOrder: 0 },
-    { name: 'MICRO', labelAr: 'مايكرو', minFollowers: 10000, maxFollowers: 100000, sortOrder: 1 },
-    { name: 'MACRO', labelAr: 'ماكرو', minFollowers: 100000, maxFollowers: 500000, sortOrder: 2 },
-    { name: 'MEGA', labelAr: 'ميجا', minFollowers: 500000, maxFollowers: null, sortOrder: 3 },
-  ],
+  followerBands: {
+    INSTAGRAM: [
+      { name: 'NANO', labelAr: 'نانو', minFollowers: 1000, maxFollowers: 10000, sortOrder: 0 },
+      { name: 'MICRO', labelAr: 'مايكرو', minFollowers: 10000, maxFollowers: 100000, sortOrder: 1 },
+      { name: 'MACRO', labelAr: 'ماكرو', minFollowers: 100000, maxFollowers: 500000, sortOrder: 2 },
+      { name: 'MEGA', labelAr: 'ميجا', minFollowers: 500000, maxFollowers: null, sortOrder: 3 },
+    ],
+  },
   industries: [
     { code: 'FURNITURE_HOME', labelAr: 'أثاث ومنزل' },
     { code: 'FOOD_BEVERAGE', labelAr: 'أغذية ومشروبات' },
@@ -272,7 +303,13 @@ export class SettingsService {
    * schema default stands in for it so the rest of the screen still renders, and the stored value is
    * logged so the key can be fixed instead of hunted.
    */
-  async all(): Promise<Record<SettingKey, unknown> & { unreadable: UnreadableSetting[] }> {
+  async all(): Promise<
+    Record<SettingKey, unknown> & {
+      unreadable: UnreadableSetting[];
+      // Beside the bands, because it is the same screen: «تغيير هذا الحد ينقل N مؤثراً».
+      followerBandBoundaryMoves: { platform: string; threshold: number; profiles: number }[];
+    }
+  > {
     const keys = Object.keys(settingsSchemas) as SettingKey[];
     const unreadable: UnreadableSetting[] = [];
     const entries = await Promise.all(
@@ -291,7 +328,49 @@ export class SettingsService {
         return [k, schemaFor.parse(DEFAULT_SETTINGS[k])] as const;
       }),
     );
-    return { ...(Object.fromEntries(entries) as Record<SettingKey, unknown>), unreadable };
+    // How many profiles sit exactly on a band boundary, per platform: the figure the tier screen needs beside a
+    // threshold field, because moving a boundary moves the people standing on it and nobody can see that number
+    // by looking at the form. Counted from the same rows the band itself is computed from, so the screen and the
+    // band cannot disagree about who is affected.
+    const followerBandBoundaryMoves = await this.boundaryMoves(
+      (Object.fromEntries(entries) as Record<SettingKey, unknown>).followerBands as Record<string, FollowerBand[]>,
+    );
+    return { ...(Object.fromEntries(entries) as Record<SettingKey, unknown>), unreadable, followerBandBoundaryMoves };
+  }
+
+  /**
+   * The profiles standing exactly on each band boundary, per platform.
+   *
+   * A boundary is the number a person moves across: somebody with 10,000 followers is Nano where the band ends at
+   * 10,000 and Micro where it starts there, so those are the rows a change to that threshold actually moves.
+   * Counted per platform from that platform's verified accounts, against that platform's bands - including the
+   * platforms that inherit Instagram's, because those profiles move too when Instagram's thresholds move.
+   */
+  private async boundaryMoves(bands: Record<string, FollowerBand[]>) {
+    const counts = (((await this.db.execute(sql`
+      select a.platform::text as platform, a.followers as threshold, count(distinct a.influencer_id)::int as profiles
+      from influencer_accounts a
+      where a.status = 'VERIFIED'
+      group by 1, 2
+    `)) as unknown as { rows?: { platform: string; threshold: number; profiles: number }[] }).rows ?? []) as {
+      platform: string;
+      threshold: number;
+      profiles: number;
+    }[];
+    const byKey = new Map(counts.map((row) => [`${row.platform}:${row.threshold}`, row.profiles]));
+    const platforms = [...new Set(counts.map((row) => row.platform))].sort();
+    const moves: { platform: string; threshold: number; profiles: number }[] = [];
+    for (const platform of platforms) {
+      const thresholds = new Set<number>();
+      for (const band of bandsForPlatform(bands, platform)) {
+        thresholds.add(band.minFollowers);
+        if (band.maxFollowers !== null) thresholds.add(band.maxFollowers);
+      }
+      for (const threshold of [...thresholds].sort((a, b) => a - b)) {
+        moves.push({ platform, threshold, profiles: byKey.get(`${platform}:${threshold}`) ?? 0 });
+      }
+    }
+    return moves;
   }
 
   async set(key: string, value: unknown) {
