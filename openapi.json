@@ -989,7 +989,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Every category, retired ones included"
+        "summary": "Every category, retired ones included, with how many influencers carry each"
       },
       "post": {
         "operationId": "AdminCategoriesController_create",
@@ -13733,6 +13733,11 @@
                 },
                 "isActive": {
                   "type": "boolean"
+                },
+                "usageCount": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
                 }
               },
               "required": [
@@ -13741,7 +13746,8 @@
                 "titleEn",
                 "parentCode",
                 "sortOrder",
-                "isActive"
+                "isActive",
+                "usageCount"
               ],
               "additionalProperties": false
             }
@@ -13821,6 +13827,11 @@
           },
           "isActive": {
             "type": "boolean"
+          },
+          "usageCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -13829,7 +13840,8 @@
           "titleEn",
           "parentCode",
           "sortOrder",
-          "isActive"
+          "isActive",
+          "usageCount"
         ],
         "additionalProperties": false
       },
@@ -13894,6 +13906,11 @@
           },
           "isActive": {
             "type": "boolean"
+          },
+          "usageCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -13902,7 +13919,8 @@
           "titleEn",
           "parentCode",
           "sortOrder",
-          "isActive"
+          "isActive",
+          "usageCount"
         ],
         "additionalProperties": false
       },
