@@ -1,12 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { SettingsService } from './settings.service.js';
-import { and, desc, eq, gte, lte, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lte, notInArray, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { DB, type Db } from '../../db/db.js';
 import { schema } from '../../db/db.js';
 import { currentClientIp, currentClientIpSource } from '../../common/request-context.js';
-import { severityOf } from './audit-severity.js';
+import { CRITICAL_ACTIONS, WARNING_ACTIONS, severityOf, type AuditSeverity } from './audit-severity.js';
 
 /**
  * One page of the audit trail.
@@ -26,6 +26,12 @@ export const auditQuerySchema = z.object({
   // day boundary guessed in a zone nobody stated is how a row lands on the wrong side of a filter.
   from: z.string().datetime({ offset: true }).optional(),
   to: z.string().datetime({ offset: true }).optional(),
+  /**
+   * How bad the row is, as the read path classifies it. The level is not a column - it is derived from `action`
+   * by `severityOf` - so this filter is a predicate over the same two lists that function reads. Naming a level
+   * the classification does not have is refused by the schema rather than answered with the whole trail.
+   */
+  severity: z.enum(['INFO', 'WARNING', 'CRITICAL']).optional(),
   page: z.coerce.number().int().min(1).optional(),
   pageSize: z.coerce.number().int().min(1).max(100).optional(),
 });
@@ -98,6 +104,34 @@ export async function recordAudit(db: Db, entry: AuditEntry) {
 
 
 
+/**
+ * The conditions every read of the trail uses, in one place.
+ *
+ * `list`, the CSV export and the severity totals all answer questions about the same rows, and each of them used
+ * to build this list by hand. Three copies of seven `if`s is how a file and the page it was exported from start
+ * disagreeing about what a filter means - so a filter is added here or it is not added at all.
+ *
+ * The severity filter is the one exception, and it is the caller's choice: a breakdown of one level would be one
+ * number, so the totals route asks for the other filters and classifies afterwards.
+ */
+function conditionsFor(query: Omit<AuditQuery, 'page' | 'pageSize' | 'severity'>, audience: { organizationId?: string }, severity?: AuditQuery['severity']): SQL[] {
+  const conditions: SQL[] = [];
+  if (audience.organizationId) conditions.push(eq(schema.auditEvents.organizationId, audience.organizationId));
+  if (query.scope) conditions.push(eq(schema.auditEvents.scope, query.scope));
+  if (query.action) conditions.push(eq(schema.auditEvents.action, query.action));
+  if (query.subjectKind) conditions.push(eq(schema.auditEvents.subjectKind, query.subjectKind));
+  if (query.subjectId) conditions.push(eq(schema.auditEvents.subjectId, query.subjectId));
+  if (query.actorUserId) conditions.push(eq(schema.auditEvents.actorUserId, query.actorUserId));
+  if (query.from) conditions.push(gte(schema.auditEvents.createdAt, new Date(query.from)));
+  if (query.to) conditions.push(lte(schema.auditEvents.createdAt, new Date(query.to)));
+  // The levels come from the classification itself, never retyped here: two copies of the lists is how a tile and
+  // the rows under it start disagreeing the first time a new action code is classified.
+  if (severity === 'CRITICAL') conditions.push(inArray(schema.auditEvents.action, [...CRITICAL_ACTIONS]));
+  if (severity === 'WARNING') conditions.push(inArray(schema.auditEvents.action, [...WARNING_ACTIONS]));
+  if (severity === 'INFO') conditions.push(notInArray(schema.auditEvents.action, [...CRITICAL_ACTIONS, ...WARNING_ACTIONS]));
+  return conditions;
+}
+
 @Injectable()
 export class AuditService {
   constructor(@Inject(DB) private readonly db: Db, private readonly settings: SettingsService) {}
@@ -105,15 +139,7 @@ export class AuditService {
   async list(query: AuditQuery, audience: { organizationId?: string }) {
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? (await this.settings.get('lists')).pageSize;
-    const conditions: SQL[] = [];
-    if (audience.organizationId) conditions.push(eq(schema.auditEvents.organizationId, audience.organizationId));
-    if (query.scope) conditions.push(eq(schema.auditEvents.scope, query.scope));
-    if (query.action) conditions.push(eq(schema.auditEvents.action, query.action));
-    if (query.subjectKind) conditions.push(eq(schema.auditEvents.subjectKind, query.subjectKind));
-    if (query.subjectId) conditions.push(eq(schema.auditEvents.subjectId, query.subjectId));
-    if (query.actorUserId) conditions.push(eq(schema.auditEvents.actorUserId, query.actorUserId));
-    if (query.from) conditions.push(gte(schema.auditEvents.createdAt, new Date(query.from)));
-    if (query.to) conditions.push(lte(schema.auditEvents.createdAt, new Date(query.to)));
+    const conditions = conditionsFor(query, audience, query.severity);
     const where = conditions.length > 0 ? and(...conditions) : undefined;
 
     // Newest first, and the id breaks a tie so two rows written in the same millisecond cannot swap
@@ -150,6 +176,30 @@ export class AuditService {
   }
 
   /**
+   * How many rows the filters match at each level, in one query.
+   *
+   * This exists because the alternative is worse: a console tile that counts by downloading the trail as CSV pays
+   * for the whole export on every page load, and a tile built from one page of rows is simply wrong. One grouped
+   * read classifies in the same function the rows are classified by, so the tile and the list cannot disagree.
+   *
+   * The severity filter is ignored here rather than applied: a breakdown of one level is that level's count, which
+   * the caller already has. Every other filter is honoured, so the numbers are the totals under what the screen has
+   * narrowed to.
+   */
+  async severityTotals(query: AuditExportQuery, audience: { organizationId?: string }): Promise<Record<AuditSeverity, number> & { total: number }> {
+    const conditions = conditionsFor(query, audience);
+    const where = conditions.length > 0 ? and(...conditions) : undefined;
+    const rows = await this.db
+      .select({ action: schema.auditEvents.action, count: sql<number>`count(*)::int` })
+      .from(schema.auditEvents)
+      .where(where)
+      .groupBy(schema.auditEvents.action);
+    const totals: Record<AuditSeverity, number> = { INFO: 0, WARNING: 0, CRITICAL: 0 };
+    for (const row of rows) totals[severityOf(row.action)] += row.count;
+    return { ...totals, total: totals.INFO + totals.WARNING + totals.CRITICAL };
+  }
+
+  /**
    * Every row the filters match, as CSV - the whole trail, not a page of it.
    *
    * The console used to build this from the rows it had already loaded, which meant an export silently
@@ -158,15 +208,7 @@ export class AuditService {
    * disagree about what the filters mean; the difference is only that nothing limits the rows.
    */
   async exportCsv(query: AuditExportQuery, audience: { organizationId?: string }): Promise<{ csv: string; rows: number }> {
-    const conditions: SQL[] = [];
-    if (audience.organizationId) conditions.push(eq(schema.auditEvents.organizationId, audience.organizationId));
-    if (query.scope) conditions.push(eq(schema.auditEvents.scope, query.scope));
-    if (query.action) conditions.push(eq(schema.auditEvents.action, query.action));
-    if (query.subjectKind) conditions.push(eq(schema.auditEvents.subjectKind, query.subjectKind));
-    if (query.subjectId) conditions.push(eq(schema.auditEvents.subjectId, query.subjectId));
-    if (query.actorUserId) conditions.push(eq(schema.auditEvents.actorUserId, query.actorUserId));
-    if (query.from) conditions.push(gte(schema.auditEvents.createdAt, new Date(query.from)));
-    if (query.to) conditions.push(lte(schema.auditEvents.createdAt, new Date(query.to)));
+    const conditions = conditionsFor(query, audience, query.severity);
     const where = conditions.length > 0 ? and(...conditions) : undefined;
     const rows = await this.db
       .select()

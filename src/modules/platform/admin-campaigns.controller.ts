@@ -11,7 +11,7 @@ import {
   settlementRowSchema,
   voidSettlementSchema,
 } from '../campaigns/settlements.schema.js';
-import { AdminCampaignsService, coverageReviewSchema } from './admin-campaigns.service.js';
+import { AdminCampaignsService, CAMPAIGN_STATUS_VALUES, coverageReviewSchema } from './admin-campaigns.service.js';
 import { AdminSettlementsService } from './admin-settlements.service.js';
 import { pageQuerySchema } from './admin.service.js';
 
@@ -62,7 +62,14 @@ const adminCoverageRow = z.object({
 // relationship exists on every campaign through its brand, and the console's only route to it was to page the
 // whole platform and filter in the browser. Filtering where the rows are read is also the only way the total
 // can mean the client's total rather than everybody's.
-const campaignQuery = pageQuerySchema.extend({ status: z.string().optional(), organizationId: z.string().uuid().optional() });
+// `status` takes one of the nine real statuses or one of the two group tokens (`live`, `finished`). It used to be a
+// bare string, and a value the service did not recognise was dropped silently: `status=live` returned the whole
+// platform's campaigns with the screen still drawing its filter chip. A list that looks like a working list is the
+// hardest kind of wrong to notice, so an unknown value is refused by name instead.
+const campaignQuery = pageQuerySchema.extend({
+  status: z.enum(CAMPAIGN_STATUS_VALUES).optional(),
+  organizationId: z.string().uuid().optional(),
+});
 const coverageQuery = pageQuerySchema.extend({
   status: z.string().optional(),
   platform: z.string().optional(),
