@@ -55,6 +55,11 @@ const organizationRow = z.object({
   name: z.string(),
   isActive: z.boolean(),
   createdAt: z.coerce.date(),
+  // The الدولة والنشاط column: the country codes its branches are in and the industries its brands work in,
+  // as the list already filters by both. Joined with ' · ' and empty when there is nothing to say, exactly as
+  // the CSV export writes them.
+  country: z.string(),
+  industry: z.string(),
   brandCount: z.number().int(),
   branchCount: z.number().int(),
 });
