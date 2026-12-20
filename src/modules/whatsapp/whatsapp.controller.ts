@@ -1,4 +1,4 @@
-import { Body, ConflictException, Controller, Get, HttpCode, NotFoundException, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, HttpCode, NotFoundException, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
@@ -9,6 +9,9 @@ import { whatsappSocketEnabled } from './whatsapp-socket.js';
 import { whatsappSessionSchema, whatsappConversationsSchema, whatsappThreadSchema, whatsappSendSchema, whatsappOutboxItemSchema, type WhatsAppSessionResponse, type WhatsAppSendRequest, type WhatsAppOutboxItem } from './whatsapp.schema.js';
 import { WhatsAppConversationsService } from './whatsapp-conversations.service.js';
 import { WhatsAppOutboxService, type WhatsAppOutboxRow } from './whatsapp-outbox.service.js';
+import { recordAudit } from '../platform/audit.service.js';
+import { DB, type Db } from '../../db/db.js';
+import { Inject } from '@nestjs/common';
 import { PermissionsGuard, RequiresPermission } from '../../common/permissions.guard.js';
 import { PERMISSIONS } from '../../common/permissions.js';
 
@@ -34,6 +37,7 @@ export class AdminWhatsAppController {
     private readonly sessions: WhatsAppSessionService,
     private readonly conversations: WhatsAppConversationsService,
     private readonly outbox: WhatsAppOutboxService,
+    @Inject(DB) private readonly db: Db,
   ) {}
 
   @ZodApi({
@@ -127,6 +131,7 @@ export class AdminWhatsAppController {
   async send(
     @Param('jid') jid: string,
     @Body(new ZodPipe(whatsappSendSchema)) body: WhatsAppSendRequest,
+    @Req() req: { user?: { id?: string } },
   ): Promise<WhatsAppOutboxItem> {
     if (!whatsappSocketEnabled()) {
       throw new ConflictException('whatsapp.socket_disabled');
@@ -136,12 +141,27 @@ export class AdminWhatsAppController {
     if (!(await this.conversations.hasConversation(line, jid))) {
       throw new NotFoundException('whatsapp.conversation_unknown');
     }
-    const { row } = await this.outbox.enqueue({
+    const { row, inserted } = await this.outbox.enqueue({
       lineNumber: line,
       conversationJid: jid,
       body: body.body,
       idempotencyKey: body.idempotencyKey,
     });
+    // The audit row is written for the request that created the message, not for a retry of it: a second
+    // request with the same key sent nothing, and a trail that recorded it would say the platform spoke twice.
+    // The message's own text is not copied here - it lives in whatsapp_messages, and an audit table that
+    // carried conversations would be a second place to read them from.
+    if (inserted) {
+      await recordAudit(this.db, {
+        scope: 'PLATFORM',
+        actorUserId: req.user?.id ?? null,
+        action: 'WHATSAPP_MESSAGE_SENT',
+        subjectKind: 'WHATSAPP_OUTBOX',
+        subjectId: row.id,
+        to: { status: row.status },
+        metadata: { conversationJid: jid, lineNumber: line, characters: body.body.length },
+      });
+    }
     return outboxItem(row);
   }
 }

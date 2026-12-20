@@ -124,6 +124,28 @@ describe('the send route', () => {
     });
   });
 
+  it('records one audit row for a send, naming who sent it and never the words themselves', async () => {
+    await withSocket(true, async () => {
+      const first = await send(JID, 'audited words', 'key-audit-01');
+      // The retry that answers with the same row must not add a second trail entry: nothing was sent twice.
+      await send(JID, 'audited words', 'key-audit-01');
+
+      const { rows } = (await ctx.db.execute(sql`
+        select action, subject_kind as "subjectKind", subject_id as "subjectId", actor_user_id as "actorUserId",
+               metadata::text as metadata
+          from audit_events where action = 'WHATSAPP_MESSAGE_SENT' and subject_id = ${first.body.id}
+      `)) as unknown as {
+        rows: { action: string; subjectKind: string; subjectId: string; actorUserId: string | null; metadata: string }[];
+      };
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ subjectKind: 'WHATSAPP_OUTBOX', subjectId: first.body.id });
+      expect(rows[0]!.actorUserId).toBeTruthy();
+      // The conversation is named; the message is not copied into the trail.
+      expect(rows[0]!.metadata).toContain(JID);
+      expect(rows[0]!.metadata).not.toContain('audited words');
+    });
+  });
+
   it('treats two different keys as two messages, because a person may send the same words twice', async () => {
     await withSocket(true, async () => {
       const first = await send(JID, 'same words', 'key-bbbbbbbb');
