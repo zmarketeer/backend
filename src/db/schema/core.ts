@@ -40,6 +40,15 @@ export const users = pgTable('users', {
   // Nullable: a mobile is collected at signup, but a user created by an admin or a seed has none.
   mobile: text('mobile'),
   role: userRole('role').notNull(),
+  /**
+   * What this person may do beyond their role, as codes from `src/common/permissions.ts`.
+   *
+   * A role is who someone is; a permission is what they may reach. Keeping them apart is what lets one admin
+   * read the platform's WhatsApp conversations while another cannot, without inventing a second role that would
+   * then have to be kept in step with the first everywhere else. An empty array is the honest default: a new
+   * account can do what its role allows and nothing that is granted by name.
+   */
+  permissions: text('permissions').array().notNull().default([]),
   isActive: boolean('is_active').notNull().default(true),
   // Bumped by the password trigger. An access token carries the epoch it was issued under, so a
   // password change ends every session issued before it instead of waiting for the token to expire.

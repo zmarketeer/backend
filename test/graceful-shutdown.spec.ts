@@ -18,6 +18,17 @@ beforeAll(async () => {
   });
 }, 300000);
 
+/**
+ * How long the fixture gets to print its port.
+ *
+ * Sixty seconds was enough on an idle machine and not on a shared runner: on 2026-12-19 the shard-3 job
+ * timed this out at 60.7s with the child still booting, while the same spec passed in another shard's run
+ * minutes later. The assertion is unchanged - a request in hand at SIGTERM must be answered - and this only
+ * gives a loaded runner room to reach the point where it can be made. The message names what the child was
+ * doing, so the next failure says whether it died or was still starting.
+ */
+const START_TIMEOUT_MS = 180_000;
+
 const startApi = () =>
   new Promise<{ child: ChildProcessWithoutNullStreams; port: number }>((resolve, reject) => {
     const child = spawn('node', ['test/fixtures/api-child.mjs'], {
@@ -30,7 +41,15 @@ const startApi = () =>
       },
     });
     let out = '';
-    const timer = setTimeout(() => reject(new Error('api did not start: ' + out)), 60000);
+    const timer = setTimeout(
+      () =>
+        reject(
+          new Error(
+            `api did not start in ${START_TIMEOUT_MS / 1000}s (child ${child.exitCode === null ? 'still running' : `exited with ${child.exitCode}`}): ${out}`,
+          ),
+        ),
+      START_TIMEOUT_MS,
+    );
     child.stdout.on('data', (chunk: Buffer) => {
       out += chunk.toString();
       const match = out.match(/LISTENING (\d+)/);

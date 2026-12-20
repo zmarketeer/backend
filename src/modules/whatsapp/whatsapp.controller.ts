@@ -1,10 +1,14 @@
-import { Controller, Get, HttpCode, Post, UseGuards } from '@nestjs/common';
+import { Controller, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { WhatsAppSessionService, type WhatsAppSessionView } from './whatsapp-session.service.js';
 import { whatsappSocketEnabled } from './whatsapp-socket.js';
-import { whatsappSessionSchema, type WhatsAppSessionResponse } from './whatsapp.schema.js';
+import { whatsappSessionSchema, whatsappConversationsSchema, whatsappThreadSchema, type WhatsAppSessionResponse } from './whatsapp.schema.js';
+import { WhatsAppConversationsService } from './whatsapp-conversations.service.js';
+import { PermissionsGuard, RequiresPermission } from '../../common/permissions.guard.js';
+import { PERMISSIONS } from '../../common/permissions.js';
 
 /**
  * The console's view of the WhatsApp link, and the two things it may ask for.
@@ -20,11 +24,14 @@ import { whatsappSessionSchema, type WhatsAppSessionResponse } from './whatsapp.
  */
 @ApiTags('admin')
 @ApiBearerAuth()
-@UseGuards(RolesGuard)
+@UseGuards(RolesGuard, PermissionsGuard)
 @Roles('PLATFORM_ADMIN')
 @Controller('v1/admin/whatsapp')
 export class AdminWhatsAppController {
-  constructor(private readonly sessions: WhatsAppSessionService) {}
+  constructor(
+    private readonly sessions: WhatsAppSessionService,
+    private readonly conversations: WhatsAppConversationsService,
+  ) {}
 
   @ZodApi({
     summary: 'The WhatsApp link as the row and the clock say it is, with the code when there is one',
@@ -55,6 +62,34 @@ export class AdminWhatsAppController {
   @Post('unlink')
   async unlink(): Promise<WhatsAppSessionResponse> {
     return shape(await this.sessions.requestUnlink());
+  }
+
+  @ZodApi({
+    summary: 'The conversations on the line that is paired now, newest first',
+    query: z.object({ limit: z.coerce.number().int().min(1).max(200).optional() }),
+    response: whatsappConversationsSchema,
+  })
+  @RequiresPermission(PERMISSIONS.CONVERSATIONS_READ)
+  @Get('conversations')
+  async list(@Query() query: { limit?: number }) {
+    // The line is the one paired now, read here rather than passed in: the console must stop showing the test
+    // line's conversations the day the real one is paired, without anyone changing a request.
+    const line = await this.conversations.defaultLine();
+    if (!line) return { line: null, items: [] };
+    return { line, items: await this.conversations.list(line, query.limit ?? 100) };
+  }
+
+  @ZodApi({
+    summary: 'One conversation on the paired line, oldest message first',
+    query: z.object({ limit: z.coerce.number().int().min(1).max(500).optional() }),
+    response: whatsappThreadSchema,
+  })
+  @RequiresPermission(PERMISSIONS.CONVERSATIONS_READ)
+  @Get('conversations/:jid/messages')
+  async thread(@Param('jid') jid: string, @Query() query: { limit?: number }) {
+    const line = await this.conversations.defaultLine();
+    if (!line) return { line: null, conversationJid: jid, items: [] };
+    return { line, conversationJid: jid, items: await this.conversations.messages(line, jid, query.limit ?? 200) };
   }
 }
 
