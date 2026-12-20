@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, NotFoundExc
 import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
-import { startOfDayOn } from '../../common/local-day.js';
+import { startOfDayOn, todayInOperatingZone } from '../../common/local-day.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { MailService } from '../../mail/mail.service.js';
 import { ChatService } from '../chat/chat.service.js';
@@ -657,7 +657,11 @@ export class InvitationsService {
       .from(schema.campaigns)
       .where(eq(schema.campaigns.id, invitation.campaignId));
     const deadline = campaign?.deadline ?? null;
-    if (deadline && new Date().toISOString().slice(0, 10) > deadline) {
+    // The deadline is a date in the operating zone's calendar, so today is read in that same zone. Read in UTC
+    // it was up to two hours behind between midnight and two in the morning, and a person answering just after
+    // midnight was let through on a deadline that had already gone. Compare against the same source that
+    // produced the value: the deadline came from a calendar day, so today has to come from that calendar too.
+    if (deadline && todayInOperatingZone() > deadline) {
       throw new ConflictException({
         code: 'INVITATION_DEADLINE_PASSED',
         message: 'The campaign stopped accepting invitations on ' + deadline,
