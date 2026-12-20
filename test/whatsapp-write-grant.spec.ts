@@ -65,6 +65,25 @@ describe('the conversations.write grant', () => {
     expect(await permissionsOf(bystanderEmail)).toEqual([]);
   });
 
+  it('grants nothing when more than one account reads, because the line belongs to one person', async () => {
+    await ctx.db.execute(sql`update users set permissions = array['conversations.read'] where role = 'PLATFORM_ADMIN'`);
+    const other = (await ctx.db.execute(sql`
+      select email from users where role <> 'PLATFORM_ADMIN' order by email limit 1
+    `)) as unknown as { rows: { email: string }[] };
+    const otherEmail = other.rows[0]!.email;
+    await ctx.db.execute(sql`update users set permissions = array['conversations.read'] where email = ${otherEmail}`);
+
+    await ctx.db.execute(sql.raw(grantSql));
+
+    // Two readers is not a bigger grant, it is a decision nobody made: the migration says nothing and leaves
+    // both accounts as they were.
+    const { rows } = (await ctx.db.execute(sql`
+      select count(*)::int as n from users where 'conversations.write' = any(permissions)
+    `)) as unknown as { rows: { n: number }[] };
+    expect(rows[0]!.n).toBe(0);
+    await ctx.db.execute(sql`update users set permissions = '{}' where email = ${otherEmail}`);
+  });
+
   it('is safe to apply twice, because a migration runs against a database that may already have it', async () => {
     await ctx.db.execute(sql.raw(grantSql));
     const { rows } = (await ctx.db.execute(sql`

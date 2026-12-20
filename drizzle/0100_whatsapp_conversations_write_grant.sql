@@ -12,9 +12,21 @@
 -- Guarded like every migration since 0074: production's schema does not have to match the journal.
 
 DO $$
+DECLARE
+  readers integer;
 BEGIN
   IF to_regclass('public.users') IS NULL THEN
     RAISE NOTICE 'users is absent, so no conversations.write grant is applied here';
+    RETURN;
+  END IF;
+
+  -- One account, and only while there is one. Sending from this line goes out as the person whose number is
+  -- paired, so the power to answer belongs to that person alone until the number question is settled. If a
+  -- second reader appears before this migration runs, it grants nothing and says so: a migration is the wrong
+  -- place to decide that somebody else may speak in another person's name.
+  SELECT count(*) INTO readers FROM "users" WHERE 'conversations.read' = ANY("permissions");
+  IF readers <> 1 THEN
+    RAISE NOTICE 'conversations.read is held by % accounts, so conversations.write is not granted here', readers;
     RETURN;
   END IF;
 

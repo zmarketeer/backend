@@ -14531,6 +14531,12 @@
               "string",
               "null"
             ]
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -14538,7 +14544,8 @@
           "role",
           "email",
           "fullName",
-          "mobile"
+          "mobile",
+          "permissions"
         ],
         "additionalProperties": false
       },
@@ -14595,6 +14602,12 @@
               "string",
               "null"
             ]
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -14602,7 +14615,8 @@
           "role",
           "email",
           "fullName",
-          "mobile"
+          "mobile",
+          "permissions"
         ],
         "additionalProperties": false
       },

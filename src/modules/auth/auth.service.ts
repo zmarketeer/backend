@@ -115,6 +115,8 @@ export const currentUserSchema = z.object({
   email: z.string().email(),
   fullName: z.string(),
   mobile: z.string().nullable(),
+  /** What this account may do inside its role. Named codes, never a role guess. */
+  permissions: z.array(z.string()),
 });
 export const updateMeSchema = z
   .object({
@@ -153,7 +155,17 @@ export class AuthService {
    */
   async profile(userId: string) {
     const [row] = await this.db
-      .select({ id: schema.users.id, role: schema.users.role, email: schema.users.email, fullName: schema.users.fullName, mobile: schema.users.mobile })
+      // The caller's own permissions travel with the profile so a screen can draw only the controls that
+      // will work: a console that shows a button the api refuses is a button that teaches people the feature
+      // is broken. The api still decides; this is what it tells the screen it will decide.
+      .select({
+        id: schema.users.id,
+        role: schema.users.role,
+        email: schema.users.email,
+        fullName: schema.users.fullName,
+        mobile: schema.users.mobile,
+        permissions: schema.users.permissions,
+      })
       .from(schema.users)
       .where(eq(schema.users.id, userId));
     if (!row) throw new NotFoundException('User not found');
