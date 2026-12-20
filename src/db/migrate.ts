@@ -4,11 +4,16 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { Pool } from 'pg';
 import { MIGRATION_LOCK_KEY, MIGRATION_LOCK_WAIT_MS } from './migration-lock.js';
+import { watchMigrationNotices } from './migration-notice.js';
 
 async function main() {
   const cfg = loadDatabaseConfig();
   const pool = new Pool({ connectionString: cfg.DATABASE_URL, max: cfg.DATABASE_POOL_MAX });
+  // Every connection the migrator borrows, not only the one held below: a notice arrives on whichever connection
+  // ran the statement, and a migration that reports its row count is worth nothing if the line lands nowhere.
+  pool.on('connect', (connection) => watchMigrationNotices(connection));
   const client = await pool.connect();
+  watchMigrationNotices(client);
   let held = false;
   try {
     const deadline = Date.now() + MIGRATION_LOCK_WAIT_MS;
