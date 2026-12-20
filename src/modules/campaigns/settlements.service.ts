@@ -5,6 +5,7 @@ import { rowFee, rowVat } from '../wallet/brand-ledger.service.js';
 import { recordAudit } from '../platform/audit.service.js';
 import { figuresAreReproducible } from './rates.js';
 import { invoiceNumber, taxOf } from '../wallet/statement.js';
+import { dateKeyInOperatingZone } from '../../common/local-day.js';
 
 /** A database handle, so every write here can join the transaction that moved the agreement. */
 type Handle = Db;
@@ -772,7 +773,9 @@ export class SettlementsService {
     const requiredKeys = Array.isArray(named) ? named.map((item) => item?.key).filter((key): key is string => typeof key === 'string' && key.length > 0) : [];
     const describe = (submission: { status: string; reviewedAt: Date | null } | undefined) => {
       if (!submission) return 'ملها أي تغطية مرفوعة';
-      const when = submission.reviewedAt ? ` بتاريخ ${submission.reviewedAt.toISOString().slice(0, 10)}` : '';
+      // The date in a sentence a person reads is their own day, not UTC's: a review at half past midnight
+      // in Cairo is the next day to the person who made it.
+      const when = submission.reviewedAt ? ` بتاريخ ${dateKeyInOperatingZone(submission.reviewedAt)}` : '';
       return `حالتها ${submission.status}${when}`;
     };
     if (requiredKeys.length > 0) {

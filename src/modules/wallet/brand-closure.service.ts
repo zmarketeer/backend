@@ -2,6 +2,7 @@ import { ConflictException, Inject, Injectable, NotFoundException } from '@nestj
 import { and, desc, eq } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
 import { BrandLedgerService, type BrandWalletFigure } from './brand-ledger.service.js';
+import { dateKeyInOperatingZone } from '../../common/local-day.js';
 
 /**
  * A brand leaving: the request, the freeze it puts on spending, and the manual return that ends it.
@@ -53,7 +54,7 @@ export class BrandClosureService {
     throw new ConflictException({
       code: 'BRAND_CLOSURE_REQUEST_OPEN',
       message:
-        `This brand has an open request to close its account (sent ${open.createdAt.toISOString().slice(0, 10)}), ` +
+        `This brand has an open request to close its account (sent ${dateKeyInOperatingZone(open.createdAt)}), ` +
         `so it cannot ${BrandClosureService.ACTION_WORDS[action]} until the request is withdrawn or the account is closed. ` +
         'Withdraw the request first if the brand is staying.',
       closureRequestId: open.id,

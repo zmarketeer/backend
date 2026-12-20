@@ -1,11 +1,14 @@
-import { Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, Req, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { ZodApi } from '../../common/openapi.js';
+import { ZodPipe } from '../../common/zod.js';
+import { dateKeyInOperatingZone } from '../../common/local-day.js';
 import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
-import { AuditService, auditQuerySchema } from './audit.service.js';
+import { AuditService, auditExportQuerySchema, auditQuerySchema } from './audit.service.js';
 
 const auditRowSchema = z.object({
   id: z.string().uuid(),
@@ -24,6 +27,23 @@ const auditRowSchema = z.object({
   from: z.record(z.string(), z.unknown()).nullable(),
   to: z.record(z.string(), z.unknown()).nullable(),
   createdAt: z.coerce.date(),
+  /**
+   * The address the request came from. Null on every row written before this was captured - the fact was
+   * never recorded, so it is not guessed, and a screen should draw those as "not recorded".
+   */
+  ipAddress: z.string().nullable(),
+  /**
+   * Where that address came from. CF_HEADER and FORWARDED are headers, so they say what the edge reported;
+   * SOCKET is the only one a caller cannot set, and behind the proxy it identifies the proxy. Null when the
+   * address is null.
+   */
+  ipSource: z.enum(['CF_HEADER', 'FORWARDED', 'SOCKET']).nullable(),
+  /**
+   * How bad the row is, derived from `action` at read time rather than stored on the row. The console does
+   * not keep its own copy: two copies of a classification is how a screen and its API start disagreeing
+   * about which rows are the security ones.
+   */
+  severity: z.enum(['INFO', 'WARNING', 'CRITICAL']),
 });
 
 const auditPageSchema = z.object({
@@ -50,6 +70,26 @@ export class AdminAuditController {
   @Get()
   list(@Query() query: Record<string, string>) {
     return this.audit.list(auditQuerySchema.parse(query), {});
+  }
+
+  @ZodApi({
+    summary: 'Every row matching the list filters, as a CSV file',
+    query: auditExportQuerySchema,
+    response: z.string(),
+    produces: 'text/csv',
+  })
+  @Get('export')
+  async export(
+    @Query(new ZodPipe(auditExportQuerySchema)) query: z.infer<typeof auditExportQuerySchema>,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { csv, rows } = await this.audit.exportCsv(query, {});
+    // The count travels in a header so the console can say how many rows the file holds without parsing it,
+    // and so a wrong-looking file can be told apart from a filter that matched nothing.
+    res.setHeader('X-Audit-Rows', String(rows));
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="audit-trail-${dateKeyInOperatingZone(new Date())}.csv"`);
+    return csv;
   }
 }
 

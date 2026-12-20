@@ -29,6 +29,34 @@ export function todayInOperatingZone(now: Date = new Date(), zone: string = OPER
 }
 
 /**
+ * The day a metric or spend bucket is keyed by: a UTC day, deliberately.
+ *
+ * This is not a day a person reads. Snapshots, spend and scraping statistics are bucketed once by the job
+ * that writes them and read back by range, so writer and reader only have to agree with each other - and
+ * they agree in UTC, where the boundary does not move with a country's offset or its daylight saving.
+ *
+ * It exists as a named function for one reason: so the next person who finds a UTC comparison and reaches
+ * for the operating day finds this, with the reason, instead of changing half of it. Changing the reader
+ * alone would put the window and the rows on different days, which is the bug the fix would claim to remove.
+ */
+export function utcDayKey(at: Date = new Date()): string {
+  return at.toISOString().slice(0, 10);
+}
+
+/**
+ * A date a person reads, in the day they are living in.
+ *
+ * A stored instant printed as `toISOString().slice(0,10)` is the UTC date, so anything that happened before
+ * 02:00 in Cairo prints as yesterday: a closure request sent at half past midnight reads as the previous
+ * day, and an export named after it carries the wrong date. This is the same operating day the rest of the
+ * platform compares against, so a sentence, a filename and a rule all agree about what "today" is.
+ */
+export function dateKeyInOperatingZone(at: Date, zone: string = OPERATING_TIMEZONE): string {
+  const parts = zonedParts(at, zone);
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+/**
  * A stored visit time as HH:MM, the way a window is written and a slot is offered. Postgres hands a
  * `time` column back as HH:MM:SS, so a boundary comparison against a visit slot has to drop the
  * seconds first: otherwise a visit at the window's own start reads as earlier than the window.

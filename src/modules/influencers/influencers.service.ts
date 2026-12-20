@@ -2,6 +2,7 @@ import { ForbiddenException, Inject, Injectable, NotFoundException, BadRequestEx
 import { and, asc, desc, eq, gte, ilike, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
+import { dateKeyInOperatingZone } from '../../common/local-day.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { CategoriesService } from '../platform/categories.service.js';
 import { bandsForPlatform, SettingsService } from '../platform/settings.service.js';
@@ -432,7 +433,10 @@ export class InfluencersService {
       .where(and(eq(schema.influencerAccounts.influencerId, id), eq(schema.influencerAccounts.status, 'VERIFIED')))
       .orderBy(desc(schema.influencerAccounts.followers));
 
-    const from = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+    // The snapshot job writes its rows on the operating zone's day (worker/handlers.ts), so this window
+    // has to be read on that same day. Read in UTC it started a day late every night between midnight and
+    // 02:00 Cairo, and the newest point fell outside the range.
+    const from = dateKeyInOperatingZone(new Date(Date.now() - days * 86_400_000));
     const rows = await this.db
       .select({
         accountId: schema.metricSnapshots.accountId,

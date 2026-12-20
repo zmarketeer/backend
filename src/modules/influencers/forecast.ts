@@ -1,3 +1,5 @@
+import { utcDayKey } from '../../common/local-day.js';
+
 export interface SnapshotPoint {
   day: string;
   /** Null on a day the provider answered without publishing a count. Those days are not points. */
@@ -19,7 +21,8 @@ export function linearForecast(points: SnapshotPoint[], horizonDays = 7): { day:
   const lastDay = new Date(`${clean[clean.length - 1].day}T00:00:00Z`).getTime();
   return Array.from({ length: horizonDays }, (_, i) => {
     const x = n + i;
-    const day = new Date(lastDay + (i + 1) * 86_400_000).toISOString().slice(0, 10);
+    // A date key plus whole days: arithmetic on a calendar date, not a boundary decided in a zone.
+    const day = utcDayKey(new Date(lastDay + (i + 1) * 86_400_000));
     return { day, followers: Math.max(0, Math.round(intercept + slope * x)) };
   });
 }

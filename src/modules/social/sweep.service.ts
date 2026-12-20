@@ -6,6 +6,7 @@ import { AccountCollectorService } from './account-collector.service.js';
 import { profileDue, type ProfileSyncState } from './profile-cadence.js';
 import { SocialSpendService } from './spend.service.js';
 import type { AccountGrant, PullLimits, SocialPlatform } from './platform.js';
+import { utcDayKey } from '../../common/local-day.js';
 
 export type SweepSummary = {
   /** Grants the sweep read, whatever the outcome. */
@@ -86,7 +87,7 @@ export class SocialSweepService {
     const budget = await this.preflightMeteredBudget(due, now, summary);
     if (!budget.ok) return summary;
 
-    const day = now.toISOString().slice(0, 10);
+    const day = utcDayKey(now);
     for (const row of due) {
       const stop = await this.sweepSingleGrant({ row, day, now, billedUsd: budget.billedUsd, summary });
       if (stop) break;
