@@ -4,11 +4,14 @@ import { NotificationsService } from '../modules/notifications/notifications.ser
 import { PushService } from '../modules/push/push.service.js';
 import { noShowRows } from '../modules/notifications/emitters.js';
 import { schema, type Db } from '../db/db.js';
+import { todayInOperatingZone } from '../common/local-day.js';
 import { recordAudit } from '../modules/platform/audit.service.js';
 
 /** Copies the latest snapshot forward with a small deterministic daily drift when today's is missing. */
 export async function runMetricsSnapshot(db: Db, now = new Date()) {
-  const day = now.toISOString().slice(0, 10);
+  // The operating zone's day, like every other calendar day in the product: the accounts and the screens are
+  // read on that day, and a UTC day here writes a row that is already yesterday's for two hours every night.
+  const day = todayInOperatingZone(now);
   const accounts = await db.select({ id: schema.influencerAccounts.id }).from(schema.influencerAccounts);
   let written = 0;
   for (const account of accounts) {
@@ -53,7 +56,11 @@ export async function expireInvitations(db: Db, now = new Date()) {
   // last day for accepting one. The campaign deadline is read here rather than copied onto every invitation
   // when it is created, so a brand that moves its deadline moves every pending invitation with it instead of
   // leaving rows carrying a date the campaign no longer means.
-  const today = now.toISOString().slice(0, 10);
+  // The campaign deadline is a calendar day in the operating zone, so today is read in that zone. Read in UTC it
+  // sat a day behind between midnight and two in the morning, and a campaign that stopped taking answers
+  // yesterday kept its pending invitations alive for those two hours.
+  // Compare against the same source that produced the value: a calendar day beside a calendar day.
+  const today = todayInOperatingZone(now);
   const expired = await db
     .update(schema.invitations)
     .set({ status: 'EXPIRED', updatedAt: now })
@@ -74,11 +81,14 @@ export async function expireInvitations(db: Db, now = new Date()) {
     .returning({
       id: schema.invitations.id,
       campaignId: schema.invitations.campaignId,
+      influencerId: schema.invitations.influencerId,
+      offerNet: schema.invitations.offerNet,
+      proposedNet: schema.invitations.proposedNet,
       expiresAt: schema.invitations.expiresAt,
     });
   for (const row of expired) {
     const [campaign] = await db
-      .select({ brandId: schema.campaigns.brandId })
+      .select({ brandId: schema.campaigns.brandId, currency: schema.campaigns.currency })
       .from(schema.campaigns)
       .where(eq(schema.campaigns.id, row.campaignId));
     if (!campaign) continue;
@@ -96,7 +106,15 @@ export async function expireInvitations(db: Db, now = new Date()) {
       subjectId: row.id,
       from: { status: 'PENDING' },
       to: { status: 'EXPIRED', expiredAt: now },
-      metadata: { campaignId: row.campaignId, expiresAt: row.expiresAt },
+      // Who and for how much, as every invitation event carries them: an expiry that says only "PENDING
+      // became EXPIRED" leaves a brand unable to tell which offer went unanswered.
+      metadata: {
+        campaignId: row.campaignId,
+        influencerId: row.influencerId,
+        amount: row.proposedNet ?? row.offerNet ?? null,
+        currency: campaign.currency,
+        expiresAt: row.expiresAt,
+      },
     });
   }
   return { expired: expired.length };

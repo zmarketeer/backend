@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Inject, Inj
 import { and, desc, eq, getTableColumns, ilike, inArray, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
-import { COUNTRY_TIMEZONE, endOfDayOn, startOfDayOn } from '../../common/local-day.js';
+import { COUNTRY_TIMEZONE, endOfDayOn, startOfDayOn, todayInOperatingZone } from '../../common/local-day.js';
 import { withLate } from './lateness.js';
 import { missingBeforeSubmit } from './campaign-readiness.js';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -598,9 +598,10 @@ export class CampaignsService {
       throw new BadRequestException({ code: 'ENDS_BEFORE_STARTS', message: 'endsOn must be on or after startsOn' });
     }
     if (patch.invitationDeadline === undefined || patch.invitationDeadline === null) return;
-    // The stored dates are calendar days with no zone, so "today" is the server's day for the same reason
-    // the column is: one day boundary, not two.
-    const today = new Date().toISOString().slice(0, 10);
+    // The stored dates are calendar days with no zone, so "today" has to be the same day the person typing it
+    // means. Reading it from the server's UTC clock made a deadline of "yesterday" acceptable between midnight
+    // and two in the morning, because for those two hours the server was still on the day before.
+    const today = todayInOperatingZone();
     if (patch.invitationDeadline < today) {
       throw new BadRequestException({
         code: 'DEADLINE_IN_PAST',
@@ -829,7 +830,11 @@ export class CampaignsService {
    * campaign that ended today as one the job missed.
    */
   async closeDueCampaigns(now = new Date()): Promise<{ closed: string[]; failed: { id: string; error: string }[] }> {
-    const today = now.toISOString().slice(0, 10);
+    // `endsOn` is a calendar day in the operating zone, so the day it is compared against comes from that same
+    // calendar. Read in UTC it was up to two hours behind between midnight and two in the morning, and a campaign
+    // that ended yesterday waited those two hours before closing and returning the brand's unspent money.
+    // Compare against the same source that produced the value: a calendar day beside a calendar day.
+    const today = todayInOperatingZone(now);
     const due = await this.db
       .select({ id: schema.campaigns.id, status: schema.campaigns.status, endsOn: schema.campaigns.endsOn, brandId: schema.campaigns.brandId })
       .from(schema.campaigns)

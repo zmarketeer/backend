@@ -60,6 +60,37 @@ afterAll(async () => {
 });
 
 describe('an invitation leaves a record of what happened to it', () => {
+  it('records the invitation being created, with who was invited and for how much', async () => {
+    const [open] = await ctx.db
+      .insert(schema.campaigns)
+      .values({ brandId: seed.brandId, name: `created ${Math.random()}`, status: 'COLLECTING_RESPONSES', currency: 'EGP', budget: 50_000, paymentModel: 'PER_INFLUENCER', amountPerInfluencer: 3_000 })
+      .returning();
+    await ctx.db.insert(schema.campaignBranches).values({ campaignId: open.id, branchId: seed.branchIds[0] });
+    const brand = ctx.app.get(CampaignsService);
+    const result = await brand.invite({ brandId: seed.brandId } as never, open.id, { influencerIds: [seed.influencerProfileId] }, actorId);
+    expect(result.created).toBe(1);
+
+    const [entry] = await auditRows(result.invitations[0].id);
+    expect(entry).toMatchObject({
+      scope: 'BRAND',
+      action: 'INVITATION_SENT',
+      actorKind: 'USER',
+      actorUserId: actorId,
+      fromValue: null,
+    });
+    expect(entry.toValue).toMatchObject({ status: 'PENDING' });
+    // A creation has no `from`, and that is meaningful: who was invited, on which campaign, for how much.
+    // The amount on the record is the offer the invitation carries, whatever priced it - her posted rate or
+    // the campaign's per-influencer figure.
+    expect(result.invitations[0].offerNet).toBeTypeOf('number');
+    expect(entry.metadata).toMatchObject({
+      campaignId: open.id,
+      influencerId: seed.influencerProfileId,
+      amount: result.invitations[0].offerNet,
+      currency: 'EGP',
+    });
+  });
+
   it('records the acceptance with the agreement it produced', async () => {
     const row = await invitation();
     await campaigns.acceptInvitation(row.id, actorId);
@@ -76,6 +107,13 @@ describe('an invitation leaves a record of what happened to it', () => {
     expect(entry.organizationId).toBeTruthy();
     expect(entry.fromValue).toMatchObject({ status: 'PENDING' });
     expect(entry.toValue).toMatchObject({ status: 'COMPLETED' });
+    // Who and for how much, on the row itself: the trail is read to answer those before it answers "what state".
+    expect(entry.metadata).toMatchObject({
+      campaignId,
+      influencerId: seed.influencerProfileId,
+      amount: 2_000,
+      currency: 'EGP',
+    });
   });
 
   it('records a decline as the person who declined it', async () => {
@@ -86,6 +124,7 @@ describe('an invitation leaves a record of what happened to it', () => {
     expect(entry).toMatchObject({ action: 'INVITATION_DECLINED', actorUserId: actorId });
     expect(entry.fromValue).toMatchObject({ status: 'PENDING' });
     expect(entry.toValue).toMatchObject({ status: 'DECLINED' });
+    expect(entry.metadata).toMatchObject({ influencerId: seed.influencerProfileId, amount: 2_000, currency: 'EGP' });
   });
 
   it('records a counter-offer with both numbers', async () => {
@@ -109,7 +148,13 @@ describe('an invitation leaves a record of what happened to it', () => {
       subjectId: row.id,
     });
     expect(entry.toValue).toMatchObject({ status: 'EXPIRED' });
-    expect((entry.metadata as { campaignId?: string }).campaignId).toBe(campaignId);
+    // An expiry that names only the two states leaves a brand unable to tell which offer went unanswered.
+    expect(entry.metadata).toMatchObject({
+      campaignId,
+      influencerId: seed.influencerProfileId,
+      amount: 2_000,
+      currency: 'EGP',
+    });
   });
 });
 

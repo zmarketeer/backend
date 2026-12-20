@@ -2,7 +2,7 @@ import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundExce
 import { and, eq, inArray } from 'drizzle-orm';
 import type { BrandContext } from '../../common/auth.types.js';
 import { randomToken, readableCode } from '../../common/crypto.js';
-import { asHHMM, zonedVisitSlot } from '../../common/local-day.js';
+import { asHHMM, isVisitToday, zonedVisitSlot } from '../../common/local-day.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { closedVisitDayNames, deriveVisitWindows, hasOpenVisitHours, loadBranchWorkingHours } from '../brands/visit-windows.js';
 import type { Executor } from '../notifications/notifications.service.js';
@@ -59,10 +59,6 @@ export async function ensureBranchVisitWindows(
   return [];
 }
 
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 @Injectable()
 export class VisitsService {
   constructor(
@@ -80,9 +76,11 @@ export class VisitsService {
         visitAt: schema.invitations.visitAt,
         campaignId: schema.invitations.campaignId,
         campaignBrandId: schema.campaigns.brandId,
+        branchCountry: schema.branches.countryCode,
       })
       .from(schema.invitations)
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .leftJoin(schema.branches, eq(schema.branches.id, schema.invitations.branchId))
       .where(eq(schema.invitations.qrToken, token));
     if (!invitation || invitation.campaignBrandId !== ctx.brandId) throw new NotFoundException('Invalid check-in code');
     if (branchId && invitation.branchId !== branchId) {
@@ -92,7 +90,10 @@ export class VisitsService {
       throw new ForbiddenException('This visit belongs to another branch');
     }
     assertExecutionTransition(invitation.executionStatus as never, 'CHECKED_IN');
-    if (!invitation.visitAt || invitation.visitAt.toISOString().slice(0, 10) !== todayIso()) {
+    // The booking was made on the branch's own clock, so "today" is read on that same clock - see isVisitToday.
+    // Read on the UTC day, a visit booked just after midnight could not be checked in later that same day, and
+    // a visit from the previous evening was accepted just after midnight.
+    if (!invitation.visitAt || !isVisitToday(invitation.branchCountry, invitation.visitAt)) {
       throw new ConflictException('The visit is not booked for today');
     }
     const updated = await this.db.transaction(async (tx) => {

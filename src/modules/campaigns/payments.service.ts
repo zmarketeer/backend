@@ -392,9 +392,19 @@ export class PaymentsService {
         .where(eq(schema.campaigns.id, campaignId));
       // Paying closes responses for good: an invitation that had not answered by the press can no longer
       // change the cost, which is what makes the figure on this row the figure.
-      await tx
-        .update(schema.invitations)
-        .set({ status: 'EXPIRED' })
+      //
+      // Read first, then update: Postgres returns the new row, not the one it replaced, and the state an
+      // invitation moved *from* is half of what the trail is for. Each row that moved gets its own event,
+      // because this is a person's receipt closing somebody's invitation, not a sweep with no author.
+      const closingResponses = await tx
+        .select({
+          id: schema.invitations.id,
+          influencerId: schema.invitations.influencerId,
+          status: schema.invitations.status,
+          offerNet: schema.invitations.offerNet,
+          proposedNet: schema.invitations.proposedNet,
+        })
+        .from(schema.invitations)
         .where(
           and(
             eq(schema.invitations.campaignId, campaignId),
@@ -404,6 +414,12 @@ export class PaymentsService {
             inArray(schema.invitations.status, ['PENDING', 'PRICED', 'ACCEPTED']),
           ),
         );
+      if (closingResponses.length > 0) {
+        await tx
+          .update(schema.invitations)
+          .set({ status: 'EXPIRED' })
+          .where(inArray(schema.invitations.id, closingResponses.map((row) => row.id)));
+      }
       // The brand's own act, so it is written under the brand's organization and readable by it: the
       // money path starts here, and "who said they had paid, when, and for how much" is the first
       // question anyone asks about it.
@@ -411,6 +427,26 @@ export class PaymentsService {
         .select({ organizationId: schema.brands.organizationId })
         .from(schema.brands)
         .where(eq(schema.brands.id, brand.brandId));
+      for (const row of closingResponses) {
+        await recordAudit(tx as unknown as Db, {
+          scope: 'BRAND',
+          organizationId: organization?.organizationId ?? null,
+          actorUserId: userId,
+          action: 'INVITATION_EXPIRED',
+          subjectKind: 'INVITATION',
+          subjectId: row.id,
+          from: { status: row.status },
+          to: { status: 'EXPIRED' },
+          metadata: {
+            campaignId,
+            influencerId: row.influencerId,
+            amount: row.proposedNet ?? row.offerNet ?? null,
+            currency: payment.currency,
+            reason: 'CAMPAIGN_PAID',
+            paymentId: payment.id,
+          },
+        });
+      }
       await recordAudit(tx as unknown as Db, {
         scope: 'BRAND',
         organizationId: organization?.organizationId ?? null,

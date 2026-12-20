@@ -48,3 +48,43 @@ export const whatsappSessionSchema = z.object({
 });
 
 export type WhatsAppSessionResponse = z.infer<typeof whatsappSessionSchema>;
+
+/** One conversation as the console lists it. */
+export const whatsappConversationSchema = z.object({
+  conversationJid: z.string(),
+  // The name WhatsApp gave the other side, or null: the console draws the number then, and a made-up name would
+  // be worse than a number that is real.
+  displayName: z.string().nullable(),
+  lastBody: z.string(),
+  lastAt: z.string().datetime(),
+  lastDirection: z.enum(['INBOUND', 'OUTBOUND']),
+  messageCount: z.number().int(),
+});
+
+export const whatsappConversationsSchema = z.object({
+  // The line these conversations are on. Null when nothing is paired, which is a state the console draws rather
+  // than an error.
+  line: z.string().nullable(),
+  items: z.array(whatsappConversationSchema),
+});
+
+export const whatsappMessageSchema = z.object({
+  id: z.string().uuid(),
+  conversationJid: z.string(),
+  direction: z.enum(['INBOUND', 'OUTBOUND']),
+  senderJid: z.string().nullable(),
+  senderName: z.string().nullable(),
+  body: z.string(),
+  mediaKind: z.string().nullable(),
+  mediaMime: z.string().nullable(),
+  mediaName: z.string().nullable(),
+  mediaCaption: z.string().nullable(),
+  sentAt: z.string().datetime(),
+  receivedAt: z.string().datetime(),
+});
+
+export const whatsappThreadSchema = z.object({
+  line: z.string().nullable(),
+  conversationJid: z.string(),
+  items: z.array(whatsappMessageSchema),
+});

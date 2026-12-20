@@ -180,7 +180,9 @@ describe('openapi document', () => {
       'get /v1/admin/staff': ['page', 'pageSize'],
       'get /v1/admin/brands': ['page', 'pageSize', 'organizationId', 'industry'],
       'get /v1/admin/branches': ['page', 'pageSize', 'organizationId'],
-      'get /v1/admin/campaigns': ['page', 'pageSize', 'status'],
+      // The campaign list narrows by status and by the client it belongs to: the clients row asks for one
+      // organization's campaigns, and the total has to be that client's total for the number to mean anything.
+      'get /v1/admin/campaigns': ['page', 'pageSize', 'status', 'organizationId'],
       // The coverage queue takes an influencer filter: coverages carry both the campaign and the person,
       // so a person's own rows are read from here rather than through a campaign filter invented for it.
       'get /v1/admin/coverages': ['page', 'pageSize', 'status', 'platform', 'influencerId'],
@@ -217,6 +219,10 @@ describe('openapi document', () => {
       // every row, a brand over its own organization, which is why the query is one shape on both.
       'get /v1/admin/audit-events': ['scope', 'action', 'subjectKind', 'subjectId', 'actorUserId', 'from', 'to', 'page', 'pageSize'],
       'get /v1/brand/audit-events': ['scope', 'action', 'subjectKind', 'subjectId', 'actorUserId', 'from', 'to', 'page', 'pageSize'],
+      // The WhatsApp conversations are read on the paired line, one page of conversations and one page of a
+      // thread. The line is not a query: it is the line that is paired now, and a caller cannot ask for another.
+      'get /v1/admin/whatsapp/conversations': ['limit'],
+      'get /v1/admin/whatsapp/conversations/{jid}/messages': ['limit'],
       // Public website CMS reads require the locale in the query string.
       'get /v1/public/content/site': ['locale'],
       'get /v1/public/content/pages/{pageKey}': ['locale'],
@@ -272,7 +278,12 @@ describe('openapi document', () => {
     const res = await request(ctx.http()).get('/v1/public/taxonomy');
     expect(res.status).toBe(200);
     expect(() => taxonomyResponse.parse(res.body)).not.toThrow();
-    // The codes are wire values; the labels are what a person reads, and both are present.
-    expect(res.body.categories[0]).toEqual({ code: expect.any(String), labelAr: expect.any(String) });
+    // The codes are wire values; the titles are what a person reads, and both languages are present.
+    expect(res.body.categories[0]).toEqual({
+      code: expect.any(String),
+      labelAr: expect.any(String),
+      labelEn: expect.any(String),
+      parentCode: null,
+    });
   });
 });

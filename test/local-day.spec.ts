@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
-import { endOfDayInZone, instantInZone, zonedVisitSlot } from '../src/common/local-day.js';
+import { OPERATING_TIMEZONE, endOfDayInZone, instantInZone, todayInOperatingZone, zonedVisitSlot } from '../src/common/local-day.js';
 
 describe('endOfDayInZone', () => {
   it('ends the picked day at Cairo midnight, not at midnight UTC', () => {
@@ -46,5 +46,28 @@ describe('instantInZone', () => {
   it('refuses a country it has no zone for instead of falling back to UTC', () => {
     expect(() => instantInZone({ countryCode: 'FR', daysFromNow: 0, hour: 16 })).toThrow(BadRequestException);
     expect(() => instantInZone({ countryCode: null, daysFromNow: 0, hour: 16 })).toThrow(BadRequestException);
+  });
+});
+
+/**
+ * "Today" is the operating zone's day, not the server's UTC day.
+ *
+ * These two cases are the whole defect: at 22:30Z it is already the 20th in Cairo and at 21:30Z it is
+ * already the 20th in Riyadh, while `new Date().toISOString()` still says the 19th. Every calendar
+ * comparison that read the UTC day accepted "yesterday" as "today" for the two hours after midnight in
+ * Cairo (three in Riyadh), and main went red in that window every night without a code change.
+ */
+describe('the operating day', () => {
+  it('is the zone day, not the UTC day, either side of midnight', () => {
+    expect(todayInOperatingZone(new Date('2026-12-19T22:30:00Z'), 'Africa/Cairo')).toBe('2026-12-20');
+    expect(todayInOperatingZone(new Date('2026-12-19T21:30:00Z'), 'Asia/Riyadh')).toBe('2026-12-20');
+    // The same instant in UTC, which is what the code used to compare against.
+    expect(new Date('2026-12-19T22:30:00Z').toISOString().slice(0, 10)).toBe('2026-12-19');
+    // And the day is unchanged in the middle of the day.
+    expect(todayInOperatingZone(new Date('2026-12-19T12:00:00Z'), 'Africa/Cairo')).toBe('2026-12-19');
+  });
+
+  it('defaults to the configured operating zone', () => {
+    expect(todayInOperatingZone(new Date('2026-12-19T22:30:00Z'))).toBe(todayInOperatingZone(new Date('2026-12-19T22:30:00Z'), OPERATING_TIMEZONE));
   });
 });

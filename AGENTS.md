@@ -28,6 +28,7 @@ Quoted from `README.md` as they are written there:
 - "Schema and migrations live in `src/db/schema` and `drizzle/` (`pnpm db:generate`)."
 - "Currency is per branch, derived from the country (only campaign-enabled countries). Brand totals are per currency, no FX."
 - "Tests: `pnpm test` (PGlite, no external services)."
+- "Typecheck needs a bigger heap than node's default: `NODE_OPTIONS=--max-old-space-size=6144 pnpm typecheck`. At the default `tsc` dies with exit 134 ("Ineffective mark-compacts near heap limit") rather than a type error, so set it rather than reading the crash as a broken tree. CI runs the same number."
 - "`pnpm start:api` is `node dist/main.api.js`, so it fails with `MODULE_NOT_FOUND` until `pnpm build` has run."
 
 ## The speckit git hooks do not auto-commit

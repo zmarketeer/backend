@@ -11,10 +11,14 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { PushService } from '../push/push.service.js';
 import { StorageController } from '../storage/storage.controller.js';
 import { StorageService } from '../storage/storage.service.js';
+import { WhatsAppConversationsService } from '../whatsapp/whatsapp-conversations.service.js';
+import { WhatsAppMessagesService } from '../whatsapp/whatsapp-messages.service.js';
 import { WhatsAppSessionService } from '../whatsapp/whatsapp-session.service.js';
 import { AdminWhatsAppController } from '../whatsapp/whatsapp.controller.js';
 import { AdminAuditController, BrandAuditController } from './audit.controller.js';
 import { AuditService } from './audit.service.js';
+import { AdminCategoriesController } from './categories.controller.js';
+import { CategoriesService } from './categories.service.js';
 import { AdminGuaranteeController } from './guarantee.controller.js';
 import { GuaranteeService } from './guarantee.service.js';
 import { IntegrationsService } from './integrations.service.js';
@@ -34,15 +38,19 @@ import { TaxonomyController } from './taxonomy.controller.js';
     AdminGuaranteeController,
     AdminAuditController,
     BrandAuditController,
+    AdminCategoriesController,
   ],
   providers: [
     CountriesService,
+    CategoriesService,
     SettingsService,
     GuaranteeService,
     IntegrationsService,
     AuditService,
     NotificationsService,
     WhatsAppSessionService,
+    WhatsAppMessagesService,
+    WhatsAppConversationsService,
     PushService,
     DevicesService,
     StorageService,
@@ -57,12 +65,15 @@ import { TaxonomyController } from './taxonomy.controller.js';
   ],
   exports: [
     CountriesService,
+    CategoriesService,
     SettingsService,
     GuaranteeService,
     IntegrationsService,
     AuditService,
     NotificationsService,
     WhatsAppSessionService,
+    WhatsAppMessagesService,
+    WhatsAppConversationsService,
     PushService,
     DevicesService,
     StorageService,

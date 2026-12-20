@@ -102,13 +102,15 @@ jobs:
       - name: Run pnpm typecheck
         # The heap is set rather than inherited: tsc takes whatever the default is on whatever machine the
         # scheduler picked, and a job that dies at exit 137 without a recorded number is a job nobody can
-        # reason about. 4096 MB is above the largest heap this project has needed and inside the memory of
-        # the smallest runner in the pool.
+        # reason about. 6144 MB is what this tree actually needs - at 4096 the default heap on a dev box dies
+        # with exit 134 ("Ineffective mark-compacts near heap limit") and only passes when the operator happens
+        # to have exported NODE_OPTIONS, which is a build that works for one person and fails for the next.
+        # The same number is in README.md and AGENTS.md so the box and CI run the same build.
         #
         # /usr/bin/time -v is here for the same reason: the OOM on 16 Dec was visible only as "Killed", so
         # peak RSS is now printed on every run, green or red.
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
+          NODE_OPTIONS: --max-old-space-size=6144
         run: |
           # Peak RSS is sampled from `ps` rather than read from `/usr/bin/time -v`, because that binary ships
           # with the `time` package and a minimal runner image may not have it - and a measurement step that

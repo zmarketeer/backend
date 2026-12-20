@@ -40,6 +40,15 @@ export const users = pgTable('users', {
   // Nullable: a mobile is collected at signup, but a user created by an admin or a seed has none.
   mobile: text('mobile'),
   role: userRole('role').notNull(),
+  /**
+   * What this person may do beyond their role, as codes from `src/common/permissions.ts`.
+   *
+   * A role is who someone is; a permission is what they may reach. Keeping them apart is what lets one admin
+   * read the platform's WhatsApp conversations while another cannot, without inventing a second role that would
+   * then have to be kept in step with the first everywhere else. An empty array is the honest default: a new
+   * account can do what its role allows and nothing that is granted by name.
+   */
+  permissions: text('permissions').array().notNull().default([]),
   isActive: boolean('is_active').notNull().default(true),
   // Bumped by the password trigger. An access token carries the epoch it was issued under, so a
   // password change ends every session issued before it instead of waiting for the token to expire.
@@ -1529,3 +1538,30 @@ export const guaranteePeriods = pgTable('guarantee_periods', {
   changedByUserId: uuid('changed_by_user_id').references(() => users.id),
   createdAt: createdAt(),
 }, (t) => [index('guarantee_periods_effective_idx').on(t.effectiveFrom)]);
+
+/**
+ * The categories the platform offers, with a title in each language it speaks.
+ *
+ * These were a TypeScript constant: ten codes with an Arabic label, no English, and no way to add one without a
+ * deploy. The table changes where the titles come from and nothing else - the code stays the stored value, so
+ * every row that points at a category keeps pointing at the same one.
+ *
+ * `parent_code` is a self-reference, so the table supports any depth; the seed ships no subcategory, because a
+ * taxonomy nobody asked for is worse than an empty second level. `is_active` retires a category without deleting
+ * the rows that already carry it, and `sort_order` makes the order a person sees data rather than the order of an
+ * array in a file.
+ */
+export const categories = pgTable('categories', {
+  code: text('code').primaryKey(),
+  titleAr: text('title_ar').notNull(),
+  // Not nullable: a category with no English title is a blank cell on an English screen, and a blank cell is not
+  // a title that has not been written yet - it is one that will never be written.
+  titleEn: text('title_en').notNull(),
+  parentCode: text('parent_code').references((): AnyPgColumn => categories.code, { onDelete: 'restrict' }),
+  sortOrder: integer('sort_order').notNull().default(0),
+  // Retired, not deleted: the rows that already carry this code keep reading it, and a selection screen stops
+  // offering it.
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [index('categories_parent_idx').on(t.parentCode)]);
