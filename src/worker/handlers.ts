@@ -56,7 +56,11 @@ export async function expireInvitations(db: Db, now = new Date()) {
   // last day for accepting one. The campaign deadline is read here rather than copied onto every invitation
   // when it is created, so a brand that moves its deadline moves every pending invitation with it instead of
   // leaving rows carrying a date the campaign no longer means.
-  const today = now.toISOString().slice(0, 10);
+  // The campaign deadline is a calendar day in the operating zone, so today is read in that zone. Read in UTC it
+  // sat a day behind between midnight and two in the morning, and a campaign that stopped taking answers
+  // yesterday kept its pending invitations alive for those two hours.
+  // Compare against the same source that produced the value: a calendar day beside a calendar day.
+  const today = todayInOperatingZone(now);
   const expired = await db
     .update(schema.invitations)
     .set({ status: 'EXPIRED', updatedAt: now })
