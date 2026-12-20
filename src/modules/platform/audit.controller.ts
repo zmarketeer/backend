@@ -46,6 +46,13 @@ const auditRowSchema = z.object({
   severity: z.enum(['INFO', 'WARNING', 'CRITICAL']),
 });
 
+const severityTotalsSchema = z.object({
+  INFO: z.number().int(),
+  WARNING: z.number().int(),
+  CRITICAL: z.number().int(),
+  total: z.number().int(),
+});
+
 const auditPageSchema = z.object({
   items: z.array(auditRowSchema),
   total: z.number().int(),
@@ -68,8 +75,8 @@ export class AdminAuditController {
     response: auditPageSchema,
   })
   @Get()
-  list(@Query() query: Record<string, string>) {
-    return this.audit.list(auditQuerySchema.parse(query), {});
+  list(@Query(new ZodPipe(auditQuerySchema)) query: z.infer<typeof auditQuerySchema>) {
+    return this.audit.list(query, {});
   }
 
   @ZodApi({
@@ -112,8 +119,8 @@ export class BrandAuditController {
     response: auditPageSchema,
   })
   @Get()
-  async list(@Req() req: any, @Query() query: Record<string, string>) {
+  async list(@Req() req: any, @Query(new ZodPipe(auditQuerySchema)) query: z.infer<typeof auditQuerySchema>) {
     const organizationId = await this.audit.organizationOfBrand(req.brand.brandId);
-    return this.audit.list(auditQuerySchema.parse(query), { organizationId });
+    return this.audit.list(query, { organizationId });
   }
 }

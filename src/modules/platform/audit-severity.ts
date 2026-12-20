@@ -18,7 +18,7 @@
  */
 export type AuditSeverity = 'INFO' | 'WARNING' | 'CRITICAL';
 
-const CRITICAL = new Set([
+export const CRITICAL_ACTIONS: readonly string[] = [
   // A figure on a payment that cannot be reproduced from its own inputs, and a settlement that exists
   // without the approval that is supposed to create it: both mean the record and the money disagree.
   'PAYMENT_FIGURES_UNREPRODUCIBLE',
@@ -30,9 +30,9 @@ const CRITICAL = new Set([
   'SETTLEMENT_VOIDED',
   // A refusal on a withdrawal: the person asked for their money and the platform said no.
   'WITHDRAWAL_APPROVAL_REFUSED',
-]);
+];
 
-const WARNING = new Set([
+export const WARNING_ACTIONS: readonly string[] = [
   // Decisions a person took that another person feels.
   'PAYMENT_REJECTED',
   'INVITATION_PRICE_REJECTED',
@@ -51,7 +51,10 @@ const WARNING = new Set([
   'WITHDRAWAL_REQUESTED',
   // A release that was skipped is the thing an operator wants to see named.
   'CAMPAIGN_RELEASE_SKIPPED',
-]);
+];
+
+const CRITICAL = new Set(CRITICAL_ACTIONS);
+const WARNING = new Set(WARNING_ACTIONS);
 
 export function severityOf(action: string): AuditSeverity {
   if (CRITICAL.has(action)) return 'CRITICAL';
@@ -60,4 +63,4 @@ export function severityOf(action: string): AuditSeverity {
 }
 
 /** Every action the backend writes, so a test can prove each one is classified on purpose. */
-export const CLASSIFIED_ACTIONS = [...CRITICAL, ...WARNING].sort();
+export const CLASSIFIED_ACTIONS = [...CRITICAL_ACTIONS, ...WARNING_ACTIONS].sort();
