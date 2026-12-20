@@ -65,14 +65,25 @@ describe('an influencer prices her own work', () => {
     expect(invited.body.invitations[0].offerNet).toBe(4200);
   });
 
-  it('falls back to the campaign amount when she has priced another currency only', async () => {
+  it('refuses by name when she has priced another currency only, instead of substituting the campaign amount', async () => {
     const { id, currency } = await invitable();
-    // Priced in a currency this campaign is not in. No conversion is done: the campaign pays its own
-    // amount rather than a converted guess.
-    await ctx.db.insert(schema.influencerRates).values({ influencerId: seed.influencerProfileId, type: 'BRANCH_VISIT', currency: currency === 'EGP' ? 'SAR' : 'EGP', amountNet: 4200 });
+    const other = currency === 'EGP' ? 'SAR' : 'EGP';
+    // Priced in a currency this campaign is not in. No conversion is done, and the campaign's own amount
+    // is not a substitute for her number: an offer that looks normal and is not her price is worse than a
+    // refusal that says why. This used to fall back to 1,500 silently.
+    await ctx.db.insert(schema.influencerRates).values({ influencerId: seed.influencerProfileId, type: 'BRANCH_VISIT', currency: other, amountNet: 4200 });
 
     const invited = await invite(id);
-    expect(invited.body.invitations[0].offerNet).toBe(1500);
+    expect(invited.status).toBe(400);
+    expect(invited.body.code).toBe('INFLUENCER_RATE_CURRENCY_MISMATCH');
+    expect(invited.body.rateCurrency).toBe(other);
+    expect(invited.body.campaignCurrency).toBe(currency);
+    // Nothing was written for her, so there is no invitation holding a number nobody chose.
+    const rows = await ctx.db
+      .select({ id: schema.invitations.id })
+      .from(schema.invitations)
+      .where(eq(schema.invitations.campaignId, id));
+    expect(rows).toHaveLength(0);
   });
 
   it('falls back to the campaign amount when she has posted no rate at all', async () => {
