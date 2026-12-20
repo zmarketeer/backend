@@ -1,26 +1,40 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import request from 'supertest';
 import { eq } from 'drizzle-orm';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { schema } from '../src/db/db.js';
-import { createTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
+import { createTestApp, dayFrom, headers, seededContext, type TestCtx } from './helpers.js';
 
 /**
- * Two fields the campaign screens read and the API did not carry: what the campaign asks for as a
- * set, so a chip can be drawn and the list filtered by it, and the reach of the period before the one
- * the report is showing, so the KPI can print a change instead of a bare number.
+ * The campaign's written brief and the fields its screens read.
+ *
+ * Two files used to hold this, each booting the application and seeding a database to create campaigns of its
+ * own. They are the same subject - what a campaign carries and what an invitation reads off it - so they are one
+ * file with one application, and the campaigns one case creates are visible to the next, which is closer to how a
+ * brand actually works than two databases that never meet.
+ *
+ * Nothing was dropped: the brief's cases and the field cases are unchanged, and the seed is the larger of the two
+ * so every case has at least the data it had before.
  */
-
 let ctx: TestCtx;
 let seed: Awaited<ReturnType<typeof seededContext>>;
-const h = () => headers(seed.ownerToken, seed.brandId);
+
+const brand = () => headers(seed.ownerToken, seed.brandId);
+const influencer = () => ({ Authorization: `Bearer ${seed.influencerToken}` });
+const h = brand;
 
 beforeAll(async () => {
   ctx = await createTestApp();
-  seed = await seededContext(ctx, 6);
-}, 120000);
+  seed = await seededContext(ctx, 8);
+}, 180_000);
 afterAll(async () => {
   await ctx.close();
 });
+
+const createCampaign = (overrides: Record<string, unknown> = {}) =>
+  request(ctx.http())
+    .post('/v1/brand/campaigns')
+    .set(brand())
+    .send({ name: 'Brief campaign', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, ...overrides });
 
 async function campaignWithTypes(name: string, types: ('BRANCH_VISIT' | 'DELIVERY_REVIEW' | 'POST_SHARE' | 'POST_PUBLISH')[]) {
   const created = await request(ctx.http())
@@ -30,6 +44,59 @@ async function campaignWithTypes(name: string, types: ('BRANCH_VISIT' | 'DELIVER
   expect(created.status).toBe(201);
   return created.body.id as string;
 }
+
+describe('the campaign brief', () => {
+  it('stores the instructions and the tags, stripping the sigils and dropping duplicates by meaning', async () => {
+    const created = await createCampaign({
+      contentInstructions: 'صوّري الريل في الفرع.\n\nاذكري المنتج في أول ٣ ثواني.',
+      // The same tag twice with different casing, and one with the sigil: one tag, the brand's own casing kept.
+      hashtags: ['#Summer', 'summer', 'Launch'],
+      mentions: ['@nour', 'Nour', '@ '],
+    });
+    expect(created.status).toBe(201);
+
+    const [row] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, created.body.id));
+    expect(row.contentInstructions).toBe('صوّري الريل في الفرع.\n\nاذكري المنتج في أول ٣ ثواني.');
+    // Stored without the sigil: comparing a stripped list is one operation instead of a parse in every reader.
+    expect(row.hashtags).toEqual(['Summer', 'Launch']);
+    expect(row.mentions).toEqual(['nour']);
+  });
+
+  it('answers them on the campaign read, so the brand edits what it wrote', async () => {
+    const created = await createCampaign({ contentInstructions: 'بوست واحد', hashtags: ['#عيد'], mentions: ['@zmarketeer'] });
+    const detail = await request(ctx.http()).get(`/v1/brand/campaigns/${created.body.id}`).set(brand());
+    expect(detail.status).toBe(200);
+    expect(detail.body.contentInstructions).toBe('بوست واحد');
+    expect(detail.body.hashtags).toEqual(['عيد']);
+    expect(detail.body.mentions).toEqual(['zmarketeer']);
+  });
+
+  it('answers them where she decides, on the invitation detail, without copying them onto the invitation', async () => {
+    const created = await createCampaign({ contentInstructions: 'ريل ٣٠ ثانية', hashtags: ['#شتاء'], mentions: ['@nour'] });
+    expect(created.status).toBe(201);
+    // The invitation row is written directly: this spec is about what she reads, not about the invite rules.
+    const [invitation] = await ctx.db
+      .insert(schema.invitations)
+      .values({ campaignId: created.body.id, influencerId: seed.influencerProfileId, branchId: seed.branchIds[0], status: 'PENDING' })
+      .returning();
+    expect(invitation).toBeTruthy();
+
+    // She reads it through the campaign, live: the invitation row has no copy of it at all.
+    const detail = await request(ctx.http()).get(`/v1/influencer/invitations/${invitation.id}`).set(influencer());
+    expect(detail.status).toBe(200);
+    expect(detail.body.campaignInstructions).toBe('ريل ٣٠ ثانية');
+    expect(detail.body.hashtags).toEqual(['شتاء']);
+    expect(detail.body.mentions).toEqual(['nour']);
+
+    // A brand that fixes a typo fixes it for everyone, including anyone added later - the point of not
+    // copying it onto the invitation. The invitation row is untouched and her screen reads the new text.
+    await ctx.db.update(schema.campaigns).set({ contentInstructions: 'ريل ٤٥ ثانية' }).where(eq(schema.campaigns.id, created.body.id));
+    const reread = await request(ctx.http()).get(`/v1/influencer/invitations/${invitation.id}`).set(influencer());
+    expect(reread.body.campaignInstructions).toBe('ريل ٤٥ ثانية');
+    const [stillNotCopied] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitation.id));
+    expect(stillNotCopied).not.toHaveProperty('contentInstructions');
+  });
+});
 
 describe('campaign fields', () => {
   it('carries the campaign types and filters the list by one', async () => {
