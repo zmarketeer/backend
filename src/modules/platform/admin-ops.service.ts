@@ -1,6 +1,7 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { withInstants } from '../../common/instant.js';
+import { hashPassword } from '../../common/password.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { startOfMonthInOperatingZone, startOfNextMonthInOperatingZone } from '../../common/local-day.js';
 import { recordAudit } from './audit.service.js';
@@ -113,6 +114,43 @@ export class AdminOpsService {
     };
   }
 
+  /**
+   * A staff account, created from the console.
+   *
+   * The row needs a password hash and nobody knows a password for a person who has not chosen one, so it is
+   * created with a random one and the account is reachable only through the password-reset flow. No invite is
+   * sent: there is no approved outbound email path, and a route that claims to have invited someone would be
+   * the same kind of untruth as an invitation that carries no amount. `isActive` is the console's own switch
+   * for نشط and بانتظار التفعيل, and it is stored exactly as it is sent.
+   */
+  async createStaff(body: { fullName: string; email: string; role: 'PLATFORM_ADMIN' | 'ORG_OWNER' | 'BRAND_MANAGER' | 'BRANCH_STAFF' | 'INFLUENCER'; isActive: boolean }) {
+    const email = body.email.trim().toLowerCase();
+    const [existing] = await this.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email));
+    if (existing) {
+      throw new ConflictException({ code: 'STAFF_EMAIL_TAKEN', message: `${email} already has an account`, email });
+    }
+    // A random password nobody holds: the account cannot be signed into until its owner resets it.
+    const [row] = await this.db
+      .insert(schema.users)
+      .values({
+        email,
+        fullName: body.fullName.trim(),
+        role: body.role,
+        isActive: body.isActive,
+        passwordHash: await hashPassword(crypto.randomUUID() + crypto.randomUUID()),
+      })
+      .returning();
+    return {
+      id: row.id,
+      fullName: row.fullName,
+      email: row.email,
+      role: row.role,
+      isActive: row.isActive,
+      createdAt: row.createdAt,
+      lastSessionAt: null,
+    };
+  }
+
   async pushDeliveries(query: { page: number; pageSize: number; status?: 'SENT' | 'FAILED' | 'SKIPPED' }) {
     const status = query.status ?? null;
     const result = rows<Record<string, unknown>>(
@@ -183,6 +221,19 @@ export class AdminOpsService {
       to: { isActive },
     });
     return { id: target.id, isActive };
+  }
+
+  /**
+   * A new country. The code is the identity: a second row with the same code is refused rather than
+   * overwriting the first, because overwriting would silently rewrite every campaign and rate that keys on it.
+   */
+  async createCountry(body: typeof schema.countries.$inferInsert) {
+    const [existing] = await this.db.select({ code: schema.countries.code }).from(schema.countries).where(eq(schema.countries.code, body.code));
+    if (existing) {
+      throw new ConflictException({ code: 'COUNTRY_EXISTS', message: `${body.code} already exists`, countryCode: body.code });
+    }
+    const [row] = await this.db.insert(schema.countries).values(body).returning();
+    return row;
   }
 
   async updateCountry(code: string, body: Partial<typeof schema.countries.$inferInsert>) {

@@ -124,6 +124,58 @@ export class VerificationService {
   }
 
   /** The admin queue: requests that are actually pending, newest first. */
+  /**
+   * What the reviewer's panel can honestly say about one request.
+   *
+   * The panel draws 86/100 and التقييم العام as the first thing, and there is no agreed formula: nobody has
+   * decided what the score measures or how the parts weigh against each other. A number invented here would be
+   * authoritative and arbitrary at once, which is worse than a blank, so `score` and `scoredAt` answer null and
+   * the envelope carries the measurements that do exist. Whoever decides the weighting fills them in; until
+   * then the panel can say "no score" and still answer why, which is the question a reviewer actually asks.
+   *
+   * Every component is a count taken from rows, not an opinion: the accounts she has and whether each was
+   * checked, the platforms those cover, the audience she claims, and how much of her own profile she filled in.
+   */
+  async score(requestId: string) {
+    const [request] = await this.db
+      .select({ id: schema.verificationRequests.id, influencerId: schema.verificationRequests.influencerId })
+      .from(schema.verificationRequests)
+      .where(eq(schema.verificationRequests.id, requestId));
+    if (!request) throw new NotFoundException('Verification request not found');
+
+    const [profile] = await this.db.select().from(schema.influencers).where(eq(schema.influencers.id, request.influencerId));
+    const accounts = await this.db
+      .select({ platform: schema.influencerAccounts.platform, status: schema.influencerAccounts.status, followers: schema.influencerAccounts.followers })
+      .from(schema.influencerAccounts)
+      .where(eq(schema.influencerAccounts.influencerId, request.influencerId));
+
+    const verified = accounts.filter((account) => account.status === 'VERIFIED');
+    // The profile facts a reviewer checks by eye, counted rather than judged: five fields, and how many of
+    // them she filled. Null would be a second way of saying zero, so this one is a count.
+    const profileFields = [
+      profile?.displayName,
+      profile?.bio,
+      profile?.countryCode,
+      profile?.city,
+      profile && Array.isArray(profile.categories) && profile.categories.length > 0 ? profile.categories : null,
+    ].filter((value) => value !== null && value !== undefined && value !== '').length;
+
+    return {
+      // Deliberately null: the weighting is not decided. See the note above; do not fill this with a guess.
+      score: null as number | null,
+      components: {
+        accountsTotal: accounts.length,
+        accountsVerified: verified.length,
+        accountsUnverified: accounts.length - verified.length,
+        platformsVerified: new Set(verified.map((account) => account.platform)).size,
+        followersVerified: verified.reduce((sum, account) => sum + (account.followers ?? 0), 0),
+        profileFieldsFilled: profileFields,
+        profileFieldsTotal: 5,
+      },
+      scoredAt: null as string | null,
+    };
+  }
+
   async queue(status: 'PENDING' | 'APPROVED' | 'REJECTED', page: number, pageSize: number) {
     const where = eq(schema.verificationRequests.status, status);
     const items = await this.db

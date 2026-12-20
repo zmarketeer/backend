@@ -44,12 +44,30 @@ const invitationsOf = (campaignId: string) =>
   ctx.db.select().from(schema.invitations).where(eq(schema.invitations.campaignId, campaignId));
 
 async function anApprovedInfluencer() {
-  const [row] = await ctx.db
+  // The campaign's own country, and ordered by id so the pick cannot move when a row is updated: an
+  // invitation to a person in another country is refused by the cross-border gate, which is a different
+  // rule from the visit windows this file is about.
+  const [branch] = await ctx.db.select({ countryCode: schema.branches.countryCode }).from(schema.branches).where(eq(schema.branches.id, branchId()));
+  const rows = await ctx.db
     .select({ id: schema.influencers.id })
     .from(schema.influencers)
-    .where(and(eq(schema.influencers.approvalStatus, 'APPROVED'), eq(schema.influencers.isVisible, true)))
+    .where(
+      and(
+        eq(schema.influencers.approvalStatus, 'APPROVED'),
+        eq(schema.influencers.isVisible, true),
+        eq(schema.influencers.countryCode, branch.countryCode as string),
+      ),
+    )
+    .orderBy(schema.influencers.id)
     .limit(1);
-  if (!row) throw new Error('the seed has no approved influencer to invite');
+  const row = rows[0];
+  if (!row) throw new Error('the seed has no approved influencer in this branch country to invite');
+  // The invitation carries her own posted rate, so she has to have one: an invitation with no amount is
+  // refused by name now, and a refusal here would read as the visit-window rule this file is about.
+  await ctx.db
+    .update(schema.influencers)
+    .set({ ratePerCampaignNet: 5_000, rateCurrency: 'EGP', hasRate: true })
+    .where(eq(schema.influencers.id, row.id));
   return row.id;
 }
 

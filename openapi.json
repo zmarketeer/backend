@@ -4409,6 +4409,43 @@
         "summary": "Verification requests awaiting review, newest first"
       }
     },
+    "/v1/admin/verification-requests/{id}/score": {
+      "get": {
+        "operationId": "AdminVerificationController_score",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminVerificationController_score_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "One request's score: null until the weighting is decided, with the measurements that exist"
+      }
+    },
     "/v1/admin/verification-requests/{id}/approve": {
       "post": {
         "operationId": "AdminVerificationController_approve",
@@ -10988,6 +11025,41 @@
           "admin"
         ],
         "summary": "Every country with its campaign toggle and the fee that actually applies"
+      },
+      "post": {
+        "operationId": "AdminSettingsController_createCountry",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSettingsController_createCountry_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Add a country: the patch body plus its code, which cannot change afterwards",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminSettingsController_createCountry_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/admin/countries/{code}": {
@@ -11138,6 +11210,41 @@
           "admin"
         ],
         "summary": "One page of platform staff, with the total"
+      },
+      "post": {
+        "operationId": "AdminOpsController_createStaff",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOpsController_createStaff_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Add a staff account. No invite is sent: the account signs in through the password-reset flow",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminOpsController_createStaff_Body"
+              }
+            }
+          }
+        }
       }
     },
     "/v1/admin/staff/{id}": {
@@ -21444,6 +21551,53 @@
           "total",
           "page",
           "pageSize"
+        ],
+        "additionalProperties": false
+      },
+      "AdminVerificationController_score_Response": {
+        "type": "object",
+        "properties": {
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "components": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "scoredAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "score",
+          "components",
+          "scoredAt"
         ],
         "additionalProperties": false
       },
@@ -42126,6 +42280,183 @@
         ],
         "additionalProperties": false
       },
+      "AdminSettingsController_createCountry_Body": {
+        "type": "object",
+        "properties": {
+          "campaignsEnabled": {
+            "type": "boolean"
+          },
+          "nameAr": {
+            "type": "string",
+            "minLength": 1
+          },
+          "nameEn": {
+            "type": "string",
+            "minLength": 1
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3,
+            "description": "Must be a currency the platform already prices in"
+          },
+          "taxRateBp": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "vatEnabled": {
+            "type": "boolean"
+          },
+          "feeRateBp": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "giftFeeAmount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$",
+            "description": "ISO 3166-1 alpha-2, uppercase. Immutable after creation."
+          }
+        },
+        "required": [
+          "nameAr",
+          "nameEn",
+          "currency",
+          "code"
+        ],
+        "additionalProperties": false
+      },
+      "AdminSettingsController_createCountry_Response": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2
+          },
+          "nameAr": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "campaignsEnabled": {
+            "type": "boolean"
+          },
+          "taxRateBp": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "vatEnabled": {
+            "type": "boolean"
+          },
+          "feeRateBp": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effectiveFeeRateBp": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "feeRateSource": {
+            "type": "string",
+            "enum": [
+              "country",
+              "global",
+              "unset"
+            ]
+          },
+          "feeRateWarning": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "giftFeeAmount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "nameAr",
+          "nameEn",
+          "currency",
+          "campaignsEnabled",
+          "taxRateBp",
+          "vatEnabled",
+          "feeRateBp",
+          "effectiveFeeRateBp",
+          "feeRateSource",
+          "feeRateWarning",
+          "giftFeeAmount"
+        ],
+        "additionalProperties": false
+      },
       "AdminSettingsController_updateCountry_Body": {
         "type": "object",
         "properties": {
@@ -42520,6 +42851,82 @@
           "page",
           "pageSize",
           "total"
+        ],
+        "additionalProperties": false
+      },
+      "AdminOpsController_createStaff_Body": {
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "PLATFORM_ADMIN",
+              "ORG_OWNER",
+              "BRAND_MANAGER",
+              "BRANCH_STAFF",
+              "INFLUENCER"
+            ]
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "fullName",
+          "email",
+          "role",
+          "isActive"
+        ],
+        "additionalProperties": false
+      },
+      "AdminOpsController_createStaff_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "fullName": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "createdAt": {},
+          "lastSessionAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "fullName",
+          "email",
+          "role",
+          "isActive",
+          "createdAt",
+          "lastSessionAt"
         ],
         "additionalProperties": false
       },

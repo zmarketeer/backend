@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Put, UseGuards } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, Param, Patch, Post, Put, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
@@ -20,6 +20,23 @@ const countryPatch = z.object({
   vatEnabled: z.boolean().optional(),
   feeRateBp: z.number().int().min(0).max(10000).nullable().optional(),
   giftFeeAmount: z.number().int().min(0).nullable().optional(),
+});
+
+/**
+ * A country as the console creates it: the patch body plus the code.
+ *
+ * The code is the row's identity - the matrix keys on it and every link the console draws carries it - so it
+ * is accepted once, here, and the patch route has no way to change it. Uppercase is enforced rather than
+ * upper-cased for the caller: a console that writes `eg` and reads `EG` has two keys for one country.
+ */
+const countryCreate = countryPatch.extend({
+  code: z
+    .string()
+    .regex(/^[A-Z]{2}$/, 'A country code is two uppercase letters, ISO 3166-1 alpha-2')
+    .describe('ISO 3166-1 alpha-2, uppercase. Immutable after creation.'),
+  nameAr: z.string().min(1),
+  nameEn: z.string().min(1),
+  currency: z.string().length(3).describe('Must be a currency the platform already prices in'),
 });
 
 const countryRow = z.object({
@@ -153,10 +170,15 @@ export class AdminSettingsController {
     return { items: this.integrations.list() };
   }
 
-  @ZodApi({ summary: 'Every country with its campaign toggle and the fee that actually applies', response: { schema: countryRow, isArray: true } })
-  @Get('countries')
-  async countriesList() {
-    const [rows, billing] = await Promise.all([this.countries.listAll(), this.settings.get('billing')]);
+  /**
+   * One country row as the console reads it, with the fee that actually applies.
+   *
+   * The list and the create route answer through this, so a country the console has just created carries the
+   * same `effectiveFeeRateBp` and `feeRateSource` the list will show it under a second later - the matrix
+   * cannot name a rate for one row and not for the next.
+   */
+  private async withRates<T extends { code: string; feeRateBp: number | null; taxRateBp: number | null; vatEnabled: boolean; giftFeeAmount: number | null }>(rows: T[]) {
+    const billing = await this.settings.get('billing');
     return rows.map((row) => {
       const rates = resolveRates(
         { countryCode: row.code, feeRateBp: row.feeRateBp, taxRateBp: row.taxRateBp, vatEnabled: row.vatEnabled, giftFeeAmount: row.giftFeeAmount },
@@ -172,6 +194,29 @@ export class AdminSettingsController {
             : null,
       };
     });
+  }
+
+  @ZodApi({ summary: 'Every country with its campaign toggle and the fee that actually applies', response: { schema: countryRow, isArray: true } })
+  @Get('countries')
+  async countriesList() {
+    return this.withRates(await this.countries.listAll());
+  }
+
+  @ZodApi({ summary: 'Add a country: the patch body plus its code, which cannot change afterwards', body: countryCreate, response: countryRow })
+  @Post('countries')
+  async createCountry(@Body(new ZodPipe(countryCreate)) body: z.infer<typeof countryCreate>) {
+    const priced = await this.countries.currencies();
+    // A currency nobody prices in would create a country whose money has no rate, no wallet and no ledger.
+    if (!priced.includes(body.currency.toUpperCase())) {
+      throw new ConflictException({
+        code: 'CURRENCY_NOT_PRICED',
+        message: `The platform prices in ${priced.join(', ')}; ${body.currency} is not one of them`,
+        currencies: priced,
+      });
+    }
+    const row = await this.ops.createCountry({ ...body, currency: body.currency.toUpperCase() });
+    const [decorated] = await this.withRates([row]);
+    return decorated;
   }
 
   @ZodApi({ summary: 'Toggle campaigns, rename a country, set its tax rate, VAT switch and platform fee', body: countryPatch, response: countryRow })

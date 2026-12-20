@@ -136,6 +136,13 @@ describe('influencer self signup', () => {
     expect(found.body.total).toBe(1);
     expect(found.body.items[0].id).toBe(profile.id);
 
+    // The invitation carries her own posted rate, so a person who has not priced herself is refused by name
+    // rather than invited with a blank: this is what her signup has to include before a brand can reach her.
+    await ctx.db
+      .update(schema.influencers)
+      .set({ ratePerCampaignNet: 4_000, rateCurrency: 'EGP', hasRate: true })
+      .where(eq(schema.influencers.id, profile.id));
+
     // The approval is what the invite panel reads too, and the queue no longer holds her.
     const campaignId = await activeCampaign('Approved is inviteable');
     const invited = await request(ctx.http())

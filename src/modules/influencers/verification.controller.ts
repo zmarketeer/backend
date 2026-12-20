@@ -89,6 +89,25 @@ export class AdminVerificationController {
     return this.verification.queue(query.status, query.page, query.pageSize);
   }
 
+  /**
+   * The request's score envelope, for the reviewer's panel.
+   *
+   * A route rather than a field on the queue row: the score is derived, and the queue reads up to twenty rows -
+   * on the row it would be computed twenty times for a list that does not draw it.
+   */
+  @ZodApi({
+    summary: "One request's score: null until the weighting is decided, with the measurements that exist",
+    response: z.object({
+      score: z.number().int().min(0).max(100).nullable(),
+      components: z.record(z.string(), z.number().int().nullable()),
+      scoredAt: z.string().nullable(),
+    }),
+  })
+  @Get(':id/score')
+  score(@Param('id', ParseUUIDPipe) id: string) {
+    return this.verification.score(id);
+  }
+
   @ZodApi({ summary: 'Approve a request, which puts the badge on the profile', response: decisionSchema })
   @Post(':id/approve')
   approve(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {

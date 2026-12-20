@@ -250,8 +250,10 @@ export class InvitationsService {
     await this.assertInvitableState(campaign, late);
     const { targets, fromGroup, skippedMembers } = await this.resolveTargetInfluencers(ctx, campaignId, input);
     const { branchId, expiresAt, derivedVisitWindows } = await this.resolveBranchAndExpiry(campaign, input, late);
-    const rows = await this.buildInvitationRows({ campaign, targets, branchId, expiresAt, late, input });
-    const inserted = await this.insertInvitationsTx({ rows, actorUserId, late });
+    const { rows, refused } = await this.buildInvitationRows({ campaign, targets, branchId, expiresAt, late, input });
+    // Every person can be refused by name (no rate, a rate in another currency). An insert with no rows is not
+    // an empty invitation list, it is a malformed statement, so the refusal path writes nothing at all.
+    const inserted = rows.length === 0 ? [] : await this.insertInvitationsTx({ rows, actorUserId, late });
     await this.dispatchInviteNotifications(campaign.name, inserted);
 
     if (fromGroup) {
@@ -266,6 +268,7 @@ export class InvitationsService {
       created: inserted.length,
       skipped: targets.length - inserted.length,
       invitations: inserted,
+      refused,
       derivedVisitWindows,
       ...(fromGroup ? { fromGroup, skippedMembers } : {}),
     };
@@ -465,21 +468,57 @@ export class InvitationsService {
       }
       return null;
     };
-    return Promise.all(
-      targets.map(async (influencerId) => ({
-        campaignId: campaign.id,
-        influencerId,
-        branchId,
-        offerNet:
-          input.input.offerNet ??
-          (campaign.paymentModel === 'PER_INFLUENCER'
-            ? ((await postedRate(influencerId)) ?? campaign.amountPerInfluencer)
-            : null),
-        expiresAt,
-        lateAddition: late,
-        deliverables: input.input.deliverables ?? campaign.deliverables ?? null,
-      })),
+    /**
+     * Her rate on her profile, which is the number the discovery card shows and the number the queue path offers.
+     *
+     * A campaign-budget campaign used to invite through this door with `offerNet: null`, and nothing downstream
+     * looked at the amount: `acceptInvitation` does not read it, `agreedAmount` answers null, and `accrue` returns
+     * without writing a settlement. She held a valid invitation that owed her nothing, and nothing refused it and
+     * nothing recorded it. A direct invite is the same agreement reached by a different door, so it carries the
+     * same price and the same two refusals the queue path gives.
+     */
+    const profileOf = async (influencerId: string) => {
+      const [profile] = await this.db
+        .select({
+          displayName: schema.influencers.displayName,
+          ratePerCampaignNet: schema.influencers.ratePerCampaignNet,
+          rateCurrency: schema.influencers.rateCurrency,
+        })
+        .from(schema.influencers)
+        .where(eq(schema.influencers.id, influencerId));
+      return profile ?? null;
+    };
+    const refused: { influencerId: string; displayName: string | null; reason: 'NO_RATE' | 'RATE_CURRENCY_MISMATCH' }[] = [];
+    const rows = await Promise.all(
+      targets.map(async (influencerId) => {
+        const explicit = input.input.offerNet;
+        // A campaign that pays in kind offers no money at all: the gift or the voucher is the value, and an
+        // offer of 0 would read as a price.
+        if (explicit === undefined && !offersCash(campaign.compensation)) {
+          return { campaignId: campaign.id, influencerId, branchId, offerNet: null, expiresAt, lateAddition: late, deliverables: input.input.deliverables ?? campaign.deliverables ?? null };
+        }
+        let offerNet: number | null;
+        if (explicit !== undefined) {
+          offerNet = explicit;
+        } else if (campaign.paymentModel === 'PER_INFLUENCER') {
+          offerNet = (await postedRate(influencerId)) ?? campaign.amountPerInfluencer;
+        } else {
+          const profile = await profileOf(influencerId);
+          // No conversion, no invented exchange rate: her rate is in a currency or it is not this campaign's.
+          if (profile && profile.ratePerCampaignNet !== null && profile.rateCurrency !== campaign.currency) {
+            refused.push({ influencerId, displayName: profile.displayName, reason: 'RATE_CURRENCY_MISMATCH' });
+            return null;
+          }
+          if (!profile || profile.ratePerCampaignNet === null) {
+            refused.push({ influencerId, displayName: profile?.displayName ?? null, reason: 'NO_RATE' });
+            return null;
+          }
+          offerNet = profile.ratePerCampaignNet;
+        }
+        return { campaignId: campaign.id, influencerId, branchId, offerNet, expiresAt, lateAddition: late, deliverables: input.input.deliverables ?? campaign.deliverables ?? null };
+      }),
     );
+    return { rows: rows.filter((row): row is NonNullable<typeof row> => row !== null), refused };
   }
 
   private async insertInvitationsTx(input: {

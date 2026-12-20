@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
@@ -11,6 +11,21 @@ import { AdminOpsService } from './admin-ops.service.js';
 import { pageQuerySchema } from './admin.service.js';
 
 const staffActiveSchema = z.object({ isActive: z.boolean() });
+
+/**
+ * A staff account as the console creates it: who they are, what they may do, and whether they are active.
+ *
+ * `role` is one column and nothing checks a permission list, so it takes exactly the values the column takes.
+ * There is no invite field: the console offered a choice between inviting and setting a password, and this
+ * platform has no approved outbound email path, so it drops the choice rather than drawing a control that
+ * does nothing. The account is created unreachable and its owner sets a password through the reset flow.
+ */
+const staffCreateSchema = z.object({
+  fullName: z.string().trim().min(1).max(120),
+  email: z.string().trim().email(),
+  role: z.enum(['PLATFORM_ADMIN', 'ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'INFLUENCER']),
+  isActive: z.boolean(),
+});
 
 const adminNotificationQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -143,6 +158,24 @@ export class AdminOpsController {
   @Get('staff')
   staff(@Query(new ZodPipe(pageQuerySchema)) query: z.infer<typeof pageQuerySchema>) {
     return this.ops.staff(query);
+  }
+
+  @ZodApi({
+    summary: 'Add a staff account. No invite is sent: the account signs in through the password-reset flow',
+    body: staffCreateSchema,
+    response: z.object({
+      id: z.string().uuid(),
+      fullName: z.string(),
+      email: z.string(),
+      role: z.string(),
+      isActive: z.boolean(),
+      createdAt: z.coerce.date(),
+      lastSessionAt: z.coerce.date().nullable(),
+    }),
+  })
+  @Post('staff')
+  createStaff(@Body(new ZodPipe(staffCreateSchema)) body: z.infer<typeof staffCreateSchema>) {
+    return this.ops.createStaff(body);
   }
 
   @ZodApi({

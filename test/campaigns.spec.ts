@@ -1,6 +1,6 @@
 import { beforeEach } from 'vitest';
 import request from 'supertest';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import { createSeededTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { ChatService } from '../src/modules/chat/chat.service.js';
@@ -431,7 +431,10 @@ describe('invitation, check-in and coverage flow', () => {
   });
 
   it('runs the whole flow end to end', async () => {
-    const created = await createCampaign({ name: 'Flow campaign' });
+    // The invitation carries her posted rate and the acceptance accrues it, so the campaign's budget has
+    // to cover that rate: 50,000 is below the seeded 55,000 and the acceptance would be refused by the
+    // budget ceiling, which is a different rule from the flow this case is about.
+    const created = await createCampaign({ name: 'Flow campaign', budget: 80_000 });
     campaignId = created.body.id;
     await collectAsPlatform(campaignId);
     // The staff member who scans the QR belongs to one branch, so the invitation names it rather
@@ -1067,14 +1070,32 @@ describe('campaign payment model', () => {
   const setPayment = (campaignId: string, paymentModel: 'PER_INFLUENCER' | 'CAMPAIGN_TOTAL' | null, amount: number | null) =>
     ctx.db.update(schema.campaigns).set({ paymentModel, amountPerInfluencer: amount }).where(eq(schema.campaigns.id, campaignId));
 
+  // In the campaign's own country: an invitation now carries her posted rate, so a person priced in
+  // another currency is refused by name and would make these cases about the currency, not the model.
   const twoInfluencers = async () => {
     const rows = await ctx.db
       .select({ id: schema.influencers.id })
       .from(schema.influencers)
-      .where(eq(schema.influencers.isVisible, true))
+      .where(and(eq(schema.influencers.isVisible, true), eq(schema.influencers.countryCode, 'EG')))
       .limit(2);
     return rows.map((row) => row.id);
   };
+
+  const pricedInfluencers = async (count: number) =>
+    (
+      await ctx.db
+        .select({ id: schema.influencers.id })
+        .from(schema.influencers)
+        .where(
+          and(
+            eq(schema.influencers.isVisible, true),
+            eq(schema.influencers.countryCode, 'EG'),
+            eq(schema.influencers.rateCurrency, 'EGP'),
+            isNotNull(schema.influencers.ratePerCampaignNet),
+          ),
+        )
+        .limit(count)
+    ).map((row) => row.id);
 
   it('takes an agreement on a fixed-amount campaign at the posted rate, above it, and below it', async () => {
     // The per-influencer amount is the influencer's own posted rate, not a ceiling: the two sides may agree
@@ -1152,17 +1173,31 @@ describe('campaign payment model', () => {
     expect(res.body.invitations.map((row: { offerNet: number | null }) => row.offerNet)).toEqual([1500, 1500]);
   });
 
-  it('leaves the offer empty on a campaign that pays a budget', async () => {
+  it('prices a campaign that pays a budget from her own posted rate', async () => {
     const active = await createCampaign({ name: 'Budget campaign' });
     await collectAsPlatform(active.body.id);
     await setPayment(active.body.id, 'CAMPAIGN_TOTAL', null);
-    const ids = await twoInfluencers();
+    // People the seed already priced in the campaign's currency: this case is about where the number
+    // comes from, and an UPDATE here would move their rows in the heap and change which influencer
+    // "the first visible" one is for the cases after this one.
+    const ids = await pricedInfluencers(2);
     const res = await request(ctx.http())
       .post(`/v1/brand/campaigns/${active.body.id}/invitations`)
       .set(brand())
       .send({ influencerIds: ids, branchId: seed.branchIds[0] });
     expect(res.status).toBe(201);
-    expect(res.body.invitations[0].offerNet).toBeNull();
+    // A campaign-budget invite used to carry no amount at all, and the acceptance then accrued nothing:
+    // she held a valid invitation that owed her nothing. A direct invite is the same agreement as a
+    // queued one, so it carries the same price - the number on her card.
+    const herRates = await ctx.db
+      .select({ id: schema.influencers.id, rate: schema.influencers.ratePerCampaignNet })
+      .from(schema.influencers)
+      .where(inArray(schema.influencers.id, ids));
+    const expected = new Map(herRates.map((row) => [row.id, row.rate]));
+    expect(res.body.invitations.map((row: { influencerId: string; offerNet: number | null }) => [row.influencerId, row.offerNet])).toEqual(
+      ids.map((id) => [id, expected.get(id)]),
+    );
+    for (const row of res.body.invitations as { offerNet: number | null }[]) expect(row.offerNet).not.toBeNull();
   });
 
   it('keeps an offer the caller named over the campaign\'s fixed amount', async () => {
