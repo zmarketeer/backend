@@ -2,9 +2,21 @@ import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, eq, gte, sql } from 'drizzle-orm';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
+import { todayInOperatingZone } from '../../common/local-day.js';
 
+/**
+ * A metrics row's day is a calendar day in the operating zone, the day the screens read. It used to be the UTC
+ * day, so between midnight and two in the morning a click or a visit was written onto yesterday's row - the one
+ * the seed had already written - and the day the brand was looking at never moved.
+ * Compare against the same source that produced the value: a calendar day beside a calendar day.
+ */
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayInOperatingZone();
+}
+
+/** The day `days` ago, counted on that same calendar, for a window that ends today. */
+function daysAgoIso(days: number): string {
+  return todayInOperatingZone(new Date(Date.now() - days * 86_400_000));
 }
 
 @Injectable()
@@ -18,7 +30,7 @@ export class CampaignMetricsService {
       .where(and(eq(schema.campaigns.id, id), eq(schema.campaigns.brandId, ctx.brandId)));
     if (!campaign) throw new NotFoundException('Campaign not found');
 
-    const from = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+    const from = daysAgoIso(days);
     const rows = await this.db
       .select()
       .from(schema.campaignDailyMetrics)
@@ -42,7 +54,7 @@ export class CampaignMetricsService {
     const reportedLikes = sumReported((row) => row.likes);
     const metricsNote = this.missingMetricsNote(reportedImpressions, reportedLikes);
 
-    const previousFrom = new Date(Date.now() - days * 2 * 86_400_000).toISOString().slice(0, 10);
+    const previousFrom = daysAgoIso(days * 2);
     const [previous] = await this.db
       .select({ reach: sql<number>`coalesce(sum(${schema.campaignDailyMetrics.reach}), 0)::int`, days: sql<number>`count(*)::int` })
       .from(schema.campaignDailyMetrics)
