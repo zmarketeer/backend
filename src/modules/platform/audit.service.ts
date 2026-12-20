@@ -33,6 +33,16 @@ export const auditQuerySchema = z.object({
 export type AuditQuery = z.infer<typeof auditQuerySchema>;
 
 /**
+ * The same filters without the paging.
+ *
+ * An export that accepted a page would be the defect it was built to remove: the route writes every row, so
+ * it must not declare two parameters it does not read. The document says what the operation takes, and a
+ * client that sent pageSize to a route ignoring it would be told nothing.
+ */
+export const auditExportQuerySchema = auditQuerySchema.omit({ page: true, pageSize: true });
+export type AuditExportQuery = z.infer<typeof auditExportQuerySchema>;
+
+/**
  * One CSV cell.
  *
  * Quoted when it contains a comma, a quote or a newline, and prefixed with an apostrophe when it starts with
@@ -147,7 +157,7 @@ export class AuditService {
    * that does nothing. The same conditions are used here as in `list`, so the file and the page cannot
    * disagree about what the filters mean; the difference is only that nothing limits the rows.
    */
-  async exportCsv(query: AuditQuery, audience: { organizationId?: string }): Promise<{ csv: string; rows: number }> {
+  async exportCsv(query: AuditExportQuery, audience: { organizationId?: string }): Promise<{ csv: string; rows: number }> {
     const conditions: SQL[] = [];
     if (audience.organizationId) conditions.push(eq(schema.auditEvents.organizationId, audience.organizationId));
     if (query.scope) conditions.push(eq(schema.auditEvents.scope, query.scope));

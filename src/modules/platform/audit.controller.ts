@@ -8,7 +8,7 @@ import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { dateKeyInOperatingZone } from '../../common/local-day.js';
 import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
-import { AuditService, auditQuerySchema } from './audit.service.js';
+import { AuditService, auditExportQuerySchema, auditQuerySchema } from './audit.service.js';
 
 const auditRowSchema = z.object({
   id: z.string().uuid(),
@@ -74,13 +74,13 @@ export class AdminAuditController {
 
   @ZodApi({
     summary: 'Every row matching the list filters, as a CSV file',
-    query: auditQuerySchema,
+    query: auditExportQuerySchema,
     response: z.string(),
     produces: 'text/csv',
   })
   @Get('export')
   async export(
-    @Query(new ZodPipe(auditQuerySchema)) query: z.infer<typeof auditQuerySchema>,
+    @Query(new ZodPipe(auditExportQuerySchema)) query: z.infer<typeof auditExportQuerySchema>,
     @Res({ passthrough: true }) res: Response,
   ) {
     const { csv, rows } = await this.audit.exportCsv(query, {});
