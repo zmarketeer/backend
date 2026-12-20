@@ -2,7 +2,7 @@ import { eq, sql } from 'drizzle-orm';
 import { hashPassword } from '../common/password.js';
 import { statusForVisit } from '../common/visit-status.js';
 import { coverageStatusFor, type CoverageStatus } from '../common/coverage-status.js';
-import { asHHMM, endOfDayInZone, instantInZone, zonedVisitSlot } from '../common/local-day.js';
+import { asHHMM, endOfDayInZone, instantInZone, todayInOperatingZone, zonedVisitSlot } from '../common/local-day.js';
 import { DEFAULT_SETTINGS } from '../modules/platform/settings.service.js';
 import { schema, type Db } from './db.js';
 import { deriveVisitWindows } from '../modules/brands/visit-windows.js';
@@ -32,11 +32,12 @@ function mulberry32(seed: number) {
 
 const pick = <T>(rnd: () => number, list: readonly T[]): T => list[Math.floor(rnd() * list.length)];
 const between = (rnd: () => number, min: number, max: number) => Math.floor(min + rnd() * (max - min));
+// The seed's days are the operating zone's days, not the server's. Built from the UTC day it wrote a demo
+// campaign starting "today" at 02:00 Cairo, which put it on the wrong side of the day boundary for two hours
+// every night and left the seeded coverage queue empty.
 const dayOffset = (days: number) => {
-  const d = new Date();
-  d.setUTCHours(0, 0, 0, 0);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d;
+  const [year, month, day] = todayInOperatingZone().split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days));
 };
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -756,8 +757,11 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
         // has to be undecided: it is the state the workspace's step 2 chip shows.
         const revision =
           invitation.influencerId === influencers[0]?.id && invitation.executionStatus === 'CONTENT_SUBMITTED';
-        const demoPending =
-          !revision && !demoPendingTaken && index === demoPendingPlan && invitation.executionStatus === 'CONTENT_SUBMITTED';
+        // The pending coverage the console moderates is seeded on purpose rather than left to a roll. It used to
+        // also require the invitation to have reached CONTENT_SUBMITTED, which depended on a visit landing in the
+        // past: after midnight the queue came up empty and four admin tests failed with it. Any submitted
+        // coverage on the demo campaign can be the one still waiting, so the row is chosen here and says so.
+        const demoPending = !revision && !demoPendingTaken && index === demoPendingPlan;
         if (demoPending) demoPendingTaken = true;
         const status: CoverageStatus = revision
           ? 'REVISION_REQUESTED'

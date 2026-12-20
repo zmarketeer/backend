@@ -7,6 +7,28 @@ import { BadRequestException } from '@nestjs/common';
 export const COUNTRY_TIMEZONE: Record<string, string> = { EG: 'Africa/Cairo', SA: 'Asia/Riyadh' };
 
 /**
+ * The zone the platform's own calendar day is read in.
+ *
+ * Every calendar comparison in the product - is this deadline in the past, which day does the seed start
+ * today, is this row inside a window - has to agree on what "today" means. When they did not, they did not
+ * fail together: the server compared UTC days while the tests and the screens meant Cairo days, so between
+ * midnight and two in the morning a deadline of "yesterday" was accepted as "today". Main went red every
+ * night in that window and nothing in the code had changed.
+ *
+ * This is configured rather than hardcoded so it can be set to the zone the business actually operates in.
+ * Per-brand timezones are the real answer - a Riyadh brand's day is three hours ahead of UTC, not two - and
+ * that is a bigger change than one function: it needs the zone on the brand or branch and every caller to
+ * pass it. Until then, one configured default beats two implicit ones.
+ */
+export const OPERATING_TIMEZONE = process.env.PLATFORM_TIMEZONE?.trim() || 'Africa/Cairo';
+
+/** Today's calendar day, YYYY-MM-DD, in the operating zone. The one answer to "what day is it". */
+export function todayInOperatingZone(now: Date = new Date(), zone: string = OPERATING_TIMEZONE): string {
+  const parts = zonedParts(now, zone);
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+/**
  * A stored visit time as HH:MM, the way a window is written and a slot is offered. Postgres hands a
  * `time` column back as HH:MM:SS, so a boundary comparison against a visit slot has to drop the
  * seconds first: otherwise a visit at the window's own start reads as earlier than the window.

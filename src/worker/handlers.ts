@@ -4,11 +4,14 @@ import { NotificationsService } from '../modules/notifications/notifications.ser
 import { PushService } from '../modules/push/push.service.js';
 import { noShowRows } from '../modules/notifications/emitters.js';
 import { schema, type Db } from '../db/db.js';
+import { todayInOperatingZone } from '../common/local-day.js';
 import { recordAudit } from '../modules/platform/audit.service.js';
 
 /** Copies the latest snapshot forward with a small deterministic daily drift when today's is missing. */
 export async function runMetricsSnapshot(db: Db, now = new Date()) {
-  const day = now.toISOString().slice(0, 10);
+  // The operating zone's day, like every other calendar day in the product: the accounts and the screens are
+  // read on that day, and a UTC day here writes a row that is already yesterday's for two hours every night.
+  const day = todayInOperatingZone(now);
   const accounts = await db.select({ id: schema.influencerAccounts.id }).from(schema.influencerAccounts);
   let written = 0;
   for (const account of accounts) {

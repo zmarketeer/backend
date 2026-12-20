@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
 import { CampaignsService } from '../src/modules/campaigns/campaigns.service.js';
 import { sweepNoShows } from '../src/worker/handlers.js';
@@ -57,6 +57,14 @@ describe('the campaign-status and no-show emitters', () => {
       .update(schema.invitations)
       .set({ executionStatus: 'BOOKED', visitAt: new Date(Date.now() - 3 * 86_400_000) })
       .where(eq(schema.invitations.id, invitation.id));
+    // The seed leaves other booked visits whose day has already ended, and the sweep marks those too - after
+    // midnight every seeded visit from yesterday qualifies, so a bare "one more row" measured the seed rather
+    // than this rule. Move them out of reach; the visit under test is the only one that can be swept.
+    await ctx.db
+      .update(schema.invitations)
+      .set({ visitAt: new Date(Date.now() + 7 * 86_400_000) })
+      .where(and(eq(schema.invitations.executionStatus, 'BOOKED'), ne(schema.invitations.id, invitation.id)));
+
     const before = (await rowsFor(brandUserIds[0], 'branches_visits')).length;
 
     const result = await sweepNoShows(ctx.db, new Date());
