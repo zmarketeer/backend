@@ -1,4 +1,8 @@
 import 'reflect-metadata';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
@@ -24,10 +28,52 @@ process.env.SEED_DEMO_PASSWORD = 'test-seed-password-1';
 
 export { seedDemo };
 
-export async function createTestApp() {
+/**
+ * The migrated database, built once and reused, because every spec used to rebuild it.
+ *
+ * Replaying the journal costs about five seconds on an idle box and far more on a loaded runner, and it was being
+ * paid 200 times a run for a schema that is identical every time. So it is built once per machine: the first file
+ * that needs it migrates, dumps the data directory, and writes it to the OS temp directory keyed by a hash of the
+ * journal; every later file - including files in other workers, which is the point, since vitest isolates per file -
+ * starts from that copy.
+ *
+ * The key is the journal's own content, so a migration invalidates it automatically and a stale template can never
+ * outlive the schema it was built from. The write is a rename, so two workers racing to build it cannot hand a
+ * half-written file to a third.
+ */
+function templatePath(): string {
+  const journal = readFileSync(join(process.cwd(), 'drizzle/meta/_journal.json'), 'utf8');
+  const migrations = JSON.parse(journal).entries.map((entry: { tag: string }) => entry.tag).join(',');
+  const hash = createHash('sha256').update(migrations).digest('hex').slice(0, 16);
+  return join(tmpdir(), `zmarketeer-pglite-${hash}.tgz`);
+}
+
+let template: Blob | null = null;
+
+async function migratedTemplate(): Promise<Blob> {
+  if (template) return template;
+  const path = templatePath();
+  if (existsSync(path)) {
+    template = new Blob([readFileSync(path)]);
+    return template;
+  }
   const client = new PGlite();
+  try {
+    await migrate(drizzle(client, { schema }) as never, { migrationsFolder: './drizzle' });
+    const dumped = await client.dumpDataDir('gzip');
+    const temporary = `${path}.${process.pid}.tmp`;
+    writeFileSync(temporary, Buffer.from(await dumped.arrayBuffer()));
+    renameSync(temporary, path);
+    template = dumped;
+    return template;
+  } finally {
+    await client.close();
+  }
+}
+
+export async function createTestApp() {
+  const client = await PGlite.create({ loadDataDir: await migratedTemplate() });
   const db = drizzle(client, { schema }) as unknown as Db;
-  await migrate(db as any, { migrationsFolder: './drizzle' });
   await db.insert(schema.countries).values([
     { code: 'EG', nameAr: 'مصر', nameEn: 'Egypt', currency: 'EGP', campaignsEnabled: true },
     { code: 'SA', nameAr: 'السعودية', nameEn: 'Saudi Arabia', currency: 'SAR', campaignsEnabled: true },
