@@ -19,6 +19,9 @@ export type WhatsAppOutboxRow = typeof schema.whatsappOutbox.$inferSelect;
 /** How long a claimed row may sit in SENDING before the poll reads it as a send that died with its worker. */
 export const WHATSAPP_OUTBOX_STALE_MS = 120_000;
 
+/** How long a sent row is kept. Long enough to answer "did we send that?" about a conversation still open. */
+export const WHATSAPP_OUTBOX_RETENTION_DAYS = 30;
+
 /** Why a row that was claimed and never answered is marked failed rather than retried. */
 export const WHATSAPP_OUTBOX_UNCONFIRMED = 'SEND_UNCONFIRMED';
 
@@ -124,6 +127,26 @@ export class WhatsAppOutboxService {
       returning id
     `)) as unknown as { rows: { id: string }[] };
     return swept.rows?.length ?? 0;
+  }
+
+  /**
+   * Sent rows older than the window, deleted.
+   *
+   * The outbox is a queue, not a history: what a person said is in `whatsapp_messages`, and the audit row
+   * records that it was sent. Keeping the queue itself forever would leave a second copy of every request in
+   * a table nobody reads, which is the kind of copy that ends up in a backup years later.
+   *
+   * Only SENT rows are removed. A FAILED row is somebody's unfinished business and stays until they see it;
+   * a PENDING or SENDING row is not old news, it is a message that has not happened yet.
+   */
+  async purgeSent(olderThanDays = WHATSAPP_OUTBOX_RETENTION_DAYS): Promise<number> {
+    const cutoff = new Date(Date.now() - olderThanDays * 24 * 60 * 60 * 1000);
+    const purged = (await this.db.execute(sql`
+      delete from ${schema.whatsappOutbox}
+       where status = 'SENT' and sent_at is not null and sent_at < ${cutoff.toISOString()}
+      returning id
+    `)) as unknown as { rows: { id: string }[] };
+    return purged.rows?.length ?? 0;
   }
 
   /** The row as the console reads it back, by id. */

@@ -108,7 +108,7 @@ export type WhatsAppSocketDeps = {
    * Required for the same reason `messages` is: a deployment that can read a conversation and cannot answer it
    * is a screen that shows a person their own messages and offers a box that does nothing.
    */
-  outbox: Pick<WhatsAppOutboxService, 'claim' | 'markSent' | 'markFailed' | 'sweepStaleSending'>;
+  outbox: Pick<WhatsAppOutboxService, 'claim' | 'markSent' | 'markFailed' | 'sweepStaleSending' | 'purgeSent'>;
   /** The library, behind a seam so the whole lifecycle can be tested without a phone. */
   connect: (auth: AuthenticationState) => WhatsAppSocketLike;
   /** Turns the library's QR payload into something a console can draw. */
@@ -141,6 +141,8 @@ export class WhatsAppSocket {
   private sendPoll: NodeJS.Timeout | null = null;
   /** One outbox poll at a time: a slow send must not let the next tick claim a second batch. */
   private sending = false;
+  /** When the outbox was last trimmed. A queue is trimmed once a day, not on every poll. */
+  private lastPurgeAt: number | null = null;
   private reconnectTimer: NodeJS.Timeout | null = null;
   private reconnectAttempt = 0;
   private stopping = false;
@@ -488,6 +490,13 @@ export class WhatsAppSocket {
       // marked unconfirmed instead of being read as in-flight forever.
       const swept = await this.deps.outbox.sweepStaleSending();
       if (swept > 0) this.log('whatsapp.outbox_unconfirmed', { rows: swept });
+      // Retention rides on the same poll because it only matters while this process is sending. Once a day
+      // is enough for a table that grows by one row per message a person writes.
+      if (this.lastPurgeAt === null || Date.now() - this.lastPurgeAt > 24 * 60 * 60 * 1000) {
+        this.lastPurgeAt = Date.now();
+        const purged = await this.deps.outbox.purgeSent();
+        if (purged > 0) this.log('whatsapp.outbox_purged', { rows: purged });
+      }
       const lineNumber = this.auth?.registeredPhone() ?? null;
       if (!lineNumber) return;
       const claimed = await this.deps.outbox.claim(lineNumber);

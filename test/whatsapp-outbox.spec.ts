@@ -298,6 +298,23 @@ describe('the worker that answers the row', () => {
     expect(after?.error).toBe(WHATSAPP_OUTBOX_UNCONFIRMED);
   });
 
+  it('purges sent rows past the window and keeps everything a person still needs', async () => {
+    const old = await outbox.enqueue({ lineNumber: LINE, conversationJid: JID, body: 'old', idempotencyKey: 'key-old-01' });
+    const recent = await outbox.enqueue({ lineNumber: LINE, conversationJid: JID, body: 'recent', idempotencyKey: 'key-new-01' });
+    const failed = await outbox.enqueue({ lineNumber: LINE, conversationJid: JID, body: 'failed', idempotencyKey: 'key-bad-01' });
+    await ctx.db.execute(sql`
+      update whatsapp_outbox set status = 'SENT', sent_at = now() - interval '40 days' where id = ${old.row.id}
+    `);
+    await ctx.db.execute(sql`update whatsapp_outbox set status = 'SENT', sent_at = now() where id = ${recent.row.id}`);
+    await ctx.db.execute(sql`update whatsapp_outbox set status = 'FAILED', error = 'SEND_FAILED' where id = ${failed.row.id}`);
+
+    expect(await outbox.purgeSent()).toBe(1);
+    expect(await outbox.byId(old.row.id)).toBeUndefined();
+    // A recent send is still answerable, and a failure is somebody's unfinished business rather than old news.
+    expect(await outbox.byId(recent.row.id)).toBeDefined();
+    expect(await outbox.byId(failed.row.id)).toBeDefined();
+  });
+
   it('does not claim a row twice: the second claim of the same batch comes back empty', async () => {
     await outbox.enqueue({ lineNumber: LINE, conversationJid: JID, body: 'once', idempotencyKey: 'key-iiiiiiii' });
     const first = await outbox.claim(LINE);
