@@ -218,11 +218,14 @@ describe('openapi document', () => {
       'get /v1/influencer/conversations/{id}/attachments': ['key'],
       // The audit trail is read by both audiences, and each narrows the same page: the platform over
       // every row, a brand over its own organization, which is why the query is one shape on both.
-      'get /v1/admin/audit-events': ['scope', 'action', 'subjectKind', 'subjectId', 'actorUserId', 'from', 'to', 'page', 'pageSize'],
-      'get /v1/brand/audit-events': ['scope', 'action', 'subjectKind', 'subjectId', 'actorUserId', 'from', 'to', 'page', 'pageSize'],
+      'get /v1/admin/audit-events': ['scope', 'action', 'subjectKind', 'subjectId', 'actorUserId', 'from', 'to', 'severity', 'page', 'pageSize'],
+      'get /v1/brand/audit-events': ['scope', 'action', 'subjectKind', 'subjectId', 'actorUserId', 'from', 'to', 'severity', 'page', 'pageSize'],
       // The export takes the same filters and no paging: it writes every row, so it must not declare two
       // parameters it would ignore. That difference is the whole reason the route exists.
-      'get /v1/admin/audit-events/export': ['scope', 'action', 'subjectKind', 'subjectId', 'actorUserId', 'from', 'to'],
+      'get /v1/admin/audit-events/export': ['scope', 'action', 'subjectKind', 'subjectId', 'actorUserId', 'from', 'to', 'severity'],
+      // The severity breakdown takes the same filters and answers one number per level, so a tile costs one
+      // request instead of an export. It reads no page: there is nothing to page through.
+      'get /v1/admin/audit-events/severity-totals': ['scope', 'action', 'subjectKind', 'subjectId', 'actorUserId', 'from', 'to', 'severity'],
       // The WhatsApp conversations are read on the paired line, one page of conversations and one page of a
       // thread. The line is not a query: it is the line that is paired now, and a caller cannot ask for another.
       'get /v1/admin/whatsapp/conversations': ['limit'],
