@@ -701,6 +701,13 @@
       "when": 1797738060000,
       "tag": "0099_whatsapp_outbox",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1797738120000,
+      "tag": "0100_whatsapp_conversations_write_grant",
+      "breakpoints": true
     }
   ]
 }
