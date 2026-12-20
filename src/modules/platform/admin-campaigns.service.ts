@@ -10,6 +10,25 @@ import { PLATFORMS } from './settings-shapes.js';
 
 const rows = <T>(result: unknown): T[] => (((result as { rows?: T[] }).rows ?? result) as T[]);
 
+/**
+ * The two words the console puts on a client's row, as sets of real statuses.
+ *
+ * `live` is a campaign that is running - ACTIVE, or PAUSED and expected to resume. `finished` is one that will not
+ * move again: COMPLETED, and CANCELED, because a campaign that was called off is over whatever the reason. A draft
+ * is neither, which is why the two sets do not cover every status and are not meant to.
+ *
+ * These are the same two pairs #489 counts on the organization row, so the number the row shows and the list behind
+ * its link are the same campaigns by construction rather than by two people agreeing.
+ */
+const STATUS_GROUPS: Record<string, readonly string[]> = {
+  live: ['ACTIVE', 'PAUSED'],
+  finished: ['COMPLETED', 'CANCELED'],
+};
+
+/** Every value the list accepts, so a refusal can name them instead of saying "invalid". */
+export const CAMPAIGN_STATUS_VALUES = [...campaignStatus.enumValues, ...Object.keys(STATUS_GROUPS)] as const;
+
+
 export const coverageReviewSchema = z.object({
   status: z.enum(['APPROVED', 'REVISION_REQUESTED', 'REJECTED']),
   feedback: z.string().max(2000).nullable().optional(),
@@ -25,8 +44,16 @@ export class AdminCampaignsService {
 
   async campaigns(query: { status?: string; organizationId?: string; page: number; pageSize: number }) {
     const { page, pageSize } = query;
-    const filter = campaignStatus.enumValues.includes(query.status as never) ? query.status : null;
+    // A token becomes the set it names; a real status is a set of one. Anything else is refused by the controller's
+    // schema before it gets here - it used to be dropped here instead, which turned a filter that matched nothing
+    // into a filter that matched everything while the screen still showed its chip.
+    const statuses = query.status ? (STATUS_GROUPS[query.status] ?? [query.status]) : null;
     const organizationId = query.organizationId ?? null;
+    // `true` when nothing was asked for, so the two queries keep one shape instead of branching around a predicate.
+    const statusCondition =
+      statuses === null
+        ? sql`true`
+        : sql`c.status::text = any(array[${sql.join(statuses.map((value) => sql`${value}`), sql`, `)}]::text[])`;
     if (organizationId) {
       const [organization] = rows<{ id: string }>(
         await this.db.execute(sql`select id from organizations where id = ${organizationId}::uuid`),
@@ -40,7 +67,7 @@ export class AdminCampaignsService {
     const [{ total }] = rows<{ total: number }>(
       await this.db.execute(sql`
         select count(*)::int as total from campaigns c join brands b on b.id = c.brand_id
-        where (${filter}::text is null or c.status = ${filter}::campaign_status)
+        where (${statusCondition})
           and (${organizationId}::uuid is null or b.organization_id = ${organizationId}::uuid)
       `),
     );
@@ -52,7 +79,7 @@ export class AdminCampaignsService {
           (select count(*)::int from invitations i where i.campaign_id = c.id) as "invitationCount",
           (select count(*)::int from coverages cv join invitations i on i.id = cv.invitation_id where i.campaign_id = c.id and cv.status = 'PENDING') as "pendingCoverages"
         from campaigns c join brands b on b.id = c.brand_id join organizations o on o.id = b.organization_id
-        where (${filter}::text is null or c.status = ${filter}::campaign_status)
+        where (${statusCondition})
           and (${organizationId}::uuid is null or b.organization_id = ${organizationId}::uuid)
         order by c.created_at desc, c.id
         limit ${pageSize} offset ${(page - 1) * pageSize}
