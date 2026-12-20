@@ -97,6 +97,10 @@ export class AdminOpsController {
       pending_coverages: z.number().int(),
       pending_influencers: z.number().int(),
       pending_verifications: z.number().int(),
+      // «إجمالي الإنفاق الشهري», per currency: the platform has EGP and SAR clients and adding them together
+      // would be a number that is not money. Ordered largest first, so "the primary one" is the first entry
+      // rather than a separate field that could disagree with the list. A third currency is a third entry.
+      monthlySpend: z.array(z.object({ currency: z.string().length(3), amount: z.number().int(), paid: z.number().int() })),
     }),
   })
   @Get('stats')

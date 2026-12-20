@@ -76,6 +76,30 @@ export function endOfDayInZone(countryCode: string | null | undefined, daysFromN
 }
 
 /**
+ * The first instant of the month that `now` falls in, read in the operating zone.
+ *
+ * A monthly figure has a boundary like every other calendar comparison in the product: at 00:30 Cairo on the
+ * first of the month, the UTC month is still the last one, and a "this month" total taken from UTC would report
+ * the previous month's money for two hours - the same fault as the daily ones, one unit up.
+ */
+export function startOfMonthInOperatingZone(now: Date = new Date(), zone: string = OPERATING_TIMEZONE): Date {
+  const p = zonedParts(now, zone);
+  const target = Date.UTC(Number(p.year), Number(p.month) - 1, 1, 0, 0, 0, 0);
+  let instant = target - offsetMs(zone, new Date(target));
+  instant = target - offsetMs(zone, new Date(instant));
+  return new Date(instant);
+}
+
+/** The first instant of the month after the one `now` falls in, read in the operating zone. */
+export function startOfNextMonthInOperatingZone(now: Date = new Date(), zone: string = OPERATING_TIMEZONE): Date {
+  const p = zonedParts(now, zone);
+  const target = Date.UTC(Number(p.year), Number(p.month), 1, 0, 0, 0, 0);
+  let instant = target - offsetMs(zone, new Date(target));
+  instant = target - offsetMs(zone, new Date(instant));
+  return new Date(instant);
+}
+
+/**
  * The first instant of a given calendar day in the country's own zone. An invitation expires the moment
  * its campaign starts, and a campaign starts at the beginning of its own first day where the branch is,
  * which is the only instant a date column can mean.

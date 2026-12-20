@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from '@nes
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { withInstants } from '../../common/instant.js';
 import { DB, schema, type Db } from '../../db/db.js';
+import { startOfMonthInOperatingZone, startOfNextMonthInOperatingZone } from '../../common/local-day.js';
 import { recordAudit } from './audit.service.js';
 
 const rows = <T>(result: unknown): T[] => (((result as { rows?: T[] }).rows ?? result) as T[]);
@@ -30,6 +31,28 @@ export class AdminOpsService {
     };
   }
 
+  /**
+   * What the platform's clients have been billed this month, per currency.
+   *
+   * Per currency and never summed: the platform has EGP and SAR clients, and adding them together would put a
+   * number on the dashboard that is not money. Same source as the organization row's total spend - settlements,
+   * non-void - so the tile is the sum of what the client rows show for the same period. The month is read in the
+   * operating zone, because at 00:30 Cairo on the first the UTC month is still the last one.
+   */
+  async monthlySpend(now: Date = new Date()) {
+    const from = startOfMonthInOperatingZone(now);
+    const until = startOfNextMonthInOperatingZone(now);
+    return rows<{ currency: string; amount: number; paid: number }>(
+      await this.db.execute(sql`
+        select currency, coalesce(sum(amount), 0)::int as amount, coalesce(sum(paid_amount), 0)::int as paid
+        from settlements
+        where status <> 'VOID' and created_at >= ${from} and created_at < ${until}
+        group by currency
+        order by amount desc, currency
+      `),
+    );
+  }
+
   async stats() {
     const [row] = rows<Record<string, number>>(
       await this.db.execute(sql`
@@ -47,7 +70,10 @@ export class AdminOpsService {
           (select count(*)::int from verification_requests where status = 'PENDING') as pending_verifications
       `),
     );
-    return row;
+    // The tile is money, so it is read per currency and never added up across them. A third currency appearing
+    // is one more entry in this list and nothing else changes - there is no FX in this product and none is
+    // implied by a total that mixes currencies.
+    return { ...row, monthlySpend: await this.monthlySpend() };
   }
 
   async reportsSummary() {
