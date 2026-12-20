@@ -180,7 +180,9 @@ describe('openapi document', () => {
       'get /v1/admin/staff': ['page', 'pageSize'],
       'get /v1/admin/brands': ['page', 'pageSize', 'organizationId', 'industry'],
       'get /v1/admin/branches': ['page', 'pageSize', 'organizationId'],
-      'get /v1/admin/campaigns': ['page', 'pageSize', 'status'],
+      // The campaign list narrows by status and by the client it belongs to: the clients row asks for one
+      // organization's campaigns, and the total has to be that client's total for the number to mean anything.
+      'get /v1/admin/campaigns': ['page', 'pageSize', 'status', 'organizationId'],
       // The coverage queue takes an influencer filter: coverages carry both the campaign and the person,
       // so a person's own rows are read from here rather than through a campaign filter invented for it.
       'get /v1/admin/coverages': ['page', 'pageSize', 'status', 'platform', 'influencerId'],

@@ -58,7 +58,11 @@ const adminCoverageRow = z.object({
   branchName: z.string().nullable(),
 });
 
-const campaignQuery = pageQuerySchema.extend({ status: z.string().optional() });
+// `organizationId` is here because the clients row cannot ask for a client's campaigns any other way: the
+// relationship exists on every campaign through its brand, and the console's only route to it was to page the
+// whole platform and filter in the browser. Filtering where the rows are read is also the only way the total
+// can mean the client's total rather than everybody's.
+const campaignQuery = pageQuerySchema.extend({ status: z.string().optional(), organizationId: z.string().uuid().optional() });
 const coverageQuery = pageQuerySchema.extend({
   status: z.string().optional(),
   platform: z.string().optional(),

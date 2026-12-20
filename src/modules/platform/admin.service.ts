@@ -178,7 +178,7 @@ export class AdminService {
     return this.influencersSvc.rejectInfluencer(id, input, actorUserId);
   }
 
-  campaigns(query: { status?: string } & z.infer<typeof pageQuerySchema>) {
+  campaigns(query: { status?: string; organizationId?: string } & z.infer<typeof pageQuerySchema>) {
     return this.campaignsSvc.campaigns(query);
   }
 

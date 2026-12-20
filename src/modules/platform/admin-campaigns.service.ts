@@ -23,13 +23,25 @@ export class AdminCampaignsService {
     private readonly reports: ReportsService,
   ) {}
 
-  async campaigns(query: { status?: string; page: number; pageSize: number }) {
+  async campaigns(query: { status?: string; organizationId?: string; page: number; pageSize: number }) {
     const { page, pageSize } = query;
     const filter = campaignStatus.enumValues.includes(query.status as never) ? query.status : null;
+    const organizationId = query.organizationId ?? null;
+    if (organizationId) {
+      const [organization] = rows<{ id: string }>(
+        await this.db.execute(sql`select id from organizations where id = ${organizationId}::uuid`),
+      );
+      // Refused by name rather than answered with an empty page: an empty list is what a person reads as "this
+      // client has no campaigns" when the id was mistyped, and the screen has no way to tell the two apart.
+      if (!organization) {
+        throw new NotFoundException({ code: 'ORGANIZATION_NOT_FOUND', message: `No organization with id ${organizationId}` });
+      }
+    }
     const [{ total }] = rows<{ total: number }>(
       await this.db.execute(sql`
-        select count(*)::int as total from campaigns c
+        select count(*)::int as total from campaigns c join brands b on b.id = c.brand_id
         where (${filter}::text is null or c.status = ${filter}::campaign_status)
+          and (${organizationId}::uuid is null or b.organization_id = ${organizationId}::uuid)
       `),
     );
     const items = rows(
@@ -41,6 +53,7 @@ export class AdminCampaignsService {
           (select count(*)::int from coverages cv join invitations i on i.id = cv.invitation_id where i.campaign_id = c.id and cv.status = 'PENDING') as "pendingCoverages"
         from campaigns c join brands b on b.id = c.brand_id join organizations o on o.id = b.organization_id
         where (${filter}::text is null or c.status = ${filter}::campaign_status)
+          and (${organizationId}::uuid is null or b.organization_id = ${organizationId}::uuid)
         order by c.created_at desc, c.id
         limit ${pageSize} offset ${(page - 1) * pageSize}
       `),
