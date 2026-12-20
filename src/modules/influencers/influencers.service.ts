@@ -4,9 +4,9 @@ import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { CategoriesService } from '../platform/categories.service.js';
-import { SettingsService } from '../platform/settings.service.js';
+import { bandsForPlatform, SettingsService } from '../platform/settings.service.js';
 import { DISCOVERY_SORTS } from '../platform/settings-shapes.js';
-import { compileFilter, filterNodeSchema, PLATFORMS, withoutPlatform } from './filters.js';
+import { compileFilter, filterNodeSchema, PLATFORMS, selectedPlatforms, withoutPlatform } from './filters.js';
 import { licenceOfKey, photoOfKey, StorageService } from '../storage/storage.service.js';
 import { tierForBands } from './tier.js';
 import { linearForecast } from './forecast.js';
@@ -135,6 +135,26 @@ export const influencerCardColumns = {
   ratePerCampaignNet: schema.influencers.ratePerCampaignNet,
   rateCurrency: schema.influencers.rateCurrency,
   followers: sql<number>`(select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED')`.as('followers'),
+  // The platform that follower figure came from: the bands are per platform, so the card has to know which
+  // platform's bands to measure her against rather than assuming one.
+  largestPlatform: sql<string | null>`(
+    select a.platform::text from influencer_accounts a
+    where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED'
+    order by a.followers desc, a.platform limit 1
+  )`.as('largest_platform'),
+  // Her follower count on each platform, as a map. The band belongs to a platform, so a list filtered to one
+  // platform has to measure her on that platform: a person with 200,000 on TikTok and 5,000 on Instagram is ميجا
+  // in one view and نانو in the other, and showing the largest channel's band in both is a wrong number on the
+  // screen rather than a tidy-up.
+  platformFollowers: sql<Record<string, number>>`(
+    select coalesce(jsonb_object_agg(p.platform, p.followers), '{}'::jsonb)
+    from (
+      select a.platform::text as platform, max(a.followers) as followers
+      from influencer_accounts a
+      where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED'
+      group by 1
+    ) p
+  )`.as('platform_followers'),
   engagementRate: sql<number>`(select coalesce(max(a.engagement_rate), 0) from influencer_accounts a where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED')`.as('engagement_rate'),
   // The highest average views any of the influencer's channels has recorded in the last 30 days.
   // Nullable with no default, like every other reading in this product: a profile whose channels were
@@ -182,7 +202,10 @@ export function bandForFollowers(
   followers: number | null,
 ): FollowerBand | null {
   if (followers === null) return null;
-  const match = bands.find((band) => followers >= band.minFollowers && (band.maxFollowers === null || followers < band.maxFollowers));
+  // Both ends inclusive, because that is what a person reading "1000-10000" believes: somebody with exactly
+  // 10,000 followers is in the band that ends at 10,000, not the one that starts there. Where two bands touch at
+  // a number, the lower one wins - the first match - so the answer is the band whose range names it.
+  const match = bands.find((band) => followers >= band.minFollowers && (band.maxFollowers === null || followers <= band.maxFollowers));
   return match ? { name: match.name, labelAr: match.labelAr, minFollowers: match.minFollowers, maxFollowers: match.maxFollowers } : null;
 }
 
@@ -199,9 +222,11 @@ export class InfluencersService {
    * The follower band a profile falls in, from its largest channel. A follower count outside every
    * configured band returns null: the nearest band would be a guess about a person's size.
    */
-  async followerBand(followers: number | null) {
+  async followerBand(followers: number | null, platform: string | null = null) {
     if (followers === null) return null;
-    return bandForFollowers(await this.settings.get('followerBands'), followers);
+    // The bands belong to a platform: the one the view is filtered by, or her largest channel's where there is
+    // no filter. A platform with no list of its own inherits Instagram's, which bandsForPlatform decides.
+    return bandForFollowers(bandsForPlatform(await this.settings.get('followerBands'), platform), followers);
   }
 
   /**
@@ -314,11 +339,20 @@ export class InfluencersService {
     // card on the discovery screen drew an empty space where «ماكرو» belongs. Computed for the page from
     // the same setting the profile uses, so a card and the profile it opens cannot disagree.
     const followerBands = await this.settings.get('followerBands');
-    const items = rows.map((row) => ({
-      ...row,
-      tier: tierForBands(bands, { followers: row.followers, engagementRate: row.engagementRate }),
-      followerBand: bandForFollowers(followerBands, row.followers ?? null),
-    }));
+    // The platform the view is filtered by, when it is filtered to exactly one: her band then comes from that
+    // platform's followers, not from her largest channel. With no filter, or with several platforms chosen,
+    // there is no single platform to read, so the band is her largest channel's - the same rule everywhere.
+    const narrowed = selectedPlatforms(input.filter);
+    const bandPlatform = narrowed.length === 1 ? narrowed[0] : null;
+    const items = rows.map((row) => {
+      const perPlatform = (row.platformFollowers ?? {}) as Record<string, number>;
+      const followers = bandPlatform ? (perPlatform[bandPlatform] ?? null) : (row.followers ?? null);
+      return {
+        ...row,
+        tier: tierForBands(bands, { followers: row.followers, engagementRate: row.engagementRate }),
+        followerBand: bandForFollowers(bandsForPlatform(followerBands, bandPlatform ?? row.largestPlatform ?? null), followers),
+      };
+    });
     return { items, total: count, page: input.page, pageSize: input.pageSize };
   }
 
@@ -504,6 +538,12 @@ export class InfluencersService {
       );
 
     const largest = accounts.length ? Math.max(...accounts.map((a) => a.followers)) : null;
+    // The channel that number came from, because the bands belong to a platform: the band shown on her profile is
+    // the band of the platform her largest channel is on.
+    const largestAccount = accounts.reduce<{ platform: string; followers: number } | null>(
+      (best, account) => (best === null || account.followers > best.followers ? { platform: account.platform, followers: account.followers } : best),
+      null,
+    );
     // The same rule the card uses, from the same numbers, so a profile and its card cannot disagree.
     const engagementRate = accounts.length
       ? Math.max(...accounts.map((a) => a.engagementRate ?? 0))
@@ -518,7 +558,7 @@ export class InfluencersService {
       charts,
       lookalikes,
       workedWithBrandCampaigns: worked.count,
-      followerBand: await this.followerBand(largest),
+      followerBand: await this.followerBand(largest, largestAccount?.platform ?? null),
       advertiserRating: await this.advertiserRating(id),
       // Her posted rates, as rows rather than one number: the shape is the superset, and a screen that
       // shows one number is a screen that filters this list by the currency it is working in.

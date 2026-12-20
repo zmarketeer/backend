@@ -30,11 +30,15 @@ function csvCell(value: unknown): string {
 export class AdminOrganizationsService {
   constructor(@Inject(DB) private readonly db: Db) {}
 
-  private organizationWhere(query: { q?: string; countryCode?: string; industry?: string }) {
+  private organizationWhere(query: { q?: string; countryCode?: string; industry?: string; isActive?: string }) {
     const search = query.q?.trim() ? `%${query.q.trim()}%` : null;
     const country = query.countryCode?.trim().toUpperCase() || null;
     const industry = query.industry?.trim() || null;
-    return sql`where (${search}::text is null
+    // Absent means both states, which is exactly what the list answered before the filter existed: an
+    // operator opening the screen must not find their suspended clients missing.
+    const active = query.isActive === 'true' ? true : query.isActive === 'false' ? false : null;
+    return sql`where (${active}::boolean is null or o.is_active = ${active}::boolean)
+      and (${search}::text is null
         or o.name ilike ${search}::text
         or exists (select 1 from brands sb where sb.organization_id = o.id and sb.name ilike ${search}::text))
       and (${country}::text is null
@@ -44,7 +48,7 @@ export class AdminOrganizationsService {
         or exists (select 1 from brands ib where ib.organization_id = o.id and ib.industry = ${industry}::text))`;
   }
 
-  async organizations(query: { page: number; pageSize: number; q?: string; countryCode?: string; industry?: string }) {
+  async organizations(query: { page: number; pageSize: number; q?: string; countryCode?: string; industry?: string; isActive?: string }) {
     const where = this.organizationWhere(query);
     const [{ total }] = rows<{ total: number }>(
       await this.db.execute(sql`select count(*)::int as total from organizations o ${where}`),
@@ -52,6 +56,15 @@ export class AdminOrganizationsService {
     const items = rows(
       await this.db.execute(sql`
         select o.id, o.name, o.created_at as "createdAt", o.is_active as "isActive",
+          -- The row has to carry the two answers the list can already be filtered by. The column on the console
+          -- is الدولة والنشاط, and it is how a person tells a Cairo restaurant group from a Saudi holding: the
+          -- filters existed, so the values were reachable, and a row that cannot show what it can be filtered
+          -- by is a column the console cannot draw. Aggregated exactly as the CSV export does, so the screen
+          -- and the downloaded file agree rather than drifting apart.
+          coalesce((select string_agg(distinct br.country_code, ' · ') from branches br
+            join brands b on b.id = br.brand_id where b.organization_id = o.id), '') as country,
+          coalesce((select string_agg(distinct b.industry, ' · ') from brands b
+            where b.organization_id = o.id and b.industry is not null), '') as industry,
           (select count(*)::int from brands b where b.organization_id = o.id) as "brandCount",
           (select count(*)::int from branches br join brands b on b.id = br.brand_id where b.organization_id = o.id) as "branchCount"
         from organizations o
@@ -68,7 +81,7 @@ export class AdminOrganizationsService {
     };
   }
 
-  async organizationsCsv(query: { q?: string; countryCode?: string; industry?: string }) {
+  async organizationsCsv(query: { q?: string; countryCode?: string; industry?: string; isActive?: string }) {
     const where = this.organizationWhere(query);
     const list = rows<Record<string, unknown>>(
       await this.db.execute(sql`
@@ -111,6 +124,13 @@ export class AdminOrganizationsService {
         select b.id, b.name, b.industry, o.name as "organizationName", o.id as "organizationId",
           (select count(*)::int from branches br where br.brand_id = b.id) as "branchCount",
           (select count(*)::int from campaigns c where c.brand_id = b.id) as "campaignCount",
+          -- The two words the console's column carries, each true to what it says. A campaign that is live is
+          -- نشطة; one that will not move again is منتهية, and that includes a canceled one because finished
+          -- means over rather than went well. A draft is neither, and the column deliberately does not pretend
+          -- one of its words covers it: the row's campaigns link (the organization filter on the campaign list)
+          -- is how a person sees the drafts. The counts therefore do not add up to campaignCount, on purpose.
+          (select count(*)::int from campaigns c where c.brand_id = b.id and c.status in ('ACTIVE', 'PAUSED')) as "activeCampaignCount",
+          (select count(*)::int from campaigns c where c.brand_id = b.id and c.status in ('COMPLETED', 'CANCELED')) as "finishedCampaignCount",
           (select coalesce(json_agg(distinct br.currency), '[]'::json) from branches br where br.brand_id = b.id) as currencies
         from brands b join organizations o on o.id = b.organization_id
         where (${org}::uuid is null or b.organization_id = ${org}::uuid)

@@ -7,6 +7,7 @@ import { DB, schema, type Db } from '../../db/db.js';
 import { MailService } from '../../mail/mail.service.js';
 import { ChatService } from '../chat/chat.service.js';
 import { bandForFollowers, influencerCardColumns } from '../influencers/influencers.service.js';
+import { bandsForPlatform } from '../platform/settings.service.js';
 import { invitationAnsweredRows, priceApprovedRows, priceProposedRows } from '../notifications/emitters.js';
 import { NotificationsService, type Executor, type StagedPush } from '../notifications/notifications.service.js';
 import { appUrl } from '../platform/app-urls.js';
@@ -15,6 +16,7 @@ import { SettingsService } from '../platform/settings.service.js';
 import { SettlementsService } from './settlements.service.js';
 import { assertAgreementTransition, OCCUPYING_EXECUTION } from './state.js';
 import { ensureBranchVisitWindows } from './visits.service.js';
+import { offersCash } from './compensation.js';
 
 export const inviteeSelectionSchema = z.object({
   invitees: z
@@ -200,7 +202,7 @@ export class InvitationsService {
       .where(eq(schema.campaignInvitees.campaignId, campaignId))
       .orderBy(asc(schema.campaignInvitees.createdAt), asc(schema.campaignInvitees.influencerId));
     const bands = await this.settings.get('followerBands');
-    const items = rows.map((row) => ({ ...row, band: bandForFollowers(bands, row.followers ?? null) }));
+    const items = rows.map((row) => ({ ...row, band: bandForFollowers(bandsForPlatform(bands, row.largestPlatform ?? null), row.followers ?? null) }));
     return { items, count: items.length };
   }
 
@@ -548,10 +550,12 @@ export class InvitationsService {
       .select({ compensation: schema.campaigns.compensation })
       .from(schema.campaigns)
       .where(eq(schema.campaigns.id, campaignId));
-    if (campaign?.compensation === 'GIFT') {
+    // In kind is in kind: a voucher campaign offers no amount any more than a gift one does, so there is
+    // nothing to counter-offer. The code stays GIFT_CAMPAIGN_HAS_NO_PRICE because clients switch on it.
+    if (campaign && !offersCash(campaign.compensation)) {
       throw new ConflictException({
         code: 'GIFT_CAMPAIGN_HAS_NO_PRICE',
-        message: 'This campaign pays in gifts, so there is no amount to counter-offer',
+        message: 'This campaign pays in kind, so there is no amount to counter-offer',
       });
     }
     if (offerNet === null) {

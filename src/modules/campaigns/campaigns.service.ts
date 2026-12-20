@@ -6,7 +6,7 @@ import { COUNTRY_TIMEZONE, endOfDayOn, startOfDayOn, todayInOperatingZone } from
 import { withLate } from './lateness.js';
 import { missingBeforeSubmit } from './campaign-readiness.js';
 import { DB, schema, type Db } from '../../db/db.js';
-import { campaignCompensation, campaignPaymentModel, campaignStatus, campaignTypeKey } from '../../db/schema/enums.js';
+import { campaignCompensation, campaignContentLanguage, campaignPaymentModel, campaignStatus, campaignTypeKey } from '../../db/schema/enums.js';
 import { CountriesService } from '../countries/countries.service.js';
 import { assertCampaignTransition, type CampaignStatusValue } from './state.js';
 import { campaignStatusChangedRows, invitationCreatedRows } from '../notifications/emitters.js';
@@ -30,6 +30,7 @@ import {
   VisitsService,
   type DerivedVisitWindowNotice,
 } from './visits.service.js';
+import { offersCash } from './compensation.js';
 
 export {
   assertInfluencersInvitables,
@@ -141,6 +142,23 @@ const handleList = (sigil: '#' | '@') =>
       return out;
     });
 
+/**
+ * A window the campaign can be worked at one branch.
+ *
+ * `startsAt` and `endsAt` are local wall-clock times at that branch, "HH:MM", not instants: a window is what
+ * a person reads off a rota, and turning it into an instant needs the branch's timezone, which the screen
+ * that draws it already has. A window that ends before it starts is refused here rather than stored and
+ * drawn backwards.
+ */
+export const campaignBranchSlotSchema = z
+  .object({
+    branchId: z.string().uuid(),
+    weekday: z.number().int().min(0).max(6),
+    startsAt: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/, 'startsAt is a local time, HH:MM'),
+    endsAt: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/, 'endsAt is a local time, HH:MM'),
+  })
+  .refine((v) => v.startsAt < v.endsAt, { message: 'A window has to end after it starts', path: ['endsAt'] });
+
 export const createCampaignSchema = z
   .object({
     name: z.string().min(1),
@@ -199,6 +217,31 @@ export const createCampaignSchema = z
      */
     compensation: z.enum(campaignCompensation.enumValues).optional(),
     gift: campaignGiftInputSchema.optional(),
+    /**
+     * The language the content is expected in. Absent means nobody has said, and a campaign written before
+     * this field existed reads null - which is not the same answer as "Arabic" and is not filled in for it.
+     */
+    contentLanguage: z.enum(campaignContentLanguage.enumValues).optional(),
+    /** Whether the content needs review before it counts. Stored and read back; nothing gates on it yet. */
+    requiresContentReview: z.boolean().optional(),
+    /** A voucher campaign's terms. The value is in the campaign's own currency, from its branches. */
+    voucherName: z.string().trim().max(120).optional(),
+    voucherDescription: z.string().trim().max(1000).optional(),
+    voucherValue: z.number().int().min(0).optional(),
+    /** The hours it can be worked at each branch: several windows per branch, none for a branch without. */
+    branchSlots: z.array(campaignBranchSlotSchema).max(200).optional(),
+  })
+  .superRefine((v, ctx) => {
+    // A window at a branch the campaign does not include is an hour nobody can be booked into, so the two
+    // are checked against each other here rather than left to look plausible on a screen.
+    if (v.branchSlots?.length && v.branchIds?.length) {
+      const included = new Set(v.branchIds);
+      for (const [index, slot] of v.branchSlots.entries()) {
+        if (!included.has(slot.branchId)) {
+          ctx.addIssue({ code: 'custom', path: ['branchSlots', index, 'branchId'], message: 'This branch is not one of the campaign\'s branches' });
+        }
+      }
+    }
   })
   .refine((v) => v.startsOn === undefined || v.endsOn === undefined || v.startsOn <= v.endsOn, {
     message: 'endsOn must be on or after startsOn',
@@ -223,17 +266,18 @@ export const createCampaignSchema = z
     if (v.paymentModel === 'CAMPAIGN_TOTAL' && v.amountPerInfluencer !== undefined) {
       ctx.addIssue({ code: 'custom', path: ['amountPerInfluencer'], message: 'A campaign budget has no fixed amount per influencer' });
     }
-    // A gift campaign pays in gifts and offers no amount, so a per-influencer amount or a budget would be
-    // money the campaign does not have. It is still per influencer: that is what the fixed fee multiplies.
-    if (v.compensation === 'GIFT') {
+    // A campaign that pays in kind - a gift, a voucher - offers no amount, so a per-influencer amount or a
+    // budget would be money the campaign does not have. It is still per influencer: that is what the fixed
+    // fee multiplies. One block for both, because the money model is one model.
+    if (v.compensation !== undefined && !offersCash(v.compensation)) {
       if (v.paymentModel !== undefined && v.paymentModel !== 'PER_INFLUENCER') {
-        ctx.addIssue({ code: 'custom', path: ['paymentModel'], message: 'A gift campaign pays per influencer, not a campaign total' });
+        ctx.addIssue({ code: 'custom', path: ['paymentModel'], message: 'A campaign that pays in kind pays per influencer, not a campaign total' });
       }
       if (v.amountPerInfluencer !== undefined) {
-        ctx.addIssue({ code: 'custom', path: ['amountPerInfluencer'], message: 'A gift campaign offers no amount: the gift is the value' });
+        ctx.addIssue({ code: 'custom', path: ['amountPerInfluencer'], message: 'A campaign that pays in kind offers no amount: the gift or the voucher is the value' });
       }
       if (v.budget !== undefined) {
-        ctx.addIssue({ code: 'custom', path: ['budget'], message: 'A gift campaign has no budget' });
+        ctx.addIssue({ code: 'custom', path: ['budget'], message: 'A campaign that pays in kind has no budget' });
       }
     }
   });
@@ -285,6 +329,13 @@ export const updateCampaignSchema = z.object({
     .nullable()
     .optional(),
   branchIds: z.array(z.string().uuid()).min(1).optional(),
+  contentLanguage: z.enum(campaignContentLanguage.enumValues).nullable().optional(),
+  requiresContentReview: z.boolean().optional(),
+  voucherName: z.string().trim().max(120).nullable().optional(),
+  voucherDescription: z.string().trim().max(1000).nullable().optional(),
+  voucherValue: z.number().int().min(0).nullable().optional(),
+  /** The whole set, not a delta: a window removed is a window deleted, as a gift removed is a gift deleted. */
+  branchSlots: z.array(campaignBranchSlotSchema).max(200).optional(),
 });
 
 @Injectable()
@@ -352,7 +403,7 @@ export class CampaignsService {
     // backfilled to CAMPAIGN_TOTAL for the same reason.
     const compensation = input.compensation ?? 'CASH';
     const paymentModel =
-      compensation === 'GIFT'
+      !offersCash(compensation)
         ? 'PER_INFLUENCER'
         : input.paymentModel === undefined
           ? input.budget === undefined
@@ -379,9 +430,17 @@ export class CampaignsService {
           paymentModel,
           compensation,
           amountPerInfluencer: paymentModel === 'PER_INFLUENCER' ? input.amountPerInfluencer : null,
+          contentLanguage: input.contentLanguage ?? null,
+          requiresContentReview: input.requiresContentReview ?? false,
+          voucherName: input.voucherName ?? null,
+          voucherDescription: input.voucherDescription ?? null,
+          voucherValue: input.voucherValue ?? null,
         })
         .returning();
       await tx.insert(schema.campaignBranches).values(branchIds.map((branchId) => ({ campaignId: campaign.id, branchId })));
+      if (input.branchSlots?.length) {
+        await tx.insert(schema.campaignBranchSlots).values(input.branchSlots.map((slot) => ({ campaignId: campaign.id, ...slot })));
+      }
       if (input.types.length > 0) {
         await tx.insert(schema.campaignTypes).values(input.types.map((type) => ({ campaignId: campaign.id, type })));
       }
@@ -389,7 +448,7 @@ export class CampaignsService {
         // The gift's currency is the campaign's own, read from its branches, not anything the caller sent.
         await tx.insert(schema.campaignGifts).values({ campaignId: campaign.id, ...input.gift, currency });
       }
-      return { ...campaign, branchIds, types: input.types, gift: input.gift ?? null };
+      return { ...campaign, branchIds, types: input.types, gift: input.gift ?? null, branchSlots: input.branchSlots ?? [] };
     });
     await recordAudit(this.db, {
       scope: 'BRAND',
@@ -518,9 +577,20 @@ export class CampaignsService {
       .from(schema.influencerRatings)
       .where(and(eq(schema.influencerRatings.campaignId, id), eq(schema.influencerRatings.brandId, ctx.brandId)));
     const byInfluencer = new Map(ratings.map((row) => [row.influencerId, { score: row.score, comment: row.comment }]));
+    const slots = await this.db
+      .select({
+        branchId: schema.campaignBranchSlots.branchId,
+        weekday: schema.campaignBranchSlots.weekday,
+        startsAt: schema.campaignBranchSlots.startsAt,
+        endsAt: schema.campaignBranchSlots.endsAt,
+      })
+      .from(schema.campaignBranchSlots)
+      .where(eq(schema.campaignBranchSlots.campaignId, id))
+      .orderBy(schema.campaignBranchSlots.branchId, schema.campaignBranchSlots.weekday, schema.campaignBranchSlots.startsAt);
     return {
       ...campaign,
       branchIds: branches.map((row) => row.id),
+      branchSlots: slots,
       invitations: withLate(invitations, (await this.settings.get('visits')).noShowGraceHours).map((invitation) => ({ ...invitation, myRating: byInfluencer.get(invitation.influencerId) ?? null })),
     };
   }
@@ -624,7 +694,7 @@ export class CampaignsService {
     if (!campaign) throw new NotFoundException('Campaign not found');
     if (campaign.status !== 'DRAFT') throw new ConflictException('Only draft campaigns can be edited');
     this.assertEditableDates(campaign, patch);
-    const { branchIds, types, gift, ...fields } = patch;
+    const { branchIds, types, gift, branchSlots, ...fields } = patch;
     // The money columns are written as one decision, not as whatever the patch happened to carry: a
     // budget under a per-influencer model is the contradiction `create` already refuses, and a clearing
     // (an explicit null) has to move the model with it rather than leaving a model with no amount.
@@ -646,6 +716,14 @@ export class CampaignsService {
       if (gift !== undefined) {
         await tx.delete(schema.campaignGifts).where(eq(schema.campaignGifts.campaignId, id));
         if (gift) await tx.insert(schema.campaignGifts).values({ campaignId: id, ...gift, currency: campaign.currency });
+      }
+      // The windows are replaced as a set: a patch that names them means "these are the hours", and one
+      // that omits them leaves them alone, the same rule the gift follows.
+      if (branchSlots !== undefined) {
+        await tx.delete(schema.campaignBranchSlots).where(eq(schema.campaignBranchSlots.campaignId, id));
+        if (branchSlots.length > 0) {
+          await tx.insert(schema.campaignBranchSlots).values(branchSlots.map((slot) => ({ campaignId: id, ...slot })));
+        }
       }
       return row;
     });
@@ -669,7 +747,7 @@ export class CampaignsService {
     patch: z.infer<typeof updateCampaignSchema>,
   ): { compensation: typeof campaign.compensation; paymentModel: typeof campaign.paymentModel; amountPerInfluencer: number | null; budget: number | null } {
     const compensation = patch.compensation ?? campaign.compensation;
-    if (compensation === 'GIFT') {
+    if (!offersCash(compensation)) {
       return { compensation, paymentModel: 'PER_INFLUENCER', amountPerInfluencer: null, budget: null };
     }
     const paymentModel =
@@ -1252,8 +1330,9 @@ export async function releaseQueuedInvitees(db: Db, campaignId: string, notify?:
   const refused: { influencerId: string; displayName: string | null; reason: 'NO_RATE' | 'RATE_CURRENCY_MISMATCH' }[] = [];
   const offerable: { row: (typeof queued)[number]; offerNet: number | null }[] = [];
   for (const row of queued) {
-    // A gift campaign offers no money at all: the gift is the value, and an offer of 0 would read as a price.
-    if (campaign.compensation === 'GIFT') {
+    // A campaign that pays in kind offers no money at all: the gift or the voucher is the value, and an
+    // offer of 0 would read as a price.
+    if (!offersCash(campaign.compensation)) {
       offerable.push({ row, offerNet: null });
       continue;
     }

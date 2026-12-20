@@ -680,6 +680,20 @@
       "when": 1797736800000,
       "tag": "0096_user_permissions",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1797737400000,
+      "tag": "0097_notification_chat_target",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1797738000000,
+      "tag": "0098_campaign_content_language_voucher_and_slots",
+      "breakpoints": true
     }
   ]
 }

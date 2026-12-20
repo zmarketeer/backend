@@ -15,6 +15,7 @@ import { assertCampaignTransition, type CampaignStatusValue } from './state.js';
 import { recordAudit } from '../platform/audit.service.js';
 import { CampaignPricingService, computeCost, computeGiftCost } from './campaign-pricing.service.js';
 import { CampaignTopupsService, type TopupFunding } from './campaign-topups.service.js';
+import { offersCash } from './compensation.js';
 
 export { computeCost, computeGiftCost };
 
@@ -316,12 +317,12 @@ export class PaymentsService {
     }
     const cost = await this.influencerCost(campaignId);
     // A gift campaign owes the fee, not the influencer cost, so the cash refusal must not fire on it.
-    if (cost.influencerCost === 0 && campaign.compensation !== 'GIFT') {
+    if (cost.influencerCost === 0 && offersCash(campaign.compensation)) {
       throw new ConflictException('No influencer has agreed a price on this campaign, so there is nothing to pay');
     }
     // The same figures the summary showed the brand, because it is the same function.
     const amounts = await this.priceCampaign(campaign);
-    if (campaign.compensation === 'GIFT' && amounts.giftFeeAmount === null) {
+    if (!offersCash(campaign.compensation) && amounts.giftFeeAmount === null) {
       throw new BadRequestException({
         code: 'GIFT_FEE_NOT_SET',
         message: 'This country has no gift fee set, so a gift campaign cannot be priced here',

@@ -55,6 +55,11 @@ const organizationRow = z.object({
   name: z.string(),
   isActive: z.boolean(),
   createdAt: z.coerce.date(),
+  // The الدولة والنشاط column: the country codes its branches are in and the industries its brands work in,
+  // as the list already filters by both. Joined with ' · ' and empty when there is nothing to say, exactly as
+  // the CSV export writes them.
+  country: z.string(),
+  industry: z.string(),
   brandCount: z.number().int(),
   branchCount: z.number().int(),
 });
@@ -67,6 +72,10 @@ const brandRow = z.object({
   organizationName: z.string(),
   branchCount: z.number().int(),
   campaignCount: z.number().int(),
+  // The column's two numbers. They do not add up to campaignCount and are not meant to: a draft is neither
+  // نشطة nor منتهية, and the row's campaigns link is where the drafts are read.
+  activeCampaignCount: z.number().int(),
+  finishedCampaignCount: z.number().int(),
   currencies: z.array(z.string().length(3)),
 });
 

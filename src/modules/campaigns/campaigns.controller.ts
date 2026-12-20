@@ -48,6 +48,26 @@ const campaignSchema = z.object({
   platforms: z.array(z.string()),
   /** What the campaign asks for, as the wizard wrote it: the chips the card draws. */
   types: z.array(z.string()),
+  /** Cash, gift or voucher. The third one pays in kind exactly as the second does. */
+  compensation: z.string(),
+  /** The language the content is expected in; null means nobody has said, not "Arabic". */
+  contentLanguage: z.string().nullable(),
+  /** Whether the content needs review before it counts. Stored; nothing gates on it yet. */
+  requiresContentReview: z.boolean(),
+  /** A voucher campaign's terms, in the campaign's own currency. Null on a cash or gift campaign. */
+  voucherName: z.string().nullable(),
+  voucherDescription: z.string().nullable(),
+  voucherValue: z.number().int().nullable(),
+  /** The hours it can be worked at each branch: several windows per branch, none for a branch without. */
+  branchSlots: z.array(
+    z.object({
+      branchId: z.string().uuid(),
+      weekday: z.number().int(),
+      /** A local wall-clock time at that branch, "HH:MM:SS" as the database stores it. */
+      startsAt: z.string(),
+      endsAt: z.string(),
+    }),
+  ),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 });
