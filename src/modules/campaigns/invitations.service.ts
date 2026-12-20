@@ -434,19 +434,36 @@ export class InvitationsService {
       .from(schema.campaignTypes)
       .where(eq(schema.campaignTypes.campaignId, campaign.id));
     const rateType = campaignPostTypes.length === 1 ? campaignPostTypes[0].type : null;
+    /**
+     * Her posted rate for this post type, in the campaign's currency - or a refusal when she has one in another.
+     *
+     * The two cases are not the same and used to be answered identically. An influencer with **no** posted rate for
+     * this type has not priced this work, and offering the campaign's own amount is the platform's intended offer.
+     * An influencer whose rate exists **in another currency** has priced it, and substituting the campaign's default
+     * for her number is a money surface stating something false: the offer looks normal and is not her price.
+     *
+     * So the mismatch refuses by name instead. "We could not price you, so we priced you as the default" is worse
+     * than "we cannot price you yet", because the first one asks her to accept a number nobody chose for her.
+     */
     const postedRate = async (influencerId: string): Promise<number | null> => {
       if (!rateType) return null;
-      const [rate] = await this.db
-        .select({ amountNet: schema.influencerRates.amountNet })
+      const rates = await this.db
+        .select({ amountNet: schema.influencerRates.amountNet, currency: schema.influencerRates.currency })
         .from(schema.influencerRates)
-        .where(
-          and(
-            eq(schema.influencerRates.influencerId, influencerId),
-            eq(schema.influencerRates.type, rateType),
-            eq(schema.influencerRates.currency, campaign.currency),
-          ),
-        );
-      return rate?.amountNet ?? null;
+        .where(and(eq(schema.influencerRates.influencerId, influencerId), eq(schema.influencerRates.type, rateType)));
+      const inCampaignCurrency = rates.find((rate) => rate.currency === campaign.currency);
+      if (inCampaignCurrency) return inCampaignCurrency.amountNet;
+      const otherCurrency = rates[0];
+      if (otherCurrency) {
+        throw new BadRequestException({
+          code: 'INFLUENCER_RATE_CURRENCY_MISMATCH',
+          message: `سعرها مسجل بعملة ${otherCurrency.currency} والحملة بعملة ${campaign.currency}، فمش هنقدر نعرض عليها سعر من غير تحويل.`,
+          influencerId,
+          rateCurrency: otherCurrency.currency,
+          campaignCurrency: campaign.currency,
+        });
+      }
+      return null;
     };
     return Promise.all(
       targets.map(async (influencerId) => ({

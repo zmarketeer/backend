@@ -3,6 +3,14 @@ import { eq } from 'drizzle-orm';
 import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 
+/**
+ * Discovery: the search, the fields it offers, and the cities it can offer.
+ *
+ * Three files that each booted the application and seeded the same brand, all reading the same search.
+ * The seed is the largest of the three (24 influencers), so no case has fewer profiles than it had.
+ * Nothing here writes through the API except the profile creation these cases do themselves, and that
+ * is what the 24-profile seed leaves room for.
+ */
 let ctx: TestCtx;
 let seed: Awaited<ReturnType<typeof seededContext>>;
 const h = () => headers(seed.ownerToken, seed.brandId);
@@ -10,12 +18,21 @@ const h = () => headers(seed.ownerToken, seed.brandId);
 beforeAll(async () => {
   ctx = await createTestApp();
   seed = await seededContext(ctx, 24);
-}, 120000);
+}, 240_000);
 afterAll(async () => {
   await ctx.close();
 });
 
 const search = (body: unknown) => request(ctx.http()).post('/v1/brand/influencers/search').set(h()).send(body as never);
+
+/**
+ * Two fields the discovery rail was drawing controls for and the API did not carry: the formats a
+ * profile publishes in, as something a search can filter on, and the views figure the card prints.
+ */
+
+const brand = () => headers(seed.ownerToken, seed.brandId);
+
+type CityRow = { countryCode: string; city: string };
 
 describe('influencer discovery', () => {
   it('exposes the 8 filter groups', async () => {
@@ -217,5 +234,140 @@ describe('the card prints the band the profile prints', () => {
         expect(row.followers).toBeGreaterThanOrEqual(row.followerBand.minFollowers);
       }
     }
+  });
+});
+
+describe('discovery card fields', () => {
+  it('offers the content format as a filter field', async () => {
+    const res = await request(ctx.http()).get('/v1/brand/influencers/filters').set(h());
+    expect(res.status).toBe(200);
+    const category = res.body.find((group: any) => group.group === 'category');
+    expect(category.fields.map((field: any) => field.field)).toContain('contentProfile');
+  });
+
+  it('filters profiles by a content format, and only returns profiles that publish in it', async () => {
+    const [profile] = await ctx.db
+      .select({ id: schema.influencers.id, contentProfile: schema.influencers.contentProfile })
+      .from(schema.influencers)
+      .where(eq(schema.influencers.approvalStatus, 'APPROVED'))
+      .limit(1);
+    const format = (profile.contentProfile as string[])[0];
+    expect(format).toBeTruthy();
+
+    const res = await search({ pageSize: 100, filter: { type: 'condition', field: 'contentProfile', op: 'eq', value: format } });
+    expect(res.status).toBe(201);
+    expect(res.body.items.length).toBeGreaterThan(0);
+    expect(res.body.items.every((item: any) => item.contentProfile.includes(format))).toBe(true);
+    // The filter is a filter, not a pass-through: a format no profile carries returns nothing.
+    const none = await search({ pageSize: 100, filter: { type: 'condition', field: 'contentProfile', op: 'eq', value: 'NOT_A_FORMAT' } });
+    expect(none.status).toBe(201);
+    expect(none.body.items).toHaveLength(0);
+  });
+
+  it('carries the views figure on the card, from the channel that has the most', async () => {
+    const [account] = await ctx.db
+      .select({ influencerId: schema.influencerAccounts.influencerId })
+      .from(schema.influencerAccounts)
+      .limit(1);
+    const snapshots = await ctx.db
+      .select({ avgViews: schema.metricSnapshots.avgViews })
+      .from(schema.metricSnapshots)
+      .innerJoin(schema.influencerAccounts, eq(schema.influencerAccounts.id, schema.metricSnapshots.accountId))
+      .where(eq(schema.influencerAccounts.influencerId, account.influencerId));
+    const expected = Math.max(...snapshots.map((row) => row.avgViews ?? 0));
+    expect(expected).toBeGreaterThan(0);
+
+    const res = await search({ pageSize: 100 });
+    const card = res.body.items.find((item: any) => item.id === account.influencerId);
+    expect(card).toBeDefined();
+    expect(card.views).toBe(expected);
+  });
+
+  it('leaves views null for a profile whose channels were never read, rather than printing a zero', async () => {
+    const [influencer] = await ctx.db
+      .insert(schema.influencers)
+      .values({
+        displayName: 'بلا قراءة',
+        countryCode: 'EG',
+        city: 'الجيزة',
+        gender: 'FEMALE',
+        categories: ['BEAUTY'],
+        contentProfile: ['REEL'],
+        credibilityScore: 50,
+        approvalStatus: 'APPROVED',
+        isVisible: true,
+      } as never)
+      .returning({ id: schema.influencers.id });
+
+    const res = await search({ pageSize: 100 });
+    const card = res.body.items.find((item: any) => item.id === influencer.id);
+    expect(card).toBeDefined();
+    expect(card.views).toBeNull();
+
+    await ctx.db.delete(schema.influencers).where(eq(schema.influencers.id, influencer.id));
+  });
+});
+
+describe('the cities the discovery filter can offer', () => {
+  it('lists each city once, with its country, sorted', async () => {
+    const res = await request(ctx.http()).get('/v1/brand/influencers/cities').set(brand());
+    expect(res.status).toBe(200);
+    const items = res.body.items as CityRow[];
+    expect(items.length).toBeGreaterThan(0);
+    for (const row of items) {
+      expect(row.countryCode).toMatch(/^[A-Z]{2}$/);
+      expect(row.city.trim().length).toBeGreaterThan(0);
+    }
+    // No duplicate city within a country: the rail draws options, and two identical options are a bug.
+    const seen = new Set(items.map((row) => `${row.countryCode}|${row.city}`));
+    expect(seen.size).toBe(items.length);
+    // Countries come out in one block each. The order inside a country is the database's collation,
+    // which is not something a caller should depend on, so it is not asserted here.
+    const countries = items.map((row) => row.countryCode);
+    expect(countries).toEqual([...countries].sort());
+  });
+
+  it('narrows to one country when the rail asks', async () => {
+    const all = (await request(ctx.http()).get('/v1/brand/influencers/cities').set(brand())).body.items as CityRow[];
+    const eg = all.filter((row) => row.countryCode === 'EG');
+    const sa = all.filter((row) => row.countryCode === 'SA');
+    // Both countries are seeded, so the case cannot pass on an empty comparison.
+    expect(eg.length).toBeGreaterThan(0);
+    expect(sa.length).toBeGreaterThan(0);
+
+    const narrowed = await request(ctx.http()).get('/v1/brand/influencers/cities').query({ country: 'SA' }).set(brand());
+    expect(narrowed.status).toBe(200);
+    const items = narrowed.body.items as CityRow[];
+    expect(items.length).toBe(sa.length);
+    expect(items.every((row) => row.countryCode === 'SA')).toBe(true);
+  });
+
+  it('refuses a country that is not a two-letter code', async () => {
+    const res = await request(ctx.http()).get('/v1/brand/influencers/cities').query({ country: 'Egypt' }).set(brand());
+    expect(res.status).toBe(400);
+  });
+
+  it('offers a city only while a brand can see a profile in it', async () => {
+    // A city with nobody reachable in it is not an option: the rail would filter to an empty list.
+    const city = 'مدينة اختبار الفلاتر';
+    const [target] = await ctx.db
+      .select({ id: schema.influencers.id })
+      .from(schema.influencers)
+      .limit(1);
+    await ctx.db
+      .update(schema.influencers)
+      .set({ city, approvalStatus: 'PENDING', isVisible: true })
+      .where(eq(schema.influencers.id, target.id));
+
+    const hidden = (await request(ctx.http()).get('/v1/brand/influencers/cities').set(brand())).body.items as CityRow[];
+    expect(hidden.some((row) => row.city === city)).toBe(false);
+
+    await ctx.db.update(schema.influencers).set({ approvalStatus: 'APPROVED' }).where(eq(schema.influencers.id, target.id));
+    const shown = (await request(ctx.http()).get('/v1/brand/influencers/cities').set(brand())).body.items as CityRow[];
+    expect(shown.some((row) => row.city === city)).toBe(true);
+
+    await ctx.db.update(schema.influencers).set({ isVisible: false }).where(eq(schema.influencers.id, target.id));
+    const hiddenAgain = (await request(ctx.http()).get('/v1/brand/influencers/cities').set(brand())).body.items as CityRow[];
+    expect(hiddenAgain.some((row) => row.city === city)).toBe(false);
   });
 });
