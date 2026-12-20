@@ -701,6 +701,20 @@
       "when": 1797738600000,
       "tag": "0099_audit_ip_address",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1797738660000,
+      "tag": "0100_whatsapp_outbox",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1797738720000,
+      "tag": "0101_whatsapp_conversations_write_grant",
+      "breakpoints": true
     }
   ]
 }

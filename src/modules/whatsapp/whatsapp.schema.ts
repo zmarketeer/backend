@@ -88,3 +88,40 @@ export const whatsappThreadSchema = z.object({
   conversationJid: z.string(),
   items: z.array(whatsappMessageSchema),
 });
+
+/**
+ * What the console sends, and what it gets back.
+ *
+ * The body is bounded rather than unbounded: a console that pasted a document into a WhatsApp text field would
+ * otherwise leave the platform holding a message WhatsApp will refuse, and the refusal would arrive after the
+ * person had been told it was sent. Four thousand characters is WhatsApp's own practical ceiling for a text
+ * message, so anything longer is answered here rather than by the provider.
+ */
+export const whatsappSendSchema = z.object({
+  body: z.string().trim().min(1).max(4000),
+  /**
+   * Required, not optional.
+   *
+   * The same sentence arriving twice - a double click, a retried request whose answer was lost, a console that
+   * resends after a reconnect - must be one message. The key is how the platform tells those apart from two
+   * sentences that happen to be identical, which a person may genuinely send twice.
+   */
+  idempotencyKey: z.string().trim().min(8).max(128),
+});
+
+export type WhatsAppSendRequest = z.infer<typeof whatsappSendSchema>;
+
+export const whatsappOutboxItemSchema = z.object({
+  id: z.string().uuid(),
+  conversationJid: z.string(),
+  body: z.string(),
+  status: z.enum(['PENDING', 'SENDING', 'SENT', 'FAILED']),
+  // WhatsApp's id once it is sent, so a console can point at the message it just caused.
+  providerMessageId: z.string().nullable(),
+  // Why it failed, when it did. Null while pending or after a send.
+  error: z.string().nullable(),
+  requestedAt: z.string().datetime(),
+  sentAt: z.string().datetime().nullable(),
+});
+
+export type WhatsAppOutboxItem = z.infer<typeof whatsappOutboxItemSchema>;

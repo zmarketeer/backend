@@ -13,6 +13,7 @@ import { StorageController } from '../storage/storage.controller.js';
 import { StorageService } from '../storage/storage.service.js';
 import { WhatsAppConversationsService } from '../whatsapp/whatsapp-conversations.service.js';
 import { WhatsAppMessagesService } from '../whatsapp/whatsapp-messages.service.js';
+import { WhatsAppOutboxService } from '../whatsapp/whatsapp-outbox.service.js';
 import { WhatsAppSessionService } from '../whatsapp/whatsapp-session.service.js';
 import { AdminWhatsAppController } from '../whatsapp/whatsapp.controller.js';
 import { AdminAuditController, BrandAuditController } from './audit.controller.js';
@@ -51,6 +52,7 @@ import { TaxonomyController } from './taxonomy.controller.js';
     WhatsAppSessionService,
     WhatsAppMessagesService,
     WhatsAppConversationsService,
+    WhatsAppOutboxService,
     PushService,
     DevicesService,
     StorageService,

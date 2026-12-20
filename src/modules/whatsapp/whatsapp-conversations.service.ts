@@ -84,4 +84,25 @@ export class WhatsAppConversationsService {
       .limit(limit);
     return rows.reverse();
   }
+
+  /**
+   * Whether this jid has ever said anything on this line.
+   *
+   * The send route asks this before it accepts a message. Not because a new conversation is forbidden, but
+   * because a mistyped jid and a deliberate first message look identical from the api, and only one of them is
+   * worth sending from the platform's own number to a stranger.
+   */
+  async hasConversation(lineNumber: string, conversationJid: string): Promise<boolean> {
+    const rows = await this.db
+      .select({ id: schema.whatsappMessages.id })
+      .from(schema.whatsappMessages)
+      .where(
+        and(
+          eq(schema.whatsappMessages.lineNumber, lineNumber),
+          eq(schema.whatsappMessages.conversationJid, conversationJid),
+        ),
+      )
+      .limit(1);
+    return rows.length > 0;
+  }
 }

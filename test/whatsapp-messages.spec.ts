@@ -4,6 +4,7 @@ import { createTestApp, type TestCtx } from './helpers.js';
 import { WhatsAppSessionService } from '../src/modules/whatsapp/whatsapp-session.service.js';
 import { WhatsAppMessagesService, toMessageRow } from '../src/modules/whatsapp/whatsapp-messages.service.js';
 import { WhatsAppSocket, type WhatsAppSocketLike } from '../src/modules/whatsapp/whatsapp-socket.js';
+import { WhatsAppOutboxService } from '../src/modules/whatsapp/whatsapp-outbox.service.js';
 
 /**
  * Messages, from the socket's event to the row a console would read.
@@ -74,6 +75,7 @@ async function started(events: { event: string; detail?: Record<string, unknown>
     pool: fakePool(),
     sessions,
     messages,
+    outbox: new WhatsAppOutboxService(ctx.db),
     connect: () => {
       const next = fakeSocket();
       created.push(next);
@@ -82,6 +84,7 @@ async function started(events: { event: string; detail?: Record<string, unknown>
     qrToDataUrl: async (payload) => `data:${payload}`,
     heartbeatEveryMs: 60_000,
     pairPollMs: 60_000,
+    sendPollMs: 60_000,
     reconnectDelaysMs: [1],
     log: (event, detail) => events.push({ event, detail }),
   });

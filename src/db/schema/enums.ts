@@ -169,6 +169,11 @@ export const brandPaymentMethod = pgEnum('brand_payment_method', ['TRANSFER', 'I
 // second one as inbound and show a person their own words coming back.
 export const whatsappMessageDirection = pgEnum('whatsapp_message_direction', ['INBOUND', 'OUTBOUND']);
 
+// Where a message the console asked to send has got to. SENDING is a claim, not a progress bar: it is what
+// stops a second poller from sending the same sentence twice, and a row left in it is a send that died
+// with its worker rather than one still in flight.
+export const whatsappOutboxStatus = pgEnum('whatsapp_outbox_status', ['PENDING', 'SENDING', 'SENT', 'FAILED']);
+
 // Which website chrome menu a CMS link belongs to.
 export const cmsMenuKey = pgEnum('cms_menu_key', ['HEADER', 'FOOTER_PLATFORM', 'FOOTER_LEGAL']);
 // Visual tone of a CMS contact channel badge on the website contact page.

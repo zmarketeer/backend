@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import { createTestApp, type TestCtx } from './helpers.js';
 import { WhatsAppSessionService } from '../src/modules/whatsapp/whatsapp-session.service.js';
 import { WhatsAppMessagesService } from '../src/modules/whatsapp/whatsapp-messages.service.js';
+import { WhatsAppOutboxService } from '../src/modules/whatsapp/whatsapp-outbox.service.js';
 import {
   WHATSAPP_SOCKET_LOCK_KEY,
   WhatsAppSocket,
@@ -88,6 +89,7 @@ const socketFor = (input: {
     pool: pool as never,
     sessions,
     messages,
+    outbox: new WhatsAppOutboxService(ctx.db),
     connect: () => {
       const next = fakeSocket();
       created.push(next);
@@ -97,6 +99,7 @@ const socketFor = (input: {
       input.qrCalls?.push(payload);
       return `data:image/png;base64,${Buffer.from(payload).toString('base64')}`;
     },
+    sendPollMs: 60_000,
     heartbeatEveryMs: input.heartbeatEveryMs ?? 10_000,
     pairPollMs: input.pairPollMs ?? 10_000,
     qrTtlMs: input.qrTtlMs,
@@ -309,6 +312,7 @@ describe('the WhatsApp socket', () => {
         pool: input.pool as never,
         sessions,
         messages,
+        outbox: new WhatsAppOutboxService(ctx.db),
         connect: () => {
           const next = fakeSocket();
           created.push(next);
@@ -317,6 +321,7 @@ describe('the WhatsApp socket', () => {
         qrToDataUrl: async (payload) => `data:${payload}`,
         heartbeatEveryMs: 60_000,
         pairPollMs: 60_000,
+        sendPollMs: 60_000,
         log: (event, detail) => events.push({ event, detail }),
       });
       return { socket, created };

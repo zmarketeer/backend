@@ -3,7 +3,7 @@ import {
   boolean, check, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { brandPaymentMethod, auditActorKind, auditScope, brandLedgerKind, brandMemberEventAction, collaborationType, licenseCategory, paymentFundingSource, campaignCompensation, campaignContentLanguage, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus, whatsappMessageDirection, brandClosureStatus } from './enums.js';
+import { brandPaymentMethod, auditActorKind, auditScope, brandLedgerKind, brandMemberEventAction, collaborationType, licenseCategory, paymentFundingSource, campaignCompensation, campaignContentLanguage, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus, whatsappMessageDirection, whatsappOutboxStatus, brandClosureStatus } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -1379,6 +1379,48 @@ export const whatsappMessages = pgTable('whatsapp_messages', {
      OR (${t.mediaKind} IS NOT NULL AND ${t.mediaMime} IS NOT NULL)`,
   ),
 ]);
+
+/**
+ * A message the console asked the platform to send, and what became of it.
+ *
+ * The api process does not own the WhatsApp socket - the worker does, one socket per deployment behind an
+ * advisory lock - so a route cannot call sendMessage itself. This table is the seam the pair and unlink
+ * requests already use, given a status so the console has something to draw and a result so it can tell a
+ * message that was accepted from one WhatsApp refused. A send is a fact that has to survive the worker
+ * restarting between the request and the send, which is why it is a row and not a queue job.
+ *
+ * `idempotency_key` is required rather than optional: a double click, a retried request after a timeout and a
+ * console that resends on reconnect all look the same from here, and without the key they are three messages
+ * to a real person. The unique index makes the second one answer with the first one's row.
+ *
+ * `attempts` is the claim's evidence. A row in SENDING whose attempts stopped climbing is a worker that died
+ * mid-send, which is the one case where the message may or may not have reached WhatsApp - the console is told
+ * exactly that rather than being shown a message it cannot vouch for.
+ */
+export const whatsappOutbox = pgTable('whatsapp_outbox', {
+  id: id(),
+  // The line the console meant. Recorded at request time, like a stored message's, so a re-paired number does
+  // not relabel a request that was made on the old one.
+  lineNumber: text('line_number').notNull(),
+  conversationJid: text('conversation_jid').notNull(),
+  body: text('body').notNull(),
+  idempotencyKey: text('idempotency_key').notNull(),
+  status: whatsappOutboxStatus('status').notNull().default('PENDING'),
+  // WhatsApp's id for the message that went out, written in the same step as SENT so a row that claims to be
+  // sent and has no id is impossible to read as a successful send.
+  providerMessageId: text('provider_message_id'),
+  // Why it failed, in the socket's own words. Kept rather than overwritten by a retry: the console shows the
+  // last reason, and a person deciding whether to try again needs to know what the platform was told.
+  error: text('error'),
+  attempts: integer('attempts').notNull().default(0),
+  requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+}, (t) => [
+  uniqueIndex('whatsapp_outbox_idempotency_uq').on(t.lineNumber, t.idempotencyKey),
+  // The poll asks one question: what is still waiting on this line, oldest first.
+  index('whatsapp_outbox_pending_idx').on(t.lineNumber, t.status, t.requestedAt),
+]);
+
 
 /**
  * A brand's request to leave, and the money it is owed when it asked.
