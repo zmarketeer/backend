@@ -11,7 +11,19 @@ import { AsyncLocalStorage } from 'node:async_hooks';
  * The ip is captured, not derived: it is a fact about the connection, and if it is not recorded when the
  * request is served there is nothing later to reconstruct it from.
  */
-export type RequestContext = { ip: string | null };
+export type RequestContext = { ip: string | null; ipSource: IpSource | null };
+
+/**
+ * Where the recorded address came from.
+ *
+ * This is not decoration. `cf-connecting-ip` and `x-forwarded-for` are ordinary headers, so a request that
+ * reaches the origin without passing through Cloudflare can say anything it likes, and a row that recorded
+ * that value without saying where it came from would be a lie in the one table that must not contain one.
+ * `SOCKET` is the only value the caller cannot set - and behind Coolify's proxy it is the proxy, which
+ * identifies nobody. Until the origin refuses traffic that did not come through Cloudflare, the header
+ * values are a record of what the edge said, and the row says so.
+ */
+export type IpSource = 'CF_HEADER' | 'FORWARDED' | 'SOCKET';
 
 const store = new AsyncLocalStorage<RequestContext>();
 
@@ -25,6 +37,11 @@ export function currentClientIp(): string | null {
   return store.getStore()?.ip ?? null;
 }
 
+/** Where that address came from, so a reader can weigh it. */
+export function currentClientIpSource(): IpSource | null {
+  return store.getStore()?.ipSource ?? null;
+}
+
 /**
  * The address the request came from.
  *
@@ -34,12 +51,13 @@ export function currentClientIp(): string | null {
  * headers, so this is only as good as the edge in front of it - which is why the value is stored as a
  * recorded fact and not used to make a decision anywhere.
  */
-export function clientIpFrom(headers: Record<string, unknown>, socketAddress: string | null): string | null {
+export function clientIpFrom(headers: Record<string, unknown>, socketAddress: string | null): { ip: string | null; source: IpSource | null } {
   const cf = header(headers, 'cf-connecting-ip');
-  if (cf) return clean(cf);
+  if (cf) return { ip: clean(cf), source: 'CF_HEADER' };
   const forwarded = header(headers, 'x-forwarded-for');
-  if (forwarded) return clean(forwarded.split(',')[0]);
-  return clean(socketAddress);
+  if (forwarded) return { ip: clean(forwarded.split(',')[0]), source: 'FORWARDED' };
+  const socket = clean(socketAddress);
+  return { ip: socket, source: socket ? 'SOCKET' : null };
 }
 
 function header(headers: Record<string, unknown>, name: string): string | null {

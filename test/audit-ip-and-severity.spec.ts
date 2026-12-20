@@ -45,6 +45,9 @@ describe('the address a row was written from', () => {
     const rows = await auditRows('CAMPAIGN_CREATED');
     const mine = rows.find((row: any) => row.subjectId === created.body.id);
     expect(mine?.ipAddress).toBe('203.0.113.9');
+    // And where it came from, because a header is only what the edge reported: the row says so rather than
+    // presenting an unlabelled claim as evidence.
+    expect(mine?.ipSource).toBe('CF_HEADER');
   });
 
   it('falls back to the first hop of x-forwarded-for, and never to the proxy in front of us', async () => {
@@ -58,6 +61,7 @@ describe('the address a row was written from', () => {
     const rows = await auditRows('CAMPAIGN_CREATED');
     const mine = rows.find((row: any) => row.subjectId === created.body.id);
     expect(mine?.ipAddress).toBe('198.51.100.7');
+    expect(mine?.ipSource).toBe('FORWARDED');
   });
 
   it('leaves it null for a row written outside a request, rather than inventing one', async () => {
@@ -67,6 +71,7 @@ describe('the address a row was written from', () => {
     const rows = await auditRows('SETTLEMENT_BACKFILLED');
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.every((entry: any) => entry.ipAddress === null)).toBe(true);
+    expect(rows.every((entry: any) => entry.ipSource === null)).toBe(true);
   });
 });
 

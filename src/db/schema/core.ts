@@ -1512,6 +1512,12 @@ export const auditEvents = pgTable('audit_events', {
    */
   ipAddress: text('ip_address'),
   /**
+   * Where that address came from: CF_HEADER, FORWARDED or SOCKET. A header is set by the caller unless the
+   * origin refuses traffic that did not come through Cloudflare, so a value without its provenance would be
+   * an unlabelled claim. Null exactly when the address is null.
+   */
+  ipSource: text('ip_source'),
+  /**
    * What the subject looked like before and after, as columns rather than as keys every writer invents
    * in metadata. "Who changed this, when, and from what to what" is the question this table exists to
    * answer, and the last half of it has to be the same shape whichever action wrote the row.

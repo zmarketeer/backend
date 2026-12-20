@@ -5,7 +5,7 @@ import { clientIpFrom, runWithRequestContext } from './request-context.js';
 @Injectable()
 export class RequestContextMiddleware implements NestMiddleware {
   use(req: any, _res: any, next: () => void) {
-    const ip = clientIpFrom(req.headers ?? {}, req.socket?.remoteAddress ?? null);
-    runWithRequestContext({ ip }, next);
+    const { ip, source } = clientIpFrom(req.headers ?? {}, req.socket?.remoteAddress ?? null);
+    runWithRequestContext({ ip, ipSource: source }, next);
   }
 }

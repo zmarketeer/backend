@@ -5,7 +5,7 @@ import { z } from 'zod';
 
 import { DB, type Db } from '../../db/db.js';
 import { schema } from '../../db/db.js';
-import { currentClientIp } from '../../common/request-context.js';
+import { currentClientIp, currentClientIpSource } from '../../common/request-context.js';
 import { severityOf } from './audit-severity.js';
 
 /**
@@ -69,6 +69,7 @@ export async function recordAudit(db: Db, entry: AuditEntry) {
     // Captured from the request being served, when there is one: a scheduled sweep has no caller, and a
     // null there is a fact about the row rather than a missing value.
     ipAddress: currentClientIp(),
+    ipSource: currentClientIpSource(),
   });
 }
 
@@ -109,6 +110,7 @@ export class AuditService {
         to: schema.auditEvents.toValue,
         createdAt: schema.auditEvents.createdAt,
         ipAddress: schema.auditEvents.ipAddress,
+        ipSource: schema.auditEvents.ipSource,
       })
       .from(schema.auditEvents)
       .where(where)

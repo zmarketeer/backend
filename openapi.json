@@ -13486,6 +13486,21 @@
                     "null"
                   ]
                 },
+                "ipSource": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "CF_HEADER",
+                        "FORWARDED",
+                        "SOCKET"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "severity": {
                   "type": "string",
                   "enum": [
@@ -13509,6 +13524,7 @@
                 "to",
                 "createdAt",
                 "ipAddress",
+                "ipSource",
                 "severity"
               ],
               "additionalProperties": false
@@ -13685,6 +13701,21 @@
                     "null"
                   ]
                 },
+                "ipSource": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "CF_HEADER",
+                        "FORWARDED",
+                        "SOCKET"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "severity": {
                   "type": "string",
                   "enum": [
@@ -13708,6 +13739,7 @@
                 "to",
                 "createdAt",
                 "ipAddress",
+                "ipSource",
                 "severity"
               ],
               "additionalProperties": false
