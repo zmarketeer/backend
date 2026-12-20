@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { withInstants } from '../../common/instant.js';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -183,6 +183,19 @@ export class AdminOpsService {
       to: { isActive },
     });
     return { id: target.id, isActive };
+  }
+
+  /**
+   * A new country. The code is the identity: a second row with the same code is refused rather than
+   * overwriting the first, because overwriting would silently rewrite every campaign and rate that keys on it.
+   */
+  async createCountry(body: typeof schema.countries.$inferInsert) {
+    const [existing] = await this.db.select({ code: schema.countries.code }).from(schema.countries).where(eq(schema.countries.code, body.code));
+    if (existing) {
+      throw new ConflictException({ code: 'COUNTRY_EXISTS', message: `${body.code} already exists`, countryCode: body.code });
+    }
+    const [row] = await this.db.insert(schema.countries).values(body).returning();
+    return row;
   }
 
   async updateCountry(code: string, body: Partial<typeof schema.countries.$inferInsert>) {
