@@ -13,6 +13,9 @@ const categoryRow = z.object({
   parentCode: z.string().nullable(),
   sortOrder: z.number(),
   isActive: z.boolean(),
+  // How many influencers carry this category, counted from the jsonb array on each profile. The console's
+  // الاستخدام column cannot be computed there without pulling every influencer, so it comes from here.
+  usageCount: z.number().int(),
 });
 
 /** A code is what every campaign and profile stores, so it is written once and in one shape. */
@@ -51,10 +54,10 @@ const patchCategorySchema = z.object({
 export class AdminCategoriesController {
   constructor(private readonly categories: CategoriesService) {}
 
-  @ZodApi({ summary: 'Every category, retired ones included', response: z.object({ items: z.array(categoryRow) }) })
+  @ZodApi({ summary: 'Every category, retired ones included, with how many influencers carry each', response: z.object({ items: z.array(categoryRow) }) })
   @Get()
   async list() {
-    return { items: await this.categories.all() };
+    return { items: await this.categories.allWithUsage() };
   }
 
   @ZodApi({ summary: 'Add a category, with both titles', body: createCategorySchema, response: categoryRow })

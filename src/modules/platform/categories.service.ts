@@ -1,5 +1,5 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { asc, eq, inArray } from 'drizzle-orm';
+import { asc, eq, inArray, sql } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
 
 /** What a category is written as, and what may change about one. */
@@ -50,6 +50,25 @@ export class CategoriesService {
   /** Every category, retired ones included: what a console shows when it manages them. */
   async all() {
     return this.db.select().from(schema.categories).orderBy(asc(schema.categories.sortOrder), asc(schema.categories.code));
+  }
+
+  /**
+   * Every category with how many influencers carry it.
+   *
+   * The codes live as a jsonb array on each profile, so this is a count over an array rather than a join. It is
+   * unnested once and grouped, which is one pass over the profiles for the whole page - the alternative, a count
+   * per category, would be one pass each, and asking the console to do it would mean pulling every influencer to
+   * count them in the browser. A code nobody carries has no row in the count and reads as zero.
+   */
+  async allWithUsage() {
+    const categories = await this.all();
+    const counted = (((await this.db.execute(sql`
+      select code, count(*)::int as usage
+      from influencers, jsonb_array_elements_text(influencers.categories) as code
+      group by code
+    `)) as unknown as { rows?: { code: string; usage: number }[] }).rows ?? []) as { code: string; usage: number }[];
+    const usage = new Map(counted.map((row) => [row.code, row.usage]));
+    return categories.map((category) => ({ ...category, usageCount: usage.get(category.code) ?? 0 }));
   }
 
   /**
