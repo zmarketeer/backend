@@ -13,8 +13,28 @@ import { agreedAmount, SettlementsService } from './settlements.service.js';
 
 type DbTx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
+/** The wallet the money came from, as the payment row stores it. */
+type WalletProviderValue = NonNullable<typeof schema.campaignPayments.$inferInsert['walletProvider']>;
+
+/**
+ * How a top-up was funded.
+ *
+ * The method's own facts travel with it. They used to be dropped at the route - the schema refused an
+ * InstaPay top-up without an address and then the service had nowhere to put the address - so the row
+ * that reached the review queue could not be matched to a statement. A receipt belongs to every method
+ * that transferred money; a balance top-up transferred nothing and has neither.
+ */
 export type TopupFunding =
-  | { source: 'TRANSFER' | 'INSTAPAY' | 'DIGITAL_WALLET'; receiptKey: string; reference?: string }
+  | {
+      source: 'TRANSFER' | 'INSTAPAY' | 'DIGITAL_WALLET';
+      receiptKey: string;
+      reference?: string;
+      /** The address an InstaPay transfer came from: what an admin finds it by on a statement. */
+      instapayAddress?: string;
+      /** The wallet a transfer went to, and the number it came from. Both, or the row cannot be matched. */
+      walletProvider?: WalletProviderValue;
+      walletPhone?: string;
+    }
   | { source: 'BALANCE' };
 
 @Injectable()
@@ -155,6 +175,15 @@ export class CampaignTopupsService {
     if (!['ACTIVE', 'AWAITING_PAYMENT'].includes(campaign.status)) {
       throw new ConflictException({ code: 'CAMPAIGN_NOT_PAYABLE', message: 'This campaign cannot take a top-up in its current state' });
     }
+    // The same demand the route's schema makes, made again where the row is written. A method whose fact
+    // is missing would file a transfer nobody can match to a statement, and the route is not the only
+    // caller this service will ever have.
+    if (funding.source === 'INSTAPAY' && !funding.instapayAddress) {
+      throw new BadRequestException({ code: 'INSTAPAY_ADDRESS_REQUIRED', message: 'An InstaPay top-up needs the address it was sent from' });
+    }
+    if (funding.source === 'DIGITAL_WALLET' && (!funding.walletProvider || !funding.walletPhone)) {
+      throw new BadRequestException({ code: 'WALLET_FACTS_REQUIRED', message: 'A wallet top-up needs the provider and the number it came from' });
+    }
     const rows = await this.unpaidLateRows(this.db, campaignId);
     if (rows.length === 0) {
       throw new ConflictException({ code: 'NO_LATE_ADDITIONS_TO_PAY', message: 'No participant added late has agreed and is waiting to be paid for' });
@@ -179,9 +208,17 @@ export class CampaignTopupsService {
           serviceFee: priced.feeAmount,
           vatAmount: priced.vatAmount,
           vatRateBp: priced.vatRateBp,
-          receiptKey: funding.source === 'TRANSFER' ? funding.receiptKey : null,
-          reference: funding.source === 'TRANSFER' ? (funding.reference ?? null) : null,
+          // Every method that transferred money has a receipt and a reference: the method does not decide
+          // whether the brand uploaded one, and storing them only for transfers threw away the receipt on
+          // an InstaPay or wallet top-up. A balance top-up transferred nothing and carries neither.
+          receiptKey: funding.source === 'BALANCE' ? null : funding.receiptKey,
+          reference: funding.source === 'BALANCE' ? null : (funding.reference ?? null),
           fundingSource: funding.source,
+          // The fact that makes the transfer findable: stored for the method that needs it, null for the
+          // ones that do not, so exactly one set is filled and the row says which method it was.
+          instapayAddress: funding.source === 'INSTAPAY' ? (funding.instapayAddress ?? null) : null,
+          walletProvider: funding.source === 'DIGITAL_WALLET' ? (funding.walletProvider ?? null) : null,
+          walletPhone: funding.source === 'DIGITAL_WALLET' ? (funding.walletPhone ?? null) : null,
           submittedByUserId: userId,
         })
         .returning();

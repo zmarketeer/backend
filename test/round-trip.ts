@@ -41,6 +41,14 @@ export type RoundTripEntity = {
   notReadBack?: Record<string, string>;
   /** Fields whose value cannot be compared with `!==` (objects, arrays of objects), with the reason. */
   notComparable?: Record<string, string>;
+  /**
+   * The name the read returns a field under, when the API accepts it as one name and answers it as another.
+   *
+   * A payment takes `method` and answers `fundingSource`; without this the harness would compare a value
+   * with `undefined` and report a miss that is only a rename, which is the kind of false finding that gets
+   * a guard switched off.
+   */
+  readAs?: Record<string, string>;
 };
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -67,6 +75,9 @@ export function distinct(value: unknown): unknown {
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
+/** The field name the read answers under, which is the field's own name unless the entity renames it. */
+const readField = (entity: RoundTripEntity, field: string): string => entity.readAs?.[field] ?? field;
+
 /**
  * Runs every field of one entity through create-then-read and patch-then-read.
  *
@@ -85,8 +96,9 @@ export async function roundTrip(entity: RoundTripEntity): Promise<Finding[]> {
       continue;
     }
     const read = await entity.read(created.body.id);
-    if (!same(read?.[field], payload[field])) {
-      findings.push({ field, path: 'create', expected: payload[field], actual: read?.[field], status: created.status });
+    const readBack = read?.[readField(entity, field)];
+    if (!same(readBack, payload[field])) {
+      findings.push({ field, path: 'create', expected: payload[field], actual: readBack, status: created.status });
     }
   }
 
@@ -102,8 +114,9 @@ export async function roundTrip(entity: RoundTripEntity): Promise<Finding[]> {
     const target = distinct(entity.base[field]);
     const patched = await entity.patch(created.body.id, { [field]: target });
     const read = await entity.read(created.body.id);
-    if (!same(read?.[field], target)) {
-      findings.push({ field, path: 'update', expected: target, actual: read?.[field], status: patched.status });
+    const readBack = read?.[readField(entity, field)];
+    if (!same(readBack, target)) {
+      findings.push({ field, path: 'update', expected: target, actual: readBack, status: patched.status });
     }
   }
 

@@ -195,7 +195,16 @@ export class BrandPaymentsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodPipe(submitReceiptSchema)) body: z.infer<typeof submitReceiptSchema>,
   ) {
-    return this.payments.submitTopup(id, req.brand, req.user.id, { source: body.method, receiptKey: body.receiptKey, reference: body.reference });
+    // Every fact the schema validated travels on. This line used to pass three of the six and drop the
+    // method's own address or wallet, so the service could not have stored them even if it wanted to.
+    return this.payments.submitTopup(id, req.brand, req.user.id, {
+      source: body.method,
+      receiptKey: body.receiptKey,
+      reference: body.reference,
+      instapayAddress: body.instapayAddress,
+      walletProvider: body.walletProvider,
+      walletPhone: body.walletPhone,
+    });
   }
 
   @ZodApi({
