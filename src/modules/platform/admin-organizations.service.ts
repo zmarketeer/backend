@@ -30,11 +30,15 @@ function csvCell(value: unknown): string {
 export class AdminOrganizationsService {
   constructor(@Inject(DB) private readonly db: Db) {}
 
-  private organizationWhere(query: { q?: string; countryCode?: string; industry?: string }) {
+  private organizationWhere(query: { q?: string; countryCode?: string; industry?: string; isActive?: string }) {
     const search = query.q?.trim() ? `%${query.q.trim()}%` : null;
     const country = query.countryCode?.trim().toUpperCase() || null;
     const industry = query.industry?.trim() || null;
-    return sql`where (${search}::text is null
+    // Absent means both states, which is exactly what the list answered before the filter existed: an
+    // operator opening the screen must not find their suspended clients missing.
+    const active = query.isActive === 'true' ? true : query.isActive === 'false' ? false : null;
+    return sql`where (${active}::boolean is null or o.is_active = ${active}::boolean)
+      and (${search}::text is null
         or o.name ilike ${search}::text
         or exists (select 1 from brands sb where sb.organization_id = o.id and sb.name ilike ${search}::text))
       and (${country}::text is null
@@ -44,7 +48,7 @@ export class AdminOrganizationsService {
         or exists (select 1 from brands ib where ib.organization_id = o.id and ib.industry = ${industry}::text))`;
   }
 
-  async organizations(query: { page: number; pageSize: number; q?: string; countryCode?: string; industry?: string }) {
+  async organizations(query: { page: number; pageSize: number; q?: string; countryCode?: string; industry?: string; isActive?: string }) {
     const where = this.organizationWhere(query);
     const [{ total }] = rows<{ total: number }>(
       await this.db.execute(sql`select count(*)::int as total from organizations o ${where}`),
@@ -68,7 +72,7 @@ export class AdminOrganizationsService {
     };
   }
 
-  async organizationsCsv(query: { q?: string; countryCode?: string; industry?: string }) {
+  async organizationsCsv(query: { q?: string; countryCode?: string; industry?: string; isActive?: string }) {
     const where = this.organizationWhere(query);
     const list = rows<Record<string, unknown>>(
       await this.db.execute(sql`

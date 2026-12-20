@@ -9081,6 +9081,18 @@
               "type": "string",
               "maxLength": 64
             }
+          },
+          {
+            "name": "isActive",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
           }
         ],
         "responses": {
@@ -9136,6 +9148,18 @@
             "schema": {
               "type": "string",
               "maxLength": 64
+            }
+          },
+          {
+            "name": "isActive",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
             }
           }
         ],
@@ -35545,6 +35569,13 @@
           "industry": {
             "type": "string",
             "maxLength": 64
+          },
+          "isActive": {
+            "type": "string",
+            "enum": [
+              "true",
+              "false"
+            ]
           }
         },
         "required": [
@@ -35634,6 +35665,13 @@
           "industry": {
             "type": "string",
             "maxLength": 64
+          },
+          "isActive": {
+            "type": "string",
+            "enum": [
+              "true",
+              "false"
+            ]
           }
         },
         "additionalProperties": false

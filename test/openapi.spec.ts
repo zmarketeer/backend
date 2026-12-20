@@ -169,12 +169,13 @@ describe('openapi document', () => {
       // The campaign list is filtered by what the campaign asks for, so the chip row can send it.
       'get /v1/brand/campaigns/search': ['page', 'pageSize', 'q', 'status', 'type'],
       'get /v1/brand/coverages/search': ['status', 'campaignId', 'platform', 'page', 'pageSize'],
-      // The clients list narrows by search, country and industry. There is no status filter because an
-      // organization has no status, so the document must not describe one.
-      'get /v1/admin/organizations': ['page', 'pageSize', 'q', 'countryCode', 'industry'],
-      // The download takes the same three filters and neither of the list's paging fields: the file is
-      // every matching row, so a page parameter is not a thing it could honour.
-      'get /v1/admin/organizations/export': ['q', 'countryCode', 'industry'],
+      // The clients list narrows by search, country, industry and the active state the console's نشط/موقوف
+      // select filters on. That state is `is_active`, which the list has always returned - the filter was the
+      // missing half, not the column.
+      'get /v1/admin/organizations': ['page', 'pageSize', 'q', 'countryCode', 'industry', 'isActive'],
+      // The download takes the same four filters and neither of the list's paging fields: the file is every
+      // matching row, so a page parameter is not a thing it could honour.
+      'get /v1/admin/organizations/export': ['q', 'countryCode', 'industry', 'isActive'],
       // The staff list is paged and nothing else: the platform has one staff role, so there is no role
       // filter to describe until there is a second one.
       'get /v1/admin/staff': ['page', 'pageSize'],
