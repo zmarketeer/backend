@@ -5,8 +5,10 @@ import { asHHMM, zonedVisitSlot } from '../src/common/local-day.js';
 import { FIRST_NAMES_FEMALE, FIRST_NAMES_MALE, seedPassword } from '../src/db/seed-data.js';
 
 let ctx: TestCtx;
+let seedResult: Awaited<ReturnType<typeof seedDemo>>;
 beforeAll(async () => {
   ctx = await createTestApp();
+  seedResult = await seedDemo(ctx.db);
 }, 120000);
 afterAll(async () => {
   await ctx.close();
@@ -14,7 +16,7 @@ afterAll(async () => {
 
 describe('demo seed', () => {
   it('produces demo-ready data with 200+ varied influencers', async () => {
-    const result = await seedDemo(ctx.db);
+    const result = seedResult;
 
     const [influencerCount] = await ctx.db.select({ count: sql<number>`count(*)::int` }).from(schema.influencers);
     expect(influencerCount.count).toBeGreaterThanOrEqual(200);
@@ -85,7 +87,6 @@ describe('demo seed', () => {
 
 describe('seeded visits', () => {
   it('sits inside a window its branch publishes, and no window ships over capacity', async () => {
-    await seedDemo(ctx.db, { reset: true, influencerCount: 12 });
     const branches = await ctx.db.select().from(schema.branches);
     const country = new Map(branches.map((row) => [row.id, row.countryCode]));
     const windows = await ctx.db.select().from(schema.visitWindows);
@@ -162,7 +163,6 @@ describe('seeded reply deadlines', () => {
   it('writes every reply deadline as the end of a day on the branch clock', async () => {
     // A deadline at midnight UTC reads as two in the morning in Cairo, which is the next day, so the
     // card would name a day the influencer no longer has.
-    await seedDemo(ctx.db, { reset: true, influencerCount: 12 });
     const branches = await ctx.db.select().from(schema.branches);
     const country = new Map(branches.map((row) => [row.id, row.countryCode]));
     const invitations = await ctx.db.select().from(schema.invitations);
@@ -179,7 +179,6 @@ describe('seeded influencer identity', () => {
   it('gives every influencer a first name that matches their gender', async () => {
     // The demo account is the first influencer, and a profile whose name and gender disagree is the
     // first thing a client reads on that screen.
-    await seedDemo(ctx.db, { reset: true, influencerCount: 40 });
     const rows = await ctx.db.select().from(schema.influencers);
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) {
@@ -193,7 +192,6 @@ describe('seeded influencer identity', () => {
     // A real influencer list holds two people with the same name, and a demo that hides that reads as
     // cleaner than the thing it is demonstrating. The pair has to stay and has to be tellable apart:
     // the second person of a name carries a middle name, so no row is ambiguous and no name repeats.
-    await seedDemo(ctx.db, { reset: true });
     const rows = await ctx.db.select({ displayName: schema.influencers.displayName }).from(schema.influencers);
     const names = rows.map((row) => row.displayName.trim());
     expect(new Set(names).size, 'two influencers read the same on screen, so one row looks like a duplicate').toBe(names.length);
@@ -218,7 +216,6 @@ describe('seeded workspace states', () => {
   it('gives the demo login a coverage the brand sent back, and no closed campaign a visit still ahead', async () => {
     // The workspace's step 2 carries a "مطلوب تعديل 1" chip. A state the seed never writes is a
     // screen nobody can demo, so the demo login has to reach it without a reviewer acting first.
-    await seedDemo(ctx.db, { reset: true, influencerCount: 40 });
     const [demoUser] = await ctx.db.select().from(schema.users).where(eq(schema.users.email, 'influencer1@example.com'));
     expect(demoUser).toBeDefined();
     const [demoInfluencer] = await ctx.db.select().from(schema.influencers).where(eq(schema.influencers.userId, demoUser.id));
@@ -258,7 +255,6 @@ describe('seeded workspace states', () => {
   }, 120000);
 
   it('reaches the card states that only exist after a submission', async () => {
-    await seedDemo(ctx.db, { reset: true, influencerCount: 12 });
     const campaigns = await ctx.db.select().from(schema.campaigns);
     const pending = campaigns.find((row) => row.status === 'AWAITING_APPROVAL');
     expect(pending, 'no campaign sits in AWAITING_APPROVAL, so that card state has never been rendered').toBeDefined();
@@ -287,20 +283,19 @@ describe('the seed password', () => {
   });
 
   it('refuses to seed without one, before it writes or resets anything', async () => {
-    const isolated = await createTestApp();
+    const beforeCountries = await ctx.db.select({ code: schema.countries.code }).from(schema.countries);
+    const beforeUsers = await ctx.db.select({ id: schema.users.id }).from(schema.users);
     const saved = process.env.SEED_DEMO_PASSWORD;
     delete process.env.SEED_DEMO_PASSWORD;
     try {
-      await expect(seedDemo(isolated.db)).rejects.toThrow(/SEED_DEMO_PASSWORD/);
-      // Nothing written and nothing reset: the three countries createTestApp inserted are still there,
-      // and no account exists to sign in with.
-      const countries = await isolated.db.select({ code: schema.countries.code }).from(schema.countries);
-      expect(countries).toHaveLength(3);
-      const users = await isolated.db.select({ id: schema.users.id }).from(schema.users);
-      expect(users).toHaveLength(0);
+      await expect(seedDemo(ctx.db)).rejects.toThrow(/SEED_DEMO_PASSWORD/);
+      // Nothing written and nothing reset: row counts are unchanged.
+      const countries = await ctx.db.select({ code: schema.countries.code }).from(schema.countries);
+      expect(countries).toHaveLength(beforeCountries.length);
+      const users = await ctx.db.select({ id: schema.users.id }).from(schema.users);
+      expect(users).toHaveLength(beforeUsers.length);
     } finally {
       process.env.SEED_DEMO_PASSWORD = saved;
-      await isolated.close();
     }
   });
 });

@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { schema } from '../src/db/db.js';
 import { localWrite } from '../src/modules/storage/local-storage.js';
 import { DEFAULT_SETTINGS } from '../src/modules/platform/settings.service.js';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, seededContext, type TestCtx } from './helpers.js';
 
 /**
  * The server half of coverage media: the door the app asks for before it uploads a file, and the two doors
@@ -32,8 +32,7 @@ const asHer = () => ({ Authorization: `Bearer ${seed.influencerToken}` });
 const asBrand = () => ({ Authorization: `Bearer ${seed.ownerToken}`, 'X-Brand-Id': seed.brandId });
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  seed = await seededContext(ctx);
+  ({ ctx: ctx, seed: seed } = await createSeededTestApp());
 }, 240000);
 afterAll(async () => {
   await ctx.close();

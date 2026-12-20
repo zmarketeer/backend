@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { AccountCollectorService } from '../src/modules/social/account-collector.service.js';
 import { AdapterOrchestrator } from '../src/modules/social/orchestrator.js';
@@ -93,8 +93,7 @@ const runSweep = (adapters: PlatformAdapter[]) => {
 };
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  await seededContext(ctx);
+  ({ ctx: ctx } = await createSeededTestApp());
   const [account] = await ctx.db.select().from(schema.influencerAccounts).limit(1);
   accountId = account!.id;
   await ctx.db.insert(schema.socialGrants).values({

@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { createTestApp, headers, login, seededContext, type TestCtx, dayFrom } from './helpers.js';
+import { createSeededTestApp, headers, login, seededContext, type TestCtx, dayFrom } from './helpers.js';
 import { instantInZone } from '../src/common/local-day.js';
 
 /**
@@ -15,8 +15,7 @@ const brand = () => headers(seed.ownerToken, seed.brandId);
 const platform = () => ({ Authorization: `Bearer ${seed.adminToken}` });
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  seed = await seededContext(ctx, 24);
+  ({ ctx: ctx, seed: seed } = await createSeededTestApp());
 }, 120000);
 afterAll(async () => {
   await ctx.close();

@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { adminControllersMissingRole, isAdminPath } from '../src/common/admin-route-assertion.js';
-import { createTestApp, seededContext } from './helpers.js';
 
 /**
  * The boot-time rule: a controller under v1/admin has to name the platform-admin role.
  *
- * The rule is tested on its own list here, and the fact that every spec in this suite boots an application at
- * all is the proof it runs: if the real admin controllers lost their annotation, `createTestApp` would throw
- * before a single request was made.
+ * The rule is tested on its own list here; every HTTP spec in the suite boots the real application
+ * and therefore already fails if a real admin controller loses its annotation.
  */
 describe('the admin surface assertion', () => {
   it('recognises the admin prefix and nothing that merely starts with the same letters', () => {
@@ -26,24 +24,4 @@ describe('the admin surface assertion', () => {
     ]);
     expect(missing).toEqual(['ForgottenController (v1/admin/things)', 'WrongRoleController (v1/admin/other)']);
   });
-
-  it('is satisfied by the real application, which refuses to boot otherwise', async () => {
-    const ctx = await createTestApp();
-    try {
-      // The assertion runs in onModuleInit, so reaching this line at all is the assertion passing.
-      expect(ctx.http()).toBeTruthy();
-    } finally {
-      await ctx.close();
-    }
-  }, 240000);
-
-  it('has a seeded context whose admin token reaches the surface the assertion guards', async () => {
-    const ctx = await createTestApp();
-    try {
-      const seed = await seededContext(ctx);
-      expect(seed.adminToken.length).toBeGreaterThan(0);
-    } finally {
-      await ctx.close();
-    }
-  }, 240000);
 });

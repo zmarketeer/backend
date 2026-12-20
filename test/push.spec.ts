@@ -6,7 +6,7 @@ import { DevicesService } from '../src/modules/devices/devices.service.js';
 import { NotificationsService, type NotificationRow } from '../src/modules/notifications/notifications.service.js';
 import { FcmClient } from '../src/modules/push/fcm.js';
 import { PushService } from '../src/modules/push/push.service.js';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, type TestCtx } from './helpers.js';
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const PRIVATE_KEY = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
@@ -131,8 +131,7 @@ describe('delivering the journal to a phone', () => {
     (await ctx.db.select().from(schema.deviceTokens).where(eq(schema.deviceTokens.token, token)))[0];
 
   beforeAll(async () => {
-    ctx = await createTestApp();
-    await seededContext(ctx);
+    ({ ctx: ctx } = await createSeededTestApp());
     devices = ctx.app.get(DevicesService);
     const users = await ctx.db.select({ id: schema.users.id, email: schema.users.email }).from(schema.users);
     influencerUserId = users.find((u) => u.email === 'influencer1@example.com')!.id;

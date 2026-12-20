@@ -1,7 +1,7 @@
 import request from 'supertest';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { todayInOperatingZone } from '../src/common/local-day.js';
 
@@ -18,8 +18,7 @@ const influencer = () => ({ Authorization: `Bearer ${seed.influencerToken}` });
 const brand = () => headers(seed.ownerToken, seed.brandId);
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  seed = await seededContext(ctx, 24);
+  ({ ctx: ctx, seed: seed } = await createSeededTestApp());
 }, 240_000);
 afterAll(async () => {
   await ctx.close();

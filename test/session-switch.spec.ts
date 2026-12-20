@@ -4,15 +4,14 @@ import { Logger } from '@nestjs/common';
 import { vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
-import { createTestApp, headers, login, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, headers, login, seededContext, type TestCtx } from './helpers.js';
 
 let ctx: TestCtx;
 let seed: Awaited<ReturnType<typeof seededContext>>;
 let ownerUserId: string;
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  seed = await seededContext(ctx);
+  ({ ctx: ctx, seed: seed } = await createSeededTestApp());
   const [owner] = await ctx.db
     .select({ id: schema.users.id })
     .from(schema.users)

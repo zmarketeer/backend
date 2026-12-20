@@ -2,15 +2,14 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
-import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 
 let ctx: TestCtx;
 let organizationId: string;
 let adminUserId: string;
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  await seededContext(ctx);
+  ({ ctx: ctx } = await createSeededTestApp());
   const [org] = await ctx.db.select({ id: schema.organizations.id }).from(schema.organizations).limit(1);
   organizationId = org.id;
   const [admin] = await ctx.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.role, 'PLATFORM_ADMIN')).limit(1);

@@ -87,7 +87,7 @@ describe('0009 backfill', () => {
   it('maps every row written before the split onto the two axes', async () => {
     const ctx = await createTestApp();
     try {
-      await seedDemo(ctx.db);
+      await seedDemo(ctx.db, { reset: true, influencerCount: 6, demoPush: false });
       const [invitation] = await ctx.db.select({ id: schema.invitations.id }).from(schema.invitations).limit(1);
       expect(invitation).toBeDefined();
 

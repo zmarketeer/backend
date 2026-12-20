@@ -2,15 +2,14 @@ import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
-import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 
 let ctx: TestCtx;
 let seed: Awaited<ReturnType<typeof seededContext>>;
 const admin = () => ({ Authorization: `Bearer ${seed.adminToken}` });
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  seed = await seededContext(ctx, 24);
+  ({ ctx: ctx, seed: seed } = await createSeededTestApp());
 }, 120000);
 afterAll(async () => {
   await ctx.close();

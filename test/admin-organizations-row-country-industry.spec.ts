@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { schema } from '../src/db/db.js';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, seededContext, type TestCtx } from './helpers.js';
 
 /**
  * An organization row carries the country and the industry it can already be filtered by.
@@ -17,8 +17,7 @@ let seed: Awaited<ReturnType<typeof seededContext>>;
 const admin = () => ({ Authorization: `Bearer ${seed.adminToken}` });
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  seed = await seededContext(ctx);
+  ({ ctx: ctx, seed: seed } = await createSeededTestApp());
 }, 240000);
 
 afterAll(async () => {

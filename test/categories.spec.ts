@@ -3,7 +3,7 @@ import { asc, eq, sql } from 'drizzle-orm';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { schema } from '../src/db/db.js';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, seededContext, type TestCtx } from './helpers.js';
 
 /**
  * The categories table: the ten rows, both titles, and the two promises the constant could not make.
@@ -29,8 +29,7 @@ const codes = async () => (await rows()).map((row) => row.code);
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  env = await seededContext(ctx);
+  ({ ctx: ctx, seed: env } = await createSeededTestApp());
 }, 120_000);
 
 afterAll(async () => {

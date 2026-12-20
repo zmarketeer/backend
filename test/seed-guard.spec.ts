@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
 import { seedDemo } from '../src/db/seed-data.js';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, type TestCtx } from './helpers.js';
 
 /**
  * The seed empties every table it knows about before writing demo data.
@@ -14,8 +14,7 @@ import { createTestApp, seededContext, type TestCtx } from './helpers.js';
 let ctx: TestCtx;
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  await seededContext(ctx);
+  ({ ctx: ctx } = await createSeededTestApp());
 }, 60000);
 
 afterAll(async () => {

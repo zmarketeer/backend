@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, type TestCtx } from './helpers.js';
 import { AdapterOrchestrator } from '../src/modules/social/orchestrator.js';
 import { ScrapingPoolsService } from '../src/modules/social/scraping-pools.service.js';
 import { ScrapingKeyPool, type PoolKey } from '../src/modules/social/key-pool.js';
@@ -133,8 +133,7 @@ const reservations = async () => {
 };
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  await seededContext(ctx);
+  ({ ctx: ctx } = await createSeededTestApp());
 }, 120000);
 afterAll(async () => {
   await ctx.close();

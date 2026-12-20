@@ -3,7 +3,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { schema } from '../src/db/db.js';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { createSeededTestApp, type TestCtx } from './helpers.js';
 
 /**
  * The migration that opens the threads agreements already earned.
@@ -30,8 +30,7 @@ const agreedPairs = () =>
 const threads = () => ctx.db.select().from(schema.conversations).where(eq(schema.conversations.kind, 'BRAND_INFLUENCER'));
 
 beforeAll(async () => {
-  ctx = await createTestApp();
-  await seededContext(ctx);
+  ({ ctx: ctx } = await createSeededTestApp());
 }, 120000);
 afterAll(async () => {
   await ctx.close();
