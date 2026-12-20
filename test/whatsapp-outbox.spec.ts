@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { sql } from 'drizzle-orm';
 import { createTestApp, seededContext, type TestCtx } from './helpers.js';
@@ -215,6 +215,22 @@ function fakeSocket(answers: boolean) {
   return { socket, sent, emit: (event: string, arg: unknown) => handlers.get(event)?.(arg as never) };
 }
 
+/**
+ * Every socket a test starts, so one can never outlive its test.
+ *
+ * A socket left running keeps a poll timer alive against the same PGlite database the rest of the shard is
+ * using, and a test that throws before its own stop() would leave that behind. Stopping them all here makes
+ * the suite's silence the default rather than something each test has to remember.
+ */
+const openSockets: WhatsAppSocket[] = [];
+
+afterEach(async () => {
+  while (openSockets.length > 0) {
+    const socket = openSockets.pop()!;
+    await socket.stop().catch(() => undefined);
+  }
+});
+
 const started = async (answers: boolean) => {
   const library = fakeSocket(answers);
   const socket = new WhatsAppSocket({
@@ -227,11 +243,12 @@ const started = async (answers: boolean) => {
     heartbeatEveryMs: 60_000,
     pairPollMs: 60_000,
     // Short enough that the poll runs inside the test, long enough that it is a poll and not a loop.
-    sendPollMs: 20,
+    sendPollMs: 50,
     reconnectDelaysMs: [1],
     log: () => undefined,
   });
   await socket.start();
+  openSockets.push(socket);
   return { socket, library };
 };
 
