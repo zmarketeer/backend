@@ -24625,6 +24625,27 @@
                   "type": "integer",
                   "minimum": -9007199254740991,
                   "maximum": 9007199254740991
+                },
+                "withdrawalFees": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "enum": [
+                      "BANK_TRANSFER",
+                      "INSTAPAY",
+                      "WALLET"
+                    ]
+                  },
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "required": [
+                    "BANK_TRANSFER",
+                    "INSTAPAY",
+                    "WALLET"
+                  ]
                 }
               },
               "required": [
@@ -24636,7 +24657,8 @@
                 "awaitingBrandPayment",
                 "accrued",
                 "paid",
-                "minimumWithdrawal"
+                "minimumWithdrawal",
+                "withdrawalFees"
               ],
               "additionalProperties": false
             }
@@ -24667,6 +24689,11 @@
             "maxLength": 3
           },
           "amount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "feeAmount": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
@@ -24732,6 +24759,7 @@
           "id",
           "currency",
           "amount",
+          "feeAmount",
           "method",
           "iban",
           "instapayAddress",
@@ -25339,7 +25367,12 @@
               "BANK_WALLET"
             ]
           },
-          "walletPhone": {}
+          "walletPhone": {},
+          "expectedFee": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
         },
         "required": [
           "amount",
@@ -25361,6 +25394,11 @@
             "maxLength": 3
           },
           "amount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "feeAmount": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
@@ -25426,6 +25464,7 @@
           "id",
           "currency",
           "amount",
+          "feeAmount",
           "method",
           "iban",
           "instapayAddress",
@@ -26787,6 +26826,11 @@
                   "minimum": -9007199254740991,
                   "maximum": 9007199254740991
                 },
+                "feeAmount": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
                 "method": {
                   "type": "string",
                   "enum": [
@@ -26862,6 +26906,7 @@
                 "id",
                 "currency",
                 "amount",
+                "feeAmount",
                 "method",
                 "iban",
                 "instapayAddress",
@@ -26910,6 +26955,11 @@
             "maxLength": 3
           },
           "amount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "feeAmount": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
@@ -27051,6 +27101,7 @@
           "id",
           "currency",
           "amount",
+          "feeAmount",
           "method",
           "iban",
           "instapayAddress",
@@ -27098,6 +27149,11 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "feeAmount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "method": {
             "type": "string",
             "enum": [
@@ -27173,6 +27229,7 @@
           "id",
           "currency",
           "amount",
+          "feeAmount",
           "method",
           "iban",
           "instapayAddress",
@@ -27220,124 +27277,7 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
-          "method": {
-            "type": "string",
-            "enum": [
-              "BANK_TRANSFER",
-              "INSTAPAY",
-              "WALLET"
-            ]
-          },
-          "iban": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "instapayAddress": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "walletPhone": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "REQUESTED",
-              "APPROVED",
-              "REJECTED",
-              "FAILED"
-            ]
-          },
-          "requestedAt": {},
-          "decidedAt": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "transferReference": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "decisionReason": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "influencerId": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          },
-          "influencerName": {
-            "type": "string"
-          },
-          "decidedByName": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "id",
-          "currency",
-          "amount",
-          "method",
-          "iban",
-          "instapayAddress",
-          "walletPhone",
-          "status",
-          "requestedAt",
-          "decidedAt",
-          "transferReference",
-          "decisionReason",
-          "influencerId",
-          "influencerName",
-          "decidedByName"
-        ],
-        "additionalProperties": false
-      },
-      "AdminWithdrawalsController_fail_Body": {
-        "type": "object",
-        "properties": {
-          "reason": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 500
-          }
-        },
-        "required": [
-          "reason"
-        ],
-        "additionalProperties": false
-      },
-      "AdminWithdrawalsController_fail_Response": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          },
-          "currency": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 3
-          },
-          "amount": {
+          "feeAmount": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
@@ -27417,6 +27357,135 @@
           "id",
           "currency",
           "amount",
+          "feeAmount",
+          "method",
+          "iban",
+          "instapayAddress",
+          "walletPhone",
+          "status",
+          "requestedAt",
+          "decidedAt",
+          "transferReference",
+          "decisionReason",
+          "influencerId",
+          "influencerName",
+          "decidedByName"
+        ],
+        "additionalProperties": false
+      },
+      "AdminWithdrawalsController_fail_Body": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "AdminWithdrawalsController_fail_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "feeAmount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "BANK_TRANSFER",
+              "INSTAPAY",
+              "WALLET"
+            ]
+          },
+          "iban": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "instapayAddress": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "walletPhone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "REQUESTED",
+              "APPROVED",
+              "REJECTED",
+              "FAILED"
+            ]
+          },
+          "requestedAt": {},
+          "decidedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transferReference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decisionReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "influencerId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "influencerName": {
+            "type": "string"
+          },
+          "decidedByName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "currency",
+          "amount",
+          "feeAmount",
           "method",
           "iban",
           "instapayAddress",

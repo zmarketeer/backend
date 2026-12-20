@@ -1068,11 +1068,42 @@ export const brandPaymentMethods = pgTable('brand_payment_methods', {
   ),
 ]);
 
+/**
+ * What a withdrawal rail charges to move money out, one row per method and currency.
+ *
+ * An amount, not a rate: the platform's other fee (`campaignPayments.feeRateBp`) is a commission - a share of a
+ * transaction - while this is a rail's charge for moving funds, which does not shrink because the withdrawal did.
+ * Two kinds of fee, deliberately shaped differently. A rail that ever charges a percentage needs its own column,
+ * not this one made polymorphic.
+ *
+ * Keyed by (method, currency) because a balance is per currency: a charge of 10 is not 10 in another currency. A
+ * pair with no row is not free - the read answers no fee and a withdrawal refuses by name, because a price nobody
+ * configured is not a price of zero.
+ */
+export const withdrawalMethodFees = pgTable('withdrawal_method_fees', {
+  method: withdrawalMethod('method').notNull(),
+  currency: varchar('currency', { length: 3 }).notNull(),
+  feeAmount: integer('fee_amount').notNull().default(0),
+  /** Who set the price. A fee a person sees and nobody can attribute is the number in a screenshot with no answer. */
+  updatedByUserId: uuid('updated_by_user_id').references(() => users.id),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  primaryKey({ columns: [t.method, t.currency] }),
+  check('withdrawal_method_fees_amount_ck', sql`${t.feeAmount} >= 0`),
+]);
+
 export const withdrawals = pgTable('withdrawals', {
   id: id(),
   influencerId: uuid('influencer_id').notNull().references(() => influencers.id, { onDelete: 'cascade' }),
   currency: varchar('currency', { length: 3 }).notNull(),
+  /** What leaves her wallet: the reserved amount. The fee comes out of this, so what lands is amount - feeAmount. */
   amount: integer('amount').notNull(),
+  /**
+   * The rail's charge as it stood when this was requested, copied from `withdrawalMethodFees`. A snapshot, not a
+   * reference: the fee table says what a rail costs today, and this says what this person was charged.
+   */
+  feeAmount: integer('fee_amount').notNull().default(0),
   method: withdrawalMethod('method').notNull(),
   // Exactly one rail's destination is filled, which the table's own check constraint enforces so no
   // writer can leave a request that says BANK_TRANSFER and carries a wallet number.
@@ -1371,6 +1402,10 @@ export const whatsappMessages = pgTable('whatsapp_messages', {
   uniqueIndex('whatsapp_messages_provider_uq').on(t.lineNumber, t.providerMessageId),
   // Every read is "this conversation, newest first", so the index is that shape.
   index('whatsapp_messages_conversation_idx').on(t.conversationJid, t.sentAt),
+  // The list and the thread both start at the line, because a re-paired number must not inherit the previous
+  // line's conversations. An index that leads with the jid cannot narrow anything by line - a jid is unique
+  // across the table - so the line-scoped read needs its own: line first, then the conversation, then time.
+  index('whatsapp_messages_line_conversation_idx').on(t.lineNumber, t.conversationJid, t.sentAt),
   // A media kind with no type is a card the console cannot draw, and a type with no kind is a file nobody
   // knows how to render. Half of the description is refused here rather than discovered by a screen.
   check(

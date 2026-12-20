@@ -11,8 +11,9 @@ import { withdrawalDecidedRows, withdrawalRequestedRows } from '../notifications
 import { recordAudit } from '../platform/audit.service.js';
 import { GuaranteeService, hoursInForceAt } from '../platform/guarantee.service.js';
 import { SettingsService } from '../platform/settings.service.js';
+import { WITHDRAWAL_METHODS } from './wallet.schema.js';
 import type {
-  CurrencyWallet,
+  CurrencyFigures,
   addPayoutMethodSchema,
   approveWithdrawalSchema,
   rejectWithdrawalSchema,
@@ -153,7 +154,7 @@ export class WalletService {
    * original it reverses stops counting as paid and the reversal counts as owed. Voided rows owe
    * nothing and keep whatever was already paid against them, because that money left.
    */
-  private async figures(exec: Executor, influencerId: string, minimumWithdrawal: number): Promise<CurrencyWallet[]> {
+  private async figures(exec: Executor, influencerId: string, minimumWithdrawal: number): Promise<CurrencyFigures[]> {
     const rows = await exec
       .select({
         id: schema.settlements.id,
@@ -182,11 +183,11 @@ export class WalletService {
       .where(and(eq(schema.withdrawals.influencerId, influencerId), eq(schema.withdrawals.status, 'REQUESTED')))
       .groupBy(schema.withdrawals.currency);
 
-    const wallets = new Map<string, CurrencyWallet>();
-    const walletFor = (currency: string): CurrencyWallet => {
+    const wallets = new Map<string, CurrencyFigures>();
+    const walletFor = (currency: string): CurrencyFigures => {
       const found = wallets.get(currency);
       if (found) return found;
-      const fresh: CurrencyWallet = {
+      const fresh: CurrencyFigures = {
         currency,
         available: 0,
         payable: 0,
@@ -239,7 +240,12 @@ export class WalletService {
     const me = await this.influencers.requireByUserId(userId);
     const minimumWithdrawal = (await this.settings.get('wallet')).minimumWithdrawal;
     const currencies = await this.figures(this.db, me.id, minimumWithdrawal);
-    return { currencies, minimumWithdrawal };
+    // One map per currency the wallet holds: the withdraw screen shows what each rail charges before anyone commits,
+    // and a null is a rail nobody has priced rather than a rail that is free.
+    const withFees = await Promise.all(
+      currencies.map(async (entry) => ({ ...entry, withdrawalFees: await this.fees(entry.currency) })),
+    );
+    return { currencies: withFees, minimumWithdrawal };
   }
 
   /** Her own requests, newest first, every state: a request that was refused is still her record of it. */
@@ -274,6 +280,27 @@ export class WalletService {
    * The lock on her profile is what makes that true when two requests arrive together: without it both
    * would read the same available figure, both would pass, and both would be reserved.
    */
+  /**
+   * What each rail charges to withdraw this currency. Zero where nobody has priced it: free is the default, and it is
+   * a number the screen can print rather than a gap it has to interpret.
+   *
+   * Read as one map rather than one query per method: the withdraw screen draws three rows, and a fee is a fact the
+   * screen shows before the person commits, not something it discovers after.
+   */
+  async fees(currency: string): Promise<Record<(typeof WITHDRAWAL_METHODS)[number], number>> {
+    const rows = await this.db
+      .select({ method: schema.withdrawalMethodFees.method, feeAmount: schema.withdrawalMethodFees.feeAmount })
+      .from(schema.withdrawalMethodFees)
+      .where(eq(schema.withdrawalMethodFees.currency, currency.toUpperCase()));
+    const byMethod = new Map(rows.map((row) => [row.method, row.feeAmount]));
+    // A rail with no row is free, not unknown: the platform charges nothing on it, and zero is a real number rather
+    // than a gap. The column's own default is zero, so a row that exists and a row that does not mean the same thing.
+    return Object.fromEntries(WITHDRAWAL_METHODS.map((method) => [method, byMethod.get(method) ?? 0])) as Record<
+      (typeof WITHDRAWAL_METHODS)[number],
+      number
+    >;
+  }
+
   async request(userId: string, body: z.infer<typeof requestWithdrawalSchema>) {
     const me = await this.influencers.requireByUserId(userId);
     const currency = body.currency.toUpperCase();
@@ -296,6 +323,34 @@ export class WalletService {
           walletPhone: body.method === 'WALLET' ? (body.walletPhone ?? null) : null,
         };
     const { minimumWithdrawal } = await this.settings.get('wallet');
+    // The rail's charge, for the currency being withdrawn rather than for the country she lives in: today the two are
+    // the same value by three independent constraints, and reading the money's currency is the only version that
+    // survives a second currency arriving. A fee nobody configured is not a fee of zero.
+    const feeAmount = (await this.fees(currency))[rail.method as (typeof WITHDRAWAL_METHODS)[number]];
+    // What lands must be a number the person was shown, and it must be more than nothing: the floor alone would let
+    // someone withdraw exactly the minimum and receive zero.
+    const netAmount = body.amount - feeAmount;
+    if (netAmount <= 0) {
+      throw new ConflictException({
+        code: 'WITHDRAWAL_NET_NOT_POSITIVE',
+        message: `الرسوم ${feeAmount} ${currency}، فالمبلغ ${body.amount} ${currency} مش هيفضل منه حاجة توصلك.`,
+        amount: body.amount,
+        feeAmount,
+        netAmount,
+        currency,
+      });
+    }
+    // A fee that moved between the quote and the confirm is refused, not silently charged: the person agreed to the
+    // number they were shown, and a price edited at 11:59 must not be billed at the 12:00 rate.
+    if (body.expectedFee !== undefined && body.expectedFee !== feeAmount) {
+      throw new ConflictException({
+        code: 'WITHDRAWAL_FEE_CHANGED',
+        message: `الرسوم اتغيرت من ${body.expectedFee} لـ ${feeAmount} ${currency}. راجع المبلغ وأكد تاني.`,
+        expectedFee: body.expectedFee,
+        feeAmount,
+        currency,
+      });
+    }
 
     const created = await this.db.transaction(async (tx) => {
       await tx.select({ id: schema.influencers.id }).from(schema.influencers).where(eq(schema.influencers.id, me.id)).for('update');
@@ -336,6 +391,7 @@ export class WalletService {
           influencerId: me.id,
           currency,
           amount: body.amount,
+          feeAmount,
           method: rail.method,
           iban: rail.iban,
           instapayAddress: rail.instapayAddress,
@@ -349,7 +405,7 @@ export class WalletService {
         action: 'WITHDRAWAL_REQUESTED',
         subjectKind: 'WITHDRAWAL',
         subjectId: row.id,
-        to: { status: 'REQUESTED', amount: row.amount, currency: row.currency, method: row.method },
+        to: { status: 'REQUESTED', amount: row.amount, feeAmount: row.feeAmount, netAmount: row.amount - row.feeAmount, currency: row.currency, method: row.method },
         metadata: { influencerId: me.id, availableBefore: wallet.available, reservedBefore: wallet.reserved },
       });
       return row;

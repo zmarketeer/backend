@@ -33,6 +33,30 @@ export function whatsappSocketEnabled(env: NodeJS.ProcessEnv = process.env): boo
   return env.WHATSAPP_SOCKET_ENABLED === 'true';
 }
 
+/** The options the socket is opened with, and the two that are set rather than inherited. */
+export type WhatsAppConnectOptions = {
+  auth: AuthenticationState;
+  printQRInTerminal: false;
+  markOnlineOnConnect: false;
+};
+
+/**
+ * How the socket is opened, in one place, so the presence decision is visible and testable.
+ *
+ * `markOnlineOnConnect: false` keeps this line from reading as a phone that is never put down. The socket is
+ * a server process: it is connected at 3am, on a Friday, and the library's default publishes that as the
+ * account being online, to everyone in the contacts of the number that is paired. Being connected is a fact
+ * about a process, not a statement by a person, and the only thing on this line that speaks for a person is
+ * a message somebody chose to send.
+ *
+ * It changes nothing about receiving or sending. Presence is a status the library publishes on the socket,
+ * not the connection itself: messages still arrive, and `send()` below reads `this.socket` and the paired
+ * credentials, never the presence flag.
+ */
+export function whatsappConnectOptions(auth: AuthenticationState): WhatsAppConnectOptions {
+  return { auth, printQRInTerminal: false, markOnlineOnConnect: false };
+}
+
 /** The advisory lock a socket owner holds. Any stable number works; it only has to be ours alone. */
 export const WHATSAPP_SOCKET_LOCK_KEY = 812_301_001;
 
