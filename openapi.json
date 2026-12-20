@@ -13479,7 +13479,36 @@
                     }
                   ]
                 },
-                "createdAt": {}
+                "createdAt": {},
+                "ipAddress": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "ipSource": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "CF_HEADER",
+                        "FORWARDED",
+                        "SOCKET"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "INFO",
+                    "WARNING",
+                    "CRITICAL"
+                  ]
+                }
               },
               "required": [
                 "id",
@@ -13493,7 +13522,10 @@
                 "metadata",
                 "from",
                 "to",
-                "createdAt"
+                "createdAt",
+                "ipAddress",
+                "ipSource",
+                "severity"
               ],
               "additionalProperties": false
             }
@@ -13662,7 +13694,36 @@
                     }
                   ]
                 },
-                "createdAt": {}
+                "createdAt": {},
+                "ipAddress": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "ipSource": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "CF_HEADER",
+                        "FORWARDED",
+                        "SOCKET"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "INFO",
+                    "WARNING",
+                    "CRITICAL"
+                  ]
+                }
               },
               "required": [
                 "id",
@@ -13676,7 +13737,10 @@
                 "metadata",
                 "from",
                 "to",
-                "createdAt"
+                "createdAt",
+                "ipAddress",
+                "ipSource",
+                "severity"
               ],
               "additionalProperties": false
             }

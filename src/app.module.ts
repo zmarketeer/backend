@@ -3,6 +3,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { AdminRouteAssertion } from './common/admin-route-assertion.js';
 import { BuildIdentityMiddleware } from './common/build.middleware.js';
+import { RequestContextMiddleware } from './common/request-context.middleware.js';
 import { RolesGuard } from './common/roles.guard.js';
 import { loadConfig } from './config.js';
 import { DB, type Db } from './db/db.js';
@@ -28,7 +29,9 @@ export class DbModule {
 @Module({})
 export class AppModule {
   configure(consumer: { apply: (...middleware: any[]) => { forRoutes: (path: string) => void } }) {
-    consumer.apply(BuildIdentityMiddleware).forRoutes('*');
+    // The request context first: everything after it may write an audit row, and the row records the
+    // address the request came from.
+    consumer.apply(RequestContextMiddleware, BuildIdentityMiddleware).forRoutes('*');
   }
 
   static forRoot(db: Db): DynamicModule {

@@ -24,6 +24,23 @@ const auditRowSchema = z.object({
   from: z.record(z.string(), z.unknown()).nullable(),
   to: z.record(z.string(), z.unknown()).nullable(),
   createdAt: z.coerce.date(),
+  /**
+   * The address the request came from. Null on every row written before this was captured - the fact was
+   * never recorded, so it is not guessed, and a screen should draw those as "not recorded".
+   */
+  ipAddress: z.string().nullable(),
+  /**
+   * Where that address came from. CF_HEADER and FORWARDED are headers, so they say what the edge reported;
+   * SOCKET is the only one a caller cannot set, and behind the proxy it identifies the proxy. Null when the
+   * address is null.
+   */
+  ipSource: z.enum(['CF_HEADER', 'FORWARDED', 'SOCKET']).nullable(),
+  /**
+   * How bad the row is, derived from `action` at read time rather than stored on the row. The console does
+   * not keep its own copy: two copies of a classification is how a screen and its API start disagreeing
+   * about which rows are the security ones.
+   */
+  severity: z.enum(['INFO', 'WARNING', 'CRITICAL']),
 });
 
 const auditPageSchema = z.object({
