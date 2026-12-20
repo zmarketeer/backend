@@ -1,9 +1,12 @@
-import { Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, Req, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { ZodApi } from '../../common/openapi.js';
+import { ZodPipe } from '../../common/zod.js';
+import { dateKeyInOperatingZone } from '../../common/local-day.js';
 import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
 import { AuditService, auditQuerySchema } from './audit.service.js';
 
@@ -67,6 +70,26 @@ export class AdminAuditController {
   @Get()
   list(@Query() query: Record<string, string>) {
     return this.audit.list(auditQuerySchema.parse(query), {});
+  }
+
+  @ZodApi({
+    summary: 'Every row matching the list filters, as a CSV file',
+    query: auditQuerySchema,
+    response: z.string(),
+    produces: 'text/csv',
+  })
+  @Get('export')
+  async export(
+    @Query(new ZodPipe(auditQuerySchema)) query: z.infer<typeof auditQuerySchema>,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { csv, rows } = await this.audit.exportCsv(query, {});
+    // The count travels in a header so the console can say how many rows the file holds without parsing it,
+    // and so a wrong-looking file can be told apart from a filter that matched nothing.
+    res.setHeader('X-Audit-Rows', String(rows));
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="audit-trail-${dateKeyInOperatingZone(new Date())}.csv"`);
+    return csv;
   }
 }
 

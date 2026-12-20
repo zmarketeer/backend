@@ -33,6 +33,19 @@ export const auditQuerySchema = z.object({
 export type AuditQuery = z.infer<typeof auditQuerySchema>;
 
 /**
+ * One CSV cell.
+ *
+ * Quoted when it contains a comma, a quote or a newline, and prefixed with an apostrophe when it starts with
+ * the characters a spreadsheet treats as a formula. The trail contains values a person typed, and an export
+ * that executes one of them on open is a worse bug than the export being missing.
+ */
+function csvCell(value: string): string {
+  const raw = String(value ?? '');
+  const guarded = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
+  return /[",\n\r]/.test(guarded) ? `"${guarded.replace(/"/g, '""')}"` : guarded;
+}
+
+/**
  * One row of the trail, written through one function so its shape cannot drift action by action.
  *
  * `from` and `to` are the subject's state before and after: a status, a role, a set of branches. They
@@ -124,6 +137,58 @@ export class AuditService {
     // The level is computed here rather than stored: it is a judgement about the row, and a judgement that
     // improves should improve the whole trail, not only the rows written after it.
     return { items: rows.map((row) => ({ ...row, severity: severityOf(row.action) })), total: count, page, pageSize };
+  }
+
+  /**
+   * Every row the filters match, as CSV - the whole trail, not a page of it.
+   *
+   * The console used to build this from the rows it had already loaded, which meant an export silently
+   * contained one page. On a screen whose value is that the trail is complete, that is worse than a button
+   * that does nothing. The same conditions are used here as in `list`, so the file and the page cannot
+   * disagree about what the filters mean; the difference is only that nothing limits the rows.
+   */
+  async exportCsv(query: AuditQuery, audience: { organizationId?: string }): Promise<{ csv: string; rows: number }> {
+    const conditions: SQL[] = [];
+    if (audience.organizationId) conditions.push(eq(schema.auditEvents.organizationId, audience.organizationId));
+    if (query.scope) conditions.push(eq(schema.auditEvents.scope, query.scope));
+    if (query.action) conditions.push(eq(schema.auditEvents.action, query.action));
+    if (query.subjectKind) conditions.push(eq(schema.auditEvents.subjectKind, query.subjectKind));
+    if (query.subjectId) conditions.push(eq(schema.auditEvents.subjectId, query.subjectId));
+    if (query.actorUserId) conditions.push(eq(schema.auditEvents.actorUserId, query.actorUserId));
+    if (query.from) conditions.push(gte(schema.auditEvents.createdAt, new Date(query.from)));
+    if (query.to) conditions.push(lte(schema.auditEvents.createdAt, new Date(query.to)));
+    const where = conditions.length > 0 ? and(...conditions) : undefined;
+    const rows = await this.db
+      .select()
+      .from(schema.auditEvents)
+      .where(where)
+      .orderBy(desc(schema.auditEvents.createdAt), desc(schema.auditEvents.id));
+
+    const header = ['createdAt', 'scope', 'action', 'severity', 'actorKind', 'actorUserId', 'subjectKind', 'subjectId', 'ipAddress', 'ipSource', 'organizationId', 'from', 'to', 'metadata'];
+    const lines = [header.join(',')];
+    for (const row of rows) {
+      lines.push(
+        [
+          row.createdAt.toISOString(),
+          row.scope,
+          row.action,
+          severityOf(row.action),
+          row.actorKind,
+          row.actorUserId ?? '',
+          row.subjectKind,
+          row.subjectId,
+          row.ipAddress ?? '',
+          row.ipSource ?? '',
+          row.organizationId ?? '',
+          row.fromValue === null ? '' : JSON.stringify(row.fromValue),
+          row.toValue === null ? '' : JSON.stringify(row.toValue),
+          JSON.stringify(row.metadata ?? {}),
+        ]
+          .map(csvCell)
+          .join(','),
+      );
+    }
+    return { csv: `${lines.join('\n')}\n`, rows: rows.length };
   }
 
   /** The organization a brand's rows are read under: its own, never a value the caller supplies. */
