@@ -176,6 +176,30 @@ export class AuditService {
   }
 
   /**
+   * How many rows the filters match at each level, in one query.
+   *
+   * This exists because the alternative is worse: a console tile that counts by downloading the trail as CSV pays
+   * for the whole export on every page load, and a tile built from one page of rows is simply wrong. One grouped
+   * read classifies in the same function the rows are classified by, so the tile and the list cannot disagree.
+   *
+   * The severity filter is ignored here rather than applied: a breakdown of one level is that level's count, which
+   * the caller already has. Every other filter is honoured, so the numbers are the totals under what the screen has
+   * narrowed to.
+   */
+  async severityTotals(query: AuditExportQuery, audience: { organizationId?: string }): Promise<Record<AuditSeverity, number> & { total: number }> {
+    const conditions = conditionsFor(query, audience);
+    const where = conditions.length > 0 ? and(...conditions) : undefined;
+    const rows = await this.db
+      .select({ action: schema.auditEvents.action, count: sql<number>`count(*)::int` })
+      .from(schema.auditEvents)
+      .where(where)
+      .groupBy(schema.auditEvents.action);
+    const totals: Record<AuditSeverity, number> = { INFO: 0, WARNING: 0, CRITICAL: 0 };
+    for (const row of rows) totals[severityOf(row.action)] += row.count;
+    return { ...totals, total: totals.INFO + totals.WARNING + totals.CRITICAL };
+  }
+
+  /**
    * Every row the filters match, as CSV - the whole trail, not a page of it.
    *
    * The console used to build this from the rows it had already loaded, which meant an export silently

@@ -90,3 +90,38 @@ describe('the audit export under a severity filter', () => {
     expect(rows.every((line) => line.split(',')[3] === 'CRITICAL')).toBe(true);
   });
 });
+
+describe('the severity totals', () => {
+  it('answers all three levels in one call, and they add up to the unfiltered total', async () => {
+    const totals = await request(ctx.http()).get('/v1/admin/audit-events/severity-totals').set(admin());
+    const all = await request(ctx.http()).get('/v1/admin/audit-events?pageSize=1').set(admin());
+    expect(totals.status, String(totals.text).slice(0, 300)).toBe(200);
+    for (const level of ['INFO', 'WARNING', 'CRITICAL', 'total'] as const) {
+      // A number, not a missing field: `toMatchObject` with `expect.any` would pass on an undefined key.
+      expect(typeof totals.body[level], level).toBe('number');
+    }
+    expect(totals.body.CRITICAL).toBeGreaterThanOrEqual(1);
+    expect(totals.body.WARNING).toBeGreaterThanOrEqual(1);
+    expect(totals.body.total).toBe(totals.body.INFO + totals.body.WARNING + totals.body.CRITICAL);
+    // The same number the list reports, from a different query: the tile and the page cannot disagree.
+    expect(totals.body.total).toBe(all.body.total);
+  });
+
+  it('honours the other filters, so the breakdown is what the screen narrowed to', async () => {
+    const totals = await request(ctx.http()).get('/v1/admin/audit-events/severity-totals?subjectId=00000000-0000-4000-8000-0000000000c3').set(admin());
+    expect(totals.status).toBe(200);
+    expect(totals.body.total).toBe(1);
+    expect(totals.body.INFO).toBe(1);
+    expect(totals.body.CRITICAL).toBe(0);
+  });
+
+  it('keeps the classification in one place, so the sets cannot drift', () => {
+    // The route classifies with the same function the rows are labelled with. If these ever disagree, the tile is
+    // counting something other than what the list shows - so the check is that the function is the source.
+    expect(severityOf(criticalAction)).toBe('CRITICAL');
+    expect(severityOf(warningAction)).toBe('WARNING');
+    expect(severityOf(infoAction)).toBe('INFO');
+    expect(CRITICAL_ACTIONS.filter((action) => severityOf(action) !== 'CRITICAL')).toEqual([]);
+    expect(WARNING_ACTIONS.filter((action) => severityOf(action) !== 'WARNING')).toEqual([]);
+  });
+});

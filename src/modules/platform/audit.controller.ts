@@ -80,6 +80,16 @@ export class AdminAuditController {
   }
 
   @ZodApi({
+    summary: 'How many rows the filters match at each severity, in one call',
+    query: auditExportQuerySchema,
+    response: severityTotalsSchema,
+  })
+  @Get('severity-totals')
+  severityTotals(@Query(new ZodPipe(auditExportQuerySchema)) query: z.infer<typeof auditExportQuerySchema>) {
+    return this.audit.severityTotals(query, {});
+  }
+
+  @ZodApi({
     summary: 'Every row matching the list filters, as a CSV file',
     query: auditExportQuerySchema,
     response: z.string(),
