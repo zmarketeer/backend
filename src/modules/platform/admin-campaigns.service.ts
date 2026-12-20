@@ -128,7 +128,7 @@ export class AdminCampaignsService {
         select i.id, i.status, i.execution_status as "executionStatus",
           i.offer_net as "offerNet", i.accepted_at as "acceptedAt",
           i.visit_at as "visitAt", i.checked_in_at as "checkedInAt", i.expires_at as "expiresAt",
-          i.created_at as "createdAt",
+          i.created_at as "createdAt", i.deliverables,
           inf.id as "influencerId", inf.display_name as "influencerName",
           br.name as "branchName",
           (select count(*)::int from coverages cv where cv.invitation_id = i.id) as "coverageCount"
