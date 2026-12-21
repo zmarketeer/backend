@@ -881,6 +881,22 @@ describe('a gift campaign', () => {
     expect(paid.body).toMatchObject({ influencerCost: 0, serviceFee: 50000, vatAmount: 7000, amount: 57000, feeRateBp: null });
   });
 
+  it('states the fee split and the per-head figure on the receipt the brand keeps', async () => {
+    await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
+    await setGift(25000);
+    const id = await giftCampaign('حملة هدايا بالتفصيل', 2);
+    const paid = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/payment`).set(brand()).send({ receiptKey: 'receipts/gift-split.pdf' });
+    expect(paid.status).toBe(201);
+
+    const summary = await request(ctx.http()).get(`/v1/brand/campaigns/${id}/payment`).set(brand());
+    expect(summary.status).toBe(200);
+    // The receipt is the document the brand keeps: the total is not enough, the split it was made of has to
+    // travel with it, read from the row rather than recomputed.
+    expect(summary.body.payment).toMatchObject({ amount: 57000, serviceFee: 50000, vatAmount: 7000, currency: 'EGP' });
+    // And the per-head figure with the count it was multiplied by, so the screen can say 2 x 25,000.
+    expect(summary.body).toMatchObject({ giftFeeAmount: 25000, giftParticipants: 2, totalDue: 57000 });
+  });
+
   it('refuses to price when the country has no gift fee, rather than making the campaign free', async () => {
     await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
     await setGift(null);

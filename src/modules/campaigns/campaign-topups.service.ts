@@ -207,6 +207,8 @@ export class CampaignTopupsService {
           feeRateBp: priced.feeRateBp,
           influencerCost: priced.influencerCost,
           serviceFee: priced.feeAmount,
+          giftFeeAmount: priced.giftFeeAmount,
+          giftParticipants: priced.giftParticipants,
           vatAmount: priced.vatAmount,
           vatRateBp: priced.vatRateBp,
           // Every method that transferred money has a receipt and a reference: the method does not decide

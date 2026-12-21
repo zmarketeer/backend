@@ -736,6 +736,13 @@
       "when": 1797738900000,
       "tag": "0104_scraping_accounts_secret_tail",
       "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1797739020000,
+      "tag": "0106_campaign_payment_gift_basis",
+      "breakpoints": true
     }
   ]
 }

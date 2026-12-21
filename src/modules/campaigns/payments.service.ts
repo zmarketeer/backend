@@ -265,8 +265,10 @@ export class PaymentsService {
       vatRateBp: priced.vatRateBp,
       vatAmount: priced.vatAmount,
       totalDue: priced.totalDue,
-      giftFeeAmount: 'giftFeeAmount' in priced ? priced.giftFeeAmount : null,
-      giftParticipants: 'giftParticipants' in priced ? priced.giftParticipants : 0,
+      // A standing receipt answers with the figures it was written with, so the per-head basis survives the
+      // payment: the row stores it, and reporting null here would blank it exactly when the brand reads it back.
+      giftFeeAmount: 'giftFeeAmount' in priced ? priced.giftFeeAmount : (latest?.giftFeeAmount ?? null),
+      giftParticipants: 'giftParticipants' in priced ? priced.giftParticipants : (latest?.giftParticipants ?? 0),
       // A brand must never be shown an amount to transfer that a fee will later change, and a campaign
       // whose receipt is already in must never be offered the form again: `payable` means "a receipt can
       // be submitted now", not "a total exists". The form and `submit()` read the same rule, so a screen
@@ -284,6 +286,12 @@ export class PaymentsService {
             amount: latest.amount,
             currency: latest.currency,
             feeRateBp: latest.feeRateBp,
+            // The split the row stored when it was written. Read, never recomputed: a receipt is a document
+            // about money already charged, and the fee rate may have changed since.
+            serviceFee: latest.serviceFee,
+            vatAmount: latest.vatAmount,
+            giftFeeAmount: latest.giftFeeAmount,
+            giftParticipants: latest.giftParticipants,
             status: latest.status,
             reference: latest.reference,
             submittedAt: latest.submittedAt,
@@ -373,6 +381,8 @@ export class PaymentsService {
           currency: campaign.currency,
           feeRateBp: amounts.feeRateBp,
           influencerCost: amounts.influencerCost,
+          giftFeeAmount: amounts.giftFeeAmount,
+          giftParticipants: amounts.giftParticipants,
           serviceFee: amounts.feeAmount,
           vatAmount: amounts.vatAmount,
           vatRateBp: amounts.vatRateBp,

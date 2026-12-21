@@ -43,6 +43,15 @@ const paymentSummarySchema = z.object({
       amount: z.number().int(),
       currency: z.string().length(3),
       feeRateBp: z.number().int().nullable(),
+      // The split the row already stores beside the amount: the service fee and the VAT that made it up. The
+      // brand's receipt is the document it keeps, and a receipt that states a total with no breakdown is the
+      // same shape as a screen stating something false - the figures existed, they were just not returned.
+      serviceFee: z.number().int().nullable(),
+      vatAmount: z.number().int().nullable(),
+      // A gift receipt keeps the per-head amount and the count it was multiplied by, so the document explains
+      // its own total. Null on a cash campaign.
+      giftFeeAmount: z.number().int().nullable(),
+      giftParticipants: z.number().int().nullable(),
       // The receipt's own state, and the reason `source` is not the whole answer: a row exists as soon as
       // anything is submitted, including a receipt the platform later rejected. A reader that needs to know
       // whether money was taken must read this, not `source`.
@@ -53,6 +62,10 @@ const paymentSummarySchema = z.object({
       reviewNote: z.string().nullable(),
     })
     .nullable(),
+  // A gift campaign's fee is per participant, so the receipt states the per-head amount and the count it was
+  // multiplied by. Null on a cash campaign, where the fee is a percentage of the influencer cost instead.
+  giftFeeAmount: z.number().int().nullable(),
+  giftParticipants: z.number().int(),
 });
 
 /**

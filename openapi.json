@@ -31073,6 +31073,54 @@
                       }
                     ]
                   },
+                  "serviceFee": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "vatAmount": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "giftFeeAmount": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "giftParticipants": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "status": {
                     "type": "string"
                   },
@@ -31103,6 +31151,10 @@
                   "amount",
                   "currency",
                   "feeRateBp",
+                  "serviceFee",
+                  "vatAmount",
+                  "giftFeeAmount",
+                  "giftParticipants",
                   "status",
                   "reference",
                   "submittedAt",
@@ -31115,6 +31167,23 @@
                 "type": "null"
               }
             ]
+          },
+          "giftFeeAmount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "giftParticipants": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -31131,7 +31200,9 @@
           "totalDue",
           "payable",
           "bank",
-          "payment"
+          "payment",
+          "giftFeeAmount",
+          "giftParticipants"
         ],
         "additionalProperties": false
       },
