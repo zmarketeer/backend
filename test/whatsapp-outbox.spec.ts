@@ -272,11 +272,40 @@ describe('the worker that answers the row', () => {
       // The thread the console reads is written by the same send, so a sent message is a message in the
       // conversation and not just a status on a row.
       const { rows } = (await ctx.db.execute(sql`
-        select direction, body, provider_message_id as "providerMessageId"
+        select direction, source, body, provider_message_id as "providerMessageId"
           from whatsapp_messages where conversation_jid = ${JID} and direction = 'OUTBOUND'
-      `)) as unknown as { rows: { direction: string; body: string; providerMessageId: string }[] };
+      `)) as unknown as { rows: { direction: string; source: string; body: string; providerMessageId: string }[] };
       expect(rows).toHaveLength(1);
-      expect(rows[0]).toMatchObject({ body: 'queued words', providerMessageId: 'out-1' });
+      expect(rows[0]).toMatchObject({ body: 'queued words', providerMessageId: 'out-1', source: 'PLATFORM' });
+      await socket.stop();
+    });
+  });
+
+  it('files the platform own message once, even when the socket echoes it back', async () => {
+    // The send returns a provider id, and WhatsApp hands the same message back through messages.upsert as
+    // fromMe. Without the source column both arrived as OUTBOUND; with it, an echo written first would be
+    // filed as the line's, which is the wrong author. One row, still PLATFORM, is the property the thread's
+    // label depends on.
+    await withSocket(true, async () => {
+      await send(JID, 'queued words', 'key-hhhhhhhh');
+      const { socket, library } = await started(true);
+      await tick(150);
+      library.emit('messages.upsert', {
+        messages: [
+          {
+            key: { id: 'out-1', remoteJid: JID, fromMe: true },
+            message: { conversation: 'queued words' },
+            messageTimestamp: Math.floor(Date.now() / 1000),
+          },
+        ],
+      });
+      await tick(150);
+      const { rows } = (await ctx.db.execute(sql`
+        select source, count(*)::int as n
+          from whatsapp_messages where provider_message_id = 'out-1' group by source
+      `)) as unknown as { rows: { source: string; n: number }[] };
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toEqual({ source: 'PLATFORM', n: 1 });
       await socket.stop();
     });
   });

@@ -169,6 +169,18 @@ export const brandPaymentMethod = pgEnum('brand_payment_method', ['TRANSFER', 'I
 // second one as inbound and show a person their own words coming back.
 export const whatsappMessageDirection = pgEnum('whatsapp_message_direction', ['INBOUND', 'OUTBOUND']);
 
+/**
+ * Where a message entered the platform, which direction alone cannot say.
+ *
+ * OUTBOUND covers two different things: words the platform sent through the console, and words the owner of
+ * the number typed on their own phone. The thread drew both as «إدارة المنصة», which attributed a person's
+ * sentence to the platform - the one thing a record of who said what must never do.
+ *
+ * NOT_RECORDED exists because the rows written before this column existed cannot be told apart, and guessing
+ * them into either bucket would invent history. A gap that says it is a gap is the only honest reading.
+ */
+export const whatsappMessageSource = pgEnum('whatsapp_message_source', ['PLATFORM', 'LINE', 'NOT_RECORDED']);
+
 // Where a message the console asked to send has got to. SENDING is a claim, not a progress bar: it is what
 // stops a second poller from sending the same sentence twice, and a row left in it is a send that died
 // with its worker rather than one still in flight.

@@ -43,6 +43,8 @@ export type WhatsAppMessageRow = {
   conversationJid: string;
   providerMessageId: string;
   direction: 'INBOUND' | 'OUTBOUND';
+  /** The console sent it, or it came off the line - which includes the owner typing on their own phone. */
+  source: 'PLATFORM' | 'LINE' | 'NOT_RECORDED';
   senderJid: string | null;
   senderName: string | null;
   body: string;
@@ -154,6 +156,9 @@ export function toMessageRow(lineNumber: string, message: WhatsAppIncomingMessag
     conversationJid,
     providerMessageId: id,
     direction: fromMe ? 'OUTBOUND' : 'INBOUND',
+    // Everything the socket sees came off the line: the other side writing to it, and the owner writing from
+    // their own phone. The platform's own sends are recorded by the outbox, not here.
+    source: 'LINE',
     // In a group the sender is the participant; the group is the conversation. In a direct chat the two are
     // the same jid, and storing it keeps a reader from having to know that rule.
     senderJid: message.key?.participant ?? (fromMe ? null : conversationJid),
@@ -203,6 +208,11 @@ export class WhatsAppMessagesService {
         conversationJid: input.conversationJid,
         providerMessageId: input.providerMessageId,
         direction: 'OUTBOUND',
+        // Written by the platform, through the outbox, and only ever called from there. The socket's echo of
+        // the same message carries the same provider id, so the unique key keeps it from becoming a second
+        // row - and if it did arrive first it would be filed as LINE, which is the one case this cannot tell
+        // apart. The outbox path records before the echo is handled, so it does not.
+        source: 'PLATFORM',
         senderJid: null,
         senderName: null,
         body: input.body,

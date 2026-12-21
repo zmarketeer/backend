@@ -13567,6 +13567,14 @@
                     "OUTBOUND"
                   ]
                 },
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "PLATFORM",
+                    "LINE",
+                    "NOT_RECORDED"
+                  ]
+                },
                 "senderJid": {
                   "type": [
                     "string",
@@ -13621,6 +13629,7 @@
                 "id",
                 "conversationJid",
                 "direction",
+                "source",
                 "senderJid",
                 "senderName",
                 "body",
