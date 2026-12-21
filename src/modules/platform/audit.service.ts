@@ -200,6 +200,31 @@ export class AuditService {
   }
 
   /**
+   * How many rows each action has, under the same filters as the list.
+   *
+   * The console's trail screen draws tiles that count a subset of actions - the sensitive money actions, the
+   * permission and state changes - and it has no honest way to draw them from a page of rows: a tile built from
+   * one page is a tile that changes when the page does. Counting by action once answers every tile the design
+   * asks for, including the ones it has not drawn yet, so this returns the whole breakdown rather than two
+   * named numbers that the next frame would outgrow.
+   *
+   * The severity is answered beside each action because the console colours the rows by it, and the level is
+   * derived from the action rather than stored - so it belongs to this read, in the same function the list uses.
+   */
+  async actionTotals(query: AuditExportQuery, audience: { organizationId?: string }): Promise<{ items: { action: string; severity: AuditSeverity; count: number }[]; total: number }> {
+    const conditions = conditionsFor(query, audience);
+    const where = conditions.length > 0 ? and(...conditions) : undefined;
+    const rows = await this.db
+      .select({ action: schema.auditEvents.action, count: sql<number>`count(*)::int` })
+      .from(schema.auditEvents)
+      .where(where)
+      .groupBy(schema.auditEvents.action)
+      .orderBy(sql`count(*) desc`, schema.auditEvents.action);
+    const items = rows.map((row) => ({ action: row.action, severity: severityOf(row.action), count: row.count }));
+    return { items, total: items.reduce((sum, row) => sum + row.count, 0) };
+  }
+
+  /**
    * Every row the filters match, as CSV - the whole trail, not a page of it.
    *
    * The console used to build this from the rows it had already loaded, which meant an export silently

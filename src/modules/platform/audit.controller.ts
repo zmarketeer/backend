@@ -53,6 +53,18 @@ const severityTotalsSchema = z.object({
   total: z.number().int(),
 });
 
+/**
+ * The counts the console's tiles read, by action.
+ *
+ * A breakdown rather than two named numbers: the design draws a tile for sensitive money actions and one for
+ * permission and state changes, and the next frame adds a third. Naming the actions here would put the design
+ * in the schema; the severity travels beside each row so the tile can colour without a second call.
+ */
+const actionTotalsSchema = z.object({
+  items: z.array(z.object({ action: z.string(), severity: z.enum(['INFO', 'WARNING', 'CRITICAL']), count: z.number().int() })),
+  total: z.number().int(),
+});
+
 const auditPageSchema = z.object({
   items: z.array(auditRowSchema),
   total: z.number().int(),
@@ -87,6 +99,16 @@ export class AdminAuditController {
   @Get('severity-totals')
   severityTotals(@Query(new ZodPipe(auditExportQuerySchema)) query: z.infer<typeof auditExportQuerySchema>) {
     return this.audit.severityTotals(query, {});
+  }
+
+  @ZodApi({
+    summary: 'How many rows each action has, under the same filters as the list',
+    query: auditExportQuerySchema,
+    response: actionTotalsSchema,
+  })
+  @Get('counts')
+  actionTotals(@Query(new ZodPipe(auditExportQuerySchema)) query: z.infer<typeof auditExportQuerySchema>) {
+    return this.audit.actionTotals(query, {});
   }
 
   @ZodApi({
