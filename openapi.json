@@ -28784,6 +28784,23 @@
                     }
                   ]
                 },
+                "offerSource": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "REQUEST",
+                        "POSTED_RATE",
+                        "PROFILE_RATE",
+                        "CAMPAIGN_AMOUNT",
+                        "NONE"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "visitAt": {
                   "anyOf": [
                     {},
@@ -28899,6 +28916,7 @@
                 "status",
                 "executionStatus",
                 "offerNet",
+                "offerSource",
                 "visitAt",
                 "qrToken",
                 "checkedInAt",
@@ -30159,6 +30177,23 @@
               }
             ]
           },
+          "offerSource": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "REQUEST",
+                  "POSTED_RATE",
+                  "PROFILE_RATE",
+                  "CAMPAIGN_AMOUNT",
+                  "NONE"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "visitAt": {
             "anyOf": [
               {},
@@ -30240,6 +30275,7 @@
           "status",
           "executionStatus",
           "offerNet",
+          "offerSource",
           "visitAt",
           "qrToken",
           "checkedInAt",
@@ -30312,6 +30348,23 @@
               }
             ]
           },
+          "offerSource": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "REQUEST",
+                  "POSTED_RATE",
+                  "PROFILE_RATE",
+                  "CAMPAIGN_AMOUNT",
+                  "NONE"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "visitAt": {
             "anyOf": [
               {},
@@ -30393,6 +30446,7 @@
           "status",
           "executionStatus",
           "offerNet",
+          "offerSource",
           "visitAt",
           "qrToken",
           "checkedInAt",
@@ -30677,6 +30731,23 @@
                     }
                   ]
                 },
+                "offerSource": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "REQUEST",
+                        "POSTED_RATE",
+                        "PROFILE_RATE",
+                        "CAMPAIGN_AMOUNT",
+                        "NONE"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "visitAt": {
                   "anyOf": [
                     {},
@@ -30758,6 +30829,7 @@
                 "status",
                 "executionStatus",
                 "offerNet",
+                "offerSource",
                 "visitAt",
                 "qrToken",
                 "checkedInAt",
@@ -34068,6 +34140,23 @@
               }
             ]
           },
+          "offerSource": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "REQUEST",
+                  "POSTED_RATE",
+                  "PROFILE_RATE",
+                  "CAMPAIGN_AMOUNT",
+                  "NONE"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "visitAt": {
             "anyOf": [
               {},
@@ -34149,6 +34238,7 @@
           "status",
           "executionStatus",
           "offerNet",
+          "offerSource",
           "visitAt",
           "qrToken",
           "checkedInAt",

@@ -495,13 +495,21 @@ export class InvitationsService {
         // A campaign that pays in kind offers no money at all: the gift or the voucher is the value, and an
         // offer of 0 would read as a price.
         if (explicit === undefined && !offersCash(campaign.compensation)) {
-          return { campaignId: campaign.id, influencerId, branchId, offerNet: null, expiresAt, lateAddition: late, deliverables: input.input.deliverables ?? campaign.deliverables ?? null };
+          return { campaignId: campaign.id, influencerId, branchId, offerNet: null, offerSource: 'NONE' as const, expiresAt, lateAddition: late, deliverables: input.input.deliverables ?? campaign.deliverables ?? null };
         }
         let offerNet: number | null;
+        // Where the number came from, written beside it so a screen can state the basis as a fact rather than
+        // inferring it from her rate today.
+        let offerSource: 'REQUEST' | 'POSTED_RATE' | 'CAMPAIGN_AMOUNT' | 'PROFILE_RATE';
         if (explicit !== undefined) {
           offerNet = explicit;
+          offerSource = 'REQUEST';
         } else if (campaign.paymentModel === 'PER_INFLUENCER') {
-          offerNet = (await postedRate(influencerId)) ?? campaign.amountPerInfluencer;
+          const herRate = await postedRate(influencerId);
+          offerNet = herRate ?? campaign.amountPerInfluencer;
+          // Two different facts: her own price for this post type, or the campaign's own amount used because
+          // she has never priced this work.
+          offerSource = herRate === null ? 'CAMPAIGN_AMOUNT' : 'POSTED_RATE';
         } else {
           const profile = await profileOf(influencerId);
           // No conversion, no invented exchange rate: her rate is in a currency or it is not this campaign's.
@@ -514,8 +522,9 @@ export class InvitationsService {
             return null;
           }
           offerNet = profile.ratePerCampaignNet;
+          offerSource = 'PROFILE_RATE';
         }
-        return { campaignId: campaign.id, influencerId, branchId, offerNet, expiresAt, lateAddition: late, deliverables: input.input.deliverables ?? campaign.deliverables ?? null };
+        return { campaignId: campaign.id, influencerId, branchId, offerNet, offerSource, expiresAt, lateAddition: late, deliverables: input.input.deliverables ?? campaign.deliverables ?? null };
       }),
     );
     return { rows: rows.filter((row): row is NonNullable<typeof row> => row !== null), refused };
