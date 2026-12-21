@@ -241,3 +241,29 @@ describe('the journal page', () => {
       .where(and(eq(schema.notifications.userId, ownerId), eq(schema.notifications.category, 'payments')));
   });
 });
+
+describe('the test notification', () => {
+  /**
+   * The last leg of push is arrival on a phone, and nobody can make that happen from here. What this
+   * route gives the person holding the phone is a way to prove it in seconds: press, and either the
+   * notification arrives or it does not. It writes a journal row too, because a test that only reaches
+   * the lock screen would leave half the requirement unproven.
+   */
+  it('writes a row the caller can read back, and says in its own words that it is a test', async () => {
+    const sent = await request(ctx.http())
+      .post('/v1/notifications/test')
+      .set({ Authorization: `Bearer ${influencerToken}` });
+    expect(sent.status).toBe(201);
+    expect(sent.body).toEqual({ notifications: 1 });
+
+    const listed = await request(ctx.http()).get('/v1/notifications').set({ Authorization: `Bearer ${influencerToken}` });
+    const found = listed.body.rows.find((r: { title: string }) => r.title === 'إشعار تجريبي');
+    expect(found).toBeTruthy();
+    expect(found.category).toBe('system');
+    expect(found.body).toContain('الإشعارات شغالة');
+
+    await ctx.db
+      .delete(schema.notifications)
+      .where(and(eq(schema.notifications.userId, influencerUserId), eq(schema.notifications.category, 'system')));
+  });
+});

@@ -238,6 +238,33 @@
         }
       }
     },
+    "/v1/notifications/test": {
+      "post": {
+        "operationId": "NotificationsController_sendTest",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationsController_sendTest_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Send a test notification to the caller's own devices"
+      }
+    },
     "/v1/notifications/read-all": {
       "post": {
         "operationId": "NotificationsController_readAll",
@@ -13519,6 +13546,20 @@
           "id",
           "read",
           "readAt"
+        ],
+        "additionalProperties": false
+      },
+      "NotificationsController_sendTest_Response": {
+        "type": "object",
+        "properties": {
+          "notifications": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "notifications"
         ],
         "additionalProperties": false
       },
