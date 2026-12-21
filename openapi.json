@@ -34872,6 +34872,12 @@
               "null"
             ]
           },
+          "branchPhone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "branchLatitude": {
             "type": [
               "string",
@@ -34914,6 +34920,12 @@
                       "null"
                     ]
                   },
+                  "phone": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "branchCountry": {
                     "type": [
                       "string",
@@ -34943,6 +34955,7 @@
                   "name",
                   "address",
                   "city",
+                  "phone",
                   "branchCountry",
                   "latitude",
                   "longitude",
@@ -35111,6 +35124,7 @@
           "mentions",
           "branchName",
           "branchAddress",
+          "branchPhone",
           "branchLatitude",
           "branchLongitude",
           "branch",

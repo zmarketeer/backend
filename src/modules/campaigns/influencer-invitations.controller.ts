@@ -129,6 +129,8 @@ const offerDetailSchema = offerRowSchema.extend({
   branchName: z.string().nullable(),
   branchAddress: z.string().nullable(),
   branchCity: z.string().nullable(),
+  /** Null until the offer is agreed and a visit is booked - see the gate in the service. */
+  branchPhone: z.string().nullable(),
   branchLatitude: z.union([z.string(), z.number()]).nullable(),
   branchLongitude: z.union([z.string(), z.number()]).nullable(),
   branch: z
@@ -137,6 +139,8 @@ const offerDetailSchema = offerRowSchema.extend({
       name: z.string().nullable(),
       address: z.string().nullable(),
       city: z.string().nullable(),
+      /** Null until the offer is agreed and a visit is booked. */
+      phone: z.string().nullable(),
       branchCountry: z.string().nullable(),
       latitude: z.union([z.string(), z.number()]).nullable(),
       longitude: z.union([z.string(), z.number()]).nullable(),

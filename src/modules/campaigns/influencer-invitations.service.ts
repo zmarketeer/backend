@@ -116,6 +116,7 @@ export class InfluencerInvitationsService {
         branchName: schema.branches.name,
         branchAddress: schema.branches.address,
         branchCity: schema.branches.city,
+        branchPhone: schema.branches.phone,
         branchLatitude: schema.branches.latitude,
         branchLongitude: schema.branches.longitude,
         branchIsActive: schema.branches.isActive,
@@ -138,11 +139,21 @@ export class InfluencerInvitationsService {
       : [];
     const visitAvailability = await this.computeVisitAvailability(row.branchId, row.branchCountry, windows);
 
+    /**
+     * The branch's number, gated once for both places it is answered.
+     *
+     * `branch.phone` and the flat `branchPhone` are the same fact, and a screen that read the flat one while the
+     * nested one was withheld would print a number the promise says is not hers yet. One value, computed once.
+     */
+    const branchPhone =
+      (row.status === 'ACCEPTED' || row.status === 'COMPLETED') && row.visitAt ? row.branchPhone : null;
     const { qrToken, ...rest } = row;
     const [labelled] = await this.withIndustryLabel(effectiveStatus([rest]));
     const [late] = withLate([labelled], (await this.settings.get('visits')).noShowGraceHours);
     return {
       ...late,
+      // The same gated number, for the flat field the row shape has always carried.
+      branchPhone,
       // The token the QR above encodes, so the screen can print it beside the barcode. She is the one it is
       // for and the list already sends it to her; the detail omitting it was the defect, not a rule.
       qrToken,
@@ -152,6 +163,19 @@ export class InfluencerInvitationsService {
             name: row.branchName,
             address: row.branchAddress,
             city: row.branchCity,
+            /**
+             * The branch's own number, and only once she has a visit to attend.
+             *
+             * The screen promises it «بعد تأكيد الحجز وقبول العرض», and the promise is the condition: the number is
+             * the reason she can reach the branch on the day, and it is not a number she may read while she is still
+             * deciding whether to accept. So it is null unless the offer is agreed - ACCEPTED or COMPLETED - and a
+             * visit has actually been booked. An accepted offer with no booking has no visit to attend, and a
+             * pending one has not been accepted.
+             *
+             * The gate is the field's own value rather than a separate flag: a reader that forgot to check a flag
+             * would still be handed a null.
+             */
+            phone: branchPhone,
             branchCountry: row.branchCountry,
             latitude: row.branchLatitude,
             longitude: row.branchLongitude,
