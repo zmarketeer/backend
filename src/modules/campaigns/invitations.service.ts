@@ -195,7 +195,7 @@ export class InvitationsService {
       .select({
         influencerId: schema.campaignInvitees.influencerId,
         branchId: schema.campaignInvitees.branchId,
-        ...influencerCardColumns,
+        ...influencerCardColumns(),
       })
       .from(schema.campaignInvitees)
       .innerJoin(schema.influencers, eq(schema.influencers.id, schema.campaignInvitees.influencerId))

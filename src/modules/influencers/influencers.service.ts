@@ -2,7 +2,7 @@ import { ForbiddenException, Inject, Injectable, NotFoundException, BadRequestEx
 import { and, asc, desc, eq, gte, ilike, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
-import { dateKeyInOperatingZone } from '../../common/local-day.js';
+import { dateKeyInOperatingZone, operatingDayAgo } from '../../common/local-day.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { CategoriesService } from '../platform/categories.service.js';
 import { bandsForPlatform, SettingsService } from '../platform/settings.service.js';
@@ -121,8 +121,13 @@ export function resolveHandle(accounts: { platform: string; handle: string; stat
  * The card projection every screen that draws an influencer uses: her name, where she is, how big her
  * largest channel is, her band, her categories and her picture. Exported because the campaign's
  * selection read draws the same card, and a second projection would be a second version of it.
+ *
+ * A function rather than a constant, because one column carries a window: the snapshot job writes its rows on
+ * the operating day, so the window has to be read on that same day, and that day has to be decided when the
+ * query is built. In a constant it would be decided once at import and served stale for the life of the
+ * process - the same wrong day, for a different reason.
  */
-export const influencerCardColumns = {
+export const influencerCardColumns = () => ({
   id: schema.influencers.id,
   displayName: schema.influencers.displayName,
   countryCode: schema.influencers.countryCode,
@@ -164,7 +169,7 @@ export const influencerCardColumns = {
     select max(m.avg_views)
     from metric_snapshots m
     join influencer_accounts a on a.id = m.account_id
-    where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED' and m.day >= current_date - 30
+    where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED' and m.day >= ${operatingDayAgo(30)}::date
   )`.as('views'),
   // Null, never a placeholder: the portal draws initials when no linked account has a picture.
   avatarUrl: sql<string | null>`(select a.avatar_url from influencer_accounts a where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED' and a.avatar_url is not null order by ${avatarRank} limit 1)`.as('avatar_url'),
@@ -189,7 +194,7 @@ export const influencerCardColumns = {
       limit 2
     ) channel
   ), '[]'::json)`.as('accounts'),
-};
+});
 
 export type FollowerBand = { name: string; labelAr: string; minFollowers: number; maxFollowers: number | null };
 
@@ -324,7 +329,7 @@ export class InfluencersService {
 
     const [rows, [{ count }]] = await Promise.all([
       this.db
-        .select(influencerCardColumns)
+        .select(influencerCardColumns())
         .from(schema.influencers)
         .where(where)
         // The sort key alone ties (equal credibility, followers or engagement), so the id settles it.
