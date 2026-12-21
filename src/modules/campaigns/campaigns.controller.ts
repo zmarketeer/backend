@@ -272,6 +272,17 @@ export class CampaignsController {
       created: z.number().int(),
       skipped: z.number().int(),
       invitations: z.array(invitationSchema),
+      // Everyone who could not be priced, named with the reason, because the body has carried this since the
+      // direct path started pricing her and the contract did not describe it: a client built from this schema
+      // could only report the whole send as refused. A refusal is not a failure of the send - the invitees that
+      // could be priced were invited.
+      refused: z.array(
+        z.object({
+          influencerId: z.string().uuid(),
+          displayName: z.string().nullable(),
+          reason: z.enum(['NO_RATE', 'RATE_CURRENCY_MISMATCH']),
+        }),
+      ),
       // The visit windows the branch was missing, derived at send time. Empty when the branch already
       // had them, or when it makes no visit promise at all.
       derivedVisitWindows: z.array(
@@ -296,7 +307,7 @@ export class CampaignsController {
         })
         .optional(),
       skippedMembers: z
-        .array(z.object({ influencerId: z.string().uuid(), reason: z.enum(['ALREADY_INVITED', 'NOT_AVAILABLE']) }))
+        .array(z.object({ influencerId: z.string().uuid(), reason: z.enum(['ALREADY_INVITED', 'NOT_AVAILABLE', 'WRONG_COUNTRY']) }))
         .optional(),
     }),
   })
