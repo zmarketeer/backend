@@ -611,6 +611,28 @@ export const scrapingPools = pgTable('scraping_pools', {
  * different weights, and two priorities that can disagree is the same bug as two ceilings. Turning a
  * membership off leaves the account available to its other pools.
  */
+/**
+ * One row per participant a gift campaign's fee is charged for.
+ *
+ * The fee is a fixed amount per participating influencer, and this table is the only place that says which
+ * participant it was charged for. It is written when the participant settles - accepted, no-show, or expired -
+ * and the unique index on `invitation_id` is the double-charge guard: a second attempt fails at the insert
+ * rather than being trusted to arithmetic somewhere upstream. The amount and the VAT are stored, because a
+ * country's gift fee can change and a charge already written must keep the figure it was written with.
+ */
+export const campaignGiftFeeCharges = pgTable('campaign_gift_fee_charges', {
+  id: id(),
+  campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
+  invitationId: uuid('invitation_id').notNull().references(() => invitations.id, { onDelete: 'cascade' }),
+  currency: varchar('currency', { length: 3 }).notNull(),
+  amount: integer('amount').notNull(),
+  vatAmount: integer('vat_amount'),
+  chargedAt: timestamp('charged_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('campaign_gift_fee_charges_invitation_uq').on(t.invitationId),
+  index('campaign_gift_fee_charges_campaign_idx').on(t.campaignId),
+]);
+
 export const scrapingPoolAccounts = pgTable('scraping_pool_accounts', {
   poolId: uuid('pool_id').notNull().references(() => scrapingPools.id, { onDelete: 'cascade' }),
   accountId: uuid('account_id').notNull().references(() => scrapingAccounts.id, { onDelete: 'cascade' }),

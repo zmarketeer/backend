@@ -6,6 +6,8 @@ import { noShowRows } from '../modules/notifications/emitters.js';
 import { schema, type Db } from '../db/db.js';
 import { todayInOperatingZone } from '../common/local-day.js';
 import { recordAudit } from '../modules/platform/audit.service.js';
+import { SettingsService } from '../modules/platform/settings.service.js';
+import { chargeGiftFeeForInvitation } from '../modules/campaigns/gift-fee.service.js';
 
 /** Copies the latest snapshot forward with a small deterministic daily drift when today's is missing. */
 export async function runMetricsSnapshot(db: Db, now = new Date()) {
@@ -86,6 +88,13 @@ export async function expireInvitations(db: Db, now = new Date()) {
       proposedNet: schema.invitations.proposedNet,
       expiresAt: schema.invitations.expiresAt,
     });
+  // An invitation that expired unanswered still counts as a settled participant: Ahmed's rule is that the
+  // campaign's value is computed after the influencers accept, are absent, or the period ends. So the gift fee
+  // row is written here too, and the unique index makes a second write impossible.
+  const settings = new SettingsService(db);
+  for (const row of expired) {
+    await chargeGiftFeeForInvitation(db, row.id, settings, now);
+  }
   for (const row of expired) {
     const [campaign] = await db
       .select({ brandId: schema.campaigns.brandId, currency: schema.campaigns.currency })
@@ -149,6 +158,12 @@ export async function sweepNoShows(db: Db, now = new Date(), graceHours = 0) {
     .set({ executionStatus: 'NO_SHOW', updatedAt: now })
     .where(inArray(schema.invitations.id, missed))
     .returning({ id: schema.invitations.id });
+  // A no-show is a settled participant too: she is absent, which is one of the three moments the campaign's
+  // value is computed at. The fee is charged once, by constraint.
+  const settings = new SettingsService(db);
+  for (const row of updated) {
+    await chargeGiftFeeForInvitation(db, row.id, settings, now);
+  }
   // The brand held that slot for nothing, so it hears about it here, where the state changed.
   // The worker has no Nest container, so it builds the same pair the API gets injected.
   const notifications = new NotificationsService(db, new PushService(db));

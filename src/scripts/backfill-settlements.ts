@@ -28,6 +28,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { and, eq, isNull, notExists, sql } from 'drizzle-orm';
 import { schema } from '../db/db.js';
+import { SettingsService } from '../modules/platform/settings.service.js';
 import { SettlementsService } from '../modules/campaigns/settlements.service.js';
 import { recordAudit } from '../modules/platform/audit.service.js';
 
@@ -44,7 +45,9 @@ async function main() {
   }
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
   const db = drizzle(pool, { schema });
-  const service = new SettlementsService(db);
+  // The backfill also writes the gift fee row for a participant it settles, so it needs the same settings
+  // the service reads its rates from.
+  const service = new SettlementsService(db, new SettingsService(db));
 
   const candidates = await db
     .select({ id: schema.invitations.id })

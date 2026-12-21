@@ -1,4 +1,6 @@
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
+import { SettingsService } from '../platform/settings.service.js';
+import { chargeGiftFeeForInvitation } from './gift-fee.service.js';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
 import { rowFee, rowVat } from '../wallet/brand-ledger.service.js';
@@ -57,7 +59,10 @@ export function isDelivered(executionStatus: string): boolean {
  */
 @Injectable()
 export class SettlementsService {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly settings: SettingsService,
+  ) {}
 
   /**
    * Accrues the row for an invitation that has just completed its agreement, inside the caller's
@@ -82,8 +87,13 @@ export class SettlementsService {
     if (!invitation) throw new ConflictException('Invitation not found');
 
     const agreed = agreedAmount(invitation);
-    // A gift-only campaign owes no money. Nothing is written, and nothing is refused.
-    if (!agreed) return null;
+    // A gift-only campaign owes her no money, so no settlement is written - but the platform's fee is charged
+    // per participant, and this is the moment the participant settles. The fee row is written here, in the
+    // same transaction as the agreement that produced it, so the two cannot disagree.
+    if (!agreed) {
+      await chargeGiftFeeForInvitation(tx, invitationId, this.settings);
+      return null;
+    }
 
     // A suspended account accrues nothing while it is suspended: Ahmed's rule is that a suspended
     // influencer does not block the campaign, owes no proofs, and has no dues unless an admin

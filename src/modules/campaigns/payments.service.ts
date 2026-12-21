@@ -14,6 +14,7 @@ import { paymentReviewedRows, paymentSubmittedRows } from '../notifications/emit
 import { assertCampaignTransition, type CampaignStatusValue } from './state.js';
 import { recordAudit } from '../platform/audit.service.js';
 import { CampaignPricingService, computeCost, computeGiftCost } from './campaign-pricing.service.js';
+import { chargeGiftFeeForInvitation } from './gift-fee.service.js';
 import { CampaignTopupsService, type TopupFunding } from './campaign-topups.service.js';
 import { offersCash } from './compensation.js';
 
@@ -430,6 +431,11 @@ export class PaymentsService {
           .update(schema.invitations)
           .set({ status: 'EXPIRED' })
           .where(inArray(schema.invitations.id, closingResponses.map((row) => row.id)));
+        // Paying closes every open answer, so those participants have settled here. A gift campaign's fee is
+        // charged per settled participant, so the rows are written in the same transaction as the expiry.
+        for (const row of closingResponses) {
+          await chargeGiftFeeForInvitation(tx as never, row.id, this.settings);
+        }
       }
       // The brand's own act, so it is written under the brand's organization and readable by it: the
       // money path starts here, and "who said they had paid, when, and for how much" is the first

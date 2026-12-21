@@ -743,6 +743,13 @@
       "when": 1797739020000,
       "tag": "0106_campaign_payment_gift_basis",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1797739080000,
+      "tag": "0107_campaign_gift_fee_charges",
+      "breakpoints": true
     }
   ]
 }
