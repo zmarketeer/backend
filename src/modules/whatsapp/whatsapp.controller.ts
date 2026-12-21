@@ -72,18 +72,22 @@ export class AdminWhatsAppController {
   }
 
   @ZodApi({
-    summary: 'The conversations on the line that is paired now, newest first',
-    query: z.object({ limit: z.coerce.number().int().min(1).max(200).optional() }),
+    summary: 'The conversations on the line that is paired now, newest first, or one campaign\'s',
+    query: z.object({
+      limit: z.coerce.number().int().min(1).max(200).optional(),
+      /** Narrow to the people invited to one campaign. The link is the phone: a thread has no campaign row. */
+      campaignId: z.string().uuid().optional(),
+    }),
     response: whatsappConversationsSchema,
   })
   @RequiresPermission(PERMISSIONS.CONVERSATIONS_READ)
   @Get('conversations')
-  async list(@Query() query: { limit?: number }) {
+  async list(@Query() query: { limit?: number; campaignId?: string }) {
     // The line is the one paired now, read here rather than passed in: the console must stop showing the test
     // line's conversations the day the real one is paired, without anyone changing a request.
     const line = await this.conversations.defaultLine();
     if (!line) return { line: null, items: [] };
-    return { line, items: await this.conversations.list(line, query.limit ?? 100) };
+    return { line, items: await this.conversations.list(line, query.limit ?? 100, query.campaignId) };
   }
 
   @ZodApi({

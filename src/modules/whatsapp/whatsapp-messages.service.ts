@@ -35,6 +35,14 @@ export type WhatsAppConversationRow = {
   lastAt: Date;
   lastDirection: 'INBOUND' | 'OUTBOUND';
   messageCount: number;
+  /**
+   * How many inbound messages arrived after the last message the platform sent.
+   *
+   * This is what the console can honestly draw as "needs an answer": it is derived from the messages themselves,
+   * with no read marker anywhere in the schema. It is deliberately not called unread - a badge that means "since
+   * the operator last opened this thread" needs a per-operator read marker, which does not exist yet.
+   */
+  awaitingReply: number;
 };
 
 /** What the store knows how to write. Nothing here decides whether the message is worth keeping. */

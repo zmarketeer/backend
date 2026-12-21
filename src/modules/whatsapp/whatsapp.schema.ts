@@ -59,6 +59,14 @@ export const whatsappConversationSchema = z.object({
   lastAt: z.string().datetime(),
   lastDirection: z.enum(['INBOUND', 'OUTBOUND']),
   messageCount: z.number().int(),
+  /**
+   * Inbound messages that arrived after the platform's last message on this thread.
+   *
+   * What the console can draw honestly today: it is derived from the messages, so it needs no read marker. It is
+   * not "unread" - that needs a per-operator marker, which the schema does not have and which is a decision, not a
+   * read.
+   */
+  awaitingReply: z.number().int(),
 });
 
 export const whatsappConversationsSchema = z.object({

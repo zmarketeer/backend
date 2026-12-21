@@ -588,6 +588,16 @@
               "minimum": 1,
               "maximum": 200
             }
+          },
+          {
+            "name": "campaignId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
           }
         ],
         "responses": {
@@ -610,7 +620,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "The conversations on the line that is paired now, newest first"
+        "summary": "The conversations on the line that is paired now, newest first, or one campaign's"
       }
     },
     "/v1/admin/whatsapp/conversations/{jid}/messages": {
@@ -13596,6 +13606,11 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 200
+          },
+          "campaignId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           }
         },
         "additionalProperties": false
@@ -13642,6 +13657,11 @@
                   "type": "integer",
                   "minimum": -9007199254740991,
                   "maximum": 9007199254740991
+                },
+                "awaitingReply": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
                 }
               },
               "required": [
@@ -13650,7 +13670,8 @@
                 "lastBody",
                 "lastAt",
                 "lastDirection",
-                "messageCount"
+                "messageCount",
+                "awaitingReply"
               ],
               "additionalProperties": false
             }
