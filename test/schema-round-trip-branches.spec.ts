@@ -155,3 +155,92 @@ describe('an invitation keeps the ask it was sent with', () => {
     expect(read.deliverables).toEqual([expect.objectContaining({ key: 'rt-post', platform: 'INSTAGRAM', format: 'POST', quantity: 1 })]);
   }, 120_000);
 });
+
+/**
+ * The third entity the docstring above promised and never got: the coverage she files against an invitation.
+ *
+ * It is the row a whole review flow stands on - the brand approves or rejects it, the publish gate counts it,
+ * and the campaign is only finished when every slot it asked for has one. A field accepted on submit and
+ * dropped on the way in is invisible until somebody notices the post she sent is not on the row.
+ *
+ * The enums (`platform`, `format`) stay fixed in the base payload: a mutated enum value is a 400, not a lost
+ * field, and the harness would report it as one. The two free-form fields are what a caller types.
+ */
+const coverageInvitationIds = new Map<string, string>();
+
+/**
+ * An invitation of her own, on this brand's campaign, owing exactly one post - the state a coverage arrives in.
+ *
+ * It builds its own rather than borrowing one the seed left: the ask decides which slots a submission may name,
+ * and a borrowed invitation would make the fixture depend on what another test filed.
+ */
+async function submittableInvitation(): Promise<string> {
+  await ctx.db
+    .update(schema.influencers)
+    .set({ ratePerCampaignNet: 5_000, rateCurrency: 'EGP', hasRate: true })
+    .where(eq(schema.influencers.id, seed.influencerProfileId));
+  const campaignId = await collectingCampaign(`rt-coverage-${uniq()}`);
+  const created = await request(ctx.http())
+    .post(`/v1/brand/campaigns/${campaignId}/invitations`)
+    .set(brand())
+    .send({
+      influencerIds: [seed.influencerProfileId],
+      branchId: seed.branchIds[0],
+      deliverables: [{ key: 'rt-cov', platform: 'INSTAGRAM', format: 'POST', quantity: 1 }],
+    });
+  expect(created.status, `fixture: invite ${JSON.stringify(created.body)}`).toBe(201);
+  const invitationId = created.body.invitations[0].id as string;
+  await ctx.db.delete(schema.coverages).where(eq(schema.coverages.invitationId, invitationId));
+  await ctx.db.update(schema.invitations).set({ executionStatus: 'CHECKED_IN' }).where(eq(schema.invitations.id, invitationId));
+  return invitationId;
+}
+
+const coverage: RoundTripEntity = {
+  name: 'coverage',
+  base: { platform: 'INSTAGRAM', format: 'POST', url: 'https://www.instagram.com/p/rt-coverage/', deliverableKey: 'rt-cov' },
+  // `deliverableKey` is not mutated: it has to name a slot the invitation actually asked for, so a changed
+  // value is a 400 about the ask rather than a field that failed to persist. `platform` and `format` are enums
+  // with the same problem. `url` is the fact a caller types, and it is the one that must survive.
+  createFields: ['url'],
+  // A coverage is never patched: a corrected submission is a new row that supersedes the old one, and the
+  // review that decides it is a status transition with its own route.
+  updateFields: [],
+  create: async (payload) => {
+    const invitationId = await submittableInvitation();
+    const res = await request(ctx.http())
+      .post(`/v1/influencer/invitations/${invitationId}/coverages`)
+      .set({ Authorization: `Bearer ${seed.influencerToken}` })
+      .send(payload);
+    if (res.body?.id) coverageInvitationIds.set(res.body.id, invitationId);
+    return { status: res.status, body: res.body };
+  },
+  read: async (id) => {
+    const invitationId = coverageInvitationIds.get(id);
+    if (!invitationId) throw new Error(`fixture: coverage ${id} was created outside this harness`);
+    const res = await request(ctx.http())
+      .get(`/v1/influencer/invitations/${invitationId}/coverages`)
+      .set({ Authorization: `Bearer ${seed.influencerToken}` });
+    if (res.status !== 200) throw new Error(`fixture: coverage read answered ${res.status} ${JSON.stringify(res.body)}`);
+    const list = Array.isArray(res.body) ? res.body : res.body.items ?? [];
+    const found = list.find((item: { id: string }) => item.id === id);
+    if (!found) throw new Error(`fixture: coverage ${id} is not in her list for invitation ${invitationId}`);
+    return found;
+  },
+  patch: async () => ({ status: 0, body: null }),
+};
+
+describe('the coverage fixture can submit at all', () => {
+  it('accepts a published link for her own invitation', async () => {
+    const created = await coverage.create(coverage.base);
+    expect(created.status, `fixture refused: ${JSON.stringify(created.body)}`).toBe(201);
+    expect(created.body.id).toBeTruthy();
+    expect(created.body.url).toBe(coverage.base.url);
+  }, 120_000);
+});
+
+describe('a coverage keeps every fact she submitted', () => {
+  it('persists what the submit accepted, and returns it on read', async () => {
+    const findings = await roundTrip(coverage);
+    expect(findings, describeFindings('coverage submit', findings)).toEqual([]);
+  }, 180_000);
+});

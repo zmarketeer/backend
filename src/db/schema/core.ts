@@ -778,6 +778,9 @@ export type InvitationDeliverable = {
   quantity: number;
 };
 
+/** The five ways an invitation's offer amount is produced. */
+export type OfferSource = 'REQUEST' | 'POSTED_RATE' | 'PROFILE_RATE' | 'CAMPAIGN_AMOUNT' | 'NONE';
+
 export const invitations = pgTable('invitations', {
   id: id(),
   campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
@@ -788,6 +791,15 @@ export const invitations = pgTable('invitations', {
   // performed yet, and a visit that never happened (execution NO_SHOW) must never read as one that did.
   executionStatus: invitationExecutionStatus('execution_status').notNull().default('NOT_BOOKED'),
   offerNet: integer('offer_net'),
+  /**
+   * How the offer's amount was produced - the offer's origin, not the agreement's.
+   *
+   * `REQUEST` (the brand typed it), `POSTED_RATE` (her per-post-type rate), `PROFILE_RATE` (her profile's
+   * per-campaign rate), `CAMPAIGN_AMOUNT` (the campaign's own amount, used only when she has no rate) or `NONE`
+   * (in kind: the gift is the value). Null on rows written before the column: NOT_RECORDED, and never guessed
+   * from her current rate, because that would rewrite the basis of an old offer the day she edits her price.
+   */
+  offerSource: text('offer_source').$type<OfferSource>(),
   visitAt: timestamp('visit_at', { withTimezone: true }),
   qrToken: text('qr_token'),
   checkedInAt: timestamp('checked_in_at', { withTimezone: true }),

@@ -80,6 +80,12 @@ const invitationSchema = z.object({
   status: z.string(),
   executionStatus: z.string(),
   offerNet: z.number().int().nullable(),
+  /**
+   * How the offer's amount was produced: REQUEST, POSTED_RATE, PROFILE_RATE, CAMPAIGN_AMOUNT or NONE (in kind).
+   * Null on an invitation written before the column existed - the screen says NOT_RECORDED rather than inferring
+   * the basis from her current rate, which would restate the basis of an old offer the day she edits her price.
+   */
+  offerSource: z.enum(['REQUEST', 'POSTED_RATE', 'PROFILE_RATE', 'CAMPAIGN_AMOUNT', 'NONE']).nullable(),
   visitAt: z.coerce.date().nullable(),
   qrToken: z.string().nullable(),
   checkedInAt: z.coerce.date().nullable(),

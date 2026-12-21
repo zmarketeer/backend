@@ -29,6 +29,18 @@ export function todayInOperatingZone(now: Date = new Date(), zone: string = OPER
 }
 
 /**
+ * The operating day `days` before now, for a window that ends today.
+ *
+ * A window written as `current_date - 30` inside SQL takes its day from Postgres, which is the UTC day, while
+ * the rows it reads were written on the operating day. Between midnight and 02:00 in Cairo the two disagree, so
+ * a 30-day window quietly covers a 31st day - the same class of bug as a UTC comparison in TypeScript, only
+ * harder to see because it lives in a string.
+ */
+export function operatingDayAgo(days: number, now: Date = new Date(), zone: string = OPERATING_TIMEZONE): string {
+  return todayInOperatingZone(new Date(now.getTime() - days * 86_400_000), zone);
+}
+
+/**
  * The day a metric or spend bucket is keyed by: a UTC day, deliberately.
  *
  * This is not a day a person reads. Snapshots, spend and scraping statistics are bucketed once by the job

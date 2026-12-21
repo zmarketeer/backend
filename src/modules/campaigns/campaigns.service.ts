@@ -544,6 +544,9 @@ export class CampaignsService {
         status: schema.invitations.status,
         executionStatus: schema.invitations.executionStatus,
         offerNet: schema.invitations.offerNet,
+        // Where that number came from - the offer's origin, not the agreement's. Null on rows written before the
+        // column, which the screen reports as NOT_RECORDED rather than inferring from her rate today.
+        offerSource: schema.invitations.offerSource,
         // What she asked for instead, so the brand's row can show the number it is being asked to
         // approve rather than only the state it is in.
         proposedNet: schema.invitations.proposedNet,
@@ -1328,12 +1331,12 @@ export async function releaseQueuedInvitees(db: Db, campaignId: string, notify?:
     .where(inArray(schema.influencers.id, queued.map((row) => row.influencerId)));
   const byId = new Map(profiles.map((profile) => [profile.id, profile]));
   const refused: { influencerId: string; displayName: string | null; reason: 'NO_RATE' | 'RATE_CURRENCY_MISMATCH' }[] = [];
-  const offerable: { row: (typeof queued)[number]; offerNet: number | null }[] = [];
+  const offerable: { row: (typeof queued)[number]; offerNet: number | null; offerSource: 'NONE' | 'POSTED_RATE' }[] = [];
   for (const row of queued) {
     // A campaign that pays in kind offers no money at all: the gift or the voucher is the value, and an
     // offer of 0 would read as a price.
     if (!offersCash(campaign.compensation)) {
-      offerable.push({ row, offerNet: null });
+      offerable.push({ row, offerNet: null, offerSource: 'NONE' as const });
       continue;
     }
     const profile = byId.get(row.influencerId);
@@ -1349,18 +1352,19 @@ export async function releaseQueuedInvitees(db: Db, campaignId: string, notify?:
       refused.push({ influencerId: row.influencerId, displayName: profile.displayName, reason: 'RATE_CURRENCY_MISMATCH' });
       continue;
     }
-    offerable.push({ row, offerNet: profile.ratePerCampaignNet });
+    offerable.push({ row, offerNet: profile.ratePerCampaignNet, offerSource: 'POSTED_RATE' as const });
   }
   const inserted = offerable.length === 0
     ? []
     : await db
         .insert(schema.invitations)
         .values(
-          offerable.map(({ row, offerNet }) => ({
+          offerable.map(({ row, offerNet, offerSource }) => ({
             campaignId,
             influencerId: row.influencerId,
             branchId: row.branchId,
             offerNet,
+            offerSource,
             expiresAt: expiry.get(row.branchId as string) as Date,
           })),
         )

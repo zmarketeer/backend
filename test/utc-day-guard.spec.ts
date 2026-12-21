@@ -33,6 +33,24 @@ function sourceFiles(dir: string, found: string[] = []): string[] {
 
 const PATTERN = /toISOString\(\)\.slice\(\s*0\s*,\s*10\s*\)/;
 
+/**
+ * The same bug with the day hidden in a SQL string.
+ *
+ * `current_date` and `now()::date` are Postgres's day, and Postgres runs in UTC. A window written that way over a
+ * column the application writes on the operating day - `metric_snapshots.day` is written by `runMetricsSnapshot`
+ * with `todayInOperatingZone` - is two calendars meeting: for the first two hours of a Cairo night the window
+ * covers one day more than it says. The first guard cannot see it, because the day is not a `toISOString` call.
+ *
+ * Nothing needs this today, so the list is empty on purpose. It is not a ban on the word: a bucket written and
+ * read in UTC is a decision, and it belongs here with its reason.
+ */
+const SQL_DAY_ALLOWED: Record<string, string> = {};
+
+/** Code only: a comment that names `current_date` to explain the rule is not an offender. */
+const withoutComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+
+const SQL_DAY = /\bcurrent_date\b|\bnow\(\)\s*::\s*date\b/;
+
 describe('no calendar day is taken from UTC by accident', () => {
   it('every UTC day in src is one of the documented exceptions', () => {
     const offenders = sourceFiles('src')
@@ -58,10 +76,36 @@ describe('no calendar day is taken from UTC by accident', () => {
     ).toEqual([]);
   });
 
+  it('no SQL window takes its day from Postgres while reading an operating-day column', () => {
+    const offenders = sourceFiles('src')
+      .map((path) => ({ path: path.replace(/\\/g, '/'), code: withoutComments(readFileSync(path, 'utf8')) }))
+      .filter(({ code }) => SQL_DAY.test(code))
+      .map(({ path }) => path)
+      .filter((path) => !(path in SQL_DAY_ALLOWED));
+
+    expect(
+      offenders,
+      [
+        'A window in SQL took its day from Postgres, which is the UTC day.',
+        '',
+        'Decide which day the column was written on, then say so:',
+        '  - rows the application writes on the operating day -> operatingDayAgo(n) or todayInOperatingZone()',
+        '    from src/common/local-day.ts, passed into the query as a parameter',
+        '  - a bucket written and read in UTC                 -> keep current_date, and add the file to',
+        '    SQL_DAY_ALLOWED in this spec with the reason a reader can argue with',
+        '',
+        `Files that need deciding: ${offenders.join(', ')}`,
+      ].join('\n'),
+    ).toEqual([]);
+  });
+
   it('the allowlist does not outlive the code it excuses', () => {
     // A stale exception is how a guard becomes a rubber stamp: the file changed, the reason did not.
     for (const path of Object.keys(ALLOWED)) {
       expect(PATTERN.test(readFileSync(path, 'utf8')), `${path} no longer has a UTC day, so drop its exception`).toBe(true);
+    }
+    for (const path of Object.keys(SQL_DAY_ALLOWED)) {
+      expect(SQL_DAY.test(withoutComments(readFileSync(path, 'utf8'))), `${path} no longer reads current_date, so drop its exception`).toBe(true);
     }
   });
 });
