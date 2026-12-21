@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, schema, type Db } from '../../db/db.js';
 import { ScrapingKeyPool, type KeyStatus } from '../social/key-pool.js';
-import { PROVIDER_CREDENTIAL_KEY, ProviderCredentialKeyMissing, providerSealingConfigured, sealScrapingSecret } from '../social/scraping-secret.js';
+import { PROVIDER_CREDENTIAL_KEY, ProviderCredentialKeyMissing, probeScrapingSecret, providerSealingConfigured, sealScrapingSecret, secretTailOf } from '../social/scraping-secret.js';
 import { verifyScrapingSecret } from '../social/scraping-account-verifier.js';
 
 /**
@@ -58,13 +58,43 @@ export type ScrapingAccountRow = {
   consecutiveFailures: number;
   lastErrorCode: string | null;
   cooldown: { until: Date; reason: string | null; detail: string | null } | null;
+  /**
+   * The last four characters of the credential, or null when the row predates the column.
+   *
+   * This is the only part of a secret any read returns, and it is stored rather than derived: a screen never
+   * opens a credential to draw itself.
+   */
+  secretTail: string | null;
+  /** What the console draws: `rapidapi_***8a9f`. Null when there is no tail to draw. */
+  secretMasked: string | null;
+  /**
+   * Why the tail is what it is, in one field, because a blank cell is not an answer:
+   * - RECORDED: the tail is there and the sealed credential opens with the configured key.
+   * - NOT_RECORDED: the row was written before the tail existed and the credential opens. Rotating the secret
+   *   records one.
+   * - UNREADABLE: the credential does not open with the configured key - a restored backup, or a rotated key.
+   *   The tail, if any, is stale and is not drawn.
+   * - NOT_VERIFIED: no sealing key is configured, so nothing about the credential can be checked.
+   */
+  secretTailState: SecretTailState;
   readable: boolean;
   createdAt: Date;
   updatedAt: Date;
 };
 
-export type ScrapingAccountsView = {
-  /** Whether the sealing key exists. The one failure mode where the accounts exist and cannot be used. */
+/**
+ * The four states a credential's tail can be in. They are separate because they have separate fixes: one is
+ * normal, one is "rotate the secret and you get a tail", one is "this database is holding a credential the
+ * configured key does not open", and one is "there is no key configured to check with".
+ */
+export type SecretTailState = 'RECORDED' | 'NOT_RECORDED' | 'UNREADABLE' | 'NOT_VERIFIED';
+
+/** What a screen draws for a key: the provider's own name, then the last four characters. */
+export function maskSecret(provider: string, tail: string | null): string | null {
+  return tail === null ? null : `${provider}_***${tail}`;
+}
+
+export type ScrapingAccountsView = {  /** Whether the sealing key exists. The one failure mode where the accounts exist and cannot be used. */
   sealingKeyPresent: boolean;
   /** Named on the screen when it is false, so an empty or unreadable list explains itself. */
   sealingKeyName: string;
@@ -108,6 +138,7 @@ export class ScrapingAccountsService {
           cooldown: status?.restingUntil
             ? { until: status.restingUntil, reason: status.restReason, detail: status.restDetail }
             : null,
+          ...describeTail(row),
           readable: status?.readable ?? providerSealingConfigured(),
           createdAt: row.createdAt,
           updatedAt: row.updatedAt,
@@ -134,6 +165,7 @@ export class ScrapingAccountsService {
           provider: input.provider,
           label: input.label,
           secretSealed,
+          secretTail: secretTailOf(input.secret),
           enabled: input.enabled,
           hourlyCallCeiling: input.hourlyCallCeiling ?? null,
           monthlyCallCeiling: input.monthlyCallCeiling ?? null,
@@ -160,7 +192,11 @@ export class ScrapingAccountsService {
     if (input.enabled !== undefined) values.enabled = input.enabled;
     if (input.hourlyCallCeiling !== undefined) values.hourlyCallCeiling = input.hourlyCallCeiling;
     if (input.monthlyCallCeiling !== undefined) values.monthlyCallCeiling = input.monthlyCallCeiling;
-    if (input.secret !== undefined) values.secretSealed = this.seal(input.secret);
+    if (input.secret !== undefined) {
+      values.secretSealed = this.seal(input.secret);
+      // Rotating a secret rewrites the tail with it: a stale tail is a screen that names the wrong key.
+      values.secretTail = secretTailOf(input.secret);
+    }
     try {
       await this.db.update(schema.scrapingAccounts).set(values).where(eq(schema.scrapingAccounts.id, id));
     } catch (error) {
@@ -185,6 +221,25 @@ export class ScrapingAccountsService {
       throw error;
     }
   }
+}
+
+/**
+ * The tail a screen may draw, and the state that explains it.
+ *
+ * A tail is drawn only when the credential actually opens with the configured key. A tail left over from a row
+ * whose sealed value no longer opens would name a key nobody can spend, and that is worse than a blank: the
+ * operator would rotate the key they can see and leave the broken row in place.
+ */
+function describeTail(row: { provider: string; secretSealed: string; secretTail: string | null }): {
+  secretTail: string | null;
+  secretMasked: string | null;
+  secretTailState: SecretTailState;
+} {
+  const probe = probeScrapingSecret(row.secretSealed);
+  if (probe === 'KEY_MISSING') return { secretTail: null, secretMasked: null, secretTailState: 'NOT_VERIFIED' };
+  if (probe === 'DOES_NOT_OPEN') return { secretTail: null, secretMasked: null, secretTailState: 'UNREADABLE' };
+  if (row.secretTail === null) return { secretTail: null, secretMasked: null, secretTailState: 'NOT_RECORDED' };
+  return { secretTail: row.secretTail, secretMasked: maskSecret(row.provider, row.secretTail), secretTailState: 'RECORDED' };
 }
 
 function isUniqueViolation(error: unknown): boolean {

@@ -61,3 +61,35 @@ export function openScrapingSecret(sealed: string, env: NodeJS.ProcessEnv = proc
   }
   return value;
 }
+
+/** How much of a credential a screen is allowed to show. The tail, and nothing else. */
+export const SECRET_TAIL_LENGTH = 4;
+
+/**
+ * The last four characters of a credential, as stored beside the sealed value.
+ *
+ * It exists so two accounts at one provider can be told apart on a screen without opening either. The create
+ * and update schemas hold a secret to a minimum of eight characters, so the tail is never the whole secret;
+ * the length check is repeated here because this function is the only place that assumption is relied on.
+ */
+export function secretTailOf(secret: string): string | null {
+  const trimmed = secret.trim();
+  if (trimmed.length <= SECRET_TAIL_LENGTH) return null;
+  return trimmed.slice(-SECRET_TAIL_LENGTH);
+}
+
+/** What a sealed value does when the current key is applied to it. Three states, three different fixes. */
+export type SealedSecretProbe = 'OPENS' | 'DOES_NOT_OPEN' | 'KEY_MISSING';
+
+/**
+ * Tries the current key against a sealed credential without returning it.
+ *
+ * A list read uses this so an operator can be told which of two problems a row has: a credential sealed under
+ * a key that is no longer configured (a restored backup, a rotated secret), or no sealing key at all. A screen
+ * that shows a blank cell for both costs somebody a week of chasing the wrong one.
+ */
+export function probeScrapingSecret(sealed: string, env: NodeJS.ProcessEnv = process.env): SealedSecretProbe {
+  const key = providerSealKey(env);
+  if (!key) return 'KEY_MISSING';
+  return openWith(key, sealed) === null ? 'DOES_NOT_OPEN' : 'OPENS';
+}

@@ -41,6 +41,15 @@ const accountRowSchema = z.object({
     .nullable(),
   /** False when the row exists and its credential cannot be opened: the sealing key is missing or changed. */
   readable: z.boolean(),
+  /** The last four characters of the credential, or null when there is none to draw. Never the secret. */
+  secretTail: z.string().nullable(),
+  /** `provider_***last4`, the string the frame draws. Null when there is no tail. */
+  secretMasked: z.string().nullable(),
+  /**
+   * Why the tail is what it is: RECORDED, NOT_RECORDED (written before the column existed), UNREADABLE (the
+   * credential does not open with the configured key) or NOT_VERIFIED (no key configured to check with).
+   */
+  secretTailState: z.enum(['RECORDED', 'NOT_RECORDED', 'UNREADABLE', 'NOT_VERIFIED']),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 });

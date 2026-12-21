@@ -43620,6 +43620,27 @@
                 "readable": {
                   "type": "boolean"
                 },
+                "secretTail": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "secretMasked": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "secretTailState": {
+                  "type": "string",
+                  "enum": [
+                    "RECORDED",
+                    "NOT_RECORDED",
+                    "UNREADABLE",
+                    "NOT_VERIFIED"
+                  ]
+                },
                 "createdAt": {},
                 "updatedAt": {}
               },
@@ -43638,6 +43659,9 @@
                 "lastErrorCode",
                 "cooldown",
                 "readable",
+                "secretTail",
+                "secretMasked",
+                "secretTailState",
                 "createdAt",
                 "updatedAt"
               ],
