@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { SettingsService } from '../platform/settings.service.js';
-import { zonedVisitSlot } from '../../common/local-day.js';
+import { operatingDayAgo, zonedVisitSlot } from '../../common/local-day.js';
 import { DAY_NAMES, deriveVisitWindows } from './visit-windows.js';
 
 export const DEFAULT_BRANCH_NAME = 'الفرع الافتراضي';
@@ -538,6 +538,10 @@ export class BrandsService {
    * instead of a zero that reads like a real result.
    */
   async stats(ctx: BrandContext) {
+    // The snapshot job writes `metric_snapshots.day` on the operating zone's day, so this window is read on that
+    // same day. Read as `current_date - interval '15 days'` it came from Postgres's UTC clock and started a day
+    // early for the first two hours of every Cairo night.
+    const from = operatingDayAgo(15);
     const result = await this.db.execute(sql`
       select
         (select count(*)::int from campaigns c where c.brand_id = ${ctx.brandId}::uuid) as campaigns,
@@ -547,7 +551,7 @@ export class BrandsService {
         (select avg((ms.avg_likes + ms.avg_comments)::numeric / nullif(ms.followers, 0))
            from metric_snapshots ms
            join influencer_accounts ia on ia.id = ms.account_id
-          where ms.day >= current_date - interval '15 days'
+          where ms.day >= ${from}::date
             and ia.influencer_id in (
               select i.influencer_id from invitations i join campaigns c on c.id = i.campaign_id
                where c.brand_id = ${ctx.brandId}::uuid

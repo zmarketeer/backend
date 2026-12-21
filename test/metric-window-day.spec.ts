@@ -86,3 +86,39 @@ describe('the card’s views window', () => {
     expect(card!.views).toBe(12_345);
   });
 });
+
+describe('the brand dashboard’s engagement window', () => {
+  it('ends on the operating day, so a reading one day past it is outside the average', async () => {
+    pinToCairoMidnight();
+    const owner = await request(ctx.http()).post('/v1/auth/signup').send({
+      email: `window-${Math.random().toString(36).slice(2, 8)}@example.com`,
+      password: 'password123',
+      fullName: 'Test Owner',
+      organizationName: 'Org',
+      brandName: 'Brand',
+      countryCode: 'EG',
+    });
+    expect(owner.status, String(owner.text).slice(0, 300)).toBe(201);
+    const { influencerId, accountId } = await personWithChannel();
+    const [campaign] = await ctx.db
+      .insert(schema.campaigns)
+      .values({ brandId: owner.body.brandId, name: 'حملة نافذة', status: 'ACTIVE', currency: 'EGP', budget: 1_000 })
+      .returning({ id: schema.campaigns.id });
+    await ctx.db.insert(schema.invitations).values({ campaignId: campaign.id, influencerId, status: 'PENDING' });
+
+    // Operating day 2026-12-20; fifteen days back is 2026-12-05. Only the first row is inside the window, so the
+    // average is its ratio alone: (10 + 10) / 100. The second row, on the 4th, would drag it to ~20 if the window
+    // came from the UTC day.
+    await ctx.db.insert(schema.metricSnapshots).values([
+      { accountId, day: '2026-12-05', followers: 100, avgLikes: 10, avgComments: 10 },
+      { accountId, day: '2026-12-04', followers: 100, avgLikes: 999, avgComments: 999 },
+    ]);
+
+    const stats = await request(ctx.http())
+      .get('/v1/brand/stats')
+      .set({ Authorization: `Bearer ${owner.body.accessToken}`, 'X-Brand-Id': owner.body.brandId });
+    expect(stats.status, String(stats.text).slice(0, 300)).toBe(200);
+    expect(stats.body.participatingInfluencers).toBe(1);
+    expect(stats.body.avgEngagementRate).toBeCloseTo(0.2, 6);
+  });
+});
