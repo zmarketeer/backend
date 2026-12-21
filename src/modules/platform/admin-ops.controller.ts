@@ -10,6 +10,28 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { AdminOpsService } from './admin-ops.service.js';
 import { pageQuerySchema } from './admin.service.js';
 
+
+/**
+ * A worker as the console draws it.
+ *
+ * `state` is a single value today - `SCHEDULED`, from the plan - and it is a string rather than a boolean because
+ * the honest answer for a queue nobody consumes is a different word, not a false. `lastRunSource` names where the
+ * time came from, so a screen can say "not recorded" instead of drawing an empty clock as if it were unknown.
+ */
+const workersSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.string(),
+      queue: z.string(),
+      everyMs: z.number().int(),
+      state: z.enum(['SCHEDULED']),
+      conditionalOn: z.string().nullable(),
+      lastRunAt: z.string().nullable(),
+      lastRunSource: z.enum(['AUDIT_INVITATION_EXPIRED', 'METRIC_SNAPSHOTS', 'NOT_RECORDED']),
+    }),
+  ),
+});
+
 const staffActiveSchema = z.object({ isActive: z.boolean() });
 
 /**
@@ -121,6 +143,15 @@ export class AdminOpsController {
   @Get('stats')
   stats() {
     return this.ops.stats();
+  }
+
+  @ZodApi({
+    summary: 'The workers this deployment schedules, with what the platform actually records about each',
+    response: workersSchema,
+  })
+  @Get('workers')
+  workers() {
+    return this.ops.workers();
   }
 
   @ZodApi({
