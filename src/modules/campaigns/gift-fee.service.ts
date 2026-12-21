@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { schema, type Db } from '../../db/db.js';
+import type { GiftFeeOutcome } from '../../db/schema/core.js';
 import { offersCash } from './compensation.js';
 import { resolveRates, singleCountry, vatAmountFor, vatBase } from './rates.js';
 import { SettingsService } from '../platform/settings.service.js';
@@ -25,6 +26,7 @@ import { SettingsService } from '../platform/settings.service.js';
 export type GiftFeeCharge = {
   invitationId: string;
   campaignId: string;
+  outcome: GiftFeeOutcome;
   amount: number;
   vatAmount: number | null;
   currency: string;
@@ -43,6 +45,7 @@ export async function chargeGiftFeeForInvitation(
   db: Handle,
   invitationId: string,
   settings: SettingsService,
+  outcome: GiftFeeOutcome,
   at = new Date(),
 ): Promise<GiftFeeCharge | null> {
   const [row] = await db
@@ -90,6 +93,7 @@ export async function chargeGiftFeeForInvitation(
       campaignId: row.campaignId,
       invitationId,
       currency: row.currency,
+      outcome,
       amount: rates.giftFeeAmount,
       vatAmount,
       chargedAt: at,
@@ -97,27 +101,63 @@ export async function chargeGiftFeeForInvitation(
     // The guard is the index, not this clause: a second path reaching the same participant must not write a
     // second charge, and the unique index on invitation_id is what makes that impossible rather than unlikely.
     .onConflictDoNothing()
-    .returning({ amount: schema.campaignGiftFeeCharges.amount, vatAmount: schema.campaignGiftFeeCharges.vatAmount, currency: schema.campaignGiftFeeCharges.currency });
+    .returning({
+      amount: schema.campaignGiftFeeCharges.amount,
+      vatAmount: schema.campaignGiftFeeCharges.vatAmount,
+      currency: schema.campaignGiftFeeCharges.currency,
+      outcome: schema.campaignGiftFeeCharges.outcome,
+    });
 
   if (written) {
-    return { invitationId, campaignId: row.campaignId, amount: written.amount, vatAmount: written.vatAmount, currency: written.currency };
+    return { invitationId, campaignId: row.campaignId, ...written };
   }
   const [existing] = await db
-    .select({ amount: schema.campaignGiftFeeCharges.amount, vatAmount: schema.campaignGiftFeeCharges.vatAmount, currency: schema.campaignGiftFeeCharges.currency })
+    .select({
+      amount: schema.campaignGiftFeeCharges.amount,
+      vatAmount: schema.campaignGiftFeeCharges.vatAmount,
+      currency: schema.campaignGiftFeeCharges.currency,
+      outcome: schema.campaignGiftFeeCharges.outcome,
+    })
     .from(schema.campaignGiftFeeCharges)
     .where(eq(schema.campaignGiftFeeCharges.invitationId, invitationId));
   return existing ? { invitationId, campaignId: row.campaignId, ...existing } : null;
 }
 
-/** The fee charged for a campaign so far, as the ledger it now is. */
-export async function giftFeeChargedFor(db: Db, campaignId: string): Promise<{ amount: number; vatAmount: number; participants: number }> {
+/**
+ * What the ledger holds for a campaign, split by how each participant settled.
+ *
+ * It is a record, not a bill. Which outcomes are billable is unanswered - the fee is per *participating*
+ * influencer, and whether a no-show or an expired invitation is participation is Ahmed's decision - so this
+ * returns the facts with their totals and nothing here sums them into an invoice.
+ */
+export async function giftFeeChargedFor(
+  db: Db,
+  campaignId: string,
+): Promise<{ participants: number; amount: number; vatAmount: number; byOutcome: Record<GiftFeeOutcome, { participants: number; amount: number; vatAmount: number }> }> {
   const rows = await db
-    .select({ amount: schema.campaignGiftFeeCharges.amount, vatAmount: schema.campaignGiftFeeCharges.vatAmount })
+    .select({
+      outcome: schema.campaignGiftFeeCharges.outcome,
+      amount: schema.campaignGiftFeeCharges.amount,
+      vatAmount: schema.campaignGiftFeeCharges.vatAmount,
+    })
     .from(schema.campaignGiftFeeCharges)
     .where(and(eq(schema.campaignGiftFeeCharges.campaignId, campaignId)));
+  const empty = () => ({ participants: 0, amount: 0, vatAmount: 0 });
+  const byOutcome: Record<GiftFeeOutcome, { participants: number; amount: number; vatAmount: number }> = {
+    ACCEPTED: empty(),
+    NO_SHOW: empty(),
+    EXPIRED: empty(),
+  };
+  for (const row of rows) {
+    const bucket = byOutcome[row.outcome];
+    bucket.participants += 1;
+    bucket.amount += row.amount;
+    bucket.vatAmount += row.vatAmount ?? 0;
+  }
   return {
+    participants: rows.length,
     amount: rows.reduce((total, row) => total + row.amount, 0),
     vatAmount: rows.reduce((total, row) => total + (row.vatAmount ?? 0), 0),
-    participants: rows.length,
+    byOutcome,
   };
 }

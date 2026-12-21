@@ -434,7 +434,7 @@ export class PaymentsService {
         // Paying closes every open answer, so those participants have settled here. A gift campaign's fee is
         // charged per settled participant, so the rows are written in the same transaction as the expiry.
         for (const row of closingResponses) {
-          await chargeGiftFeeForInvitation(tx as never, row.id, this.settings);
+          await chargeGiftFeeForInvitation(tx as never, row.id, this.settings, 'EXPIRED');
         }
       }
       // The brand's own act, so it is written under the brand's organization and readable by it: the

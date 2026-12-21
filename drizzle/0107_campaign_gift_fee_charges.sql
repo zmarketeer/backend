@@ -10,6 +10,11 @@
 -- unique index on invitation_id is the whole double-charge guard: a second attempt fails at the insert rather
 -- than being trusted to arithmetic upstream.
 --
+-- The row records how the participant settled and does not decide whether that settlement is billable: Ahmed's
+-- instruction is that the fee is per participating influencer, and whether a no-show or an expired invitation
+-- counts as participation is a question he has not answered. A row that guessed would be a wrong invoice; a row
+-- that records the outcome lets the answer be applied later without rewriting history.
+--
 -- The amount and the VAT are stored, not recomputed: a country's gift fee can change, and a charge already
 -- written must keep the figure it was written with.
 --
@@ -28,9 +33,14 @@ BEGIN
     "campaign_id" uuid NOT NULL REFERENCES "campaigns"("id") ON DELETE CASCADE,
     "invitation_id" uuid NOT NULL REFERENCES "invitations"("id") ON DELETE CASCADE,
     "currency" varchar(3) NOT NULL,
+    -- How the participant settled: she accepted, she was a no-show, or her invitation expired. This is the
+    -- fact, not a policy: which of the three is billable is a decision nobody has made yet, so the row records
+    -- what happened and nothing decides for it.
+    "outcome" text NOT NULL,
     "amount" integer NOT NULL,
     "vat_amount" integer,
-    "charged_at" timestamp with time zone DEFAULT now() NOT NULL
+    "charged_at" timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "campaign_gift_fee_charges_outcome_ck" CHECK ("outcome" in ('ACCEPTED', 'NO_SHOW', 'EXPIRED'))
   );
 
   CREATE UNIQUE INDEX IF NOT EXISTS "campaign_gift_fee_charges_invitation_uq" ON "campaign_gift_fee_charges" ("invitation_id");

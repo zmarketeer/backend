@@ -620,11 +620,19 @@ export const scrapingPools = pgTable('scraping_pools', {
  * rather than being trusted to arithmetic somewhere upstream. The amount and the VAT are stored, because a
  * country's gift fee can change and a charge already written must keep the figure it was written with.
  */
+/** The three ways a participant settles, recorded as the fact they are. */
+export type GiftFeeOutcome = 'ACCEPTED' | 'NO_SHOW' | 'EXPIRED';
+
 export const campaignGiftFeeCharges = pgTable('campaign_gift_fee_charges', {
   id: id(),
   campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
   invitationId: uuid('invitation_id').notNull().references(() => invitations.id, { onDelete: 'cascade' }),
   currency: varchar('currency', { length: 3 }).notNull(),
+  /**
+   * How the participant settled. The fact, not a policy: whether a no-show or an expired invitation is billable
+   * is unanswered, so the row records what happened and nothing here decides for it.
+   */
+  outcome: text('outcome').notNull().$type<GiftFeeOutcome>(),
   amount: integer('amount').notNull(),
   vatAmount: integer('vat_amount'),
   chargedAt: timestamp('charged_at', { withTimezone: true }).notNull().defaultNow(),

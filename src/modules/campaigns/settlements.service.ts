@@ -91,7 +91,7 @@ export class SettlementsService {
     // per participant, and this is the moment the participant settles. The fee row is written here, in the
     // same transaction as the agreement that produced it, so the two cannot disagree.
     if (!agreed) {
-      await chargeGiftFeeForInvitation(tx, invitationId, this.settings);
+      await chargeGiftFeeForInvitation(tx, invitationId, this.settings, 'ACCEPTED');
       return null;
     }
 

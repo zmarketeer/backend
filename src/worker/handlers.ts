@@ -93,7 +93,7 @@ export async function expireInvitations(db: Db, now = new Date()) {
   // row is written here too, and the unique index makes a second write impossible.
   const settings = new SettingsService(db);
   for (const row of expired) {
-    await chargeGiftFeeForInvitation(db, row.id, settings, now);
+    await chargeGiftFeeForInvitation(db, row.id, settings, 'EXPIRED', now);
   }
   for (const row of expired) {
     const [campaign] = await db
@@ -162,7 +162,7 @@ export async function sweepNoShows(db: Db, now = new Date(), graceHours = 0) {
   // value is computed at. The fee is charged once, by constraint.
   const settings = new SettingsService(db);
   for (const row of updated) {
-    await chargeGiftFeeForInvitation(db, row.id, settings, now);
+    await chargeGiftFeeForInvitation(db, row.id, settings, 'NO_SHOW', now);
   }
   // The brand held that slot for nothing, so it hears about it here, where the state changed.
   // The worker has no Nest container, so it builds the same pair the API gets injected.

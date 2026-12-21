@@ -73,9 +73,13 @@ describe('the gift fee ledger', () => {
     expect(herRows).toHaveLength(0);
 
     // The second participant, charged directly, sums to the campaign's ledger.
-    await chargeGiftFeeForInvitation(ctx.db, invitations[1]!, settings);
+    await chargeGiftFeeForInvitation(ctx.db, invitations[1]!, settings, 'ACCEPTED');
     const total = await giftFeeChargedFor(ctx.db, id);
-    expect(total).toEqual({ amount: 50000, vatAmount: 7000, participants: 2 });
+    expect(total).toMatchObject({ amount: 50000, vatAmount: 7000, participants: 2 });
+    // Split by how each participant settled: the ledger records the fact, and which outcome is billable is
+    // Ahmed's unanswered question rather than something this code decides.
+    expect(total.byOutcome.ACCEPTED).toEqual({ participants: 2, amount: 50000, vatAmount: 7000 });
+    expect(total.byOutcome.NO_SHOW).toEqual({ participants: 0, amount: 0, vatAmount: 0 });
   });
 
   it('cannot charge the same participant twice: the unique index refuses it', async () => {
@@ -83,14 +87,14 @@ describe('the gift fee ledger', () => {
     const settings = ctx.app.get(SettingsService);
     const { id, invitations } = await giftCampaign('حملة هدايا مرة واحدة', 1);
 
-    await chargeGiftFeeForInvitation(ctx.db, invitations[0]!, settings);
+    await chargeGiftFeeForInvitation(ctx.db, invitations[0]!, settings, 'ACCEPTED');
     // A second path reaching the same settled participant reports the existing charge rather than writing one.
-    await chargeGiftFeeForInvitation(ctx.db, invitations[0]!, settings);
+    await chargeGiftFeeForInvitation(ctx.db, invitations[0]!, settings, 'NO_SHOW');
     expect(await charges(id)).toHaveLength(1);
 
     // And the database itself refuses a second row, so the guard does not depend on the caller.
     await expect(
-      ctx.db.insert(schema.campaignGiftFeeCharges).values({ campaignId: id, invitationId: invitations[0]!, currency: 'EGP', amount: 10000, vatAmount: 1400 }),
+      ctx.db.insert(schema.campaignGiftFeeCharges).values({ campaignId: id, invitationId: invitations[0]!, currency: 'EGP', outcome: 'EXPIRED', amount: 10000, vatAmount: 1400 }),
     ).rejects.toThrow();
   });
 
@@ -98,7 +102,7 @@ describe('the gift fee ledger', () => {
     await setGift(25000);
     const settings = ctx.app.get(SettingsService);
     const { id, invitations } = await giftCampaign('حملة نقدية', 1, 'CASH');
-    expect(await chargeGiftFeeForInvitation(ctx.db, invitations[0]!, settings)).toBeNull();
+    expect(await chargeGiftFeeForInvitation(ctx.db, invitations[0]!, settings, 'ACCEPTED')).toBeNull();
     expect(await charges(id)).toHaveLength(0);
   });
 
@@ -106,7 +110,7 @@ describe('the gift fee ledger', () => {
     await setGift(null);
     const settings = ctx.app.get(SettingsService);
     const { id, invitations } = await giftCampaign('حملة هدايا بلا سعر بلد', 1);
-    expect(await chargeGiftFeeForInvitation(ctx.db, invitations[0]!, settings)).toBeNull();
+    expect(await chargeGiftFeeForInvitation(ctx.db, invitations[0]!, settings, 'ACCEPTED')).toBeNull();
     expect(await charges(id)).toHaveLength(0);
     await setGift(25000);
   });
@@ -119,6 +123,6 @@ describe('the gift fee ledger', () => {
     await expireInvitations(ctx.db, new Date());
 
     const [row] = await charges(id);
-    expect(row).toMatchObject({ invitationId: invitations[0], amount: 25000, vatAmount: 3500 });
+    expect(row).toMatchObject({ invitationId: invitations[0], outcome: 'EXPIRED', amount: 25000, vatAmount: 3500 });
   });
 });
