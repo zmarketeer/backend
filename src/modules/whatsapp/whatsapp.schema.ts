@@ -80,6 +80,11 @@ export const whatsappMessageSchema = z.object({
   id: z.string().uuid(),
   conversationJid: z.string(),
   direction: z.enum(['INBOUND', 'OUTBOUND']),
+  /**
+   * Who put it on the line. NOT_RECORDED is for rows written before the column existed: they cannot be told
+   * apart, and the console draws them as unknown rather than guessing.
+   */
+  source: z.enum(['PLATFORM', 'LINE', 'NOT_RECORDED']),
   senderJid: z.string().nullable(),
   senderName: z.string().nullable(),
   body: z.string(),
