@@ -234,6 +234,68 @@ export class AdminOrganizationsService {
           : { id: org.managerId, name: org.managerName, email: org.managerEmail },
       totalSpend: (org.spend as { currency: string; amount: number; paid: number }[]) ?? [],
       brandGrowth: (org.growth as { campaigns: number; beforeAvg: number; afterAvg: number; deltaAvg: number } | null) ?? null,
+      // The inputs the performance block prints, beside the detail rather than in a second call.
+      performance: await this.performance(id),
+    };
+  }
+
+  /**
+   * What an organisation has actually done, as inputs a screen can print.
+   *
+   * The frame draws a performance block, and the honest thing to hand it is the counts behind any figure rather than a
+   * composite score: a single number out of these would be a weighting nobody has chosen, and a weighting invented
+   * here would be a product decision arriving as an implementation detail.
+   *
+   * So the read answers the counts, and the two rates that need no weighting - how many invitations were accepted,
+   * and how many campaigns finished - each `null` when its denominator is zero. `null` is the answer there, not a
+   * zero: "no campaign has ended yet" is not "none of them finished".
+   */
+  async performance(id: string) {
+    const [row] = rows<{ campaigns: Record<string, number>; invitations: Record<string, number> }>(
+      await this.db.execute(sql`
+        select
+          json_build_object(
+            'total', count(*),
+            'active', count(*) filter (where c.status in ('ACTIVE', 'PAUSED')),
+            'completed', count(*) filter (where c.status = 'COMPLETED'),
+            'cancelled', count(*) filter (where c.status = 'CANCELED')
+          ) as campaigns,
+          (
+            select json_build_object(
+              'sent', count(*),
+              'accepted', count(*) filter (where i.status in ('ACCEPTED', 'COMPLETED')),
+              'declined', count(*) filter (where i.status = 'DECLINED'),
+              'expired', count(*) filter (where i.status = 'EXPIRED')
+            )
+            from invitations i
+            join campaigns ic on ic.id = i.campaign_id
+            join brands ib on ib.id = ic.brand_id
+            where ib.organization_id = ${id}::uuid
+          ) as invitations
+        from campaigns c
+        join brands b on b.id = c.brand_id
+        where b.organization_id = ${id}::uuid
+      `),
+    );
+    const campaigns = {
+      total: Number(row?.campaigns?.total ?? 0),
+      active: Number(row?.campaigns?.active ?? 0),
+      completed: Number(row?.campaigns?.completed ?? 0),
+      cancelled: Number(row?.campaigns?.cancelled ?? 0),
+    };
+    const invitations = {
+      sent: Number(row?.invitations?.sent ?? 0),
+      accepted: Number(row?.invitations?.accepted ?? 0),
+      declined: Number(row?.invitations?.declined ?? 0),
+      expired: Number(row?.invitations?.expired ?? 0),
+    };
+    const decided = campaigns.completed + campaigns.cancelled;
+    return {
+      campaigns,
+      invitations,
+      // Two rates, and nothing else: a weighted score would be a decision, not a read.
+      acceptanceRate: invitations.sent === 0 ? null : Math.round((invitations.accepted / invitations.sent) * 1000) / 1000,
+      completionRate: decided === 0 ? null : Math.round((campaigns.completed / decided) * 1000) / 1000,
     };
   }
 

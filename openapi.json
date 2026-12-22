@@ -37576,6 +37576,94 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "performance": {
+            "type": "object",
+            "properties": {
+              "campaigns": {
+                "type": "object",
+                "properties": {
+                  "total": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "active": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "completed": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "cancelled": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "total",
+                  "active",
+                  "completed",
+                  "cancelled"
+                ],
+                "additionalProperties": false
+              },
+              "invitations": {
+                "type": "object",
+                "properties": {
+                  "sent": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "accepted": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "declined": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "expired": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "sent",
+                  "accepted",
+                  "declined",
+                  "expired"
+                ],
+                "additionalProperties": false
+              },
+              "acceptanceRate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "completionRate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "campaigns",
+              "invitations",
+              "acceptanceRate",
+              "completionRate"
+            ],
+            "additionalProperties": false
+          },
           "commercialRegister": {
             "type": [
               "string",
@@ -37758,6 +37846,7 @@
           "brandCount",
           "branchCount",
           "campaignCount",
+          "performance",
           "commercialRegister",
           "accountManager",
           "about",
@@ -37910,6 +37999,94 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "performance": {
+            "type": "object",
+            "properties": {
+              "campaigns": {
+                "type": "object",
+                "properties": {
+                  "total": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "active": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "completed": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "cancelled": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "total",
+                  "active",
+                  "completed",
+                  "cancelled"
+                ],
+                "additionalProperties": false
+              },
+              "invitations": {
+                "type": "object",
+                "properties": {
+                  "sent": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "accepted": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "declined": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "expired": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "sent",
+                  "accepted",
+                  "declined",
+                  "expired"
+                ],
+                "additionalProperties": false
+              },
+              "acceptanceRate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "completionRate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "campaigns",
+              "invitations",
+              "acceptanceRate",
+              "completionRate"
+            ],
+            "additionalProperties": false
+          },
           "commercialRegister": {
             "type": [
               "string",
@@ -38092,6 +38269,7 @@
           "brandCount",
           "branchCount",
           "campaignCount",
+          "performance",
           "commercialRegister",
           "accountManager",
           "about",
