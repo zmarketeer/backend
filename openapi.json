@@ -12674,6 +12674,9 @@
             "type": "string",
             "const": "ok"
           },
+          "commit": {
+            "type": "string"
+          },
           "brandHeaderMismatches": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -12746,6 +12749,7 @@
         },
         "required": [
           "status",
+          "commit",
           "brandHeaderMismatches",
           "brandScope",
           "branchScope"

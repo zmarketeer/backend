@@ -4,9 +4,17 @@ import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
 import { Public } from '../auth/jwt-auth.guard.js';
 import { brandScopeCounters, branchScopeCounters } from '../brands/brand-workspace.guard.js';
+import { buildCommit } from '../../common/build.js';
 
 const healthSchema = z.object({
   status: z.literal('ok'),
+  // The commit this process was built from, in the body as well as the X-Build-Commit header.
+  //
+  // The header was the only place it lived, and that cost two lanes an argument: one read the body, found no
+  // commit, and concluded the API could not prove its deploy. A proof that only works for a reader who knows to
+  // look at a header is not a proof anyone else can use, and the next person to read it may be half asleep. The
+  // header stays exactly as it is, so nothing that already reads it breaks.
+  commit: z.string(),
   // Kept for readers that already watch it: a client that names a brand its token does not claim,
   // counted since this process started. It is no longer the headline, because it can only move when a
   // client sends the header and the portal stopped sending it on 14 Dec.
@@ -38,6 +46,7 @@ export class HealthController {
   check() {
     return {
       status: 'ok',
+      commit: buildCommit(),
       brandHeaderMismatches: brandScopeCounters.headerMismatches,
       brandScope: {
         noClaim: brandScopeCounters.noClaim,
