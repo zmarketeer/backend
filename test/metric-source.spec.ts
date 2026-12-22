@@ -1,6 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import request from 'supertest';
+import { createTestApp, dayFrom, headers, seededContext, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { seriesSourceOf } from '../src/common/series-source.js';
 import { syncProfiles } from '../src/worker/handlers.js';
@@ -47,6 +48,39 @@ afterAll(async () => {
 });
 
 const reader = (value: NormalizedProfile) => async () => ({ ok: true as const, servedBy: 'mock', attempts: [], value });
+
+/**
+ * One influencer with one verified channel and exactly the given rows in the window, then the card discovery draws
+ * for her - so a fixture can decide precisely which rows the 30-day figure is chosen from.
+ */
+async function cardFor(name: string, rows: { day: string; avgViews: number | null; source: 'DEMO' | 'MEASURED' }[]) {
+  const [person] = await ctx.db.insert(schema.influencers).values({ displayName: name }).returning({ id: schema.influencers.id });
+  const [account] = await ctx.db
+    .insert(schema.influencerAccounts)
+    .values({ influencerId: person.id, platform: 'INSTAGRAM', handle: `src-${person.id.slice(0, 8)}`, followers: 5_000, status: 'VERIFIED' })
+    .returning({ id: schema.influencerAccounts.id });
+  await ctx.db.insert(schema.metricSnapshots).values(
+    rows.map((r) => ({
+      accountId: account.id,
+      day: r.day,
+      followers: 5_000,
+      avgViews: r.avgViews,
+      avgLikes: null,
+      avgComments: null,
+      source: r.source,
+    })),
+  );
+  const found = await request(ctx.http())
+    .post('/v1/brand/influencers/search')
+    .set(headers(seed.ownerToken, seed.brandId))
+    .send({ q: name });
+  expect(found.status).toBe(201);
+  const card = (found.body as { items: { id: string; views: number | null; viewsSource: string | null }[] }).items.find(
+    (c) => c.id === person.id,
+  );
+  expect(card, 'the fixture influencer must be discoverable').toBeTruthy();
+  return card!;
+}
 
 const profile = (): NormalizedProfile => ({
   platform: 'INSTAGRAM',
@@ -103,6 +137,55 @@ describe('what the reads say', () => {
     const accounts = await service.myAccounts(influencerUserId);
     const account = accounts.find((a) => a.id === accountId);
     expect(account?.seriesSource).toBe('MEASURED');
+  });
+
+  it('the discovery card names the provenance of its 30-day views', async () => {
+    const list = await request(ctx.http())
+      .post('/v1/brand/influencers/search')
+      .set(headers(seed.ownerToken, seed.brandId))
+      .send({});
+    expect(list.status).toBe(201);
+    const body = list.body as { items?: { views: number | null; viewsSource: string | null }[] };
+    const cards = (body.items ?? []).filter((c) => c.views !== null);
+    // A card that prints a figure says where it came from, and never prints it bare. The seeded history is DEMO, and
+    // the one account this spec has read is MEASURED, so both answers must appear - which is the point of the field.
+    expect(cards.length).toBeGreaterThan(0);
+    expect(cards.every((c) => ['DEMO', 'MEASURED', 'MIXED'].includes(String(c.viewsSource)))).toBe(true);
+    expect(cards.some((c) => c.viewsSource === 'DEMO')).toBe(true);
+  });
+
+  it('the per-channel window names what its averages are made of', async () => {
+    const channels = await request(ctx.http())
+      .get(`/v1/brand/influencers/${seed.influencerProfileId}/channels`)
+      .set(headers(seed.ownerToken, seed.brandId));
+    expect(channels.status).toBe(200);
+    const rows = channels.body as { samples: number; seriesSource: string | null }[];
+    const withSamples = rows.filter((r) => r.samples > 0);
+    expect(withSamples.length).toBeGreaterThan(0);
+    expect(withSamples.every((r) => ['DEMO', 'MEASURED', 'MIXED'].includes(String(r.seriesSource)))).toBe(true);
+  });
+
+  it('a window of null readings produces no label either', async () => {
+    const name = 'نافذة بلا قراءة';
+    const card = await cardFor(name, [
+      { day: dayFrom(0), avgViews: null, source: 'DEMO' },
+      { day: dayFrom(-1), avgViews: null, source: 'MEASURED' },
+    ]);
+    // `max` ignores nulls, so the figure is null; the label has to be null with it rather than naming a row that
+    // contributed nothing. A label for a number that is not there is a claim.
+    expect(card.views).toBeNull();
+    expect(card.viewsSource).toBeNull();
+  });
+
+  it('a maximum shared by a demo row and a measured one reads MIXED, not whichever sorted first', async () => {
+    const name = 'نافذة بتعادل';
+    const card = await cardFor(name, [
+      { day: dayFrom(0), avgViews: 900, source: 'DEMO' },
+      { day: dayFrom(-1), avgViews: 900, source: 'MEASURED' },
+    ]);
+    expect(card.views).toBe(900);
+    // Both sources agree on the top figure, so neither one owns it.
+    expect(card.viewsSource).toBe('MIXED');
   });
 
   it('the brand dashboard names the provenance of its engagement average', async () => {

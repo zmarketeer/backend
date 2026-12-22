@@ -17938,6 +17938,21 @@
                     }
                   ]
                 },
+                "viewsSource": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "DEMO",
+                        "MEASURED",
+                        "MIXED"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "avatarUrl": {
                   "type": [
                     "string",
@@ -18025,6 +18040,7 @@
                 "engagementRate",
                 "handle",
                 "views",
+                "viewsSource",
                 "avatarUrl",
                 "accounts",
                 "followerBand"
@@ -18198,6 +18214,21 @@
                 "type": "null"
               }
             ]
+          },
+          "seriesSource": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "DEMO",
+                  "MEASURED",
+                  "MIXED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -18210,7 +18241,8 @@
           "samples",
           "avgViews",
           "avgLikes",
-          "avgComments"
+          "avgComments",
+          "seriesSource"
         ],
         "additionalProperties": false
       },
@@ -18376,6 +18408,21 @@
                 "type": "integer",
                 "minimum": -9007199254740991,
                 "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "viewsSource": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "DEMO",
+                  "MEASURED",
+                  "MIXED"
+                ]
               },
               {
                 "type": "null"
@@ -18816,6 +18863,7 @@
           "engagementRate",
           "handle",
           "views",
+          "viewsSource",
           "avatarUrl",
           "accounts",
           "followerBand",
@@ -40263,6 +40311,21 @@
               }
             ]
           },
+          "viewsSource": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "DEMO",
+                  "MEASURED",
+                  "MIXED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "avatarUrl": {
             "type": [
               "string",
@@ -40697,6 +40760,7 @@
           "engagementRate",
           "handle",
           "views",
+          "viewsSource",
           "avatarUrl",
           "accounts",
           "followerBand",
