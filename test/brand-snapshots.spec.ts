@@ -110,21 +110,19 @@ describe('the brand snapshot', () => {
     expect(await snapshots('AFTER')).toHaveLength(0);
   });
 
-  it('tells the console why the growth block is empty, as one of three facts', async () => {
+  it('tells the console why the growth block is empty, as one of five facts', async () => {
     const [brand] = await ctx.db.select({ organizationId: schema.brands.organizationId }).from(schema.brands).where(eq(schema.brands.id, seed.brandId));
     const organizationId = brand.organizationId;
     const readOrg = () =>
       request(ctx.http()).get(`/v1/admin/organizations/${organizationId}`).set({ Authorization: `Bearer ${seed.adminToken}` });
 
-    // The seed wrote both ends for its campaign, so growth has a number and no reason is returned for it: a
-    // reason beside a block that is not empty is noise.
+    // The seed wrote both ends over the same accounts, so growth has a number and no reason is returned for it.
     const withGrowth = await readOrg();
     expect(withGrowth.status).toBe(200);
     expect(withGrowth.body.brandGrowth).not.toBeNull();
     expect(withGrowth.body.brandGrowthState).toBeNull();
 
-    // Take the AFTER rows away - the org has several seeded campaigns, and growth joins each campaign's pair -
-    // and the block is empty. With no provider registered, that is configuration.
+    // No AFTER anywhere and no provider registered: the block is empty because nothing can read it.
     await ctx.db.delete(schema.brandSnapshots).where(eq(schema.brandSnapshots.kind, 'AFTER'));
     expect((await readOrg()).body.brandGrowthState).toBe('NO_PROVIDER');
 
@@ -133,8 +131,32 @@ describe('the brand snapshot', () => {
     const withProvider = new AdminOrganizationsService(ctx.db, new ProviderRegistryService([provider(48_000)]));
     expect((await withProvider.organization(organizationId)).brandGrowthState).toBe('NO_READ_YET');
 
-    // A readable platform, a snapshot on file, and still no growth: something answered short, which is a defect.
-    await ctx.db.insert(schema.brandSnapshots).values({ campaignId, kind: 'BEFORE', followers: 1000, capturedAt: new Date() });
-    expect((await withProvider.organization(organizationId)).brandGrowthState).toBe('REFUSED');
+    // A campaign that is running has its BEFORE and no AFTER. That is a comparison that has not happened yet,
+    // not a failure, and it must not read as one.
+    await ctx.db.insert(schema.brandSnapshots).values({ campaignId, kind: 'BEFORE', followers: 1000, accountIds: ['11111111-1111-4111-8111-111111111111'], capturedAt: new Date() });
+    expect((await withProvider.organization(organizationId)).brandGrowthState).toBe('AWAITING_PAIR');
+
+    // Both ends on file, over different accounts: the audience changed shape between the two readings, so the
+    // difference is not growth and no figure is offered.
+    await ctx.db.insert(schema.brandSnapshots).values({ campaignId, kind: 'AFTER', followers: 5000, accountIds: ['22222222-2222-4222-8222-222222222222'], capturedAt: new Date() });
+    const changed = await withProvider.organization(organizationId);
+    expect(changed.brandGrowth).toBeNull();
+    expect(changed.brandGrowthState).toBe('COVERAGE_CHANGED');
+  });
+
+  it('does not read a second platform appearing as growth when no account gained a follower', async () => {
+    // The defect this column exists for: the same accounts at both ends, and a new one that became readable in
+    // between. The total rises by the new account's followers; nobody's audience grew.
+    await ctx.db.delete(schema.brandSnapshots);
+    const accountA = '11111111-1111-4111-8111-111111111111';
+    const accountB = '33333333-3333-4333-8333-333333333333';
+    await ctx.db.insert(schema.brandSnapshots).values([
+      { campaignId, kind: 'BEFORE', followers: 10_000, accountIds: [accountA], capturedAt: new Date(Date.now() - 86_400_000) },
+      { campaignId, kind: 'AFTER', followers: 12_000, accountIds: [accountA, accountB], capturedAt: new Date() },
+    ]);
+    const [brand] = await ctx.db.select({ organizationId: schema.brands.organizationId }).from(schema.brands).where(eq(schema.brands.id, seed.brandId));
+    const read = await new AdminOrganizationsService(ctx.db, new ProviderRegistryService([provider(48_000)])).organization(brand.organizationId);
+    expect(read.brandGrowth).toBeNull();
+    expect(read.brandGrowthState).toBe('COVERAGE_CHANGED');
   });
 });

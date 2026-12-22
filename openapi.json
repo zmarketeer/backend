@@ -38357,6 +38357,8 @@
                 "enum": [
                   "NO_PROVIDER",
                   "NO_READ_YET",
+                  "AWAITING_PAIR",
+                  "COVERAGE_CHANGED",
                   "REFUSED"
                 ]
               },
@@ -38796,6 +38798,8 @@
                 "enum": [
                   "NO_PROVIDER",
                   "NO_READ_YET",
+                  "AWAITING_PAIR",
+                  "COVERAGE_CHANGED",
                   "REFUSED"
                 ]
               },

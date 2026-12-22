@@ -68,7 +68,7 @@ const organizationDetailSchema = z.object({
   // Why `brandGrowth` is null, as one of three facts rather than a sentence the console invents: no provider
   // registered for the platform (configuration), a provider registered with no usable read yet (time), or a
   // provider that answered short or failed so the snapshot was refused (a defect). Null when growth is present.
-  brandGrowthState: z.enum(['NO_PROVIDER', 'NO_READ_YET', 'REFUSED']).nullable(),
+  brandGrowthState: z.enum(['NO_PROVIDER', 'NO_READ_YET', 'AWAITING_PAIR', 'COVERAGE_CHANGED', 'REFUSED']).nullable(),
 });
 
 const organizationRow = z.object({

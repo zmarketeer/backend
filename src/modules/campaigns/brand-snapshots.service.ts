@@ -7,7 +7,7 @@ import { ProviderRegistryService } from '../social/providers/provider-registry.s
 export type SnapshotKind = 'BEFORE' | 'AFTER';
 
 export type SnapshotOutcome =
-  | { written: true; kind: SnapshotKind; followers: number; platforms: string[] }
+  | { written: true; kind: SnapshotKind; followers: number; platforms: string[]; accountIds: string[] }
   | { written: false; kind: SnapshotKind; reason: 'NO_ACCOUNTS' | 'NO_PROVIDER' | 'INCOMPLETE' | 'NO_NUMBER'; detail: string };
 
 /**
@@ -68,7 +68,7 @@ export class BrandSnapshotsService {
     if (!brand) return { written: false, kind, reason: 'NO_ACCOUNTS', detail: 'brand not found' };
 
     const accounts = await this.db
-      .select({ platform: schema.organizationAccounts.platform, handle: schema.organizationAccounts.handle })
+      .select({ id: schema.organizationAccounts.id, platform: schema.organizationAccounts.platform, handle: schema.organizationAccounts.handle })
       .from(schema.organizationAccounts)
       .where(eq(schema.organizationAccounts.organizationId, brand.organizationId));
     if (!accounts.length) return { written: false, kind, reason: 'NO_ACCOUNTS', detail: 'the organization publishes nowhere' };
@@ -79,7 +79,7 @@ export class BrandSnapshotsService {
       return { written: false, kind, reason: 'NO_PROVIDER', detail: `${accounts.length} account(s) on platforms with no registered provider` };
     }
 
-    const answered: { platform: string; followers: number }[] = [];
+    const answered: { id: string; platform: string; followers: number }[] = [];
     const failed: string[] = [];
     for (const account of readable) {
       const outcome = await this.profiles.profile(account.platform, account.handle);
@@ -91,7 +91,7 @@ export class BrandSnapshotsService {
         failed.push(`${account.platform}:NO_FOLLOWERS`);
         continue;
       }
-      answered.push({ platform: account.platform, followers: outcome.value.followers });
+      answered.push({ id: account.id, platform: account.platform, followers: outcome.value.followers });
     }
 
     // Rule 2, second half: a platform that is registered and did not answer leaves the total short, and a short
@@ -102,9 +102,12 @@ export class BrandSnapshotsService {
     if (!answered.length) return { written: false, kind, reason: 'NO_NUMBER', detail: 'no readable account answered with a follower count' };
 
     const followers = answered.reduce((total, account) => total + account.followers, 0);
-    await this.db.insert(schema.brandSnapshots).values({ campaignId, kind, followers, capturedAt: new Date() });
+    // The set is stored with the total: a snapshot that does not say what it added up cannot be compared with
+    // another one, and a comparison across two different sets reports our coverage growing as the brand's.
+    const accountIds = answered.map((account) => account.id).sort();
+    await this.db.insert(schema.brandSnapshots).values({ campaignId, kind, followers, accountIds, capturedAt: new Date() });
     const platforms = answered.map((account) => account.platform);
     this.logger.log(`brand snapshot ${kind} for ${campaignId}: ${followers} across ${platforms.join(', ')}`);
-    return { written: true, kind, followers, platforms };
+    return { written: true, kind, followers, platforms, accountIds };
   }
 }
