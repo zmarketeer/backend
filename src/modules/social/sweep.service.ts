@@ -273,13 +273,14 @@ export class SocialSweepService {
     const { grant, row, result, day, now, reservationId } = input;
     const { reading } = result;
     await this.db.execute(sql`
-      insert into metric_snapshots (account_id, day, followers, avg_views, avg_likes, avg_comments)
-      values (${grant.accountId}::uuid, ${day}::date, ${reading.followers}, ${reading.avgViews}, ${reading.avgLikes}, ${reading.avgComments})
+      insert into metric_snapshots (account_id, day, followers, avg_views, avg_likes, avg_comments, source)
+      values (${grant.accountId}::uuid, ${day}::date, ${reading.followers}, ${reading.avgViews}, ${reading.avgLikes}, ${reading.avgComments}, 'MEASURED')
       on conflict (account_id, day) do update set
         followers = excluded.followers,
         avg_views = excluded.avg_views,
         avg_likes = excluded.avg_likes,
-        avg_comments = excluded.avg_comments
+        avg_comments = excluded.avg_comments,
+        source = 'MEASURED'
     `);
     await this.db.execute(sql`
       insert into social_fetch_log (account_id, platform, strategy, ok, fetched_at, raw, pool, scraping_account_id, items)
