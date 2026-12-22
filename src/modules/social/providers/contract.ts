@@ -1,0 +1,108 @@
+import type { Capability, Platform } from '../capabilities.js';
+
+/**
+ * The provider contract the collectors talk to (WORK.md section 6, items 1-2).
+ *
+ * A provider is a route to a fact, not a client of one endpoint: the same platform can be served by its own
+ * API, by a scraper, by a manual import, and the collector asks for a capability and does not learn which of
+ * them answered. This sits beside the existing `PlatformRegistry` rather than replacing it - the registry
+ * already answers "which adapters serve this platform, in what order", and what it does not answer is
+ * "which of them can fill this capability", which is what a collector actually needs.
+ */
+export type ProviderStrategy = 'official_api' | 'scraper' | 'manual';
+
+/**
+ * Why a provider could not answer. Three kinds, and the difference between them is what the caller does next,
+ * which is why they are a value rather than an exception: an exception says "something went wrong", and these
+ * say "try the next provider", "this provider never had it" and "stop, the thing is gone".
+ */
+export type ProviderRefusalType =
+  // The provider could answer later: a rate limit, a timeout, a 5xx, a key in cooldown. The chain moves on.
+  | 'TRANSIENT'
+  // This provider cannot answer this question at all: a capability it does not carry, a post type it does not
+  // read. Asking again changes nothing, so the chain moves on and the attempt is recorded as unsupported.
+  | 'UNSUPPORTED'
+  // The account or post no longer exists. The chain stops: a second provider cannot resurrect what the platform
+  // removed, and asking it would spend a call to learn the same thing.
+  | 'GONE';
+
+export type ProviderRefusal = {
+  type: ProviderRefusalType;
+  /** The provider's own words, kept for the attempt log. Never the thing the caller branches on. */
+  reason: string;
+  /** For TRANSIENT: what the provider suggests, when it says. A retry hint, not a promise. */
+  retryAfterSeconds?: number;
+};
+
+export type ProviderResult<T> = { ok: true; value: T } | { ok: false; refusal: ProviderRefusal };
+
+export const providerOk = <T>(value: T): ProviderResult<T> => ({ ok: true, value });
+export const providerRefused = <T>(
+  type: ProviderRefusalType,
+  reason: string,
+  retryAfterSeconds?: number,
+): ProviderResult<T> => ({ ok: false, refusal: { type, reason, retryAfterSeconds } });
+
+/** Whether a refusal ends the chain. Only GONE does: nothing another provider can ask will change it. */
+export function endsChain(refusal: ProviderRefusal): boolean {
+  return refusal.type === 'GONE';
+}
+
+/**
+ * One route to a platform's facts.
+ *
+ * `priority` orders the chain the same way the existing adapters do - highest first - so a provider added
+ * later does not have to be squeezed into a list by hand.
+ */
+export interface SocialProvider {
+  readonly platform: Platform;
+  readonly strategy: ProviderStrategy;
+  readonly priority: number;
+  /** What this provider can answer. A provider that cannot answer a capability is never asked for it. */
+  capabilities(): readonly Capability[];
+  /** The account behind a handle: identity, counts, the badge. */
+  fetchProfile(handle: string): Promise<ProviderResult<NormalizedProfile>>;
+  /** The engagement numbers of one coverage's post, which is what a campaign is measured on. */
+  fetchCoverageMetrics(handle: string, postUrl: string): Promise<ProviderResult<NormalizedCoverageMetrics>>;
+}
+
+/**
+ * A profile as the platform reports it, in the collector's words.
+ *
+ * `ratingScore` is deliberately absent: it belongs to a provider that is out of scope today (Google Maps), and
+ * a field nothing can fill is a field every reader has to learn to ignore.
+ */
+export type NormalizedProfile = {
+  platform: Platform;
+  handle: string;
+  displayName: string | null;
+  bio: string | null;
+  avatarUrl: string | null;
+  followers: number | null;
+  following: number | null;
+  posts: number | null;
+  /** The platform's own verification badge. Null when the platform does not report one. */
+  verified: boolean | null;
+  /** Average views where the platform reports it, else null rather than a number derived from something else. */
+  averageViews: number | null;
+  fetchedAt: Date;
+};
+
+/**
+ * Engagement for one post, numbers only.
+ *
+ * No comment text, no captions, no sentiment: the specification asks for the counts a campaign is judged on,
+ * and text is a different product with different storage and different privacy. `ratingScore` is out for the
+ * same reason as above.
+ */
+export type NormalizedCoverageMetrics = {
+  platform: Platform;
+  postUrl: string;
+  views: number | null;
+  likes: number | null;
+  comments: number | null;
+  shares: number | null;
+  saves: number | null;
+  /** The post is gone from the platform: the caller writes the deletion, it does not need a second opinion. */
+  fetchedAt: Date;
+};
