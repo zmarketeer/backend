@@ -39,6 +39,7 @@ describe('the workers read', () => {
     const planned = queuePlan({
       profileSync: async () => ({}),
       coverageSync: async () => ({}),
+      mediaArchive: async () => ({}),
       invitationExpiry: async () => ({}),
       noShowSweep: async () => ({}),
       socialSweep: async () => ({}),

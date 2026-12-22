@@ -20,7 +20,11 @@ export function schedulerIdFor(queue: string): string {
 type QueueHandlers = {
   profileSync: QueuePlanEntry['run'];
   coverageSync: QueuePlanEntry['run'];
-  mediaArchive?: QueuePlanEntry['run'];
+  // Required, not optional: a queue added to WORKER_SCHEDULES must make every caller of this function say what it
+  // runs. An optional handler is how a plan gets built with a queue missing - the test that compares the plan to the
+  // console's read passed a handler set that had no `media-archive` in it, and the console was right while the plan
+  // it was compared against was not.
+  mediaArchive: QueuePlanEntry['run'];
   invitationExpiry: QueuePlanEntry['run'];
   noShowSweep: QueuePlanEntry['run'];
   socialSweep?: QueuePlanEntry['run'];
