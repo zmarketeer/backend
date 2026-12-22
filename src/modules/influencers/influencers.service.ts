@@ -173,16 +173,32 @@ export const influencerCardColumns = () => ({
     join influencer_accounts a on a.id = m.account_id
     where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED' and m.day >= ${operatingDayAgo(30)}::date
   )`.as('views'),
-  // Where that figure came from, read off the same row that supplied it: `max` ignores nulls, so `desc nulls last`
-  // lands on the same row. The card draws a demo figure as a demo figure - a seeded 30-day view count is a shape,
-  // not a measurement, and the discovery screen has no other way to know which it is.
+  // Where that figure came from - and it comes from the row that supplied the figure, not from a neighbour.
+  //
+  // Two ways a label can lie about the number beside it, both closed here:
+  //   * `max` ignores nulls, so a window of null readings must produce no label either. The candidate rows are
+  //     the ones equal to the maximum, so when every reading in the window is null there is no candidate and the
+  //     answer is null - the same null the figure is. A label for a number that is not there is a claim.
+  //   * a maximum shared by a DEMO row and a MEASURED row is not "whichever sorted first". Two sources agree on
+  //     the top figure, so the honest answer is MIXED, the same three-valued shape the series reads use.
   viewsSource: sql<string | null>`(
-    select m.source
-    from metric_snapshots m
-    join influencer_accounts a on a.id = m.account_id
-    where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED' and m.day >= ${operatingDayAgo(30)}::date
-    order by m.avg_views desc nulls last
-    limit 1
+    select case
+      when count(*) = 0 then null
+      when count(distinct e.source) > 1 then 'MIXED'
+      else min(e.source)
+    end
+    from metric_snapshots e
+    join influencer_accounts a on a.id = e.account_id
+    where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED'
+      and e.day >= ${operatingDayAgo(30)}::date
+      and e.avg_views = (
+        select max(m.avg_views)
+        from metric_snapshots m
+        join influencer_accounts a2 on a2.id = m.account_id
+        where a2.influencer_id = ${OUTER_ID} and a2.status = 'VERIFIED'
+          and m.day >= ${operatingDayAgo(30)}::date
+          and m.avg_views is not null
+      )
   )`.as('views_source'),
   // Null, never a placeholder: the portal draws initials when no linked account has a picture.
   avatarUrl: sql<string | null>`(select a.avatar_url from influencer_accounts a where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED' and a.avatar_url is not null order by ${avatarRank} limit 1)`.as('avatar_url'),
