@@ -7,7 +7,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { loadConfig } from './config.js';
 import * as schema from './db/schema/index.js';
-import { expireInvitations, runMetricsSnapshot, sweepNoShows } from './worker/handlers.js';
+import { expireInvitations, sweepNoShows, syncProfiles } from './worker/handlers.js';
 import { SettingsService } from './modules/platform/settings.service.js';
 
 import { queuePlan, startQueues } from './worker/queue-plan.js';
@@ -24,6 +24,8 @@ import { WhatsAppSessionService } from './modules/whatsapp/whatsapp-session.serv
 import { WhatsAppSocket, whatsappConnectOptions, whatsappSocketEnabled, type WhatsAppSocketLike } from './modules/whatsapp/whatsapp-socket.js';
 import { SocialSpendService } from './modules/social/spend.service.js';
 import { SocialSweepService } from './modules/social/sweep.service.js';
+import { ProviderOrchestrator } from './modules/social/providers/provider-orchestrator.service.js';
+import { ProviderRegistryService } from './modules/social/providers/provider-registry.service.js';
 
 /**
  * The Baileys socket, built here so the worker's own module graph stays free of the library.
@@ -84,7 +86,20 @@ async function main() {
     return summary;
   } : undefined;
   const plan = queuePlan({
-    metricsSnapshot: () => runMetricsSnapshot(db),
+    // The profile read goes through the orchestrator, so a provider registered once serves both this queue and the
+    // facts collector (the reconciliation in #542). With no provider registered yet - the RapidAPI adapter is
+    // blocked on Ahmed's account - every read refuses UNSUPPORTED and the handler reports the platform as
+    // unconfigured rather than as a failure. Nothing is invented and nothing is written.
+    profileSync: async () => {
+      const registry = new ProviderRegistryService([]);
+      const orchestrator = new ProviderOrchestrator(registry);
+      const summary = await syncProfiles(db, (platform, handle) => orchestrator.profile(platform, handle));
+      new Logger('profile-sync').log(
+        `profile sync finished: ${summary.due} due, ${summary.read} read, ${summary.written} written, ${summary.skipped} skipped, ` +
+          `${summary.unconfigured.length} platform(s) without a provider, ${summary.failed.length} failed`,
+      );
+      return summary;
+    },
     invitationExpiry: () => expireInvitations(db),
     noShowSweep: async () => sweepNoShows(db, new Date(), (await new SettingsService(db).get('visits')).noShowGraceHours),
     socialSweep,

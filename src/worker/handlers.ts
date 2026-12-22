@@ -4,44 +4,101 @@ import { NotificationsService } from '../modules/notifications/notifications.ser
 import { PushService } from '../modules/push/push.service.js';
 import { noShowRows } from '../modules/notifications/emitters.js';
 import { schema, type Db } from '../db/db.js';
-import { todayInOperatingZone } from '../common/local-day.js';
+import { operatingDayAgo, todayInOperatingZone } from '../common/local-day.js';
+import type { Platform } from '../modules/social/capabilities.js';
+import type { ChainOutcome } from '../modules/social/providers/chain.js';
+import type { NormalizedProfile } from '../modules/social/providers/contract.js';
+import { PROFILE_SYNC_INTERVAL_DAYS } from '../modules/social/profile-cadence.js';
 import { recordAudit } from '../modules/platform/audit.service.js';
 
-/** Copies the latest snapshot forward with a small deterministic daily drift when today's is missing. */
-export async function runMetricsSnapshot(db: Db, now = new Date()) {
-  // The operating zone's day, like every other calendar day in the product: the accounts and the screens are
-  // read on that day, and a UTC day here writes a row that is already yesterday's for two hours every night.
+/** What a profile read answers: the orchestrator's own outcome, so the worker never re-decides the chain. */
+export type ProfileReader = (platform: Platform, handle: string) => Promise<ChainOutcome<NormalizedProfile>>;
+
+/**
+ * Reads the profile of every account whose last reading is older than the fifteen-day cadence (WORK.md items 18
+ * and 21) and writes what the platform actually said.
+ *
+ * **It replaces `runMetricsSnapshot`, which invented its numbers.** That job took each account's newest snapshot
+ * and wrote `followers = base + round(base * 0.004)` - a 0.4% drift it made up - with no provider call and no
+ * guard. So the accounts screen's follower series and its average views grew because a job grew them. A number
+ * nobody measured is worse than a gap: a gap is visible, and an invented figure is quoted in a meeting.
+ *
+ * What counts as the last reading is the newest `metric_snapshots` row, because that row is what a successful read
+ * writes. A failed read writes nothing and leaves the last row alone, so the account stays due and the next run
+ * tries again - a failure is not a reading.
+ *
+ * A platform with no registered provider is named in `unconfigured` rather than counted as an account that failed:
+ * nothing was asked and nothing was charged, and a screen that showed it as a failure would send someone looking
+ * for a broken key that does not exist yet.
+ */
+export async function syncProfiles(db: Db, read: ProfileReader, now = new Date()) {
   const day = todayInOperatingZone(now);
-  const accounts = await db.select({ id: schema.influencerAccounts.id }).from(schema.influencerAccounts);
-  let written = 0;
+  const cutoff = operatingDayAgo(PROFILE_SYNC_INTERVAL_DAYS, now);
+  const accounts = await db
+    .select({
+      id: schema.influencerAccounts.id,
+      platform: schema.influencerAccounts.platform,
+      handle: schema.influencerAccounts.handle,
+      lastDay: sql<string | null>`max(${schema.metricSnapshots.day})`,
+    })
+    .from(schema.influencerAccounts)
+    .leftJoin(schema.metricSnapshots, eq(schema.metricSnapshots.accountId, schema.influencerAccounts.id))
+    .groupBy(schema.influencerAccounts.id, schema.influencerAccounts.platform, schema.influencerAccounts.handle);
+
+  const summary = {
+    day,
+    due: 0,
+    read: 0,
+    written: 0,
+    skipped: 0,
+    unconfigured: [] as string[],
+    failed: [] as { accountId: string; platform: string; handle: string; type: string; reason: string }[],
+  };
+
   for (const account of accounts) {
-    const [today] = await db
-      .select({ id: schema.metricSnapshots.id })
-      .from(schema.metricSnapshots)
-      .where(and(eq(schema.metricSnapshots.accountId, account.id), eq(schema.metricSnapshots.day, day)));
-    if (today) continue;
-    const [latest] = await db
-      .select()
-      .from(schema.metricSnapshots)
-      .where(eq(schema.metricSnapshots.accountId, account.id))
-      .orderBy(sql`${schema.metricSnapshots.day} desc`)
-      .limit(1);
-    const base = latest?.followers ?? 0;
-    const drift = Math.round(base * 0.004);
+    // A day string compares as a date because every one of them is `YYYY-MM-DD` in the same zone.
+    const due = account.lastDay === null || account.lastDay <= cutoff;
+    if (!due) {
+      summary.skipped += 1;
+      continue;
+    }
+    summary.due += 1;
+    const outcome = await read(account.platform, account.handle);
+    summary.read += 1;
+    if (!outcome.ok) {
+      if (outcome.refusal.type === 'UNSUPPORTED' && !outcome.attempts.length) {
+        if (!summary.unconfigured.includes(account.platform)) summary.unconfigured.push(account.platform);
+        continue;
+      }
+      summary.failed.push({
+        accountId: account.id,
+        platform: account.platform,
+        handle: account.handle,
+        type: outcome.refusal.type,
+        reason: outcome.refusal.reason,
+      });
+      continue;
+    }
+    const profile = outcome.value;
+    await db
+      .update(schema.influencerAccounts)
+      .set({
+        // Only what the platform published: a null is a reading that carried no number, and writing it over a
+        // number we already had would erase a fact with an absence.
+        ...(profile.followers !== null ? { followers: profile.followers } : {}),
+        ...(profile.avatarUrl !== null ? { avatarUrl: profile.avatarUrl } : {}),
+      })
+      .where(eq(schema.influencerAccounts.id, account.id));
     await db
       .insert(schema.metricSnapshots)
-      .values({
-        accountId: account.id,
-        day,
-        followers: base + drift,
-        avgViews: latest?.avgViews ?? null,
-        avgLikes: latest?.avgLikes ?? null,
-        avgComments: latest?.avgComments ?? null,
-      })
-      .onConflictDoNothing();
-    written += 1;
+      .values({ accountId: account.id, day, followers: profile.followers, avgViews: profile.averageViews })
+      .onConflictDoUpdate({
+        target: [schema.metricSnapshots.accountId, schema.metricSnapshots.day],
+        set: { followers: profile.followers, avgViews: profile.averageViews },
+      });
+    summary.written += 1;
   }
-  return { day, written };
+  return summary;
 }
 
 /**

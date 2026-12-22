@@ -18,7 +18,7 @@ export function schedulerIdFor(queue: string): string {
 }
 
 type QueueHandlers = {
-  metricsSnapshot: QueuePlanEntry['run'];
+  profileSync: QueuePlanEntry['run'];
   invitationExpiry: QueuePlanEntry['run'];
   noShowSweep: QueuePlanEntry['run'];
   socialSweep?: QueuePlanEntry['run'];
@@ -33,7 +33,9 @@ type QueueHandlers = {
  * same deploy that starts it.
  */
 export const WORKER_SCHEDULES: { name: string; every: number; conditionalOn?: string }[] = [
-  { name: 'metrics-snapshot', every: 6 * 3600_000 },
+  // WORK.md item 18's queue. It replaced `metrics-snapshot`, whose handler copied the last reading forward with a
+  // drift it invented; a queue whose name promised a snapshot and whose work was a made-up number.
+  { name: 'profile-sync', every: 6 * 3600_000 },
   { name: 'invitation-expiry', every: 3600_000 },
   { name: 'no-show-sweep', every: 3600_000 },
   // Only started when the environment variable is set, and the console has to say that rather than draw a worker
@@ -44,7 +46,7 @@ export const WORKER_SCHEDULES: { name: string; every: number; conditionalOn?: st
 /** A scheduled queue and its consumer come from the same entry. */
 export function queuePlan(handlers: QueueHandlers): QueuePlanEntry[] {
   const runs: Record<string, QueuePlanEntry['run'] | undefined> = {
-    'metrics-snapshot': handlers.metricsSnapshot,
+    'profile-sync': handlers.profileSync,
     'invitation-expiry': handlers.invitationExpiry,
     'no-show-sweep': handlers.noShowSweep,
     'social-sweep': handlers.socialSweep,
