@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ProviderRegistryService } from '../src/modules/social/providers/provider-registry.service.js';
 import { ProviderOrchestrator } from '../src/modules/social/providers/provider-orchestrator.service.js';
+import { registerProvider } from '../src/modules/social/providers/capability-adapter.js';
+import type { CapabilityProvider } from '../src/modules/social/capabilities.js';
 import {
   endsChain,
   providerOk,
@@ -213,5 +215,47 @@ describe('the orchestrator that walks the chain', () => {
       expect(outcome.refusal.reason).toContain('SNAPCHAT');
       expect(outcome.refusal.reason).toContain('PROFILE');
     }
+  });
+});
+
+/**
+ * One registration, two ports (the reconciliation of #540's contract with the module's existing facts port).
+ */
+describe('the adapter between the provider contract and the facts collector', () => {
+  it('serves PROFILE through both ports from one registration, and refuses the account-level questions it cannot answer', async () => {
+    const provider = testProvider();
+    const registered: unknown[] = [];
+    const collector = { register: (entry: unknown) => registered.push(entry) };
+    registerProvider(collector, provider);
+
+    expect(registered).toHaveLength(1);
+    const port = registered[0] as CapabilityProvider;
+
+    // The same provider object, reachable through the collector's port...
+    const viaFacts = (await port.fetchProfile('someone', 'TIKTOK')) as { handle: string; followers: number };
+    expect(viaFacts.followers).toBe(10);
+    // ...and through the chain the orchestrator walks.
+    const viaChain = await new ProviderOrchestrator(new ProviderRegistryService([provider])).profile('TIKTOK', 'someone');
+    expect(viaChain.ok).toBe(true);
+    if (viaChain.ok) expect(viaChain.servedBy).toBe('scraper');
+
+    // Only PROFILE is declared: a provider that answers per post cannot answer for an account, and saying so is
+    // better than returning an empty list the collector would cache as "no posts".
+    expect(port.capabilities()).toEqual(['PROFILE']);
+    const posts = (await port.fetchPosts('someone', 'TIKTOK')) as { ok: boolean; detail: string; code: string };
+    expect(posts.ok).toBe(false);
+    expect(posts.code).toBe('UNSUPPORTED');
+    expect(posts.detail).toContain('account-level');
+  });
+
+  it('turns a provider refusal into the collector\'s value, keeping the provider\'s own words', async () => {
+    const provider = testProvider({ fetchProfile: async () => providerRefused('GONE', 'the account was deleted') });
+    const registered: unknown[] = [];
+    registerProvider({ register: (entry: unknown) => registered.push(entry) }, provider);
+    const port = registered[0] as CapabilityProvider;
+    const answer = (await port.fetchProfile('someone', 'TIKTOK')) as { ok: boolean; detail: string; code: string };
+    expect(answer.ok).toBe(false);
+    expect(answer.code).toBe('GONE');
+    expect(answer.detail).toBe('the account was deleted');
   });
 });
