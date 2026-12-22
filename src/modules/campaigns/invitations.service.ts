@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, NotFoundExc
 import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
-import { startOfDayOn, todayInOperatingZone } from '../../common/local-day.js';
+import { startOfDayOn } from '../../common/local-day.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { MailService } from '../../mail/mail.service.js';
 import { ChatService } from '../chat/chat.service.js';
@@ -17,6 +17,7 @@ import { SettlementsService } from './settlements.service.js';
 import { assertAgreementTransition, OCCUPYING_EXECUTION } from './state.js';
 import { ensureBranchVisitWindows } from './visits.service.js';
 import { offersCash } from './compensation.js';
+import { invitationExpiresAt, invitationIsClosed } from './invitation-window.js';
 
 export const inviteeSelectionSchema = z.object({
   invitees: z
@@ -408,10 +409,27 @@ export class InvitationsService {
       .where(eq(schema.branches.id, branchId));
 
     const now = new Date();
-    const validityHours = input.expiresInHours ?? (await this.settings.get('invitations')).defaultValidityHours;
-    const windowEnd = new Date(now.getTime() + validityHours * 60 * 60 * 1000);
     const campaignStart = !late && campaign.startsOn ? startOfDayOn(invitationBranch?.countryCode, campaign.startsOn) : null;
-    const expiresAt = campaignStart && campaignStart < windowEnd ? campaignStart : windowEnd;
+    // The expiry follows the deadline the brand set, not the campaign's start day (#440). The start is a reason a
+    // visit cannot be booked, not a reason an offer cannot be answered - and capping on it made a row expire six
+    // days before the date the brand was shown and set.
+    const expiresAt = invitationExpiresAt({
+      now,
+      explicitValidityHours: input.expiresInHours ?? null,
+      defaultValidityHours: (await this.settings.get('invitations')).defaultValidityHours,
+      invitationDeadline: campaign.invitationDeadline ?? null,
+      countryCode: invitationBranch?.countryCode,
+    });
+    // A campaign that has already begun cannot take an invitation at all. This used to be enforced through the
+    // expiry - the start day capped it, so the row "expired on arrival" - which made the start day the answer to
+    // how long an offer stands (#440). It is a refusal about the campaign, so it is stated as one.
+    if (campaignStart && campaignStart.getTime() <= now.getTime()) {
+      throw new BadRequestException({
+        code: 'CAMPAIGN_ALREADY_STARTED',
+        message: 'The campaign has already started, so an invitation to it would expire on arrival',
+        campaignStart,
+      });
+    }
     if (expiresAt.getTime() <= now.getTime()) {
       throw new BadRequestException({
         code: 'CAMPAIGN_ALREADY_STARTED',
@@ -726,15 +744,17 @@ export class InvitationsService {
       .from(schema.campaigns)
       .where(eq(schema.campaigns.id, invitation.campaignId));
     const deadline = campaign?.deadline ?? null;
-    // The deadline is a date in the operating zone's calendar, so today is read in that same zone. Read in UTC
-    // it was up to two hours behind between midnight and two in the morning, and a person answering just after
-    // midnight was let through on a deadline that had already gone. Compare against the same source that
-    // produced the value: the deadline came from a calendar day, so today has to come from that calendar too.
-    if (deadline && todayInOperatingZone() > deadline) {
-      throw new ConflictException({
-        code: 'INVITATION_DEADLINE_PASSED',
-        message: 'The campaign stopped accepting invitations on ' + deadline,
-      });
+    // The same rule the sweep applies, read from the same place (#440): the invitation's own expiry and the
+    // campaign's deadline day. The deadline is a calendar day in the operating zone, so today is read in that
+    // zone - read in UTC it was up to two hours behind between midnight and two, and a person answering just
+    // after midnight was let through on a deadline that had already gone.
+    const closed = invitationIsClosed({ now: new Date(), expiresAt: invitation.expiresAt, invitationDeadline: deadline });
+    if (closed.closed) {
+      throw new ConflictException(
+        closed.reason === 'deadline'
+          ? { code: 'INVITATION_DEADLINE_PASSED', message: 'The campaign stopped accepting invitations on ' + deadline }
+          : { code: 'INVITATION_EXPIRED', message: 'This invitation expired on ' + (invitation.expiresAt?.toISOString() ?? 'its own date') },
+      );
     }
     const updated = await this.db.transaction(async (tx) => {
       const [row] = await tx
