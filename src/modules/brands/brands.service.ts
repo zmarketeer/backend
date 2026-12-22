@@ -556,13 +556,38 @@ export class BrandsService {
               select i.influencer_id from invitations i join campaigns c on c.id = i.campaign_id
                where c.brand_id = ${ctx.brandId}::uuid
             )
-        ) as engagement
+        ) as engagement,
+        (select case
+                  when count(*) = 0 then null
+                  when bool_or(ms.source = 'DEMO') and bool_or(ms.source = 'MEASURED') then 'MIXED'
+                  when bool_or(ms.source = 'DEMO') then 'DEMO'
+                  else 'MEASURED'
+                end
+           from metric_snapshots ms
+           join influencer_accounts ia on ia.id = ms.account_id
+          where ms.day >= ${from}::date
+            and ia.influencer_id in (
+              select i.influencer_id from invitations i join campaigns c on c.id = i.campaign_id
+               where c.brand_id = ${ctx.brandId}::uuid
+            )
+        ) as engagement_source
     `);
-    const row = ((result as any).rows?.[0] ?? {}) as { campaigns?: number; participants?: number | null; engagement?: string | number | null };
+    const row = ((result as any).rows?.[0] ?? {}) as {
+      campaigns?: number;
+      participants?: number | null;
+      engagement?: string | number | null;
+      engagement_source?: string | null;
+    };
     const campaigns = Number(row.campaigns ?? 0);
     const participants = campaigns === 0 ? null : Number(row.participants ?? 0);
     const engagement = row.engagement === null || row.engagement === undefined ? null : Number(row.engagement);
-    return { participatingInfluencers: participants, avgEngagementRate: engagement };
+    // An average over a seeded line is a seeded average. The dashboard says which one it is drawing instead of
+    // presenting a demo number as this brand's engagement.
+    return {
+      participatingInfluencers: participants,
+      avgEngagementRate: engagement,
+      avgEngagementSource: (row.engagement_source as 'DEMO' | 'MEASURED' | 'MIXED' | null) ?? null,
+    };
   }
 
   /**

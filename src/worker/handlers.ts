@@ -109,10 +109,14 @@ export async function syncProfiles(db: Db, read: ProfileReader, now = new Date()
         avgViews: profile.averageViews,
         following: profile.following,
         postsCount: profile.posts,
+        // A row exists only because a read succeeded, and this is what says so.
+        source: 'MEASURED',
       })
       .onConflictDoUpdate({
         target: [schema.metricSnapshots.accountId, schema.metricSnapshots.day],
-        set: { followers: profile.followers, avgViews: profile.averageViews },
+        // The row's numbers are now a reading, so the row says so: overwriting a seeded day with a real one must not
+        // leave the day labelled demo while it carries measured values.
+        set: { followers: profile.followers, avgViews: profile.averageViews, source: 'MEASURED' },
       });
     summary.written += 1;
   }

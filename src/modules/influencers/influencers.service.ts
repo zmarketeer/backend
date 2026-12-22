@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { accountFactsOf, verificationState } from './account-facts.js';
 import { dateKeyInOperatingZone, operatingDayAgo } from '../../common/local-day.js';
+import { seriesSourceOf } from '../../common/series-source.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { CategoriesService } from '../platform/categories.service.js';
 import { bandsForPlatform, SettingsService } from '../platform/settings.service.js';
@@ -517,6 +518,7 @@ export class InfluencersService {
         avgViews: schema.metricSnapshots.avgViews,
         avgLikes: schema.metricSnapshots.avgLikes,
         avgComments: schema.metricSnapshots.avgComments,
+        source: schema.metricSnapshots.source,
       })
       .from(schema.metricSnapshots)
       .innerJoin(schema.influencerAccounts, eq(schema.influencerAccounts.id, schema.metricSnapshots.accountId))
@@ -527,7 +529,7 @@ export class InfluencersService {
       const series = snapshots
         .filter((s) => s.accountId === account.id)
         .slice(-15)
-        .map((s) => ({ day: s.day, followers: s.followers, avgViews: s.avgViews, avgLikes: s.avgLikes, avgComments: s.avgComments }));
+        .map((s) => ({ day: s.day, followers: s.followers, avgViews: s.avgViews, avgLikes: s.avgLikes, avgComments: s.avgComments, source: s.source }));
       return {
         accountId: account.id,
         platform: account.platform,
@@ -536,6 +538,9 @@ export class InfluencersService {
         // Three states, not two: a badge nobody has read is not a badge that came back negative.
         verification: verificationState(account.isVerified),
         series,
+        // A chart is drawn from one or the other, never from a blend nobody declared: DEMO, MEASURED or MIXED, so the
+        // screen can say in one line what the line it is drawing actually is.
+        seriesSource: seriesSourceOf(series),
         forecast: linearForecast(series),
       };
     });
@@ -822,6 +827,7 @@ export class InfluencersService {
         day: schema.metricSnapshots.day,
         followers: schema.metricSnapshots.followers,
         avgViews: schema.metricSnapshots.avgViews,
+        source: schema.metricSnapshots.source,
       })
       .from(schema.metricSnapshots)
       .innerJoin(schema.influencerAccounts, eq(schema.influencerAccounts.id, schema.metricSnapshots.accountId))
@@ -843,7 +849,10 @@ export class InfluencersService {
         // the platform never stated, so the latest one is used and stays null when there is none.
         avgViews: latest?.avgViews ?? null,
         avatarUrl: account.avatarUrl,
-        series: points.map((p) => ({ day: p.day, followers: p.followers })),
+        series: points.map((p) => ({ day: p.day, followers: p.followers, source: p.source })),
+        // The account's own screen says it too: she should not be shown a seeded line as her growth any more than a
+        // brand should.
+        seriesSource: seriesSourceOf(points),
         // Growth across the window she is looking at. One reading is not a delta, and neither is a
         // window with a day the provider did not publish a count for: both ends must be numbers.
         delta: growth(points),

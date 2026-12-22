@@ -495,7 +495,22 @@ export const metricSnapshots = pgTable('metric_snapshots', {
   // written before this column, which is "not read that day" rather than zero.
   following: integer('following'),
   postsCount: integer('posts_count'),
-}, (t) => [uniqueIndex('metric_snapshots_uq').on(t.accountId, t.day)]);
+  /**
+   * Where the row came from: DEMO or MEASURED.
+   *
+   * The fault this fixes was never that the numbers were seeded - demo data is what a demo is for. It was that
+   * nothing said so, and a job that drifted the numbers made them look alive. So provenance is a column now:
+   * MEASURED only from a real platform read, DEMO from the seed, and every row that existed before this column was
+   * added is DEMO because nothing can tell a seeded row from a drifted one and neither was measured.
+   *
+   * A read that draws a series must never mix the two silently: `seriesSource` travels with the points so a screen
+   * can say "demo" in one line rather than letting a brand read a seeded line as a measured one.
+   */
+  source: text('source').notNull().default('MEASURED'),
+}, (t) => [
+  uniqueIndex('metric_snapshots_uq').on(t.accountId, t.day),
+  check('metric_snapshots_source_ck', sql`${t.source} in ('DEMO', 'MEASURED')`),
+]);
 
 /**
  * Every pull a collector made, with the answer behind it.

@@ -524,7 +524,15 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
   }
 
   // 15 days of history per account, with a per-account growth trend.
-  const snapshotValues: { accountId: string; day: string; followers: number; avgViews: number; avgLikes: number; avgComments: number }[] = [];
+  const snapshotValues: {
+    accountId: string;
+    day: string;
+    followers: number;
+    avgViews: number;
+    avgLikes: number;
+    avgComments: number;
+    source: 'DEMO';
+  }[] = [];
   for (const account of accounts) {
     const dailyGrowth = Math.round(account.followers * (0.001 + rnd() * 0.004));
     for (let d = 14; d >= 0; d -= 1) {
@@ -536,6 +544,9 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
         avgViews: Math.round(followers * (0.08 + rnd() * 0.12)),
         avgLikes: Math.round(followers * (0.02 + rnd() * 0.04)),
         avgComments: Math.round(followers * (0.001 + rnd() * 0.003)),
+        // Stated here rather than left to the default: demo data says it is demo data where it is created, so a
+        // screen can say so and nobody has to infer it later from a column that did not exist.
+        source: 'DEMO' as const,
       });
     }
   }
