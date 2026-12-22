@@ -50,6 +50,16 @@ const adminCoverageRow = z.object({
   comments: z.number().int().nullable(),
   metricsReadAt: z.coerce.date().nullable(),
   metricsNote: z.string().nullable(),
+  // The archive's own state (WORK.md items 26-31): its three states, when it last tried and why it did not finish,
+  // and whether the platform confirmed the post is gone. Kept apart from the review status above, because a post
+  // whose media never arrived is still approved work.
+  shares: z.number().int().nullable(),
+  saves: z.number().int().nullable(),
+  mediaArchiveStatus: z.string(),
+  archivedAt: z.coerce.date().nullable(),
+  archiveNote: z.string().nullable(),
+  isDeletedOnPlatform: z.boolean(),
+  deletedDetectedAt: z.coerce.date().nullable(),
   createdAt: z.coerce.date(),
   reviewedAt: z.coerce.date().nullable(),
   influencerName: z.string(),
@@ -227,6 +237,25 @@ export class AdminCampaignsController {
   @Get('coverages')
   coverages(@Query(new ZodPipe(coverageQuery)) query: z.infer<typeof coverageQuery>) {
     return this.campaignsSvc.coverages(query);
+  }
+
+  @ZodApi({
+    summary: 'The archived copy of a post, with a signed link per stored file',
+    response: z.object({
+      coverageId: z.string().uuid(),
+      status: z.string(),
+      archivedAt: z.coerce.date().nullable(),
+      attemptedAt: z.coerce.date().nullable(),
+      note: z.string().nullable(),
+      deleted: z.boolean(),
+      deletedAt: z.coerce.date().nullable(),
+      snapshot: z.any().nullable(),
+      media: z.array(z.object({ key: z.string(), type: z.string(), url: z.string(), expiresAt: z.coerce.date() })),
+    }),
+  })
+  @Get('coverages/:id/archive')
+  coverageArchive(@Param('id', ParseUUIDPipe) id: string) {
+    return this.campaignsSvc.coverageArchive(id);
   }
 
   @ZodApi({ summary: 'Moderate a coverage', body: coverageReviewSchema, response: adminCoverageRow })

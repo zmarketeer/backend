@@ -1,6 +1,10 @@
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import { CoveragesService } from '../src/modules/coverages/coverages.service.js';
 import { schema } from '../src/db/db.js';
 import { archiveCoverageMedia, ARCHIVE_RETRY_MS, markCoverageDeleted } from '../src/worker/handlers.js';
 import { coverageReadDue, nextCoverageReadAt } from '../src/modules/social/coverage-cadence.js';
@@ -14,6 +18,16 @@ import type { ChainOutcome } from '../src/modules/social/providers/chain.js';
  * that is gone, a media host that fails one file, and a retry that must not rewrite the copy already taken. The
  * numbers are checked in every one of them, because item 24 is a promise that the archive cannot break.
  */
+// The object store is switched off and a directory stands in for it, the same way the coverage media spec does it:
+// a signed link to a bucket that does not exist proves nothing about whether the read works.
+const mediaRoot = await mkdtemp(join(tmpdir(), 'archive-read-'));
+delete process.env.S3_ENDPOINT;
+delete process.env.S3_BUCKET;
+delete process.env.S3_ACCESS_KEY;
+delete process.env.S3_SECRET_KEY;
+delete process.env.S3_PUBLIC_BASE_URL;
+process.env.STORAGE_LOCAL_DIR = mediaRoot;
+
 let ctx: TestCtx;
 let seed: Awaited<ReturnType<typeof seededContext>>;
 let invitationId: string;
@@ -316,5 +330,48 @@ describe('a deletion outranks the taper', () => {
     const row = await coverage({});
     expect(await markCoverageDeleted(ctx.db, row.id)).toBe(true);
     expect(await markCoverageDeleted(ctx.db, row.id)).toBe(false);
+  });
+});
+
+describe('the archive as a screen reads it', () => {
+  it('returns the snapshot and a signed link per stored file, and only to the brand that owns it', async () => {
+    const row = await coverage({});
+    await archiveCoverageMedia(ctx.db, { read: answers(content('')), fetchMedia: bytes, writeMedia: writeTo([]) });
+
+    const coverages = ctx.app.get(CoveragesService);
+    const read = await coverages.archiveOf(row.id);
+    expect(read.status).toBe('ARCHIVED');
+    expect((read.snapshot as any).caption).toBe('قهوة الصبح');
+    expect(read.media).toHaveLength(2);
+    // A signed, expiring link - never a public path, and one per file we kept.
+    expect(read.media[0].url).toBeTruthy();
+    expect(read.media[0].key).toContain(`/media/`);
+    expect(read.deleted).toBe(false);
+
+    // The brand on the campaign reads it; a brand that is not on the campaign does not, and the key in the read is
+    // not a permission on its own.
+    await expect(coverages.archiveForBrand({ brandId: seed.brandId } as any, row.id)).resolves.toMatchObject({
+      coverageId: row.id,
+    });
+    await expect(
+      coverages.archiveForBrand({ brandId: '00000000-0000-4000-8000-000000000000' } as any, row.id),
+    ).rejects.toThrow();
+  });
+
+  it('says a deleted post is deleted while the copy stays readable', async () => {
+    const row = await coverage({});
+    await archiveCoverageMedia(ctx.db, { read: answers(content('')), fetchMedia: bytes, writeMedia: writeTo([]) });
+    await ctx.db
+      .update(schema.coverages)
+      .set({ mediaArchiveStatus: 'FAILED', archiveAttemptedAt: null })
+      .where(eq(schema.coverages.id, row.id));
+    await archiveCoverageMedia(ctx.db, { read: gone, fetchMedia: bytes, writeMedia: writeTo([]) });
+
+    const read = await ctx.app.get(CoveragesService).archiveOf(row.id);
+    expect(read.deleted).toBe(true);
+    expect(read.deletedAt).not.toBeNull();
+    // The copy survives the deletion, and the screen can still draw it.
+    expect((read.snapshot as any).caption).toBe('قهوة الصبح');
+    expect(read.media).toHaveLength(2);
   });
 });

@@ -9,6 +9,7 @@ import { coverageReviewedRows, coverageSubmittedRows } from '../notifications/em
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { recordAudit } from '../platform/audit.service.js';
 import { StorageService } from '../storage/storage.service.js';
+import type { ArchivedPostSnapshot } from '../social/archive-snapshot.js';
 
 /** The channels a coverage can be published on. One list, so a filter cannot drift from the enum. */
 export const COVERAGE_PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
@@ -198,6 +199,70 @@ export class CoveragesService {
     if (!row) throw new NotFoundException('Coverage not found');
     if (!row.mediaKey) throw new NotFoundException({ code: 'COVERAGE_HAS_NO_MEDIA', message: 'التسليم ده رابط منشور، مش ملف مرفوع.' });
     return this.storage.downloadForCoverage(row.invitationId, row.mediaKey);
+  }
+
+  /**
+   * The archive of one coverage: its state, its snapshot, and a signed link per stored media file (items 26-31).
+   *
+   * The snapshot is returned as the platform published it, because that is the copy a person is meant to read after
+   * the post is gone: the caption, the tags, the mentions, the links and the times. Each media item keeps the
+   * platform's own URL beside the key our copy lives under, so a reader can tell "we kept this" from "we only know
+   * where it was" - and the links are signed per request, five minutes, never a public path.
+   *
+   * `note` is why the archive is not finished when it is not: a coverage whose media never arrived has to say so
+   * rather than look like one nobody tried.
+   */
+  async archiveOf(coverageId: string) {
+    const [row] = await this.db
+      .select({
+        id: schema.coverages.id,
+        status: schema.coverages.mediaArchiveStatus,
+        archivedAt: schema.coverages.archivedAt,
+        attemptedAt: schema.coverages.archiveAttemptedAt,
+        note: schema.coverages.archiveNote,
+        deleted: schema.coverages.isDeletedOnPlatform,
+        deletedAt: schema.coverages.deletedDetectedAt,
+        snapshot: schema.coverages.archivedSnapshot,
+      })
+      .from(schema.coverages)
+      .where(eq(schema.coverages.id, coverageId));
+    if (!row) throw new NotFoundException('Coverage not found');
+    const snapshot = (row.snapshot ?? null) as ArchivedPostSnapshot | null;
+    const stored = (snapshot?.media ?? []).filter((item) => item.key);
+    const media = await Promise.all(
+      stored.map(async (item) => ({
+        type: item.type,
+        ...(await this.storage.downloadArchivedCoverageMedia(coverageId, item.key as string)),
+      })),
+    );
+    return {
+      coverageId,
+      status: row.status,
+      archivedAt: row.archivedAt,
+      attemptedAt: row.attemptedAt,
+      note: row.note,
+      deleted: row.deleted,
+      deletedAt: row.deletedAt,
+      snapshot,
+      media,
+    };
+  }
+
+  /** The archive of a coverage on one of this brand's campaigns. The key alone is not a permission. */
+  async archiveForBrand(ctx: BrandContext, coverageId: string) {
+    await this.assertBrandCoverage(ctx.brandId, coverageId);
+    return this.archiveOf(coverageId);
+  }
+
+  /** The same read for the person whose post it is. */
+  async archiveForInfluencer(influencerId: string, coverageId: string) {
+    const [row] = await this.db
+      .select({ id: schema.coverages.id })
+      .from(schema.coverages)
+      .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
+      .where(and(eq(schema.coverages.id, coverageId), eq(schema.invitations.influencerId, influencerId)));
+    if (!row) throw new NotFoundException('Coverage not found');
+    return this.archiveOf(coverageId);
   }
 
   /** Brand review of a coverage. A revision request or rejection must say why. */
@@ -457,6 +522,17 @@ export class CoveragesService {
         comments: schema.coverages.comments,
         metricsReadAt: schema.coverages.metricsReadAt,
         metricsNote: schema.coverages.metricsNote,
+        // The two counters the engagement contract carries and the table never had, and the archive's own state
+        // (WORK.md items 26-31). The card reads one record, so what the archive did travels with the row it is
+        // about: NOT_ARCHIVED is "nobody has tried", FAILED is "it was tried and it did not work", and a deleted
+        // post says so rather than disappearing from a list that is reporting on it.
+        shares: schema.coverages.shares,
+        saves: schema.coverages.saves,
+        mediaArchiveStatus: schema.coverages.mediaArchiveStatus,
+        archivedAt: schema.coverages.archivedAt,
+        archiveNote: schema.coverages.archiveNote,
+        isDeletedOnPlatform: schema.coverages.isDeletedOnPlatform,
+        deletedDetectedAt: schema.coverages.deletedDetectedAt,
         createdAt: schema.coverages.createdAt,
         invitationId: schema.coverages.invitationId,
         campaignId: schema.campaigns.id,

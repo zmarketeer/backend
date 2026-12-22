@@ -90,6 +90,26 @@ export const mediaUrlSchema = z.object({
   public: z.boolean(),
 });
 
+/**
+ * The archive of one coverage: what the platform published, and what we kept (WORK.md items 26-31).
+ *
+ * `status` is the archive's own three states - NOT_ARCHIVED, ARCHIVED, FAILED - and is not the review status on the
+ * row beside it: a post whose media never arrived is still approved work. `deleted` says the platform confirmed the
+ * post is gone, and `note` says why an archive did not finish, because a coverage that stops being archived has to
+ * be able to say why.
+ */
+const coverageArchiveSchema = z.object({
+  coverageId: z.string().uuid(),
+  status: z.string(),
+  archivedAt: z.coerce.date().nullable(),
+  attemptedAt: z.coerce.date().nullable(),
+  note: z.string().nullable(),
+  deleted: z.boolean(),
+  deletedAt: z.coerce.date().nullable(),
+  snapshot: z.any().nullable(),
+  media: z.array(mediaUrlSchema.extend({ type: z.string() })),
+});
+
 /** A coverage as the influencer sees it, with the reviewer's decision and feedback. */
 const influencerCoverageSchema = z.object({
   id: z.string().uuid(),
@@ -150,6 +170,13 @@ export class BrandCoveragesController {
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   media(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     return this.coverages.mediaUrlForBrand(req.brand, id);
+  }
+
+  @ZodApi({ summary: 'The archived copy of the post behind this coverage, and a signed link per stored file', response: coverageArchiveSchema })
+  @Get(':id/archive')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  archive(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.coverages.archiveForBrand(req.brand, id);
   }
 
   @ZodApi({ summary: 'The comment thread on one coverage', response: z.array(coverageCommentSchema.extend({ id: z.string().uuid(), coverageId: z.string().uuid(), authorKind: z.string(), authorName: z.string(), createdAt: z.coerce.date() })) })
@@ -222,6 +249,13 @@ export class InfluencerCoveragesController {
   async media(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     const me = await this.influencers.requireByUserId(req.user.id);
     return this.coverages.mediaUrlForInfluencer(me.id, id);
+  }
+
+  @ZodApi({ summary: 'The archived copy of my post, and a signed link per stored file', response: coverageArchiveSchema })
+  @Get('coverages/:id/archive')
+  async archive(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    const me = await this.influencers.requireByUserId(req.user.id);
+    return this.coverages.archiveForInfluencer(me.id, id);
   }
 
   @ZodApi({ summary: 'Coverages of one invitation, with review feedback', response: { schema: influencerCoverageSchema, isArray: true } })
