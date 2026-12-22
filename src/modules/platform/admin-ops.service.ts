@@ -25,6 +25,68 @@ export class AdminOpsService {
    * expires, the metrics job writes snapshot rows. The no-show sweep and the social sweep leave none, and both say
    * `NOT_RECORDED` rather than borrowing a neighbouring worker's time.
    */
+  /**
+   * The money the console's dashboard and reports draw, over a stated period.
+   *
+   * Three figures, and each one is a fact the platform already stores rather than arithmetic over campaign budgets:
+   *
+   * - **GMV** is what the influencers were owed on settlements agreed in the window, voided rows excluded. It is the
+   *   value that moved through the platform, which is what the tile means; a sum of budgets would be what brands
+   *   hoped to spend.
+   * - **Collected** is what brands actually paid on receipts approved in the window.
+   * - **Fees** is the service fee on those approved receipts - the platform's revenue as it is charged today.
+   *
+   * The commission question is deliberately not answered here. A fee derived any other way - a percentage of the
+   * campaign value after settlement, a flat amount per participant - is a decision that has not been made, so the
+   * payload names the basis it used (`RECEIPT_FEE`) and points at the open card rather than inventing a second
+   * derivation beside the one that is actually charged.
+   *
+   * Every figure is per currency: the platform prices in two, and adding them would be inventing an exchange rate.
+   */
+  async moneyReport(from: Date, to: Date) {
+    const settled = rows<{ currency: string; amount: number; rows: number }>(
+      await this.db.execute(sql`
+        select currency, sum(amount)::int as amount, count(*)::int as rows
+        from ${schema.settlements}
+        where status <> 'VOID' and agreed_at >= ${from} and agreed_at < ${to}
+        group by currency
+        order by currency
+      `),
+    );
+    const paid = rows<{ currency: string; collected: number; fees: number; receipts: number }>(
+      await this.db.execute(sql`
+        select currency,
+               sum(amount)::int as collected,
+               coalesce(sum(service_fee), 0)::int as fees,
+               count(*)::int as receipts
+        from ${schema.campaignPayments}
+        where status = 'APPROVED' and submitted_at >= ${from} and submitted_at < ${to}
+        group by currency
+        order by currency
+      `),
+    );
+    const currencies = new Set([...settled.map((row) => row.currency), ...paid.map((row) => row.currency)]);
+    return {
+      from: from.toISOString(),
+      to: to.toISOString(),
+      commissionBasis: 'RECEIPT_FEE' as const,
+      /** The commission a different way is undecided; the card that holds the question. */
+      commissionUndecidedIn: '#528',
+      items: [...currencies].sort().map((currency) => {
+        const s = settled.find((row) => row.currency === currency);
+        const p = paid.find((row) => row.currency === currency);
+        return {
+          currency,
+          gmv: s?.amount ?? 0,
+          settlements: s?.rows ?? 0,
+          collected: p?.collected ?? 0,
+          fees: p?.fees ?? 0,
+          receipts: p?.receipts ?? 0,
+        };
+      }),
+    };
+  }
+
   async workers() {
     const [{ expiredAt } = { expiredAt: null as Date | null }] = await this.db
       .select({ expiredAt: sql<Date | null>`max(${schema.auditEvents.createdAt})` })

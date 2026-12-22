@@ -18,6 +18,37 @@ import { pageQuerySchema } from './admin.service.js';
  * the honest answer for a queue nobody consumes is a different word, not a false. `lastRunSource` names where the
  * time came from, so a screen can say "not recorded" instead of drawing an empty clock as if it were unknown.
  */
+
+/**
+ * The period the money report covers: instants, not days, for the reason the audit trail uses instants - a day
+ * boundary guessed in a zone nobody stated is how a payment lands on the wrong side of a month.
+ */
+const moneyReportQuery = z.object({
+  from: z.string().datetime({ offset: true }).optional(),
+  to: z.string().datetime({ offset: true }).optional(),
+});
+
+const moneyReportSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  /**
+   * Which derivation the fee figure uses. Today it is the fee actually charged on approved receipts; a commission
+   * derived any other way is a decision that has not been made, and the card that holds it is named beside it.
+   */
+  commissionBasis: z.enum(['RECEIPT_FEE']),
+  commissionUndecidedIn: z.string(),
+  items: z.array(
+    z.object({
+      currency: z.string(),
+      gmv: z.number().int(),
+      settlements: z.number().int(),
+      collected: z.number().int(),
+      fees: z.number().int(),
+      receipts: z.number().int(),
+    }),
+  ),
+});
+
 const workersSchema = z.object({
   items: z.array(
     z.object({
@@ -143,6 +174,18 @@ export class AdminOpsController {
   @Get('stats')
   stats() {
     return this.ops.stats();
+  }
+
+  @ZodApi({
+    summary: 'GMV, what brands paid and the fees charged over a period, per currency',
+    query: moneyReportQuery,
+    response: moneyReportSchema,
+  })
+  @Get('reports/money')
+  money(@Query(new ZodPipe(moneyReportQuery)) query: z.infer<typeof moneyReportQuery>) {
+    const to = query.to ? new Date(query.to) : new Date();
+    const from = query.from ? new Date(query.from) : new Date(to.getTime() - 30 * 86_400_000);
+    return this.ops.moneyReport(from, to);
   }
 
   @ZodApi({
