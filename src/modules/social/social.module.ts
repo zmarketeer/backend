@@ -9,6 +9,7 @@ import { YouTubeAdapter } from './adapters/youtube.adapter.js';
 import type { PlatformAdapter } from './platform.js';
 import { PostCollectorService } from './post-collector.service.js';
 import { PlatformRegistry, SOCIAL_ADAPTERS } from './registry.js';
+import { ProviderOrchestrator } from './providers/provider-orchestrator.service.js';
 import { ProviderRegistryService, SOCIAL_PROVIDERS } from './providers/provider-registry.service.js';
 import type { SocialProvider } from './providers/contract.js';
 import { SocialSpendService } from './spend.service.js';
@@ -51,6 +52,9 @@ export function createAdapters(scraper?: ScraperClient): PlatformAdapter[] {
     // reads this registry will believe a platform is served when nothing serves it.
     { provide: SOCIAL_PROVIDERS, useValue: [] as SocialProvider[] },
     ProviderRegistryService,
+    // The orchestrator the worker used to build by hand (WORK.md item 25 needs it from the API too). One
+    // instance, one registry: a provider registered once serves the influencer reads and the brand reads.
+    ProviderOrchestrator,
     PlatformRegistry,
     AdapterOrchestrator,
     ScrapingKeyPool,
@@ -74,6 +78,6 @@ export function createAdapters(scraper?: ScraperClient): PlatformAdapter[] {
       inject: [SocialFactsService, RapidApiProvider],
     },
   ],
-  exports: [PlatformRegistry, AdapterOrchestrator, ScrapingKeyPool, ScrapingPoolsService, ScrapingPoolNotifier, ScrapingPoolStatisticsService, ScraperClient, AccountCollectorService, PostCollectorService, SocialSpendService, SocialSweepService, SocialFactsService, RapidApiProvider, CapabilityCollector],
+  exports: [ProviderOrchestrator, ProviderRegistryService, PlatformRegistry, AdapterOrchestrator, ScrapingKeyPool, ScrapingPoolsService, ScrapingPoolNotifier, ScrapingPoolStatisticsService, ScraperClient, AccountCollectorService, PostCollectorService, SocialSpendService, SocialSweepService, SocialFactsService, RapidApiProvider, CapabilityCollector],
 })
 export class SocialModule {}

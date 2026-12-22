@@ -12674,6 +12674,9 @@
             "type": "string",
             "const": "ok"
           },
+          "commit": {
+            "type": "string"
+          },
           "brandHeaderMismatches": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -12746,6 +12749,7 @@
         },
         "required": [
           "status",
+          "commit",
           "brandHeaderMismatches",
           "brandScope",
           "branchScope"
@@ -38345,6 +38349,23 @@
                 "type": "null"
               }
             ]
+          },
+          "brandGrowthState": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "NO_PROVIDER",
+                  "NO_READ_YET",
+                  "AWAITING_PAIR",
+                  "COVERAGE_CHANGED",
+                  "REFUSED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -38365,7 +38386,8 @@
           "verified",
           "paymentCommitmentPct",
           "totalSpend",
-          "brandGrowth"
+          "brandGrowth",
+          "brandGrowthState"
         ],
         "additionalProperties": false
       },
@@ -38768,6 +38790,23 @@
                 "type": "null"
               }
             ]
+          },
+          "brandGrowthState": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "NO_PROVIDER",
+                  "NO_READ_YET",
+                  "AWAITING_PAIR",
+                  "COVERAGE_CHANGED",
+                  "REFUSED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -38788,7 +38827,8 @@
           "verified",
           "paymentCommitmentPct",
           "totalSpend",
-          "brandGrowth"
+          "brandGrowth",
+          "brandGrowthState"
         ],
         "additionalProperties": false
       },

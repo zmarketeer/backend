@@ -4,6 +4,7 @@ import { isoInstant, withInstants } from '../../common/instant.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { DEFAULT_BRANCH_NAME } from '../brands/brands.service.js';
 import { loadBranchWorkingHours } from '../brands/visit-windows.js';
+import { ProviderRegistryService } from '../social/providers/provider-registry.service.js';
 import { recordAudit } from './audit.service.js';
 
 const rows = <T>(result: unknown): T[] => (((result as { rows?: T[] }).rows ?? result) as T[]);
@@ -28,7 +29,10 @@ function csvCell(value: unknown): string {
 
 @Injectable()
 export class AdminOrganizationsService {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly providers: ProviderRegistryService,
+  ) {}
 
   private organizationWhere(query: { q?: string; countryCode?: string; industry?: string; isActive?: string }) {
     const search = query.q?.trim() ? `%${query.q.trim()}%` : null;
@@ -195,6 +199,9 @@ export class AdminOrganizationsService {
             from brand_snapshots before
             join brand_snapshots after
               on after.campaign_id = before.campaign_id and after.kind = 'AFTER'
+              -- Like for like, or not at all: two totals are comparable only when the same accounts answered
+              -- both. A platform that became readable between the two would otherwise read as growth.
+              and after.account_ids = before.account_ids
             join campaigns c on c.id = before.campaign_id
             join brands b on b.id = c.brand_id
             where before.kind = 'BEFORE' and b.organization_id = o.id
@@ -234,9 +241,89 @@ export class AdminOrganizationsService {
           : { id: org.managerId, name: org.managerName, email: org.managerEmail },
       totalSpend: (org.spend as { currency: string; amount: number; paid: number }[]) ?? [],
       brandGrowth: (org.growth as { campaigns: number; beforeAvg: number; afterAvg: number; deltaAvg: number } | null) ?? null,
+      brandGrowthState: await this.brandGrowthState(
+        id,
+        ((org.accounts as { platform: string; handle: string }[] | null) ?? []).map((account) => account.platform),
+        org.growth !== null && org.growth !== undefined,
+      ),
       // The inputs the performance block prints, beside the detail rather than in a second call.
       performance: await this.performance(id),
     };
+  }
+
+  /**
+   * Why the growth block is empty, as one of three facts an admin can act on.
+   *
+   * The three are different jobs for whoever reads them, which is the whole reason this is an enumeration rather
+   * than a sentence: no provider registered is configuration and nothing is wrong with the data; a provider
+   * registered with no reading yet is time, and the block fills itself when the first campaign closes; a provider
+   * that answered short or failed is a defect, and someone should look at it. An empty block that cannot tell
+   * them apart sends an admin to the wrong place - and a screen that guesses which one it is would be inventing
+   * the very thing this exists to stop.
+   *
+   * Nothing is returned when growth is present: a reason for a block that has a number is noise.
+   */
+  private async brandGrowthState(
+    organizationId: string,
+    platforms: string[],
+    hasGrowth: boolean,
+  ): Promise<'NO_PROVIDER' | 'NO_READ_YET' | 'AWAITING_PAIR' | 'COVERAGE_CHANGED' | 'REFUSED' | null> {
+    if (hasGrowth) return null;
+    const readable = platforms.some((platform) => this.providers.providersFor(platform, 'PROFILE').length > 0);
+    if (!readable) return 'NO_PROVIDER';
+
+    const rows = await this.db
+      .select({
+        campaignId: schema.brandSnapshots.campaignId,
+        kind: schema.brandSnapshots.kind,
+        followers: schema.brandSnapshots.followers,
+        accountIds: schema.brandSnapshots.accountIds,
+      })
+      .from(schema.brandSnapshots)
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.brandSnapshots.campaignId))
+      .innerJoin(schema.brands, eq(schema.brands.id, schema.campaigns.brandId))
+      .where(eq(schema.brands.organizationId, organizationId));
+    if (!rows.length) return 'NO_READ_YET';
+
+    const byCampaign = new Map<string, { before?: (typeof rows)[number]; after?: (typeof rows)[number] }>();
+    for (const row of rows) {
+      const pair = byCampaign.get(row.campaignId) ?? {};
+      if (row.kind === 'BEFORE') pair.before = row;
+      if (row.kind === 'AFTER') pair.after = row;
+      byCampaign.set(row.campaignId, pair);
+    }
+
+    let awaitingPair = 0;
+    let coverageChanged = 0;
+    let refused = 0;
+    for (const pair of byCampaign.values()) {
+      // An ACTIVE campaign has its BEFORE and no AFTER yet. That is a comparison that has not happened, not a
+      // failure, and it is the ordinary state of every campaign that is running.
+      if (pair.before && !pair.after) {
+        awaitingPair += 1;
+        continue;
+      }
+      if (!pair.before || !pair.after) {
+        refused += 1;
+        continue;
+      }
+      // An AFTER with no BEFORE is a defect: something closed without its starting point being captured.
+      const sets = (pair.before.accountIds ?? null) && (pair.after.accountIds ?? null)
+        ? [...pair.before.accountIds!].sort().join(',') === [...pair.after.accountIds!].sort().join(',')
+        : false;
+      // Two totals over different accounts - or over accounts nobody recorded - are not a growth figure.
+      if (!sets) {
+        coverageChanged += 1;
+        continue;
+      }
+      if (pair.before.followers === null || pair.after.followers === null) refused += 1;
+      else refused += 1; // comparable and yet no growth: the read and this disagree, which is a defect to see.
+    }
+    // A defect outranks a mismatch, and a mismatch outranks a campaign that is simply still running.
+    if (refused > 0) return 'REFUSED';
+    if (coverageChanged > 0) return 'COVERAGE_CHANGED';
+    if (awaitingPair > 0) return 'AWAITING_PAIR';
+    return 'NO_READ_YET';
   }
 
   /**

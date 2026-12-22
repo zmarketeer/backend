@@ -53,7 +53,10 @@ describe('the organization behind a campaign', () => {
   it('reports what the platform does not hold as not available, not as a zero', async () => {
     const res = await request(ctx.http()).get(`/v1/influencer/invitations/${invitationId}/organization`).set(auth());
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ about: null, website: null, registry: null, accounts: [] });
+    // The organization publishes from the one account the seed gives it - a brand snapshot names the accounts it
+    // measured, so the demo has to have one - and holds nothing else: no about, no website, no registry.
+    expect(res.body).toMatchObject({ about: null, website: null, registry: null });
+    expect(res.body.accounts).toEqual([{ platform: 'INSTAGRAM', handle: expect.stringMatching(/^[a-z0-9]+$/) }]);
     expect(res.body.rating.paymentCommitmentPct).toBeNull();
     // No badge until a person sets one, and the flag is a boolean rather than a missing field.
     expect(res.body.verified).toBe(false);

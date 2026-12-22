@@ -1271,6 +1271,15 @@ export const brandSnapshots = pgTable('brand_snapshots', {
   campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
   kind: text('kind').notNull(), // BEFORE or AFTER
   followers: integer('followers'),
+  /**
+   * Which organization accounts answered, so two snapshots are only compared like for like.
+   *
+   * A total with no record of what was added up moves the day our coverage moves: a second platform becomes
+   * readable between BEFORE and AFTER and the added audience reads as growth when neither account gained a
+   * follower. Null on rows written before the column - their coverage cannot be reconstructed, so a pair with no
+   * recorded coverage is reported rather than compared.
+   */
+  accountIds: uuid('account_ids').array(),
   capturedAt: timestamp('captured_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

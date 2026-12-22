@@ -4,44 +4,192 @@ import { NotificationsService } from '../modules/notifications/notifications.ser
 import { PushService } from '../modules/push/push.service.js';
 import { noShowRows } from '../modules/notifications/emitters.js';
 import { schema, type Db } from '../db/db.js';
-import { todayInOperatingZone } from '../common/local-day.js';
+import { operatingDayAgo, todayInOperatingZone } from '../common/local-day.js';
+import type { Platform } from '../modules/social/capabilities.js';
+import type { ChainOutcome } from '../modules/social/providers/chain.js';
+import type { NormalizedCoverageMetrics, NormalizedProfile } from '../modules/social/providers/contract.js';
+import { coverageReadDue } from '../modules/social/coverage-cadence.js';
+import { PROFILE_SYNC_INTERVAL_DAYS } from '../modules/social/profile-cadence.js';
 import { recordAudit } from '../modules/platform/audit.service.js';
 
-/** Copies the latest snapshot forward with a small deterministic daily drift when today's is missing. */
-export async function runMetricsSnapshot(db: Db, now = new Date()) {
-  // The operating zone's day, like every other calendar day in the product: the accounts and the screens are
-  // read on that day, and a UTC day here writes a row that is already yesterday's for two hours every night.
+/** What a profile read answers: the orchestrator's own outcome, so the worker never re-decides the chain. */
+export type ProfileReader = (platform: Platform, handle: string) => Promise<ChainOutcome<NormalizedProfile>>;
+
+/**
+ * Reads the profile of every account whose last reading is older than the fifteen-day cadence (WORK.md items 18
+ * and 21) and writes what the platform actually said.
+ *
+ * **It replaces `runMetricsSnapshot`, which invented its numbers.** That job took each account's newest snapshot
+ * and wrote `followers = base + round(base * 0.004)` - a 0.4% drift it made up - with no provider call and no
+ * guard. So the accounts screen's follower series and its average views grew because a job grew them. A number
+ * nobody measured is worse than a gap: a gap is visible, and an invented figure is quoted in a meeting.
+ *
+ * What counts as the last reading is the newest `metric_snapshots` row, because that row is what a successful read
+ * writes. A failed read writes nothing and leaves the last row alone, so the account stays due and the next run
+ * tries again - a failure is not a reading.
+ *
+ * A platform with no registered provider is named in `unconfigured` rather than counted as an account that failed:
+ * nothing was asked and nothing was charged, and a screen that showed it as a failure would send someone looking
+ * for a broken key that does not exist yet.
+ */
+export async function syncProfiles(db: Db, read: ProfileReader, now = new Date()) {
   const day = todayInOperatingZone(now);
-  const accounts = await db.select({ id: schema.influencerAccounts.id }).from(schema.influencerAccounts);
-  let written = 0;
+  const cutoff = operatingDayAgo(PROFILE_SYNC_INTERVAL_DAYS, now);
+  const accounts = await db
+    .select({
+      id: schema.influencerAccounts.id,
+      platform: schema.influencerAccounts.platform,
+      handle: schema.influencerAccounts.handle,
+      lastDay: sql<string | null>`max(${schema.metricSnapshots.day})`,
+    })
+    .from(schema.influencerAccounts)
+    .leftJoin(schema.metricSnapshots, eq(schema.metricSnapshots.accountId, schema.influencerAccounts.id))
+    .groupBy(schema.influencerAccounts.id, schema.influencerAccounts.platform, schema.influencerAccounts.handle);
+
+  const summary = {
+    day,
+    due: 0,
+    read: 0,
+    written: 0,
+    skipped: 0,
+    unconfigured: [] as string[],
+    failed: [] as { accountId: string; platform: string; handle: string; type: string; reason: string }[],
+  };
+
   for (const account of accounts) {
-    const [today] = await db
-      .select({ id: schema.metricSnapshots.id })
-      .from(schema.metricSnapshots)
-      .where(and(eq(schema.metricSnapshots.accountId, account.id), eq(schema.metricSnapshots.day, day)));
-    if (today) continue;
-    const [latest] = await db
-      .select()
-      .from(schema.metricSnapshots)
-      .where(eq(schema.metricSnapshots.accountId, account.id))
-      .orderBy(sql`${schema.metricSnapshots.day} desc`)
-      .limit(1);
-    const base = latest?.followers ?? 0;
-    const drift = Math.round(base * 0.004);
+    // A day string compares as a date because every one of them is `YYYY-MM-DD` in the same zone.
+    const due = account.lastDay === null || account.lastDay <= cutoff;
+    if (!due) {
+      summary.skipped += 1;
+      continue;
+    }
+    summary.due += 1;
+    const outcome = await read(account.platform, account.handle);
+    summary.read += 1;
+    if (!outcome.ok) {
+      if (outcome.refusal.type === 'UNSUPPORTED' && !outcome.attempts.length) {
+        if (!summary.unconfigured.includes(account.platform)) summary.unconfigured.push(account.platform);
+        continue;
+      }
+      summary.failed.push({
+        accountId: account.id,
+        platform: account.platform,
+        handle: account.handle,
+        type: outcome.refusal.type,
+        reason: outcome.refusal.reason,
+      });
+      continue;
+    }
+    const profile = outcome.value;
+    await db
+      .update(schema.influencerAccounts)
+      .set({
+        // Only what the platform published: a null is a reading that carried no number, and writing it over a
+        // number we already had would erase a fact with an absence.
+        ...(profile.followers !== null ? { followers: profile.followers } : {}),
+        ...(profile.avatarUrl !== null ? { avatarUrl: profile.avatarUrl } : {}),
+      })
+      .where(eq(schema.influencerAccounts.id, account.id));
     await db
       .insert(schema.metricSnapshots)
-      .values({
-        accountId: account.id,
-        day,
-        followers: base + drift,
-        avgViews: latest?.avgViews ?? null,
-        avgLikes: latest?.avgLikes ?? null,
-        avgComments: latest?.avgComments ?? null,
-      })
-      .onConflictDoNothing();
-    written += 1;
+      .values({ accountId: account.id, day, followers: profile.followers, avgViews: profile.averageViews })
+      .onConflictDoUpdate({
+        target: [schema.metricSnapshots.accountId, schema.metricSnapshots.day],
+        set: { followers: profile.followers, avgViews: profile.averageViews },
+      });
+    summary.written += 1;
   }
-  return { day, written };
+  return summary;
+}
+
+/** What a coverage read answers, in the orchestrator's own shape. */
+export type CoverageReader = (platform: Platform, handle: string, postUrl: string) => Promise<ChainOutcome<NormalizedCoverageMetrics>>;
+
+/**
+ * Reads the counters of every coverage whose post is due a read (WORK.md items 19 and 22) and writes them where
+ * the campaign's report reads them.
+ *
+ * The taper is `coverage-cadence.ts`, not a number written here: a post is read every four hours for its first
+ * day, daily to day seven, weekly to day thirty, and not again. Reading every post every day would pay a metered
+ * provider for a number that has not moved; reading once would freeze the report at the first hour.
+ *
+ * **A failed read is a note, not a silence.** The row keeps `metrics_read_at` null - so it stays due and the next
+ * run tries again - and `metrics_note` carries the refusal, because a post whose numbers never arrive has to say
+ * why rather than look like a post nobody looked at. The counters are never written as zero for a read that did
+ * not happen: zero views is a fact, and "we could not read it" is a different one.
+ *
+ * A coverage with no `url` has nothing to read: she has not filed the link yet, and the sweep skips it without
+ * counting it as a failure.
+ */
+export async function syncCoverageMetrics(db: Db, read: CoverageReader, now = new Date()) {
+  const rows = await db
+    .select({
+      id: schema.coverages.id,
+      platform: schema.coverages.platform,
+      url: schema.coverages.url,
+      createdAt: schema.coverages.createdAt,
+      metricsReadAt: schema.coverages.metricsReadAt,
+      influencerId: schema.invitations.influencerId,
+      handle: schema.influencerAccounts.handle,
+    })
+    .from(schema.coverages)
+    .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
+    .leftJoin(
+      schema.influencerAccounts,
+      and(eq(schema.influencerAccounts.influencerId, schema.invitations.influencerId), eq(schema.influencerAccounts.platform, schema.coverages.platform)),
+    );
+
+  const summary = {
+    due: 0,
+    read: 0,
+    written: 0,
+    skipped: 0,
+    withoutLink: 0,
+    withoutHandle: 0,
+    failed: [] as { coverageId: string; platform: string; type: string; reason: string }[],
+  };
+
+  for (const row of rows) {
+    if (!row.url) {
+      summary.withoutLink += 1;
+      continue;
+    }
+    if (!coverageReadDue({ submittedAt: row.createdAt, lastReadAt: row.metricsReadAt }, now)) {
+      summary.skipped += 1;
+      continue;
+    }
+    summary.due += 1;
+    if (!row.handle) {
+      // The counters come from the post, and the provider needs to know whose account it belongs to. Without an
+      // account row there is nothing to ask about, and inventing a handle from her name would be a guess.
+      summary.withoutHandle += 1;
+      continue;
+    }
+    const outcome = await read(row.platform, row.handle, row.url);
+    summary.read += 1;
+    if (!outcome.ok) {
+      summary.failed.push({ coverageId: row.id, platform: row.platform, type: outcome.refusal.type, reason: outcome.refusal.reason });
+      await db
+        .update(schema.coverages)
+        .set({ metricsNote: `${outcome.refusal.type}: ${outcome.refusal.reason}` })
+        .where(eq(schema.coverages.id, row.id));
+      continue;
+    }
+    const metrics = outcome.value;
+    await db
+      .update(schema.coverages)
+      .set({
+        views: metrics.views,
+        likes: metrics.likes,
+        comments: metrics.comments,
+        metricsReadAt: now,
+        // The note is cleared: it explained why the previous read failed, and this one did not.
+        metricsNote: null,
+      })
+      .where(eq(schema.coverages.id, row.id));
+    summary.written += 1;
+  }
+  return summary;
 }
 
 /**

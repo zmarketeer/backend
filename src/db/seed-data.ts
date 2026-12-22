@@ -329,6 +329,11 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       .values({ organizationId: org.id, name: advertiser.brand, industry: advertiser.industry })
       .returning();
     await db.insert(schema.brandMembers).values({ userId: owner.id, brandId: brand.id, role: 'ORG_OWNER' });
+    // Where the organization publishes. The demo needs one because a brand snapshot names the accounts it
+    // measured, and a growth figure over no accounts would be a number with nothing behind it.
+    await db
+      .insert(schema.organizationAccounts)
+      .values({ organizationId: org.id, platform: 'INSTAGRAM', handle: advertiser.brand.toLowerCase().replace(/[^a-z0-9]+/g, '') });
 
     const branchIds: string[] = [];
     for (const branch of advertiser.branches) {
@@ -796,9 +801,17 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     }));
     await db.insert(schema.campaignDailyMetrics).values(metricRows).onConflictDoNothing();
 
+    // Both ends carry the same account set, because the demo's growth figure has to be a comparison of like for
+    // like: a pair whose coverage differs is reported as incomparable rather than subtracted.
+    const snapshotAccounts = await db
+      .select({ id: schema.organizationAccounts.id })
+      .from(schema.organizationAccounts)
+      .innerJoin(schema.brands, eq(schema.brands.organizationId, schema.organizationAccounts.organizationId))
+      .where(eq(schema.brands.id, campaign.brandId));
+    const orgAccountIds = snapshotAccounts.map((account) => account.id);
     await db.insert(schema.brandSnapshots).values([
-      { campaignId: campaign.id, kind: 'BEFORE', followers: between(planRnd, 40000, 90000), capturedAt: dayOffset(-21) },
-      { campaignId: campaign.id, kind: 'AFTER', followers: between(planRnd, 91000, 140000), capturedAt: dayOffset(-1) },
+      { campaignId: campaign.id, kind: 'BEFORE', followers: between(planRnd, 40000, 90000), accountIds: orgAccountIds, capturedAt: dayOffset(-21) },
+      { campaignId: campaign.id, kind: 'AFTER', followers: between(planRnd, 91000, 140000), accountIds: orgAccountIds, capturedAt: dayOffset(-1) },
     ]);
   }
 

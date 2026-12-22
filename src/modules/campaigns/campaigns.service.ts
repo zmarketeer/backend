@@ -16,6 +16,7 @@ import { BrandLedgerService } from '../wallet/brand-ledger.service.js';
 import { NotificationsService, type Executor, type NotificationRow, type StagedPush } from '../notifications/notifications.service.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { recordAudit } from '../platform/audit.service.js';
+import { BrandSnapshotsService } from './brand-snapshots.service.js';
 import { CampaignMetricsService } from './campaign-metrics.service.js';
 import {
   assertInfluencersInvitables,
@@ -351,6 +352,7 @@ export class CampaignsService {
     private readonly invitations: InvitationsService,
     private readonly visits: VisitsService,
     private readonly metrics: CampaignMetricsService,
+    private readonly snapshots: BrandSnapshotsService,
   ) {}
 
   /**
@@ -852,6 +854,11 @@ export class CampaignsService {
     // After the commit, never inside it: the invitation and its journal row are visible now, so the
     // delivery row has a notification to reference, and a submit that rolled back never rings a phone.
     await this.notifications.push(staged);
+    // WORK.md item 25: the brand's followers at the two ends of the campaign, which is what the console's growth
+    // block is the difference between. Outside the transaction because it is a provider read, and it never throws:
+    // a social read must not undo a status change that has already committed.
+    if (to === 'ACTIVE') await this.snapshots.capture(id, 'BEFORE');
+    if (to === 'COMPLETED') await this.snapshots.capture(id, 'AFTER');
     return transitioned;
   }
 

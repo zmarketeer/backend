@@ -736,6 +736,13 @@
       "when": 1797739140000,
       "tag": "0108_invitation_offer_source",
       "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1797739440000,
+      "tag": "0109_brand_snapshot_coverage",
+      "breakpoints": true
     }
   ]
 }

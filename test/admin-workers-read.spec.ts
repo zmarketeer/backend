@@ -37,7 +37,8 @@ describe('the workers read', () => {
     expect(ids).toEqual(WORKER_SCHEDULES.map((row) => row.name).sort());
     // The plan and the read cannot drift: a queue with a consumer in the plan is a row here.
     const planned = queuePlan({
-      metricsSnapshot: async () => ({}),
+      profileSync: async () => ({}),
+      coverageSync: async () => ({}),
       invitationExpiry: async () => ({}),
       noShowSweep: async () => ({}),
       socialSweep: async () => ({}),

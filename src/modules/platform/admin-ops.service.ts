@@ -98,17 +98,18 @@ export class AdminOpsService {
       .select({ expiredAt: sql<Date | null>`max(${schema.auditEvents.createdAt})` })
       .from(schema.auditEvents)
       .where(eq(schema.auditEvents.action, 'INVITATION_EXPIRED'));
-    // The metrics job writes a row per account per day and no timestamp, so its last run is the last day it wrote:
+    // The profile read writes a row per account per day and no timestamp, so its last run is the last day it wrote:
     // a date, which is exactly what the job records and no more precision than that.
     const [{ snapshotDay } = { snapshotDay: null as string | null }] = await this.db
       .select({ snapshotDay: sql<string | null>`max(${schema.metricSnapshots.day})` })
       .from(schema.metricSnapshots);
     const trace: Record<string, { at: string | null; source: 'AUDIT_INVITATION_EXPIRED' | 'METRIC_SNAPSHOTS' | 'NOT_RECORDED' }> = {
-      'metrics-snapshot': { at: snapshotDay, source: 'METRIC_SNAPSHOTS' },
+      'profile-sync': { at: snapshotDay, source: 'METRIC_SNAPSHOTS' },
       // `max()` comes back as whatever the driver answers for that column type - an instant or the text of one - so
       // both are printed the same way rather than assumed.
       'invitation-expiry': { at: expiredAt ? (expiredAt instanceof Date ? expiredAt.toISOString() : String(expiredAt)) : null, source: 'AUDIT_INVITATION_EXPIRED' },
       'no-show-sweep': { at: null, source: 'NOT_RECORDED' },
+      'coverage-sync': { at: null, source: 'NOT_RECORDED' },
       'social-sweep': { at: null, source: 'NOT_RECORDED' },
     };
     return {
