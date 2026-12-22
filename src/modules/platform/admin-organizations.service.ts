@@ -4,6 +4,7 @@ import { isoInstant, withInstants } from '../../common/instant.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { DEFAULT_BRANCH_NAME } from '../brands/brands.service.js';
 import { loadBranchWorkingHours } from '../brands/visit-windows.js';
+import { ProviderRegistryService } from '../social/providers/provider-registry.service.js';
 import { recordAudit } from './audit.service.js';
 
 const rows = <T>(result: unknown): T[] => (((result as { rows?: T[] }).rows ?? result) as T[]);
@@ -28,7 +29,10 @@ function csvCell(value: unknown): string {
 
 @Injectable()
 export class AdminOrganizationsService {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly providers: ProviderRegistryService,
+  ) {}
 
   private organizationWhere(query: { q?: string; countryCode?: string; industry?: string; isActive?: string }) {
     const search = query.q?.trim() ? `%${query.q.trim()}%` : null;
@@ -234,9 +238,40 @@ export class AdminOrganizationsService {
           : { id: org.managerId, name: org.managerName, email: org.managerEmail },
       totalSpend: (org.spend as { currency: string; amount: number; paid: number }[]) ?? [],
       brandGrowth: (org.growth as { campaigns: number; beforeAvg: number; afterAvg: number; deltaAvg: number } | null) ?? null,
+      brandGrowthState: await this.brandGrowthState(
+        id,
+        ((org.accounts as { platform: string; handle: string }[] | null) ?? []).map((account) => account.platform),
+        org.growth !== null && org.growth !== undefined,
+      ),
       // The inputs the performance block prints, beside the detail rather than in a second call.
       performance: await this.performance(id),
     };
+  }
+
+  /**
+   * Why the growth block is empty, as one of three facts an admin can act on.
+   *
+   * The three are different jobs for whoever reads them, which is the whole reason this is an enumeration rather
+   * than a sentence: no provider registered is configuration and nothing is wrong with the data; a provider
+   * registered with no reading yet is time, and the block fills itself when the first campaign closes; a provider
+   * that answered short or failed is a defect, and someone should look at it. An empty block that cannot tell
+   * them apart sends an admin to the wrong place - and a screen that guesses which one it is would be inventing
+   * the very thing this exists to stop.
+   *
+   * Nothing is returned when growth is present: a reason for a block that has a number is noise.
+   */
+  private async brandGrowthState(organizationId: string, platforms: string[], hasGrowth: boolean): Promise<'NO_PROVIDER' | 'NO_READ_YET' | 'REFUSED' | null> {
+    if (hasGrowth) return null;
+    const readable = platforms.some((platform) => this.providers.providersFor(platform, 'PROFILE').length > 0);
+    if (!readable) return 'NO_PROVIDER';
+    const [row] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(schema.brandSnapshots)
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.brandSnapshots.campaignId))
+      .innerJoin(schema.brands, eq(schema.brands.id, schema.campaigns.brandId))
+      .where(eq(schema.brands.organizationId, organizationId));
+    // A readable platform and no snapshot at all is time: the first campaign has not closed yet.
+    return (row?.count ?? 0) === 0 ? 'NO_READ_YET' : 'REFUSED';
   }
 
   /**

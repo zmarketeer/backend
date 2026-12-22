@@ -38349,6 +38349,21 @@
                 "type": "null"
               }
             ]
+          },
+          "brandGrowthState": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "NO_PROVIDER",
+                  "NO_READ_YET",
+                  "REFUSED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -38369,7 +38384,8 @@
           "verified",
           "paymentCommitmentPct",
           "totalSpend",
-          "brandGrowth"
+          "brandGrowth",
+          "brandGrowthState"
         ],
         "additionalProperties": false
       },
@@ -38772,6 +38788,21 @@
                 "type": "null"
               }
             ]
+          },
+          "brandGrowthState": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "NO_PROVIDER",
+                  "NO_READ_YET",
+                  "REFUSED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -38792,7 +38823,8 @@
           "verified",
           "paymentCommitmentPct",
           "totalSpend",
-          "brandGrowth"
+          "brandGrowth",
+          "brandGrowthState"
         ],
         "additionalProperties": false
       },
