@@ -142,3 +142,44 @@ describe('the coverage sync', () => {
     expect(afterNoLink.metricsNote).toBeNull();
   });
 });
+
+describe('the day the counters land on', () => {
+  it('writes one row per coverage per day, and a second read the same day replaces it', async () => {
+    const row = await coverage({ ageMs: 2 * 60 * 60 * 1000, url: 'https://www.instagram.com/p/daily/' });
+    const readingNow = (views: number) => async (platform: Platform, readHandle: string, postUrl: string) => ({
+      ok: true as const,
+      servedBy: 'fake',
+      attempts: [],
+      value: { platform, postUrl, handle: readHandle, views, likes: 1, comments: 0, shares: null, saves: null, fetchedAt: new Date() },
+    });
+    await syncCoverageMetrics(ctx.db, readingNow(100));
+    // The first-day band is four hours: move the last read back so the second one is due rather than skipped.
+    await ctx.db
+      .update(schema.coverages)
+      .set({ metricsReadAt: ago(5 * 60 * 60 * 1000) })
+      .where(eq(schema.coverages.id, row.id));
+    await syncCoverageMetrics(ctx.db, readingNow(140));
+    const rows = await ctx.db
+      .select()
+      .from(schema.coverageDailyMetrics)
+      .where(eq(schema.coverageDailyMetrics.coverageId, row.id));
+    // One row, the later reading: the day's number is the last thing read about that day.
+    expect(rows).toHaveLength(1);
+    expect(rows[0].views).toBe(140);
+  });
+
+  it('writes nothing for a day it could not read', async () => {
+    const row = await coverage({ ageMs: 60 * 60 * 1000, url: 'https://www.instagram.com/p/daily-fail/' });
+    await syncCoverageMetrics(ctx.db, async (platform) => ({
+      ok: false as const,
+      attempts: [{ strategy: 'fake', platform, refusal: { type: 'TRANSIENT', reason: 'upstream 503' } }],
+      refusal: { type: 'TRANSIENT', reason: 'upstream 503' },
+    }));
+    const rows = await ctx.db
+      .select()
+      .from(schema.coverageDailyMetrics)
+      .where(eq(schema.coverageDailyMetrics.coverageId, row.id));
+    // A day with no reading has no row, which is how the series says "nothing here" instead of drawing a zero.
+    expect(rows).toHaveLength(0);
+  });
+});
