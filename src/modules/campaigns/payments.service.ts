@@ -456,7 +456,12 @@ export class PaymentsService {
     const cost = await this.influencerCost(campaignId);
     // A gift campaign owes the fee, not the influencer cost, so the cash refusal must not fire on it.
     if (cost.influencerCost === 0 && offersCash(campaign.compensation)) {
-      throw new ConflictException('No influencer has agreed a price on this campaign, so there is nothing to pay');
+      // The way out is named in the refusal: a campaign that closed its answers with nobody accepted can be
+      // reopened (#441), and a brand told only that it cannot pay would reasonably conclude it cannot do
+      // anything at all.
+      throw new ConflictException(
+        'No influencer has agreed a price on this campaign, so there is nothing to pay. Reopen the answers to invite again, or cancel the campaign.',
+      );
     }
     // The same figures the summary showed the brand, because it is the same function.
     const amounts = await this.priceCampaign(campaign);
