@@ -743,6 +743,13 @@
       "when": 1797739440000,
       "tag": "0109_brand_snapshot_coverage",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1797739740000,
+      "tag": "0110_coverage_archive",
+      "breakpoints": true
     }
   ]
 }
