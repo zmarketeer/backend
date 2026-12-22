@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Inject, Inj
 import { and, asc, desc, eq, gte, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
+import { operatingDayAgo } from '../../common/local-day.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { assertExecutionTransition } from '../campaigns/state.js';
 import { SettlementsService } from '../campaigns/settlements.service.js';
@@ -266,7 +267,9 @@ export class CoveragesService {
    * than one day so a reader can see the gap instead of dividing by it.
    */
   async dailySeries(coverageId: string, days = 30) {
-    const from = new Date(Date.now() - (days - 1) * 86_400_000).toISOString().slice(0, 10);
+    // The operating zone's day, not UTC's: these rows are written on that day by the counters read, and a window
+    // computed in UTC would start a day late every night between midnight and 02:00 Cairo (utc-day-guard.spec.ts).
+    const from = operatingDayAgo(days - 1);
     const rows = await this.db
       .select({
         day: schema.coverageDailyMetrics.day,
