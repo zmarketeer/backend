@@ -11,7 +11,7 @@ import { CampaignsService } from './campaigns.service.js';
 import { InfluencerInvitationsController } from './influencer-invitations.controller.js';
 import { InfluencerInvitationsService } from './influencer-invitations.service.js';
 import { InvitationsService } from './invitations.service.js';
-import { AdminCampaignReviewController, AdminPaymentsController, BrandPaymentsController } from './payments.controller.js';
+import { AdminCampaignReviewController, AdminPaymentsController, BrandPaymentsController, BrandPaymentSummariesController } from './payments.controller.js';
 import { PaymentsService } from './payments.service.js';
 import { TrackingController } from './tracking.controller.js';
 import { VisitsService } from './visits.service.js';
@@ -21,6 +21,7 @@ import { VisitsService } from './visits.service.js';
   controllers: [
     CampaignsController,
     BrandPaymentsController,
+    BrandPaymentSummariesController,
     AdminPaymentsController,
     AdminCampaignReviewController,
     BranchOpsController,

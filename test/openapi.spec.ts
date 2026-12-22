@@ -217,6 +217,9 @@ describe('openapi document', () => {
       // The action breakdown takes the same filters and no paging: a tile counts every matching row, so a page
       // parameter would be a lie about what the number covers.
       'get /v1/admin/audit-events/counts': ['scope', 'action', 'subjectKind', 'subjectId', 'actorUserId', 'from', 'to', 'severity'],
+      // The billing page asks for the campaigns it is about to draw in one request, so the query is the list
+      // itself - comma separated, because a repeated parameter would be a list the document cannot describe.
+      'get /v1/brand/campaign-payment-summaries': ['ids'],
       // The money report is one window: the period is the whole query, and every figure inside it is per
       // currency, so there is no page to send and no single-currency filter to offer.
       'get /v1/admin/reports/money': ['from', 'to'],

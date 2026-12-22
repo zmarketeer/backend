@@ -212,13 +212,62 @@ export class PaymentsService {
 
   async summary(campaignId: string, brand: BrandContext) {
     const campaign = await this.campaign(campaignId, brand);
-    const billing = await this.settings.get('billing');
     const [latest] = await this.db
       .select()
       .from(schema.campaignPayments)
       .where(and(eq(schema.campaignPayments.campaignId, campaignId), eq(schema.campaignPayments.kind, 'CAMPAIGN')))
       .orderBy(desc(schema.campaignPayments.submittedAt))
       .limit(1);
+    return this.shapeSummary(campaign, latest, await this.settings.get('billing'));
+  }
+
+  /**
+   * A page's worth of summaries, in one request.
+   *
+   * The billing screen needs a summary for every campaign that carries money before it can draw a tab: the
+   * receipt decides which tab a campaign belongs to, so the counts cannot be drawn from status alone. One
+   * request per campaign made that one round trip per campaign from the portal's own server, on every render.
+   *
+   * This is the same derivation, not a second one: the single-campaign read and this both go through
+   * `shapeSummary`, so a figure cannot differ between the page's table and a campaign's statement page. What
+   * it saves is the round trips - the pricing work inside is still per campaign, because it reads that
+   * campaign's agreements.
+   *
+   * Ids that are not this brand's are not an error: they come back in `missing`, so the caller can tell "not
+   * yours or not there" from "no money on it", which is a different sentence on a billing page.
+   */
+  async summaries(campaignIds: string[], brand: BrandContext) {
+    const ids = [...new Set(campaignIds)];
+    const campaigns = await this.db
+      .select()
+      .from(schema.campaigns)
+      .where(and(eq(schema.campaigns.brandId, brand.brandId), inArray(schema.campaigns.id, ids)));
+    const byId = new Map(campaigns.map((row) => [row.id, row]));
+    const receipts = await this.db
+      .select()
+      .from(schema.campaignPayments)
+      .where(and(inArray(schema.campaignPayments.campaignId, [...byId.keys()]), eq(schema.campaignPayments.kind, 'CAMPAIGN')))
+      .orderBy(desc(schema.campaignPayments.submittedAt));
+    // The newest receipt per campaign, which is the one the single read takes with its own limit(1).
+    const latest = new Map<string, (typeof receipts)[number]>();
+    for (const row of receipts) if (!latest.has(row.campaignId)) latest.set(row.campaignId, row);
+    const billing = await this.settings.get('billing');
+    const items = [];
+    for (const id of ids) {
+      const campaign = byId.get(id);
+      if (!campaign) continue;
+      items.push(await this.shapeSummary(campaign, latest.get(id), billing));
+    }
+    return { items, missing: ids.filter((id) => !byId.has(id)) };
+  }
+
+  /** The one derivation of a campaign's money, shared by the single read and the page's batch. */
+  private async shapeSummary(
+    campaign: Awaited<ReturnType<PaymentsService['campaign']>>,
+    latest: typeof schema.campaignPayments.$inferSelect | undefined,
+    // Only the bank block is read here; the type says so rather than dragging the whole settings shape in.
+    billing: { bank: { bankName: string; accountName: string; iban: string } },
+  ) {
     // Two different questions live behind one endpoint, and the answer says which one it is.
     //
     // Before a receipt exists the campaign is asking what it owes, and the answer is today's quote from
@@ -239,7 +288,7 @@ export class PaymentsService {
     const priced = reopen
       ? await this.priceCampaign(campaign)
       : {
-          influencerCost: (await this.influencerCost(campaignId)).influencerCost,
+          influencerCost: (await this.influencerCost(campaign.id)).influencerCost,
           feeRateBp: latest.feeRateBp,
           feeRateSource: 'stored' as const,
           feeAmount: latest.serviceFee,
@@ -249,7 +298,7 @@ export class PaymentsService {
         };
     const bankConfigured = Boolean(billing.bank.bankName && billing.bank.accountName && billing.bank.iban);
     return {
-      campaignId,
+      campaignId: campaign.id,
       state: campaign.status as CampaignStatusValue,
       currency: campaign.currency,
       compensation: campaign.compensation,
