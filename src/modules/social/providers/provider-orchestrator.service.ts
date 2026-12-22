@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Capability, Platform } from '../capabilities.js';
 import { walkChain, type ChainOutcome } from './chain.js';
-import type { NormalizedCoverageMetrics, NormalizedProfile, ProviderResult } from './contract.js';
+import type { NormalizedCoverageMetrics, NormalizedPostContent, NormalizedProfile, ProviderResult } from './contract.js';
 import { ProviderRegistryService } from './provider-registry.service.js';
 
 /**
@@ -30,6 +30,22 @@ export class ProviderOrchestrator {
       capability: 'ENGAGEMENT',
       providers: this.registry.providersFor(platform, 'ENGAGEMENT'),
       call: (provider) => provider.fetchCoverageMetrics(handle, postUrl),
+    });
+  }
+
+  /**
+   * What the post says, for the archive (WORK.md items 26-27).
+   *
+   * The same chain and the same rule as the numbers: a provider that cannot read this post's text is skipped, and a
+   * 404 stops the chain because the post is gone rather than unreadable. The registry has already refused any
+   * provider that declares this capability without implementing it, so the call below cannot land on a hole.
+   */
+  postContent(platform: Platform, handle: string, postUrl: string): Promise<ChainOutcome<NormalizedPostContent>> {
+    return walkChain<NormalizedPostContent>({
+      platform,
+      capability: 'POST_CONTENT',
+      providers: this.registry.providersFor(platform, 'POST_CONTENT'),
+      call: (provider) => provider.fetchPostContent!(handle, postUrl),
     });
   }
 

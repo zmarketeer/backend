@@ -51,7 +51,18 @@ export const COVERAGE_ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'video
 
 const KEY_CONVERSATION = /^conversations\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\//i;
 /** Every coverage key is `coverages/<invitationId>/<object>`, so a key names the invitation it belongs to. */
-const KEY_COVERAGE = /^coverages\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\//i;
+const KEY_COVERAGE = /^coverages\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/[^/]+$/i;
+
+/**
+ * An archived post's media: `coverages/<campaignId>/<coverageId>/media/<object>` (WORK.md item 26).
+ *
+ * Two ids rather than one, and the pair is the point: the object says which campaign it is evidence for and which
+ * coverage it came from, so a campaign export is one prefix and a coverage's copy is one prefix under it. Keys
+ * written before this rule stay where they are - the single-id shape above still reads - and nothing is migrated,
+ * because moving an object is a write that can fail halfway through a working archive.
+ */
+const KEY_ARCHIVED_MEDIA =
+  /^coverages\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/media\/.+$/i;
 
 export function conversationOfKey(key: string): string | null {
   return KEY_CONVERSATION.exec(key)?.[1]?.toLowerCase() ?? null;
@@ -59,6 +70,19 @@ export function conversationOfKey(key: string): string | null {
 
 export function coverageOfKey(key: string): string | null {
   return KEY_COVERAGE.exec(key)?.[1]?.toLowerCase() ?? null;
+}
+
+/**
+ * The campaign and coverage an archived media key belongs to, or null when the key is not one.
+ *
+ * The download door compares the coverage id it was asked about with the one in the key, so an archived object
+ * cannot be read by naming it under another coverage: a key is not a permission, and these keys travel in every
+ * coverage read that shows the archive.
+ */
+export function archiveMediaOfKey(key: string): { campaignId: string; coverageId: string } | null {
+  const match = KEY_ARCHIVED_MEDIA.exec(key);
+  if (!match) return null;
+  return { campaignId: match[1]!.toLowerCase(), coverageId: match[2]!.toLowerCase() };
 }
 
 /** What her own profile photo may be: a picture, not a file. */
@@ -419,6 +443,44 @@ export class StorageService {
     const key = `coverages/${invitationId.toLowerCase()}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${ext}`;
     await this.writeObject(this.storeFor('private'), key, input.contentType, input.bytes);
     return { key, bytes: input.bytes.length };
+  }
+
+  /**
+   * One media file of an archived post, written by the server (WORK.md item 26).
+   *
+   * The bytes never come from a browser here: the archive job reads them from the platform and posts them through
+   * this method, so the same allowlist and the same ceiling apply as a person's own upload. The key is the
+   * archive's own shape, and the file name is the job's choice - it is deterministic on the source URL, so a retry
+   * overwrites its own object rather than leaving a second copy of the same picture behind.
+   */
+  async putArchivedCoverageMedia(input: {
+    campaignId: string;
+    coverageId: string;
+    fileName: string;
+    contentType: string;
+    bytes: Buffer;
+  }) {
+    if (!COVERAGE_ALLOWED.includes(input.contentType)) {
+      throw new BadRequestException(`Unsupported content type: ${input.contentType}`);
+    }
+    if (!input.bytes.length) throw new BadRequestException('The file is empty');
+    const { uploadBytes } = await uploadCeilings(this.settings);
+    if (input.bytes.length > uploadBytes) {
+      throw new PayloadTooLargeException(`Uploads are limited to ${Math.round(uploadBytes / MB)} MB`);
+    }
+    const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
+    const key =
+      `coverages/${input.campaignId.toLowerCase()}/${input.coverageId.toLowerCase()}/media/` +
+      `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeName}`;
+    await this.writeObject(this.storeFor('private'), key, input.contentType, input.bytes);
+    return { key, bytes: input.bytes.length };
+  }
+
+  /** A short-lived link to one archived media file, and only for the coverage the key names. */
+  async downloadArchivedCoverageMedia(coverageId: string, key: string) {
+    const owner = archiveMediaOfKey(key);
+    if (!owner || owner.coverageId !== coverageId.toLowerCase()) throw new NotFoundException('No such object');
+    return this.download(key);
   }
 
   /**

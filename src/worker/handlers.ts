@@ -1,14 +1,15 @@
-import { and, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { isVisitPastGrace } from '../modules/campaigns/lateness.js';
 import { NotificationsService } from '../modules/notifications/notifications.service.js';
 import { PushService } from '../modules/push/push.service.js';
-import { noShowRows } from '../modules/notifications/emitters.js';
+import { coverageDeletedRows, noShowRows } from '../modules/notifications/emitters.js';
 import { schema, type Db } from '../db/db.js';
 import { operatingDayAgo, todayInOperatingZone } from '../common/local-day.js';
 import type { Platform } from '../modules/social/capabilities.js';
 import type { ChainOutcome } from '../modules/social/providers/chain.js';
-import type { NormalizedCoverageMetrics, NormalizedProfile } from '../modules/social/providers/contract.js';
+import type { NormalizedCoverageMetrics, NormalizedPostContent, NormalizedProfile } from '../modules/social/providers/contract.js';
 import { coverageReadDue } from '../modules/social/coverage-cadence.js';
+import { archivedMediaFileName, snapshotOf } from '../modules/social/archive-snapshot.js';
 import { PROFILE_SYNC_INTERVAL_DAYS } from '../modules/social/profile-cadence.js';
 import { recordAudit } from '../modules/platform/audit.service.js';
 
@@ -129,6 +130,7 @@ export async function syncCoverageMetrics(db: Db, read: CoverageReader, now = ne
       url: schema.coverages.url,
       createdAt: schema.coverages.createdAt,
       metricsReadAt: schema.coverages.metricsReadAt,
+      deletedDetectedAt: schema.coverages.deletedDetectedAt,
       influencerId: schema.invitations.influencerId,
       handle: schema.influencerAccounts.handle,
     })
@@ -146,6 +148,7 @@ export async function syncCoverageMetrics(db: Db, read: CoverageReader, now = ne
     skipped: 0,
     withoutLink: 0,
     withoutHandle: 0,
+    deleted: 0,
     failed: [] as { coverageId: string; platform: string; type: string; reason: string }[],
   };
 
@@ -154,7 +157,7 @@ export async function syncCoverageMetrics(db: Db, read: CoverageReader, now = ne
       summary.withoutLink += 1;
       continue;
     }
-    if (!coverageReadDue({ submittedAt: row.createdAt, lastReadAt: row.metricsReadAt }, now)) {
+    if (!coverageReadDue({ submittedAt: row.createdAt, lastReadAt: row.metricsReadAt, deletedAt: row.deletedDetectedAt }, now)) {
       summary.skipped += 1;
       continue;
     }
@@ -168,6 +171,20 @@ export async function syncCoverageMetrics(db: Db, read: CoverageReader, now = ne
     const outcome = await read(row.platform, row.handle, row.url);
     summary.read += 1;
     if (!outcome.ok) {
+      // A 404 is the platform saying the post is gone, and that is a state change rather than a failed read: the
+      // row is flagged, the taper stops (item 31), and the brand and the admin hear about it (item 32). The note is
+      // still written, because a row that stops being read has to say why.
+      if (outcome.refusal.type === 'GONE') {
+        await db
+          .update(schema.coverages)
+          .set({ metricsNote: `GONE: ${outcome.refusal.reason}` })
+          .where(eq(schema.coverages.id, row.id));
+        if (await markCoverageDeleted(db, row.id, now)) {
+          await announceCoverageDeletion(db, row.id, now);
+          summary.deleted += 1;
+        }
+        continue;
+      }
       summary.failed.push({ coverageId: row.id, platform: row.platform, type: outcome.refusal.type, reason: outcome.refusal.reason });
       await db
         .update(schema.coverages)
@@ -188,6 +205,267 @@ export async function syncCoverageMetrics(db: Db, read: CoverageReader, now = ne
       })
       .where(eq(schema.coverages.id, row.id));
     summary.written += 1;
+  }
+  return summary;
+}
+
+/** What the archive asks a provider for: the post's own words rather than its numbers (WORK.md item 27). */
+export type PostContentReader = (
+  platform: Platform,
+  handle: string,
+  postUrl: string,
+) => Promise<ChainOutcome<NormalizedPostContent>>;
+
+/** The bytes of one media item, or why they could not be read. */
+export type MediaFetcher = (url: string) => Promise<{ bytes: Buffer; contentType: string } | { error: string }>;
+
+/** Where an archived media object goes, and the key it landed on. */
+export type ArchivedMediaWriter = (input: {
+  campaignId: string;
+  coverageId: string;
+  fileName: string;
+  contentType: string;
+  bytes: Buffer;
+}) => Promise<{ key: string }>;
+
+/**
+ * How long a failed archive waits before it is tried again.
+ *
+ * The queue runs hourly, and a FAILED row retried on every run would be twenty-four metered calls a day for a post
+ * that may never answer. Six hours clears an outage the same day while keeping a permanent failure cheap.
+ */
+export const ARCHIVE_RETRY_MS = 6 * 60 * 60 * 1000;
+
+/** How many media files one post's archive will keep. A carousel is ten; a hundred is a scrape gone wrong. */
+export const ARCHIVE_MEDIA_CEILING = 20;
+
+/**
+ * Record that the platform confirmed this post is gone (WORK.md item 31).
+ *
+ * Conditional on the flag still being false, so the two jobs that can discover a deletion - the archive and the
+ * counters read - cannot both announce it: the one whose update matched a row is the one that tells people, and the
+ * other learns nothing happened. The snapshot and the media are deliberately untouched. Keeping them is the whole
+ * reason the archive exists.
+ */
+export async function markCoverageDeleted(db: Db, coverageId: string, now = new Date()): Promise<boolean> {
+  const updated = await db
+    .update(schema.coverages)
+    .set({ isDeletedOnPlatform: true, deletedDetectedAt: now })
+    .where(and(eq(schema.coverages.id, coverageId), eq(schema.coverages.isDeletedOnPlatform, false)))
+    .returning({ id: schema.coverages.id });
+  return updated.length > 0;
+}
+
+/**
+ * Tell the brand's people and the admins that a post they are reporting on is gone, and record that the platform
+ * said so.
+ *
+ * The words say the post is no longer on the platform, not who removed it: a 404 is the platform saying the thing
+ * does not exist, and whether she deleted it, the account was removed or the platform took it down is something no
+ * provider in this build can tell us. The event is named after the case the specification cares about, and the
+ * sentence stops where the evidence stops.
+ */
+async function announceCoverageDeletion(db: Db, coverageId: string, now: Date): Promise<void> {
+  const [ctx] = await db
+    .select({
+      campaignId: schema.invitations.campaignId,
+      organizationId: schema.brands.organizationId,
+    })
+    .from(schema.coverages)
+    .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
+    .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+    .innerJoin(schema.brands, eq(schema.brands.id, schema.campaigns.brandId))
+    .where(eq(schema.coverages.id, coverageId));
+  // The worker has no Nest container, so it builds the same pair the API gets injected.
+  const notifications = new NotificationsService(db, new PushService(db));
+  await notifications.emit(db, await coverageDeletedRows(db, coverageId));
+  await recordAudit(db, {
+    scope: 'BRAND',
+    organizationId: ctx?.organizationId ?? null,
+    actorUserId: null,
+    actorKind: 'SYSTEM',
+    action: 'COVERAGE_DELETED_ON_PLATFORM',
+    subjectKind: 'COVERAGE',
+    subjectId: coverageId,
+    from: { isDeletedOnPlatform: false },
+    to: { isDeletedOnPlatform: true, detectedAt: now },
+    metadata: { campaignId: ctx?.campaignId ?? null },
+  });
+}
+
+/**
+ * Copies a coverage's post before the platform can take it away (WORK.md items 26, 28, 29, 31).
+ *
+ * The job is separate from the counters read on purpose (item 24): the numbers are what a campaign is judged on and
+ * the archive is evidence, so a media host that is down, a provider that cannot read captions, or a video larger
+ * than the ceiling must not stop a single number from being written. This job writes `media_archive_status` and
+ * nothing else - it never touches `views`, `likes`, `comments`, `metrics_read_at` or `metrics_note`.
+ *
+ * **The snapshot is write-once (item 28).** The update that stores it is conditional on `archived_at` still being
+ * null, so a second run - or two replicas racing - cannot rewrite a copy that was already taken. A retry after a
+ * media failure fills in the media and flips the status to ARCHIVED without going near the snapshot.
+ *
+ * **Three states, and a retry that is its own clock (item 29).** NOT_ARCHIVED is "nobody has tried"; FAILED is "it
+ * was tried and it did not work", with the reason in `archive_note` and the attempt time in `archive_attempted_at`
+ * so the next try is paced by that rather than by every sweep. A FAILED row is retried; an ARCHIVED row never is.
+ *
+ * **A 404 is a deletion, and only a 404 is (item 30).** GONE flags the row, keeps what was already archived and
+ * stops the taper. A 429 or a 5xx is a failed attempt and leaves the row as it was, waiting for its next try.
+ */
+export async function archiveCoverageMedia(
+  db: Db,
+  deps: { read: PostContentReader; fetchMedia: MediaFetcher; writeMedia: ArchivedMediaWriter },
+  now = new Date(),
+) {
+  const rows = await db
+    .select({
+      id: schema.coverages.id,
+      platform: schema.coverages.platform,
+      url: schema.coverages.url,
+      campaignId: schema.invitations.campaignId,
+      mediaArchiveStatus: schema.coverages.mediaArchiveStatus,
+      archivedAt: schema.coverages.archivedAt,
+      archiveAttemptedAt: schema.coverages.archiveAttemptedAt,
+      isDeletedOnPlatform: schema.coverages.isDeletedOnPlatform,
+      handle: schema.influencerAccounts.handle,
+    })
+    .from(schema.coverages)
+    .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
+    .leftJoin(
+      schema.influencerAccounts,
+      and(
+        eq(schema.influencerAccounts.influencerId, schema.invitations.influencerId),
+        eq(schema.influencerAccounts.platform, schema.coverages.platform),
+      ),
+    )
+    .where(isNotNull(schema.coverages.url));
+
+  const summary = {
+    due: 0,
+    read: 0,
+    archived: 0,
+    mediaStored: 0,
+    skipped: 0,
+    withoutHandle: 0,
+    waitingRetry: 0,
+    deleted: [] as string[],
+    unconfigured: [] as string[],
+    failed: [] as { coverageId: string; platform: string; type: string; reason: string }[],
+  };
+
+  for (const row of rows) {
+    if (row.isDeletedOnPlatform) {
+      // Already known gone: nothing to fetch, and the archive that exists stays exactly as it is.
+      summary.skipped += 1;
+      continue;
+    }
+    if (row.mediaArchiveStatus === 'ARCHIVED') {
+      summary.skipped += 1;
+      continue;
+    }
+    if (
+      row.mediaArchiveStatus === 'FAILED' &&
+      row.archiveAttemptedAt !== null &&
+      now.getTime() - row.archiveAttemptedAt.getTime() < ARCHIVE_RETRY_MS
+    ) {
+      summary.waitingRetry += 1;
+      continue;
+    }
+    if (!row.handle) {
+      // Same rule as the counters: the provider needs to know whose account the post is on, and a handle invented
+      // from her name would be a guess filed against a real account.
+      summary.withoutHandle += 1;
+      continue;
+    }
+
+    summary.due += 1;
+    const outcome = await deps.read(row.platform, row.handle, row.url!);
+    summary.read += 1;
+
+    if (!outcome.ok) {
+      if (outcome.refusal.type === 'GONE') {
+        if (await markCoverageDeleted(db, row.id, now)) {
+          await announceCoverageDeletion(db, row.id, now);
+          summary.deleted.push(row.id);
+        }
+        continue;
+      }
+      if (outcome.refusal.type === 'UNSUPPORTED' && !outcome.attempts.length) {
+        // No provider serves post content in this deployment. Nothing was asked and nothing was charged, so the row
+        // is left NOT_ARCHIVED - the same shape the profile sweep uses for a platform with no provider - rather
+        // than being marked failed for a route that does not exist yet.
+        if (!summary.unconfigured.includes(row.platform)) summary.unconfigured.push(row.platform);
+        continue;
+      }
+      summary.failed.push({ coverageId: row.id, platform: row.platform, type: outcome.refusal.type, reason: outcome.refusal.reason });
+      await db
+        .update(schema.coverages)
+        .set({
+          mediaArchiveStatus: 'FAILED',
+          archiveAttemptedAt: now,
+          archiveNote: `${outcome.refusal.type}: ${outcome.refusal.reason}`,
+        })
+        .where(eq(schema.coverages.id, row.id));
+      continue;
+    }
+
+    const content = outcome.value;
+    const media = content.media.slice(0, ARCHIVE_MEDIA_CEILING);
+    const keys: (string | null)[] = [];
+    const mediaErrors: string[] = [];
+    for (const [index, item] of media.entries()) {
+      const fetched = await deps.fetchMedia(item.url);
+      if ('error' in fetched) {
+        keys.push(null);
+        mediaErrors.push(`${item.url}: ${fetched.error}`);
+        continue;
+      }
+      try {
+        const written = await deps.writeMedia({
+          campaignId: row.campaignId,
+          coverageId: row.id,
+          fileName: archivedMediaFileName(index, item.url, fetched.contentType),
+          contentType: fetched.contentType,
+          bytes: fetched.bytes,
+        });
+        keys.push(written.key);
+        summary.mediaStored += 1;
+      } catch (error) {
+        keys.push(null);
+        mediaErrors.push(`${item.url}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+
+    const complete = mediaErrors.length === 0;
+    const status = complete ? 'ARCHIVED' : 'FAILED';
+    const note = complete
+      ? null
+      : `MEDIA_INCOMPLETE: ${mediaErrors.length} of ${media.length} file(s) not stored - ${mediaErrors[0]}`;
+    const snapshot = snapshotOf({ ...content, media }, keys);
+
+    if (row.archivedAt === null) {
+      // The copy is taken once. The `is null` in the where clause is the guarantee, not the read above it: two
+      // replicas can both see null, and only one of these updates may write the snapshot.
+      await db
+        .update(schema.coverages)
+        .set({
+          archivedSnapshot: snapshot as never,
+          archivedAt: now,
+          platformPostId: content.postId,
+          mediaArchiveStatus: status,
+          archiveAttemptedAt: now,
+          archiveNote: note,
+        })
+        .where(and(eq(schema.coverages.id, row.id), isNull(schema.coverages.archivedAt)));
+    } else {
+      // The snapshot is already taken and is never rewritten; only the media retry's outcome changes here.
+      await db
+        .update(schema.coverages)
+        .set({ mediaArchiveStatus: status, archiveAttemptedAt: now, archiveNote: note })
+        .where(eq(schema.coverages.id, row.id));
+    }
+    if (complete) summary.archived += 1;
+    else summary.failed.push({ coverageId: row.id, platform: row.platform, type: 'MEDIA_INCOMPLETE', reason: note! });
   }
   return summary;
 }

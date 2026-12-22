@@ -112,6 +112,14 @@ export type NormalizedProfile = {
 export type NormalizedPostContent = {
   platform: Platform;
   postUrl: string;
+  /**
+   * The platform's own id for the post, when the provider reports one.
+   *
+   * It is what the archive stores as `platform_post_id`: a second reading of the same post can then ask about an
+   * id rather than re-parsing a URL, and a deletion check has something to ask about that survives a link that
+   * was shortened or rewritten. Null when the provider does not say, which is not the same as a post with no id.
+   */
+  postId: string | null;
   /** The caption as published, or null when the post carries no text (an image-only post). */
   caption: string | null;
   hashtags: string[];

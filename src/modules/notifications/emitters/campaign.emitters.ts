@@ -113,6 +113,68 @@ export async function coverageReviewedRows(
   ];
 }
 
+/**
+ * The post a coverage is measured on is no longer on the platform (WORK.md items 31-32).
+ *
+ * The brand's people are told because they are reporting on it, and the admins because a post disappearing is the
+ * kind of thing that turns into a question about the campaign. The sentence says what the platform confirmed - the
+ * post is not there - and stops there: a 404 does not say who removed it, so nothing here blames her. What it does
+ * say is that the copy we took is still ours, because that is the difference between losing the evidence and
+ * keeping it.
+ */
+export async function coverageDeletedRows(exec: Executor, coverageId: string): Promise<NotificationRow[]> {
+  const [row] = await exec
+    .select({
+      invitationId: schema.coverages.invitationId,
+      brandId: schema.campaigns.brandId,
+      campaignName: schema.campaigns.name,
+      brandName: schema.brands.name,
+      influencerId: schema.invitations.influencerId,
+      influencerName: schema.influencers.displayName,
+    })
+    .from(schema.coverages)
+    .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
+    .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+    .innerJoin(schema.brands, eq(schema.brands.id, schema.campaigns.brandId))
+    .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
+    .where(eq(schema.coverages.id, coverageId));
+  if (!row) return [];
+
+  const recipients = await brandRecipients(exec, row.brandId);
+  const admins = await adminRecipients(exec);
+  const base = {
+    category: 'coverages' as const,
+    title: 'منشور التغطية مابقاش موجود على المنصة',
+    subjectType: 'coverage' as const,
+    subjectId: coverageId,
+    subjectNames: { campaign: row.campaignName, brand: row.brandName, influencer: row.influencerName },
+    actorKind: 'system' as const,
+    actorId: null,
+    actorName: 'المنصة',
+    actorInitials: 'ال',
+    status: 'requires_action' as const,
+    statusLabel: 'المنشور محذوف',
+    actionLabel: 'عرض التغطية',
+    actionKind: 'primary' as const,
+    icon: 'image' as const,
+  };
+  const brandRows: NotificationRow[] = recipients.map((userId) => ({
+    ...base,
+    userId,
+    body: 'منشور {influencer} في حملة {campaign} مابقاش موجود على المنصة. النسخة اللي حفظناها من المنشور وميديا لسه عندنا.',
+    bodyParams: { influencer: row.influencerName, campaign: row.campaignName },
+    actionTarget: `/coverages/${coverageId}`,
+  }));
+  const adminRows: NotificationRow[] = admins.map((userId) => ({
+    ...base,
+    userId,
+    body: 'منشور {influencer} في حملة {campaign} من البراند {brand} مابقاش موجود على المنصة. النسخة المحفوظة لسه عندنا.',
+    bodyParams: { influencer: row.influencerName, campaign: row.campaignName, brand: row.brandName },
+    actionTarget: '/coverages',
+  }));
+  return [...brandRows, ...adminRows];
+}
+
 /** The influencer named a number: the brand is the one that has to answer it. */
 export async function priceProposedRows(
   exec: Executor,

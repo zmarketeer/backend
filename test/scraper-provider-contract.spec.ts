@@ -99,6 +99,7 @@ describe('the provider contract', () => {
           providerOk({
             platform: 'TIKTOK',
             postUrl,
+            postId: null,
             caption: 'hello',
             hashtags: ['#a'],
             mentions: [],

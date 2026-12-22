@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { refusalForStatus } from '../src/modules/social/providers/http-refusal.js';
+import { resetUnrecognisedStatuses, unrecognisedStatuses } from '../src/modules/social/providers/unrecognised-status.js';
 
 /**
  * WORK.md item 30: which HTTP answer is which refusal.
@@ -47,5 +48,33 @@ describe('an HTTP answer as a refusal', () => {
   it('answers null for a success, because a 200 is the caller\'s to interpret', () => {
     expect(refusalForStatus(200)).toBeNull();
     expect(refusalForStatus(204)).toBeNull();
+  });
+});
+
+describe('a status nobody has a rule for', () => {
+  it('travels as TRANSIENT, says which status, and is counted against the provider that sent it', () => {
+    resetUnrecognisedStatuses();
+    // 418 is not a rate limit, not a 5xx, not a credential problem and not a malformed request: it is a gap in our
+    // knowledge of a platform, and it must not stop the chain while behaving like a 429 in silence.
+    const refused = refusalForStatus(418, 'teapot', { platform: 'INSTAGRAM', provider: 'rapidapi' });
+    expect(refused?.type).toBe('TRANSIENT');
+    expect(refused?.reason).toContain('418');
+    expect(refused?.reason).toContain('unrecognised');
+
+    const counted = unrecognisedStatuses();
+    expect(counted).toHaveLength(1);
+    expect(counted[0]).toMatchObject({ platform: 'INSTAGRAM', provider: 'rapidapi', status: 418, count: 1 });
+
+    refusalForStatus(418, undefined, { platform: 'INSTAGRAM', provider: 'rapidapi' });
+    expect(unrecognisedStatuses()[0].count).toBe(2);
+    // A known status is never counted: only the ones we have no rule for are the gap.
+    refusalForStatus(429, undefined, { platform: 'INSTAGRAM', provider: 'rapidapi' });
+    expect(unrecognisedStatuses()[0].count).toBe(2);
+  });
+
+  it('counts even when the caller did not say who answered', () => {
+    resetUnrecognisedStatuses();
+    refusalForStatus(451);
+    expect(unrecognisedStatuses()[0]).toMatchObject({ platform: 'unrecorded', provider: 'unrecorded', status: 451 });
   });
 });

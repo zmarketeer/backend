@@ -1,4 +1,5 @@
 import type { ProviderRefusal } from './contract.js';
+import { noteUnrecognisedStatus } from './unrecognised-status.js';
 
 /**
  * Which refusal an HTTP answer is (WORK.md item 30).
@@ -16,7 +17,11 @@ import type { ProviderRefusal } from './contract.js';
  * Returns null for a status that is not a refusal at all: a success is the caller's to interpret, and turning a
  * 200 into a refusal would hide a provider that answered.
  */
-export function refusalForStatus(status: number, detail?: string): ProviderRefusal | null {
+export function refusalForStatus(
+  status: number,
+  detail?: string,
+  source?: { platform?: string; provider?: string },
+): ProviderRefusal | null {
   if (status >= 200 && status < 300) return null;
   const suffix = detail ? `: ${detail}` : '';
 
@@ -49,6 +54,8 @@ export function refusalForStatus(status: number, detail?: string): ProviderRefus
 
   // Anything else, named rather than swallowed: we do not know what this answer means, so it must not stop the
   // chain (a GONE would) and it must not read as a fact about the post. The status travels in the reason so the
-  // attempt log says exactly what arrived.
+  // attempt log says exactly what arrived, and it is counted so a gap in our knowledge of a platform is visible
+  // rather than behaving like a rate limit forever.
+  noteUnrecognisedStatus({ status, platform: source?.platform, provider: source?.provider });
   return { type: 'TRANSIENT', reason: `unrecognised platform status ${status}${suffix}` };
 }

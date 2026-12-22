@@ -7,8 +7,9 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { loadConfig } from './config.js';
 import * as schema from './db/schema/index.js';
-import { expireInvitations, sweepNoShows, syncCoverageMetrics, syncProfiles } from './worker/handlers.js';
+import { expireInvitations, archiveCoverageMedia, sweepNoShows, syncCoverageMetrics, syncProfiles } from './worker/handlers.js';
 import { SettingsService } from './modules/platform/settings.service.js';
+import { StorageService } from './modules/storage/storage.service.js';
 
 import { queuePlan, startQueues } from './worker/queue-plan.js';
 import { AccountCollectorService } from './modules/social/account-collector.service.js';
@@ -109,6 +110,36 @@ async function main() {
       new Logger('coverage-sync').log(
         `coverage sync finished: ${summary.due} due, ${summary.read} read, ${summary.written} written, ${summary.skipped} not due, ` +
           `${summary.withoutLink} without a link, ${summary.withoutHandle} without an account, ${summary.failed.length} failed`,
+      );
+      return summary;
+    },
+    // Item 20: the archive, on its own queue. It reads what the post says through POST_CONTENT and copies the media
+    // into our own bucket. With no provider carrying that capability yet every read refuses UNSUPPORTED and the
+    // handler reports the platform as unconfigured, writing nothing - the same shape as the two sweeps above.
+    mediaArchive: async () => {
+      const registry = new ProviderRegistryService([]);
+      const orchestrator = new ProviderOrchestrator(registry);
+      const storage = new StorageService(new SettingsService(db));
+      const summary = await archiveCoverageMedia(db, {
+        read: (platform, handle, postUrl) => orchestrator.postContent(platform, handle, postUrl),
+        fetchMedia: async (url) => {
+          try {
+            const response = await fetch(url, { redirect: 'follow' });
+            if (!response.ok) return { error: `the media host answered ${response.status}` };
+            const contentType = (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
+            const bytes = Buffer.from(await response.arrayBuffer());
+            return { bytes, contentType };
+          } catch (error) {
+            return { error: error instanceof Error ? error.message : String(error) };
+          }
+        },
+        writeMedia: (input) => storage.putArchivedCoverageMedia(input),
+      });
+      new Logger('media-archive').log(
+        `media archive finished: ${summary.due} due, ${summary.read} read, ${summary.archived} archived, ` +
+          `${summary.mediaStored} file(s) stored, ${summary.skipped} skipped, ${summary.waitingRetry} waiting a retry, ` +
+          `${summary.withoutHandle} without an account, ${summary.deleted.length} deleted on the platform, ` +
+          `${summary.unconfigured.length} platform(s) without a provider, ${summary.failed.length} failed`,
       );
       return summary;
     },

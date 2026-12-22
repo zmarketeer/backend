@@ -1240,6 +1240,15 @@ export const coverages = pgTable('coverages', {
    */
   mediaArchiveStatus: text('media_archive_status').notNull().default('NOT_ARCHIVED'),
   /**
+   * When the archive last tried, whether it worked or not, and why it did not.
+   *
+   * The status alone cannot pace a retry: FAILED with no attempt time would be retried on every sweep forever, and
+   * a metered provider is what a retry costs. The note is the same shape as `metricsNote` - a post whose media
+   * never arrived has to say why rather than look like one nobody tried.
+   */
+  archiveAttemptedAt: timestamp('archive_attempted_at', { withTimezone: true }),
+  archiveNote: text('archive_note'),
+  /**
    * A deletion the platform confirmed, and when. A 404 is a deletion; a rate limit or a 5xx is not, and neither
    * may set this. The media and the snapshot survive it - that is the whole point of having them.
    */

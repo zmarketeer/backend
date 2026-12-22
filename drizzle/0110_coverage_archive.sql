@@ -14,6 +14,9 @@
 --   media_archive_status   NOT_ARCHIVED, ARCHIVED or FAILED. Three states because a retry needs to tell "nobody
 --                          has tried" from "it failed and is worth another attempt" - and because a failed
 --                          archive must not stop the numbers from being read, so it cannot be an exception.
+--   archive_attempted_at   when the archive last tried, whether it worked or not, and archive_note why it did not.
+--                          A status on its own cannot pace a retry: FAILED with no attempt time is retried on every
+--                          sweep forever, and a retry is a metered call.
 --   is_deleted_on_platform a deletion the platform confirmed (a 404), not a suspicion: a rate limit or a 5xx is
 --                          not a deletion and must never set this.
 --   deleted_detected_at    when that confirmation arrived, so a screen can say when it happened rather than only
@@ -38,6 +41,8 @@ BEGIN
   ALTER TABLE "coverages" ADD COLUMN IF NOT EXISTS "archived_snapshot" jsonb;
   ALTER TABLE "coverages" ADD COLUMN IF NOT EXISTS "archived_at" timestamp with time zone;
   ALTER TABLE "coverages" ADD COLUMN IF NOT EXISTS "media_archive_status" text NOT NULL DEFAULT 'NOT_ARCHIVED';
+  ALTER TABLE "coverages" ADD COLUMN IF NOT EXISTS "archive_attempted_at" timestamp with time zone;
+  ALTER TABLE "coverages" ADD COLUMN IF NOT EXISTS "archive_note" text;
   ALTER TABLE "coverages" ADD COLUMN IF NOT EXISTS "is_deleted_on_platform" boolean NOT NULL DEFAULT false;
   ALTER TABLE "coverages" ADD COLUMN IF NOT EXISTS "deleted_detected_at" timestamp with time zone;
   ALTER TABLE "coverages" ADD COLUMN IF NOT EXISTS "platform_post_id" text;
