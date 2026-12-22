@@ -36355,6 +36355,33 @@
               ],
               "additionalProperties": false
             }
+          },
+          "reviewDuration": {
+            "type": "object",
+            "properties": {
+              "windowDays": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "reviewed": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "averageHours": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "windowDays",
+              "reviewed",
+              "averageHours"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -36362,7 +36389,8 @@
           "page",
           "pageSize",
           "total",
-          "facets"
+          "facets",
+          "reviewDuration"
         ],
         "additionalProperties": false
       },

@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -512,7 +512,45 @@ export class CoveragesService {
       .where(and(...this.hubFilters(ctx, status, campaignId)))
       .groupBy(schema.coverages.platform);
     const facets = facetRows.map((row) => ({ platform: row.platform, count: Number(row.count) }));
-    return { items, total: Number(counted?.total ?? 0), page, pageSize, facets };
+    return { items, total: Number(counted?.total ?? 0), page, pageSize, facets, reviewDuration: await this.reviewDuration(ctx, campaignId, platform) };
+  }
+
+  /**
+   * How long a review takes, over the window the screen prints.
+   *
+   * Measured from when the coverage was submitted to when it was decided, and counted by **review time**: a row
+   * submitted six weeks ago and reviewed yesterday belongs to this window, and a row submitted yesterday and not
+   * reviewed yet belongs to none. Measuring by submission would count work nobody has looked at and miss the work
+   * that was just done.
+   *
+   * The status filter is deliberately not applied - the number is about how fast the queue moves, not about the
+   * slice of it on screen - but the campaign and platform filters are, so the figure describes the queue the reader
+   * has narrowed to.
+   *
+   * Nothing reviewed in the window is `averageHours: null` with `reviewed: 0`, which is the answer: a zero would
+   * read as "instant" and a number invented from older rows would be a figure for a period that was asked about
+   * and had none.
+   */
+  async reviewDuration(ctx: BrandContext, campaignId?: string, platform?: CoveragePlatform, windowDays = 30) {
+    const from = new Date(Date.now() - windowDays * 86_400_000);
+    const [row] = await this.db
+      .select({
+        reviewed: sql<number>`count(*)::int`,
+        averageHours: sql<number | null>`avg(extract(epoch from (${schema.coverages.reviewedAt} - ${schema.coverages.createdAt})) / 3600.0)`,
+      })
+      .from(schema.coverages)
+      .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .where(
+        and(
+          ...this.hubFilters(ctx, undefined, campaignId, platform),
+          isNotNull(schema.coverages.reviewedAt),
+          gte(schema.coverages.reviewedAt, from),
+        ),
+      );
+    const reviewed = Number(row?.reviewed ?? 0);
+    const average = row?.averageHours === null || row?.averageHours === undefined ? null : Number(row.averageHours);
+    return { windowDays, reviewed, averageHours: reviewed === 0 || average === null ? null : Math.round(average * 100) / 100 };
   }
 
   async listForInvitation(influencerId: string, invitationId: string) {
