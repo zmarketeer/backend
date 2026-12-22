@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Capability, Platform } from '../capabilities.js';
 import type { SocialProvider } from './contract.js';
+import { mockRefusalReason, mocksEnabled } from './mock-provider.js';
 
 /** The providers this build carries. Adding one is an entry in the module and one file. */
 export const SOCIAL_PROVIDERS = 'SOCIAL_PROVIDERS';
@@ -23,6 +24,12 @@ export class ProviderRegistryService {
   constructor(@Inject(SOCIAL_PROVIDERS) providers: SocialProvider[]) {
     this.byPlatform = new Map();
     for (const provider of providers) {
+      // The fence around the fakes (WORK.md item 39). A mock can only exist in a process that asked for one, and
+      // never in production: an invented follower count reaching a brand is the failure this whole path exists to
+      // stop, and a switch is not an argument for it.
+      if (provider.strategy === 'mock' && !mocksEnabled()) {
+        throw new Error(`${provider.platform}/mock refused: ${mockRefusalReason()}`);
+      }
       const chain = this.byPlatform.get(provider.platform) ?? [];
       const clash = chain.find(
         (other) => other.strategy === provider.strategy && other.priority === provider.priority,

@@ -9,7 +9,14 @@ import type { Capability, Platform } from '../capabilities.js';
  * already answers "which adapters serve this platform, in what order", and what it does not answer is
  * "which of them can fill this capability", which is what a collector actually needs.
  */
-export type ProviderStrategy = 'official_api' | 'scraper' | 'manual';
+/**
+ * Which kind of route answered.
+ *
+ * `mock` is its own value rather than a flavour of `scraper`, and that is the fence in WORK.md item 39: a fact's
+ * provenance is what a caller reads, so a fake must never be able to report itself as a real route. A test that
+ * asserts the scraper answered fails on a mock instead of passing.
+ */
+export type ProviderStrategy = 'official_api' | 'scraper' | 'manual' | 'mock';
 
 /**
  * Why a provider could not answer. Three kinds, and the difference between them is what the caller does next,
