@@ -87,6 +87,64 @@ describe('the money report', () => {
     expect(egp!.gmv).toBeLessThan(12_345 + 99_999);
   });
 
+  it('counts a receipt approved inside the window and leaves out one approved after it, whatever their filing dates', async () => {
+    // The boundary this test exists for: the figure follows the approval, not the submission. A receipt filed before
+    // the window and approved inside it is collected in this window; one filed inside it and approved after it closed
+    // is not collected yet. Bucketing by `submitted_at` would swap the two, and bucketing by `verified_at` would move
+    // both to the day someone checked the transfer. The window sits far enough back that nothing seeded lands in it,
+    // so the figures are exactly these two rows.
+    const campaigns = await ctx.db
+      .select({ id: schema.campaigns.id })
+      .from(schema.campaigns)
+      .where(eq(schema.campaigns.brandId, seed.brandId))
+      .limit(2);
+    expect(campaigns.length).toBeGreaterThan(1);
+    const [submitter] = await ctx.db.select({ id: schema.users.id }).from(schema.users).limit(1);
+    const day = 86_400_000;
+    const now = Date.now();
+    const from = new Date(now - 200 * day);
+    const to = new Date(now - 190 * day);
+
+    await ctx.db.insert(schema.campaignPayments).values({
+      campaignId: campaigns[0]!.id,
+      amount: 5_000,
+      currency: 'EGP',
+      serviceFee: 500,
+      submittedByUserId: submitter!.id,
+      submittedAt: new Date(now - 205 * day), // filed before the window
+      verifiedByUserId: submitter!.id,
+      verifiedAt: new Date(now - 204 * day), // checked before the window
+      reviewedByUserId: submitter!.id,
+      reviewedAt: new Date(now - 195 * day), // approved inside it
+      status: 'APPROVED',
+    } as never);
+    await ctx.db.insert(schema.campaignPayments).values({
+      campaignId: campaigns[1]!.id,
+      amount: 70_000,
+      currency: 'EGP',
+      serviceFee: 7_000,
+      submittedByUserId: submitter!.id,
+      submittedAt: new Date(now - 195 * day), // filed inside the window
+      verifiedByUserId: submitter!.id,
+      verifiedAt: new Date(now - 192 * day),
+      reviewedByUserId: submitter!.id,
+      reviewedAt: new Date(now - 2 * day), // approved after it closed
+      status: 'APPROVED',
+    } as never);
+
+    const res = await request(ctx.http())
+      .get('/v1/admin/reports/money?from=' + encodeURIComponent(from.toISOString()) + '&to=' + encodeURIComponent(to.toISOString()))
+      .set(admin());
+    expect(res.status, String(res.text).slice(0, 300)).toBe(200);
+    const egp = (res.body.items as { currency: string; collected: number; fees: number; receipts: number }[]).find(
+      (row) => row.currency === 'EGP',
+    );
+    expect(egp, JSON.stringify(res.body.items)).toBeDefined();
+    expect(egp!.collected).toBe(5_000);
+    expect(egp!.fees).toBe(500);
+    expect(egp!.receipts).toBe(1);
+  });
+
   it('is refused to anyone who is not platform staff', async () => {
     const res = await request(ctx.http()).get('/v1/admin/reports/money').set({ Authorization: `Bearer ${seed.ownerToken}` });
     expect(res.status).toBe(403);

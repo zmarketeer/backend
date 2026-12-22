@@ -53,6 +53,12 @@ export class AdminOpsService {
         order by currency
       `),
     );
+    // Counted by `reviewed_at`: the moment the receipt became APPROVED, written in the same update as the status.
+    // `submitted_at` is the first timestamp on the row and would move money between periods depending on when an
+    // admin got round to reviewing - the one thing a money report must not do. `verified_at` is a different act
+    // (a person confirming the transfer landed, which approval refuses until it is set), so bucketing by it would
+    // put the figure in the period it was checked rather than the period it was approved. The label says
+    // collected, so the column is the event the label names.
     const paid = rows<{ currency: string; collected: number; fees: number; receipts: number }>(
       await this.db.execute(sql`
         select currency,
@@ -60,7 +66,7 @@ export class AdminOpsService {
                coalesce(sum(service_fee), 0)::int as fees,
                count(*)::int as receipts
         from ${schema.campaignPayments}
-        where status = 'APPROVED' and submitted_at >= ${from} and submitted_at < ${to}
+        where status = 'APPROVED' and reviewed_at >= ${from} and reviewed_at < ${to}
         group by currency
         order by currency
       `),
