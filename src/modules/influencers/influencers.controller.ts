@@ -80,6 +80,23 @@ const chartSchema = z.object({
   accountId: z.string().uuid(),
   platform: z.string(),
   handle: z.string(),
+  /**
+   * What the platform says about the account itself, nulls intact (WORK.md items 33-34).
+   *
+   * Every field is nullable and null means nobody has read it - never zero, and never "not verified". The console
+   * answers «مش متقرأ لسه» for a null number and says nothing at all about a null badge.
+   */
+  facts: z.object({
+    following: z.number().int().nullable(),
+    postsCount: z.number().int().nullable(),
+    bio: z.string().nullable(),
+    isVerified: z.boolean().nullable(),
+    isVisible: z.boolean().nullable(),
+    averageViews: z.number().int().nullable(),
+    readAt: z.coerce.date().nullable(),
+  }),
+  /** VERIFIED, NOT_VERIFIED, or NOT_READ. A badge nobody asked about is not a badge that came back negative. */
+  verification: z.string(),
   series: z.array(
     z.object({
       day: z.string(),

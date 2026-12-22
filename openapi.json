@@ -18570,6 +18570,86 @@
                 "handle": {
                   "type": "string"
                 },
+                "facts": {
+                  "type": "object",
+                  "properties": {
+                    "following": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "postsCount": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "bio": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "isVerified": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "isVisible": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "averageViews": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "readAt": {
+                      "anyOf": [
+                        {},
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "following",
+                    "postsCount",
+                    "bio",
+                    "isVerified",
+                    "isVisible",
+                    "averageViews",
+                    "readAt"
+                  ],
+                  "additionalProperties": false
+                },
+                "verification": {
+                  "type": "string"
+                },
                 "series": {
                   "type": "array",
                   "items": {
@@ -18656,6 +18736,8 @@
                 "accountId",
                 "platform",
                 "handle",
+                "facts",
+                "verification",
                 "series",
                 "forecast"
               ],
@@ -40315,6 +40397,86 @@
                 "handle": {
                   "type": "string"
                 },
+                "facts": {
+                  "type": "object",
+                  "properties": {
+                    "following": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "postsCount": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "bio": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "isVerified": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "isVisible": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "averageViews": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "readAt": {
+                      "anyOf": [
+                        {},
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "following",
+                    "postsCount",
+                    "bio",
+                    "isVerified",
+                    "isVisible",
+                    "averageViews",
+                    "readAt"
+                  ],
+                  "additionalProperties": false
+                },
+                "verification": {
+                  "type": "string"
+                },
                 "series": {
                   "type": "array",
                   "items": {
@@ -40401,6 +40563,8 @@
                 "accountId",
                 "platform",
                 "handle",
+                "facts",
+                "verification",
                 "series",
                 "forecast"
               ],

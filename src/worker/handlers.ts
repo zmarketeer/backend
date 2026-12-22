@@ -86,14 +86,30 @@ export async function syncProfiles(db: Db, read: ProfileReader, now = new Date()
       .update(schema.influencerAccounts)
       .set({
         // Only what the platform published: a null is a reading that carried no number, and writing it over a
-        // number we already had would erase a fact with an absence.
+        // number we already had would erase a fact with an absence. That rule matters most for the badge - a read
+        // that does not mention verification must not turn a verified account into an unverified one (WORK.md 33).
         ...(profile.followers !== null ? { followers: profile.followers } : {}),
         ...(profile.avatarUrl !== null ? { avatarUrl: profile.avatarUrl } : {}),
+        ...(profile.following !== null ? { following: profile.following } : {}),
+        ...(profile.posts !== null ? { postsCount: profile.posts } : {}),
+        ...(profile.bio !== null ? { accountBio: profile.bio } : {}),
+        ...(profile.verified !== null ? { isVerified: profile.verified } : {}),
+        ...(profile.averageViews !== null ? { averageViews: profile.averageViews } : {}),
+        // The read happened, whatever it carried: this is what lets a null above be read as "the platform said
+        // nothing" rather than "nobody asked".
+        factsReadAt: now,
       })
       .where(eq(schema.influencerAccounts.id, account.id));
     await db
       .insert(schema.metricSnapshots)
-      .values({ accountId: account.id, day, followers: profile.followers, avgViews: profile.averageViews })
+      .values({
+        accountId: account.id,
+        day,
+        followers: profile.followers,
+        avgViews: profile.averageViews,
+        following: profile.following,
+        postsCount: profile.posts,
+      })
       .onConflictDoUpdate({
         target: [schema.metricSnapshots.accountId, schema.metricSnapshots.day],
         set: { followers: profile.followers, avgViews: profile.averageViews },

@@ -2,6 +2,7 @@ import { ForbiddenException, Inject, Injectable, NotFoundException, BadRequestEx
 import { and, asc, desc, eq, gte, ilike, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
+import { accountFactsOf, verificationState } from './account-facts.js';
 import { dateKeyInOperatingZone, operatingDayAgo } from '../../common/local-day.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { CategoriesService } from '../platform/categories.service.js';
@@ -463,6 +464,10 @@ export class InfluencersService {
         handle: account.handle,
         followers: account.followers,
         engagementRate: account.engagementRate,
+        // What the platform says about the account itself, nulls intact: the screen answers «مش متقرأ لسه» for a
+        // field nobody has read rather than drawing a zero or a dash that means nothing (WORK.md items 33-34).
+        facts: accountFactsOf(account),
+        verification: verificationState(account.isVerified),
         windowDays: days,
         samples: stats?.samples ?? 0,
         avgViews: stats?.avgViews ?? null,
@@ -523,7 +528,16 @@ export class InfluencersService {
         .filter((s) => s.accountId === account.id)
         .slice(-15)
         .map((s) => ({ day: s.day, followers: s.followers, avgViews: s.avgViews, avgLikes: s.avgLikes, avgComments: s.avgComments }));
-      return { accountId: account.id, platform: account.platform, handle: account.handle, series, forecast: linearForecast(series) };
+      return {
+        accountId: account.id,
+        platform: account.platform,
+        handle: account.handle,
+        facts: accountFactsOf(account),
+        // Three states, not two: a badge nobody has read is not a badge that came back negative.
+        verification: verificationState(account.isVerified),
+        series,
+        forecast: linearForecast(series),
+      };
     });
 
     // A pair is one row naming two people, and it does not say which of them the row was written for:
