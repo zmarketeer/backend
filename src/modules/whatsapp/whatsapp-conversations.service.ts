@@ -33,10 +33,26 @@ export class WhatsAppConversationsService {
    * carries no name because the platform wrote it. A conversation with no inbound message yet has no name, and
    * the console draws the number.
    */
-  async list(lineNumber: string, limit = 100): Promise<WhatsAppConversationRow[]> {
+  async list(lineNumber: string, limit = 100, campaignId?: string): Promise<WhatsAppConversationRow[]> {
+    // A campaign's conversations are the ones whose other side is a person invited to it. There is no conversation
+    // row to carry a campaign: a thread exists because a phone wrote, so the link is the phone, and the numbers are
+    // compared as digits because WhatsApp stores a jid without the plus a profile's number is typed with.
+    // The number a person gave at signup is `users.mobile`, reached through her profile: a profile has no phone of
+    // its own, and a thread is a phone. A person with no mobile cannot be matched, which is why the scope is a
+    // subset rather than a promise that every thread on the line belongs to somebody.
+    const invited = campaignId
+      ? sql`and conversation_jid in (
+          select distinct regexp_replace(u.mobile, '[^0-9]', '', 'g')
+          from ${schema.invitations} inv
+          join ${schema.influencers} i on i.id = inv.influencer_id
+          join ${schema.users} u on u.id = i.user_id
+          where inv.campaign_id = ${campaignId} and u.mobile is not null
+        )`
+      : sql``;
     const result = (await this.db.execute(sql`
       with scoped as (
-        select * from ${schema.whatsappMessages} where ${schema.whatsappMessages.lineNumber} = ${lineNumber}
+        select * from ${schema.whatsappMessages}
+        where ${schema.whatsappMessages.lineNumber} = ${lineNumber} ${invited}
       ), latest as (
         select distinct on (conversation_jid)
           conversation_jid, body, sent_at, direction
@@ -49,16 +65,28 @@ export class WhatsAppConversationsService {
         order by conversation_jid, sent_at desc
       ), counted as (
         select conversation_jid, count(*)::int as message_count from scoped group by conversation_jid
+      ), last_out as (
+        -- The last thing the platform said. Everything inbound after it is a thread waiting on a person.
+        select conversation_jid, max(sent_at) as at
+        from scoped where direction = 'OUTBOUND' group by conversation_jid
+      ), waiting as (
+        select s.conversation_jid, count(*)::int as awaiting
+        from scoped s
+        left join last_out o on o.conversation_jid = s.conversation_jid
+        where s.direction = 'INBOUND' and (o.at is null or s.sent_at > o.at)
+        group by s.conversation_jid
       )
       select l.conversation_jid as "conversationJid",
              n.sender_name as "displayName",
              l.body as "lastBody",
              l.sent_at as "lastAt",
              l.direction as "lastDirection",
-             c.message_count as "messageCount"
+             c.message_count as "messageCount",
+             coalesce(w.awaiting, 0) as "awaitingReply"
       from latest l
       join counted c on c.conversation_jid = l.conversation_jid
       left join named n on n.conversation_jid = l.conversation_jid
+      left join waiting w on w.conversation_jid = l.conversation_jid
       order by l.sent_at desc
       limit ${limit}
     `)) as unknown as { rows: WhatsAppConversationRow[] };

@@ -214,9 +214,17 @@ describe('openapi document', () => {
       // The severity breakdown takes the same filters and answers one number per level, so a tile costs one
       // request instead of an export. It reads no page: there is nothing to page through.
       'get /v1/admin/audit-events/severity-totals': ['scope', 'action', 'subjectKind', 'subjectId', 'actorUserId', 'from', 'to', 'severity'],
+      // The action breakdown takes the same filters and no paging: a tile counts every matching row, so a page
+      // parameter would be a lie about what the number covers.
+      'get /v1/admin/audit-events/counts': ['scope', 'action', 'subjectKind', 'subjectId', 'actorUserId', 'from', 'to', 'severity'],
+      // The money report is one window: the period is the whole query, and every figure inside it is per
+      // currency, so there is no page to send and no single-currency filter to offer.
+      'get /v1/admin/reports/money': ['from', 'to'],
       // The WhatsApp conversations are read on the paired line, one page of conversations and one page of a
       // thread. The line is not a query: it is the line that is paired now, and a caller cannot ask for another.
-      'get /v1/admin/whatsapp/conversations': ['limit'],
+      // The campaign select scopes the paired line to that campaign's invitees, which is the same filter the
+      // chat inboxes take - the line is still not a query, it is the line that is paired now.
+      'get /v1/admin/whatsapp/conversations': ['limit', 'campaignId'],
       'get /v1/admin/whatsapp/conversations/{jid}/messages': ['limit'],
       // Public website CMS reads require the locale in the query string.
       'get /v1/public/content/site': ['locale'],

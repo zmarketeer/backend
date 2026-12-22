@@ -52,6 +52,17 @@ const coveragePageSchema = z.object({
   pageSize: z.number().int(),
   total: z.number().int(),
   facets: z.array(z.object({ platform: z.string(), count: z.number().int() })),
+  /**
+   * How long a review takes over the last 30 days, counted by review time.
+   *
+   * `averageHours` is null when nothing was reviewed in the window, with `reviewed: 0` beside it: a zero would read
+   * as instant, and a figure built from older rows would answer a period nobody asked about.
+   */
+  reviewDuration: z.object({
+    windowDays: z.number().int(),
+    reviewed: z.number().int(),
+    averageHours: z.number().nullable(),
+  }),
 });
 
 /** Where the app puts one file of a coverage: what it is, and how big, before it uploads. */

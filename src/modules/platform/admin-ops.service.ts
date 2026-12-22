@@ -5,12 +5,127 @@ import { hashPassword } from '../../common/password.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { startOfMonthInOperatingZone, startOfNextMonthInOperatingZone } from '../../common/local-day.js';
 import { recordAudit } from './audit.service.js';
+import { WORKER_SCHEDULES } from '../../worker/queue-plan.js';
 
 const rows = <T>(result: unknown): T[] => (((result as { rows?: T[] }).rows ?? result) as T[]);
 
 @Injectable()
 export class AdminOpsService {
   constructor(@Inject(DB) private readonly db: Db) {}
+
+  /**
+   * The workers this deployment schedules, with what can honestly be said about each.
+   *
+   * `state` is `SCHEDULED` for every row because that is what the plan says: the queue is registered by the worker
+   * process on boot. It is deliberately not `RUNNING` - nobody reads the consumer's liveness, and a green dot on a
+   * process that has crashed is worse than no dot. `conditionalOn` names the switch a queue only starts under, so a
+   * screen can draw "not started here" instead of "missing".
+   *
+   * `lastRunAt` comes from the trace each job already leaves: the expiry sweep writes an audit row per invitation it
+   * expires, the metrics job writes snapshot rows. The no-show sweep and the social sweep leave none, and both say
+   * `NOT_RECORDED` rather than borrowing a neighbouring worker's time.
+   */
+  /**
+   * The money the console's dashboard and reports draw, over a stated period.
+   *
+   * Three figures, and each one is a fact the platform already stores rather than arithmetic over campaign budgets:
+   *
+   * - **GMV** is what the influencers were owed on settlements agreed in the window, voided rows excluded. It is the
+   *   value that moved through the platform, which is what the tile means; a sum of budgets would be what brands
+   *   hoped to spend.
+   * - **Collected** is what brands actually paid on receipts approved in the window.
+   * - **Fees** is the service fee on those approved receipts - the platform's revenue as it is charged today.
+   *
+   * The commission question is deliberately not answered here. A fee derived any other way - a percentage of the
+   * campaign value after settlement, a flat amount per participant - is a decision that has not been made, so the
+   * payload names the basis it used (`RECEIPT_FEE`) and points at the open card rather than inventing a second
+   * derivation beside the one that is actually charged.
+   *
+   * Every figure is per currency: the platform prices in two, and adding them would be inventing an exchange rate.
+   */
+  async moneyReport(from: Date, to: Date) {
+    const settled = rows<{ currency: string; amount: number; rows: number }>(
+      await this.db.execute(sql`
+        select currency, sum(amount)::int as amount, count(*)::int as rows
+        from ${schema.settlements}
+        where status <> 'VOID' and agreed_at >= ${from} and agreed_at < ${to}
+        group by currency
+        order by currency
+      `),
+    );
+    // Counted by `reviewed_at`: the moment the receipt became APPROVED, written in the same update as the status.
+    // `submitted_at` is the first timestamp on the row and would move money between periods depending on when an
+    // admin got round to reviewing - the one thing a money report must not do. `verified_at` is a different act
+    // (a person confirming the transfer landed, which approval refuses until it is set), so bucketing by it would
+    // put the figure in the period it was checked rather than the period it was approved. The label says
+    // collected, so the column is the event the label names.
+    const paid = rows<{ currency: string; collected: number; fees: number; receipts: number }>(
+      await this.db.execute(sql`
+        select currency,
+               sum(amount)::int as collected,
+               coalesce(sum(service_fee), 0)::int as fees,
+               count(*)::int as receipts
+        from ${schema.campaignPayments}
+        where status = 'APPROVED' and reviewed_at >= ${from} and reviewed_at < ${to}
+        group by currency
+        order by currency
+      `),
+    );
+    const currencies = new Set([...settled.map((row) => row.currency), ...paid.map((row) => row.currency)]);
+    return {
+      from: from.toISOString(),
+      to: to.toISOString(),
+      commissionBasis: 'RECEIPT_FEE' as const,
+      /** The commission a different way is undecided; the card that holds the question. */
+      commissionUndecidedIn: '#528',
+      items: [...currencies].sort().map((currency) => {
+        const s = settled.find((row) => row.currency === currency);
+        const p = paid.find((row) => row.currency === currency);
+        return {
+          currency,
+          gmv: s?.amount ?? 0,
+          settlements: s?.rows ?? 0,
+          collected: p?.collected ?? 0,
+          fees: p?.fees ?? 0,
+          receipts: p?.receipts ?? 0,
+        };
+      }),
+    };
+  }
+
+  async workers() {
+    const [{ expiredAt } = { expiredAt: null as Date | null }] = await this.db
+      .select({ expiredAt: sql<Date | null>`max(${schema.auditEvents.createdAt})` })
+      .from(schema.auditEvents)
+      .where(eq(schema.auditEvents.action, 'INVITATION_EXPIRED'));
+    // The metrics job writes a row per account per day and no timestamp, so its last run is the last day it wrote:
+    // a date, which is exactly what the job records and no more precision than that.
+    const [{ snapshotDay } = { snapshotDay: null as string | null }] = await this.db
+      .select({ snapshotDay: sql<string | null>`max(${schema.metricSnapshots.day})` })
+      .from(schema.metricSnapshots);
+    const trace: Record<string, { at: string | null; source: 'AUDIT_INVITATION_EXPIRED' | 'METRIC_SNAPSHOTS' | 'NOT_RECORDED' }> = {
+      'metrics-snapshot': { at: snapshotDay, source: 'METRIC_SNAPSHOTS' },
+      // `max()` comes back as whatever the driver answers for that column type - an instant or the text of one - so
+      // both are printed the same way rather than assumed.
+      'invitation-expiry': { at: expiredAt ? (expiredAt instanceof Date ? expiredAt.toISOString() : String(expiredAt)) : null, source: 'AUDIT_INVITATION_EXPIRED' },
+      'no-show-sweep': { at: null, source: 'NOT_RECORDED' },
+      'social-sweep': { at: null, source: 'NOT_RECORDED' },
+    };
+    return {
+      items: WORKER_SCHEDULES.map((worker) => {
+        const found = trace[worker.name] ?? { at: null, source: 'NOT_RECORDED' as const };
+        return {
+          id: worker.name,
+          queue: worker.name,
+          everyMs: worker.every,
+          state: 'SCHEDULED' as const,
+          conditionalOn: worker.conditionalOn ?? null,
+          lastRunAt: found.at,
+          lastRunSource: found.at ? found.source : 'NOT_RECORDED',
+        };
+      }),
+    };
+  }
 
   async userDevices(userId: string) {
     const [user] = await this.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.id, userId));

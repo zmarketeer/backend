@@ -29,6 +29,20 @@ const organizationPatchSchema = z
   })
   .refine((body) => Object.keys(body).length > 0, 'Nothing to update');
 
+/**
+ * The counts behind the performance block, and the two rates that need no weighting.
+ *
+ * There is deliberately no composite score: one number out of these would be a weighting nobody has chosen, and the
+ * console asking for "a score" is a question for the product owner rather than a field for this read. `null` on a
+ * rate means its denominator is zero - "no campaign has ended yet" is not "none of them finished".
+ */
+const organizationPerformanceSchema = z.object({
+  campaigns: z.object({ total: z.number().int(), active: z.number().int(), completed: z.number().int(), cancelled: z.number().int() }),
+  invitations: z.object({ sent: z.number().int(), accepted: z.number().int(), declined: z.number().int(), expired: z.number().int() }),
+  acceptanceRate: z.number().nullable(),
+  completionRate: z.number().nullable(),
+});
+
 const organizationDetailSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
@@ -38,6 +52,8 @@ const organizationDetailSchema = z.object({
   brandCount: z.number().int(),
   branchCount: z.number().int(),
   campaignCount: z.number().int(),
+  /** What the performance block prints, with its inputs. */
+  performance: organizationPerformanceSchema,
   commercialRegister: z.string().nullable(),
   accountManager: z.object({ id: z.string().uuid(), name: z.string(), email: z.string() }).nullable(),
   about: z.string().nullable(),
