@@ -10,6 +10,7 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { recordAudit } from '../platform/audit.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { archiveStateFor, type ArchivedPostSnapshot } from '../social/archive-snapshot.js';
+import { dailyDeltas, type DailyPoint } from '../social/coverage-daily.js';
 import { ProviderRegistryService } from '../social/providers/provider-registry.service.js';
 
 /** The channels a coverage can be published on. One list, so a filter cannot drift from the enum. */
@@ -254,6 +255,31 @@ export class CoveragesService {
       snapshot,
       media,
     };
+  }
+
+  /**
+   * One coverage's counters day by day, with the change between each day and the one before it (items 36 and 40).
+   *
+   * The stored rows are the readings; the change is computed here rather than stored, so a corrected reading
+   * corrects every difference below it instead of leaving a figure that was true of the old numbers. A day nobody
+   * read is absent from the series rather than present as zero, and `daysSincePrevious` says when a point covers more
+   * than one day so a reader can see the gap instead of dividing by it.
+   */
+  async dailySeries(coverageId: string, days = 30) {
+    const from = new Date(Date.now() - (days - 1) * 86_400_000).toISOString().slice(0, 10);
+    const rows = await this.db
+      .select({
+        day: schema.coverageDailyMetrics.day,
+        views: schema.coverageDailyMetrics.views,
+        likes: schema.coverageDailyMetrics.likes,
+        comments: schema.coverageDailyMetrics.comments,
+        shares: schema.coverageDailyMetrics.shares,
+        saves: schema.coverageDailyMetrics.saves,
+      })
+      .from(schema.coverageDailyMetrics)
+      .where(and(eq(schema.coverageDailyMetrics.coverageId, coverageId), gte(schema.coverageDailyMetrics.day, from)))
+      .orderBy(asc(schema.coverageDailyMetrics.day));
+    return dailyDeltas(rows as DailyPoint[]);
   }
 
   /** The archive of a coverage on one of this brand's campaigns. The key alone is not a permission. */

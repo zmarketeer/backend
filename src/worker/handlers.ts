@@ -215,11 +215,39 @@ export async function syncCoverageMetrics(db: Db, read: CoverageReader, now = ne
         views: metrics.views,
         likes: metrics.likes,
         comments: metrics.comments,
+        shares: metrics.shares,
+        saves: metrics.saves,
         metricsReadAt: now,
         // The note is cleared: it explained why the previous read failed, and this one did not.
         metricsNote: null,
       })
       .where(eq(schema.coverages.id, row.id));
+    // The day's reading, keyed by the coverage (WORK.md item 36). A later read on the same day replaces it rather
+    // than adding a second row: the day's number is the last thing read about that day, and two rows would make the
+    // difference between days depend on which one a reader happened to take.
+    await db
+      .insert(schema.coverageDailyMetrics)
+      .values({
+        coverageId: row.id,
+        day: todayInOperatingZone(now),
+        views: metrics.views,
+        likes: metrics.likes,
+        comments: metrics.comments,
+        shares: metrics.shares,
+        saves: metrics.saves,
+        readAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [schema.coverageDailyMetrics.coverageId, schema.coverageDailyMetrics.day],
+        set: {
+          views: metrics.views,
+          likes: metrics.likes,
+          comments: metrics.comments,
+          shares: metrics.shares,
+          saves: metrics.saves,
+          readAt: now,
+        },
+      });
     summary.written += 1;
   }
   return summary;

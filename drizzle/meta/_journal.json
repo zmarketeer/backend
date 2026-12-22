@@ -757,6 +757,13 @@
       "when": 1797743400000,
       "tag": "0111_account_facts",
       "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1797747000000,
+      "tag": "0112_coverage_daily",
+      "breakpoints": true
     }
   ]
 }

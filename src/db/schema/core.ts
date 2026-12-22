@@ -1330,6 +1330,31 @@ export const campaignDailyMetrics = pgTable('campaign_daily_metrics', {
   likes: integer('likes'),
 }, (t) => [primaryKey({ columns: [t.campaignId, t.day] })]);
 
+/**
+ * One coverage's counters on one day (WORK.md item 36).
+ *
+ * Keyed by the coverage rather than the campaign, because a campaign's numbers are a sum of posts and a sum cannot
+ * tell you which post moved. `campaign_daily_metrics` stays exactly as it is: it answers a different question
+ * (what the campaign did that day) and replacing it would make one table serve two.
+ *
+ * The counters are cumulative as the platform reports them - everything the post has ever had - so the change
+ * between two days is computed by `coverage-daily.ts` from two rows, never stored. A row exists only for a day that
+ * was actually read: a day with no reading has no row, which is how the series says "nothing here" rather than
+ * drawing a zero.
+ */
+export const coverageDailyMetrics = pgTable('coverage_daily_metrics', {
+  coverageId: uuid('coverage_id').notNull().references(() => coverages.id, { onDelete: 'cascade' }),
+  day: date('day').notNull(),
+  // Nullable with no default: a read that carried no comment count is not a read of zero comments.
+  views: integer('views'),
+  likes: integer('likes'),
+  comments: integer('comments'),
+  shares: integer('shares'),
+  saves: integer('saves'),
+  /** When that day's reading was taken, so a row can say how stale it is without a second lookup. */
+  readAt: timestamp('read_at', { withTimezone: true }).notNull(),
+}, (t) => [primaryKey({ columns: [t.coverageId, t.day] })]);
+
 export const brandSnapshots = pgTable('brand_snapshots', {
   id: id(),
   campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
