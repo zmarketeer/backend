@@ -11,7 +11,7 @@ import { PostCollectorService } from './post-collector.service.js';
 import { PlatformRegistry, SOCIAL_ADAPTERS } from './registry.js';
 import { ProviderOrchestrator } from './providers/provider-orchestrator.service.js';
 import { ProviderRegistryService, SOCIAL_PROVIDERS } from './providers/provider-registry.service.js';
-import type { SocialProvider } from './providers/contract.js';
+import { createSocialProviders } from './providers/providers.js';
 import { SocialSpendService } from './spend.service.js';
 import { ScrapingPoolsService } from './scraping-pools.service.js';
 import { ScrapingPoolNotifier } from './scraping-pool-notifier.js';
@@ -47,10 +47,11 @@ export function createAdapters(scraper?: ScraperClient): PlatformAdapter[] {
     YouTubeAdapter,
     InstagramAdapter,
     { provide: SOCIAL_ADAPTERS, useFactory: (scraper: ScraperClient) => createAdapters(scraper), inject: [ScraperClient] },
-    // The provider contract's list (WORK.md items 1-7). Empty on purpose: the first real provider is the RapidAPI
-    // one (#360), and it waits on an account and a key. An empty list is the honest state - no collector that
-    // reads this registry will believe a platform is served when nothing serves it.
-    { provide: SOCIAL_PROVIDERS, useValue: [] as SocialProvider[] },
+    // The provider contract's list (WORK.md items 1-7, 38). Empty in a normal deployment: the first real provider is
+    // the RapidAPI one (#360), and it waits on an account and a key. An empty list is the honest state - no collector
+    // that reads this registry will believe a platform is served when nothing serves it. With SCRAPER_USE_MOCKS the
+    // fakes are registered instead, each one a `mock` strategy so nothing can report it as a real route.
+    { provide: SOCIAL_PROVIDERS, useFactory: () => createSocialProviders() },
     ProviderRegistryService,
     // The orchestrator the worker used to build by hand (WORK.md item 25 needs it from the API too). One
     // instance, one registry: a provider registered once serves the influencer reads and the brand reads.
