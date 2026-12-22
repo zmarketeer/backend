@@ -7,7 +7,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { loadConfig } from './config.js';
 import * as schema from './db/schema/index.js';
-import { expireInvitations, sweepNoShows, syncProfiles } from './worker/handlers.js';
+import { expireInvitations, sweepNoShows, syncCoverageMetrics, syncProfiles } from './worker/handlers.js';
 import { SettingsService } from './modules/platform/settings.service.js';
 
 import { queuePlan, startQueues } from './worker/queue-plan.js';
@@ -97,6 +97,18 @@ async function main() {
       new Logger('profile-sync').log(
         `profile sync finished: ${summary.due} due, ${summary.read} read, ${summary.written} written, ${summary.skipped} skipped, ` +
           `${summary.unconfigured.length} platform(s) without a provider, ${summary.failed.length} failed`,
+      );
+      return summary;
+    },
+    // Item 19: the same registry, the same orchestrator, the same rule about how far down a chain to go. The
+    // provider that answers a profile answers a post's counters through the other capability.
+    coverageSync: async () => {
+      const registry = new ProviderRegistryService([]);
+      const orchestrator = new ProviderOrchestrator(registry);
+      const summary = await syncCoverageMetrics(db, (platform, handle, postUrl) => orchestrator.coverageMetrics(platform, handle, postUrl));
+      new Logger('coverage-sync').log(
+        `coverage sync finished: ${summary.due} due, ${summary.read} read, ${summary.written} written, ${summary.skipped} not due, ` +
+          `${summary.withoutLink} without a link, ${summary.withoutHandle} without an account, ${summary.failed.length} failed`,
       );
       return summary;
     },

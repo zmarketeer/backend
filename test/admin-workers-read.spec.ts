@@ -38,6 +38,7 @@ describe('the workers read', () => {
     // The plan and the read cannot drift: a queue with a consumer in the plan is a row here.
     const planned = queuePlan({
       profileSync: async () => ({}),
+      coverageSync: async () => ({}),
       invitationExpiry: async () => ({}),
       noShowSweep: async () => ({}),
       socialSweep: async () => ({}),

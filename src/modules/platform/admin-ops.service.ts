@@ -109,6 +109,7 @@ export class AdminOpsService {
       // both are printed the same way rather than assumed.
       'invitation-expiry': { at: expiredAt ? (expiredAt instanceof Date ? expiredAt.toISOString() : String(expiredAt)) : null, source: 'AUDIT_INVITATION_EXPIRED' },
       'no-show-sweep': { at: null, source: 'NOT_RECORDED' },
+      'coverage-sync': { at: null, source: 'NOT_RECORDED' },
       'social-sweep': { at: null, source: 'NOT_RECORDED' },
     };
     return {

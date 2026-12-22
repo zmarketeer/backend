@@ -3,6 +3,7 @@ import { queuePlan, schedulerIdFor, startQueues } from '../src/worker/queue-plan
 
 const handlers = {
   profileSync: vi.fn(async () => 'profiles'),
+  coverageSync: vi.fn(async () => 'coverages'),
   invitationExpiry: vi.fn(async () => 'invitations'),
   noShowSweep: vi.fn(async () => 'no-shows'),
 };
@@ -16,7 +17,7 @@ describe('scheduled worker queues', () => {
       expect(consumers.has(name), `${name} has no consumer`).toBe(true);
     });
     await startQueues(plan, (name, run) => consumers.set(name, run), schedule);
-    expect([...consumers.keys()]).toEqual(['profile-sync', 'invitation-expiry', 'no-show-sweep', 'social-sweep']);
+    expect([...consumers.keys()]).toEqual(['profile-sync', 'coverage-sync', 'invitation-expiry', 'no-show-sweep', 'social-sweep']);
     expect(schedule.mock.calls.map(([name]) => name)).toEqual([...consumers.keys()]);
     expect(await consumers.get('social-sweep')?.()).toBe('social');
     expect(socialSweep).toHaveBeenCalledTimes(1);
@@ -26,8 +27,8 @@ describe('scheduled worker queues', () => {
     const register = vi.fn();
     const schedule = vi.fn();
     await startQueues(queuePlan(handlers), register, schedule);
-    expect(register).toHaveBeenCalledTimes(3);
-    expect(schedule).toHaveBeenCalledTimes(3);
+    expect(register).toHaveBeenCalledTimes(4);
+    expect(schedule).toHaveBeenCalledTimes(4);
     expect(schedule.mock.calls.map(([name]) => name)).not.toContain('social-sweep');
   });
 
@@ -49,7 +50,10 @@ describe('scheduled worker queues', () => {
 
   it('refuses a missing consumer before scheduling anything', async () => {
     const plan = queuePlan(handlers);
-    Reflect.deleteProperty(plan[2]!, 'run');
+    // By name, not by position: the plan grows as queues are added, and a test that points at index 2 stops
+    // testing the missing-consumer rule the day a queue lands in front of it.
+    const noShow = plan.findIndex((entry) => entry.name === 'no-show-sweep');
+    Reflect.deleteProperty(plan[noShow]!, 'run');
     const register = vi.fn();
     const schedule = vi.fn();
     await expect(startQueues(plan, register, schedule)).rejects.toThrow('Invalid consumer for no-show-sweep');

@@ -7,7 +7,8 @@ import { schema, type Db } from '../db/db.js';
 import { operatingDayAgo, todayInOperatingZone } from '../common/local-day.js';
 import type { Platform } from '../modules/social/capabilities.js';
 import type { ChainOutcome } from '../modules/social/providers/chain.js';
-import type { NormalizedProfile } from '../modules/social/providers/contract.js';
+import type { NormalizedCoverageMetrics, NormalizedProfile } from '../modules/social/providers/contract.js';
+import { coverageReadDue } from '../modules/social/coverage-cadence.js';
 import { PROFILE_SYNC_INTERVAL_DAYS } from '../modules/social/profile-cadence.js';
 import { recordAudit } from '../modules/platform/audit.service.js';
 
@@ -96,6 +97,96 @@ export async function syncProfiles(db: Db, read: ProfileReader, now = new Date()
         target: [schema.metricSnapshots.accountId, schema.metricSnapshots.day],
         set: { followers: profile.followers, avgViews: profile.averageViews },
       });
+    summary.written += 1;
+  }
+  return summary;
+}
+
+/** What a coverage read answers, in the orchestrator's own shape. */
+export type CoverageReader = (platform: Platform, handle: string, postUrl: string) => Promise<ChainOutcome<NormalizedCoverageMetrics>>;
+
+/**
+ * Reads the counters of every coverage whose post is due a read (WORK.md items 19 and 22) and writes them where
+ * the campaign's report reads them.
+ *
+ * The taper is `coverage-cadence.ts`, not a number written here: a post is read every four hours for its first
+ * day, daily to day seven, weekly to day thirty, and not again. Reading every post every day would pay a metered
+ * provider for a number that has not moved; reading once would freeze the report at the first hour.
+ *
+ * **A failed read is a note, not a silence.** The row keeps `metrics_read_at` null - so it stays due and the next
+ * run tries again - and `metrics_note` carries the refusal, because a post whose numbers never arrive has to say
+ * why rather than look like a post nobody looked at. The counters are never written as zero for a read that did
+ * not happen: zero views is a fact, and "we could not read it" is a different one.
+ *
+ * A coverage with no `url` has nothing to read: she has not filed the link yet, and the sweep skips it without
+ * counting it as a failure.
+ */
+export async function syncCoverageMetrics(db: Db, read: CoverageReader, now = new Date()) {
+  const rows = await db
+    .select({
+      id: schema.coverages.id,
+      platform: schema.coverages.platform,
+      url: schema.coverages.url,
+      createdAt: schema.coverages.createdAt,
+      metricsReadAt: schema.coverages.metricsReadAt,
+      influencerId: schema.invitations.influencerId,
+      handle: schema.influencerAccounts.handle,
+    })
+    .from(schema.coverages)
+    .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
+    .leftJoin(
+      schema.influencerAccounts,
+      and(eq(schema.influencerAccounts.influencerId, schema.invitations.influencerId), eq(schema.influencerAccounts.platform, schema.coverages.platform)),
+    );
+
+  const summary = {
+    due: 0,
+    read: 0,
+    written: 0,
+    skipped: 0,
+    withoutLink: 0,
+    withoutHandle: 0,
+    failed: [] as { coverageId: string; platform: string; type: string; reason: string }[],
+  };
+
+  for (const row of rows) {
+    if (!row.url) {
+      summary.withoutLink += 1;
+      continue;
+    }
+    if (!coverageReadDue({ submittedAt: row.createdAt, lastReadAt: row.metricsReadAt }, now)) {
+      summary.skipped += 1;
+      continue;
+    }
+    summary.due += 1;
+    if (!row.handle) {
+      // The counters come from the post, and the provider needs to know whose account it belongs to. Without an
+      // account row there is nothing to ask about, and inventing a handle from her name would be a guess.
+      summary.withoutHandle += 1;
+      continue;
+    }
+    const outcome = await read(row.platform, row.handle, row.url);
+    summary.read += 1;
+    if (!outcome.ok) {
+      summary.failed.push({ coverageId: row.id, platform: row.platform, type: outcome.refusal.type, reason: outcome.refusal.reason });
+      await db
+        .update(schema.coverages)
+        .set({ metricsNote: `${outcome.refusal.type}: ${outcome.refusal.reason}` })
+        .where(eq(schema.coverages.id, row.id));
+      continue;
+    }
+    const metrics = outcome.value;
+    await db
+      .update(schema.coverages)
+      .set({
+        views: metrics.views,
+        likes: metrics.likes,
+        comments: metrics.comments,
+        metricsReadAt: now,
+        // The note is cleared: it explained why the previous read failed, and this one did not.
+        metricsNote: null,
+      })
+      .where(eq(schema.coverages.id, row.id));
     summary.written += 1;
   }
   return summary;

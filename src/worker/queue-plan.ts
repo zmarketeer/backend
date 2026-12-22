@@ -19,6 +19,7 @@ export function schedulerIdFor(queue: string): string {
 
 type QueueHandlers = {
   profileSync: QueuePlanEntry['run'];
+  coverageSync: QueuePlanEntry['run'];
   invitationExpiry: QueuePlanEntry['run'];
   noShowSweep: QueuePlanEntry['run'];
   socialSweep?: QueuePlanEntry['run'];
@@ -36,6 +37,9 @@ export const WORKER_SCHEDULES: { name: string; every: number; conditionalOn?: st
   // WORK.md item 18's queue. It replaced `metrics-snapshot`, whose handler copied the last reading forward with a
   // drift it invented; a queue whose name promised a snapshot and whose work was a made-up number.
   { name: 'profile-sync', every: 6 * 3600_000 },
+  // Item 19. Hourly, because the tightest band of the taper is four hours: a finer schedule would find nothing
+  // due and a coarser one would miss the first day, where a post's numbers move most.
+  { name: 'coverage-sync', every: 3600_000 },
   { name: 'invitation-expiry', every: 3600_000 },
   { name: 'no-show-sweep', every: 3600_000 },
   // Only started when the environment variable is set, and the console has to say that rather than draw a worker
@@ -47,6 +51,7 @@ export const WORKER_SCHEDULES: { name: string; every: number; conditionalOn?: st
 export function queuePlan(handlers: QueueHandlers): QueuePlanEntry[] {
   const runs: Record<string, QueuePlanEntry['run'] | undefined> = {
     'profile-sync': handlers.profileSync,
+    'coverage-sync': handlers.coverageSync,
     'invitation-expiry': handlers.invitationExpiry,
     'no-show-sweep': handlers.noShowSweep,
     'social-sweep': handlers.socialSweep,
