@@ -167,6 +167,30 @@ export class BrandPaymentSummariesController {
   constructor(private readonly payments: PaymentsService) {}
 
   @ZodApi({
+    summary: "The billing header's three figures per currency: reserved, paid this quarter, and the wallet balance",
+    response: z.object({
+      quarter: z.object({ from: z.string().datetime(), to: z.string().datetime(), label: z.string() }),
+      // Named so the tile's caption can say what «جارية» covers instead of leaving it to the reader.
+      reservedStates: z.array(z.string()),
+      currencies: z.array(
+        z.object({
+          currency: z.string().length(3),
+          // Money committed to campaigns that have not paid yet.
+          reserved: z.number().int(),
+          // Approved receipts whose approval date is inside this calendar quarter.
+          paidThisQuarter: z.number().int(),
+          walletAvailable: z.number().int(),
+        }),
+      ),
+    }),
+  })
+  @Get('billing-summary')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  billingSummary(@Req() req: any) {
+    return this.payments.billingSummary(req.brand);
+  }
+
+  @ZodApi({
     summary: "The money summary of every campaign a page is about to draw, in one request",
     query: paymentSummariesQuery,
     response: z.object({ items: z.array(paymentSummarySchema), missing: z.array(z.string().uuid()) }),

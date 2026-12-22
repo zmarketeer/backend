@@ -16,6 +16,29 @@ import { recordAudit } from '../platform/audit.service.js';
 import { CampaignPricingService, computeCost, computeGiftCost } from './campaign-pricing.service.js';
 import { CampaignTopupsService, type TopupFunding } from './campaign-topups.service.js';
 import { offersCash } from './compensation.js';
+import { startOfDayOn } from '../../common/local-day.js';
+
+/**
+ * The states whose money is committed and not yet paid: «حملات جارية» on the billing screen's tile.
+ *
+ * AWAITING_PAYMENT is in it. From the brand's side the money is committed the moment the settlements are
+ * agreed - a tile that hid it until a receipt was approved would show them less tied up than they are.
+ * PAID_AWAITING_VERIFICATION is in it too: a receipt that has not been approved is not a payment.
+ */
+const RESERVED_STATES = ['AWAITING_PAYMENT', 'PAID_AWAITING_VERIFICATION', 'ACTIVE', 'PAUSED'] as const;
+
+/** The calendar quarter as a window, on the operating day of the brand's own country. */
+function quarterWindow(countryCode: string | null | undefined, now: Date = new Date()) {
+  const year = now.getUTCFullYear();
+  const quarter = Math.floor(now.getUTCMonth() / 3);
+  const startMonth = quarter * 3;
+  const iso = (month: number) => `${month < 12 ? year : year + 1}-${String((month % 12) + 1).padStart(2, '0')}-01`;
+  const from = startOfDayOn(countryCode, iso(startMonth));
+  const to = startOfDayOn(countryCode, iso(startMonth + 3));
+  return { from, to, label: `${year}-Q${quarter + 1}` };
+}
+
+const rows = <T>(result: unknown): T[] => (((result as { rows?: T[] }).rows ?? result) as T[]);
 
 export { computeCost, computeGiftCost };
 
@@ -340,6 +363,72 @@ export class PaymentsService {
             reviewNote: latest.reviewNote,
           }
         : null,
+    };
+  }
+
+  /**
+   * The three figures the billing screen's header draws, per currency.
+   *
+   * The frame's labels decide what each one counts, so they are read here rather than invented:
+   *
+   * - `reserved` is «مبالغ محجوزة لحملات جارية»: money committed to campaigns that have not paid yet. From the
+   *   brand's side the money is committed the moment the settlements are agreed, so a campaign awaiting
+   *   payment is in - hiding it until a receipt is approved would show a brand less committed than it is.
+   *   `reservedStates` travels with the figure so the tile's caption can name what it covers.
+   * - `paidThisQuarter` is «إجمالي المدفوعات (هذا الربع)»: approved receipts whose approval date is inside the
+   *   current calendar quarter, which is `reviewed_at` - the same rule the money report uses, because the
+   *   quarter a payment belongs to is the quarter it was approved in, not the quarter it was filed in.
+   * - `walletAvailable` is «الرصيد المتاح بالحساب», read from the ledger the wallet screen reads.
+   *
+   * One row per currency, never a total across them: the platform prices in more than one currency and
+   * nothing converts, so a single figure would be an invented exchange rate.
+   */
+  async billingSummary(brand: BrandContext) {
+    // The country lives on the branch, not the brand: the quarter is measured on the operating day of the
+    // country the brand actually operates in. A brand with no branch falls back to the platform default.
+    const [firstBranch] = await this.db
+      .select({ countryCode: schema.branches.countryCode })
+      .from(schema.branches)
+      .where(eq(schema.branches.brandId, brand.brandId))
+      .limit(1);
+    const { from, to, label } = quarterWindow(firstBranch?.countryCode);
+    // A campaign that has paid is not reserved, so the receipt is what decides, not the status.
+    const candidates = await this.db
+      .select({ id: schema.campaigns.id })
+      .from(schema.campaigns)
+      .where(and(eq(schema.campaigns.brandId, brand.brandId), inArray(schema.campaigns.status, RESERVED_STATES)));
+    const committed = candidates.length ? await this.summaries(candidates.map((row) => row.id), brand) : { items: [] };
+    const reserved = new Map<string, number>();
+    for (const item of committed.items) {
+      if (item.payment?.status === 'APPROVED') continue;
+      if (item.totalDue == null) continue;
+      reserved.set(item.currency, (reserved.get(item.currency) ?? 0) + item.totalDue);
+    }
+    const paid = rows<{ currency: string; amount: number }>(
+      await this.db.execute(sql`
+        select currency, coalesce(sum(amount), 0)::int as amount
+        from ${schema.campaignPayments}
+        where campaign_id in (select id from ${schema.campaigns} where brand_id = ${brand.brandId})
+          and status = 'APPROVED' and reviewed_at >= ${from} and reviewed_at < ${to}
+        group by currency
+        order by currency
+      `),
+    );
+    const wallet = await this.brandLedger.read(brand.brandId);
+    const currencies = new Set<string>([
+      ...reserved.keys(),
+      ...paid.map((row) => row.currency),
+      ...wallet.currencies.map((row) => row.currency),
+    ]);
+    return {
+      quarter: { from: from.toISOString(), to: to.toISOString(), label },
+      reservedStates: [...RESERVED_STATES],
+      currencies: [...currencies].sort().map((currency) => ({
+        currency,
+        reserved: reserved.get(currency) ?? 0,
+        paidThisQuarter: paid.find((row) => row.currency === currency)?.amount ?? 0,
+        walletAvailable: wallet.currencies.find((row) => row.currency === currency)?.available ?? 0,
+      })),
     };
   }
 
