@@ -347,7 +347,8 @@ describe('brand workspace guard and branches', () => {
     const http = ctx.app.getHttpServer();
     const empty = await request(http).get('/v1/brand/stats').set({ Authorization: `Bearer ${owner.body.accessToken}`, 'X-Brand-Id': owner.body.brandId });
     expect(empty.status).toBe(200);
-    expect(empty.body).toEqual({ participatingInfluencers: null, avgEngagementRate: null });
+    // avgEngagementSource travels with the average: with no rows there is no series, so nothing to name either.
+    expect(empty.body).toEqual({ participatingInfluencers: null, avgEngagementRate: null, avgEngagementSource: null });
 
     const [campaign] = await ctx.db
       .insert(schema.campaigns)
