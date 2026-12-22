@@ -64,6 +64,16 @@ export interface SocialProvider {
   fetchProfile(handle: string): Promise<ProviderResult<NormalizedProfile>>;
   /** The engagement numbers of one coverage's post, which is what a campaign is measured on. */
   fetchCoverageMetrics(handle: string, postUrl: string): Promise<ProviderResult<NormalizedCoverageMetrics>>;
+  /**
+   * What the post says, for the archive (WORK.md item 27).
+   *
+   * Optional, and the only optional method here, because a provider that reads numbers may have no route to the
+   * text: the two are different endpoints with different costs on every platform we know. A provider that
+   * **declares** `POST_CONTENT` must implement it, and the registry refuses the registration otherwise - a
+   * declared capability with no method behind it is the one shape that would make an archive job look like it
+   * ran while writing nothing.
+   */
+  fetchPostContent?(handle: string, postUrl: string): Promise<ProviderResult<NormalizedPostContent>>;
 }
 
 /**
@@ -85,6 +95,31 @@ export type NormalizedProfile = {
   verified: boolean | null;
   /** Average views where the platform reports it, else null rather than a number derived from something else. */
   averageViews: number | null;
+  fetchedAt: Date;
+};
+
+/**
+ * What a post says, as the archive keeps it (WORK.md items 26-27).
+ *
+ * Text and media are a different product from the counts: the counts are what a campaign is judged on, and the
+ * archive is the copy that survives the post being deleted. So this carries the caption, the hashtags, the
+ * mentions, the links, the media and the two times - and no numbers, because the numbers live in their own
+ * reading and a second copy of them here would be a second answer to the same question.
+ *
+ * Every list is empty rather than null when the post has none: a post with no hashtag and a post whose hashtags
+ * nobody could read are different facts, and only the first one belongs here.
+ */
+export type NormalizedPostContent = {
+  platform: Platform;
+  postUrl: string;
+  /** The caption as published, or null when the post carries no text (an image-only post). */
+  caption: string | null;
+  hashtags: string[];
+  mentions: string[];
+  links: string[];
+  /** Where the media itself lives, in the order the platform lists it. */
+  media: { url: string; type: 'IMAGE' | 'VIDEO' | 'UNKNOWN' }[];
+  publishedAt: Date | null;
   fetchedAt: Date;
 };
 
