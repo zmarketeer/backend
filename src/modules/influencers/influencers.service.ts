@@ -173,6 +173,17 @@ export const influencerCardColumns = () => ({
     join influencer_accounts a on a.id = m.account_id
     where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED' and m.day >= ${operatingDayAgo(30)}::date
   )`.as('views'),
+  // Where that figure came from, read off the same row that supplied it: `max` ignores nulls, so `desc nulls last`
+  // lands on the same row. The card draws a demo figure as a demo figure - a seeded 30-day view count is a shape,
+  // not a measurement, and the discovery screen has no other way to know which it is.
+  viewsSource: sql<string | null>`(
+    select m.source
+    from metric_snapshots m
+    join influencer_accounts a on a.id = m.account_id
+    where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED' and m.day >= ${operatingDayAgo(30)}::date
+    order by m.avg_views desc nulls last
+    limit 1
+  )`.as('views_source'),
   // Null, never a placeholder: the portal draws initials when no linked account has a picture.
   avatarUrl: sql<string | null>`(select a.avatar_url from influencer_accounts a where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED' and a.avatar_url is not null order by ${avatarRank} limit 1)`.as('avatar_url'),
   // The handle that goes under her name, chosen by the same platform order as the avatar so the picture and
@@ -451,6 +462,13 @@ export class InfluencersService {
         avgViews: sql<number | null>`round(avg(${schema.metricSnapshots.avgViews}))::int`,
         avgLikes: sql<number | null>`round(avg(${schema.metricSnapshots.avgLikes}))::int`,
         avgComments: sql<number | null>`round(avg(${schema.metricSnapshots.avgComments}))::int`,
+        // The averages above are over a window, so the window itself says what it is made of: one kind of row, or a
+        // blend of seeded history and a real reading that started landing inside it.
+        source: sql<string>`case
+          when bool_or(${schema.metricSnapshots.source} = 'DEMO') and bool_or(${schema.metricSnapshots.source} = 'MEASURED') then 'MIXED'
+          when bool_or(${schema.metricSnapshots.source} = 'DEMO') then 'DEMO'
+          else 'MEASURED'
+        end`,
       })
       .from(schema.metricSnapshots)
       .innerJoin(schema.influencerAccounts, eq(schema.influencerAccounts.id, schema.metricSnapshots.accountId))
@@ -474,6 +492,9 @@ export class InfluencersService {
         avgViews: stats?.avgViews ?? null,
         avgLikes: stats?.avgLikes ?? null,
         avgComments: stats?.avgComments ?? null,
+        // The same rule as every other read of this table: the figures above are labelled, or they are not shown as
+        // measurements. Null when the window has no rows at all.
+        seriesSource: (stats?.source as 'DEMO' | 'MEASURED' | 'MIXED' | undefined) ?? null,
       };
     });
   }

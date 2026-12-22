@@ -53,6 +53,11 @@ const influencerCardSchema = z.object({
   // The largest average views across the profile's channels over the last 30 days, or null when no
   // channel has ever been read.
   views: z.number().int().nullable(),
+  /**
+   * Where that 30-day figure came from: DEMO, MEASURED, or null when no channel has a reading in the window. The card
+   * prints one short line rather than letting a seeded figure read as a measurement.
+   */
+  viewsSource: z.enum(['DEMO', 'MEASURED', 'MIXED']).nullable(),
   // The first linked account's avatar in the product's platform order, or null when none has one.
   avatarUrl: z.string().nullable(),
   // The two largest verified channels with their follower counts, largest first - what the card's
@@ -231,6 +236,8 @@ export class BrandInfluencersController {
         avgViews: z.number().int().nullable(),
         avgLikes: z.number().int().nullable(),
         avgComments: z.number().int().nullable(),
+        /** What the window is made of: DEMO, MEASURED, MIXED, or null when it holds no rows at all. */
+        seriesSource: z.enum(['DEMO', 'MEASURED', 'MIXED']).nullable(),
       }),
       isArray: true,
     },

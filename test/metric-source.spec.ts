@@ -1,6 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import request from 'supertest';
+import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { seriesSourceOf } from '../src/common/series-source.js';
 import { syncProfiles } from '../src/worker/handlers.js';
@@ -103,6 +104,32 @@ describe('what the reads say', () => {
     const accounts = await service.myAccounts(influencerUserId);
     const account = accounts.find((a) => a.id === accountId);
     expect(account?.seriesSource).toBe('MEASURED');
+  });
+
+  it('the discovery card names the provenance of its 30-day views', async () => {
+    const list = await request(ctx.http())
+      .post('/v1/brand/influencers/search')
+      .set(headers(seed.ownerToken, seed.brandId))
+      .send({});
+    expect(list.status).toBe(201);
+    const body = list.body as { items?: { views: number | null; viewsSource: string | null }[] };
+    const cards = (body.items ?? []).filter((c) => c.views !== null);
+    // A card that prints a figure says where it came from, and never prints it bare. The seeded history is DEMO, and
+    // the one account this spec has read is MEASURED, so both answers must appear - which is the point of the field.
+    expect(cards.length).toBeGreaterThan(0);
+    expect(cards.every((c) => ['DEMO', 'MEASURED', 'MIXED'].includes(String(c.viewsSource)))).toBe(true);
+    expect(cards.some((c) => c.viewsSource === 'DEMO')).toBe(true);
+  });
+
+  it('the per-channel window names what its averages are made of', async () => {
+    const channels = await request(ctx.http())
+      .get(`/v1/brand/influencers/${seed.influencerProfileId}/channels`)
+      .set(headers(seed.ownerToken, seed.brandId));
+    expect(channels.status).toBe(200);
+    const rows = channels.body as { samples: number; seriesSource: string | null }[];
+    const withSamples = rows.filter((r) => r.samples > 0);
+    expect(withSamples.length).toBeGreaterThan(0);
+    expect(withSamples.every((r) => ['DEMO', 'MEASURED', 'MIXED'].includes(String(r.seriesSource)))).toBe(true);
   });
 
   it('the brand dashboard names the provenance of its engagement average', async () => {
