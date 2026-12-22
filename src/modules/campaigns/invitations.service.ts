@@ -594,7 +594,7 @@ export class InvitationsService {
   async proposePrice(invitationId: string, net: number, actorUserId: string | null = null) {
     const [invitation] = await this.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitationId));
     if (!invitation) throw new NotFoundException('Invitation not found');
-    await this.assertCounterOfferIsMeaningful(invitation.campaignId, invitation.offerNet);
+    await this.assertPriceCanBeNamed(invitation.campaignId);
     if (invitation.lateAddition) {
       throw new ConflictException({
         code: 'LATE_ADDITION_FIXED_PRICE',
@@ -628,23 +628,32 @@ export class InvitationsService {
     return updated;
   }
 
-  private async assertCounterOfferIsMeaningful(campaignId: string, offerNet: number | null) {
+  /**
+   * Whether a price can be named on this invitation at all.
+   *
+   * In kind is in kind: a gift or voucher campaign offers no amount any more than it can accept one, so there
+   * is nothing to price and nothing to approve. The code stays GIFT_CAMPAIGN_HAS_NO_PRICE because clients
+   * switch on it.
+   *
+   * **Cash with no offer is no longer a refusal.** It used to throw `NO_OFFER_TO_COUNTER`, which made an
+   * invitation with no amount a dead end with two dead buttons: it could not be accepted (and #544 refuses
+   * that, because an agreement worth nothing is not an agreement) and it could not be priced either. Ahmed's
+   * answer, 22 December, from his own report on the phone: her number is **the offer**, not a counter, when
+   * there is no offer to counter. It lands in PRICED with `proposedNet` set and the brand approves or rejects
+   * it through the route that already exists - one honest path where there were none.
+   *
+   * The two changes are the pair that makes it work: #544 says you cannot accept an agreement worth nothing,
+   * and this says you can name what it is worth.
+   */
+  private async assertPriceCanBeNamed(campaignId: string) {
     const [campaign] = await this.db
       .select({ compensation: schema.campaigns.compensation })
       .from(schema.campaigns)
       .where(eq(schema.campaigns.id, campaignId));
-    // In kind is in kind: a voucher campaign offers no amount any more than a gift one does, so there is
-    // nothing to counter-offer. The code stays GIFT_CAMPAIGN_HAS_NO_PRICE because clients switch on it.
     if (campaign && !offersCash(campaign.compensation)) {
       throw new ConflictException({
         code: 'GIFT_CAMPAIGN_HAS_NO_PRICE',
         message: 'This campaign pays in kind, so there is no amount to counter-offer',
-      });
-    }
-    if (offerNet === null) {
-      throw new ConflictException({
-        code: 'NO_OFFER_TO_COUNTER',
-        message: 'This invitation carries no amount, so there is nothing to counter-offer',
       });
     }
   }
@@ -664,7 +673,7 @@ export class InvitationsService {
     if (invitation.lateAddition) {
       throw new ConflictException({ code: 'LATE_ADDITION_FIXED_PRICE', message: 'A late addition completes only when its top-up is approved' });
     }
-    await this.assertCounterOfferIsMeaningful(campaignId, invitation.offerNet);
+    await this.assertPriceCanBeNamed(campaignId);
     const staged: StagedPush[] = [];
     const updated = await this.db.transaction(async (tx) => {
       const [row] = await tx
@@ -757,7 +766,7 @@ export class InvitationsService {
       );
     }
     // The third door, and the last one that was open (#543). The brand's approval refuses a counter with no
-    // offer behind it (`assertCounterOfferIsMeaningful`) and the top-up refuses a late row with no price
+    // offer behind it (`assertPriceCanBeNamed` refuses only in kind now) and the top-up refuses a late row with no price
     // (`LATE_ROW_HAS_NO_PRICE`), but acceptance read the status and the two clocks and never the amount. A
     // cash invitation stored with `offerNet: null` - every row written before 57a0905 priced a direct invite -
     // therefore completed an agreement that owes her nothing: `accrue` answers null for it and returns without
@@ -769,7 +778,7 @@ export class InvitationsService {
     if (campaign && offersCash(campaign.compensation) && agreedAmount(invitation) === null) {
       throw new ConflictException({
         code: 'INVITATION_HAS_NO_AMOUNT',
-        message: 'العرض ده من غير مبلغ متفق عليه، فمفيش مبلغ هيتسجل باسمك لو قبلتيه. اطلبي من البراند يبعتلك عرض جديد بمبلغ محدد.',
+        message: 'العرض ده من غير مبلغ متفق عليه، فمفيش مبلغ هيتسجل باسمك لو قبلتيه. اطلبي السعر اللي يناسبك والبراند هيوافق عليه أو يرفضه.',
       });
     }
     const updated = await this.db.transaction(async (tx) => {

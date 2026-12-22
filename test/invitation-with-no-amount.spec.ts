@@ -86,8 +86,10 @@ describe('an invitation that carries no amount', () => {
     const refused = await accept(invitation.id);
     expect(refused.status).toBe(409);
     expect(refused.body.code).toBe('INVITATION_HAS_NO_AMOUNT');
-    // The message says what is wrong and who can fix it, rather than a generic failure.
+    // The message says what is wrong and names the way out that now exists - her own price - rather than a
+    // generic failure.
     expect(refused.body.message).toContain('من غير مبلغ');
+    expect(refused.body.message).toContain('اطلبي السعر');
 
     // Nothing moved: not the agreement, not the clock, not the ledger.
     const [after] = await ctx.db.select().from(schema.invitations).where(eq(schema.invitations.id, invitation.id));
@@ -95,6 +97,59 @@ describe('an invitation that carries no amount', () => {
     expect(after.acceptedAt).toBeNull();
     const settlements = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.invitationId, invitation.id));
     expect(settlements).toHaveLength(0);
+  });
+
+  it('lets her name the price, and the brand approving it completes the agreement at her number', async () => {
+    const campaignId = await collectingCampaign('حملة بمبلغ تحدده هي');
+    const invitation = await pricelessInvitation(campaignId, seed.influencerProfileId);
+
+    // Her number is THE OFFER here, not a counter: there is no offer to counter. It used to be refused with
+    // NO_OFFER_TO_COUNTER, which left the invitation with two dead buttons and no way through.
+    const proposed = await request(ctx.http())
+      .post(`/v1/influencer/invitations/${invitation.id}/propose-price`)
+      .set({ Authorization: `Bearer ${seed.influencerToken}` })
+      .send({ net: 12_000 });
+    expect(proposed.status, JSON.stringify(proposed.body)).toBe(201);
+    expect(proposed.body.status).toBe('PRICED');
+    expect(proposed.body.proposedNet).toBe(12_000);
+    // The offer on the row is still null: what she named is her request, and the basis says so.
+    expect(proposed.body.offerNet).toBeNull();
+
+    const approved = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${campaignId}/invitations/${invitation.id}/approve-price`)
+      .set(brand());
+    expect(approved.status, JSON.stringify(approved.body)).toBe(201);
+    expect(approved.body.status).toBe('COMPLETED');
+
+    const [settlement] = await ctx.db.select().from(schema.settlements).where(eq(schema.settlements.invitationId, invitation.id));
+    expect(settlement).toBeDefined();
+    expect(settlement.amount).toBe(12_000);
+    expect(settlement.basis).toBe('COUNTER_APPROVED');
+  });
+
+  it('still refuses to price a gift campaign, because there is no amount to name', async () => {
+    const created = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(brand())
+      .send({
+        name: 'حملة هدايا بسعر',
+        startsOn: dayFrom(1),
+        endsOn: dayFrom(21),
+        landingUrl: 'https://example.com/landing',
+        branchIds: [seed.branchIds[0]],
+        compensation: 'GIFT',
+      });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    // A price can only be named on a campaign she can answer, so the campaign is running.
+    await ctx.db.update(schema.campaigns).set({ status: 'ACTIVE' }).where(eq(schema.campaigns.id, created.body.id));
+    const invitation = await pricelessInvitation(created.body.id, seed.influencerProfileId);
+
+    const refused = await request(ctx.http())
+      .post(`/v1/influencer/invitations/${invitation.id}/propose-price`)
+      .set({ Authorization: `Bearer ${seed.influencerToken}` })
+      .send({ net: 5_000 });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('GIFT_CAMPAIGN_HAS_NO_PRICE');
   });
 
   it('still accepts a gift campaign with no amount, because in kind is the value', async () => {
