@@ -325,7 +325,7 @@ describe('campaigns', () => {
     }
   });
 
-  it('ends the window at the campaign start, and refuses a campaign that has already begun', async () => {
+  it('honours the window the caller asked for, and refuses a campaign that has already begun', async () => {
     const active = await createCampaign({ name: 'Window clamped' });
     await collectAsPlatform(active.body.id);
     // A campaign that starts tomorrow: the branch is in Cairo, so its first instant is Cairo midnight.
@@ -336,10 +336,11 @@ describe('campaigns', () => {
       .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0], expiresInHours: 48 });
     expect(sent.status).toBe(201);
     const expiresAt = new Date(sent.body.invitations[0].expiresAt);
-    const [branch] = await ctx.db.select({ countryCode: schema.branches.countryCode }).from(schema.branches).where(eq(schema.branches.id, seed.branchIds[0]));
-    const startOfDay = new Intl.DateTimeFormat('en-CA', { timeZone: branch.countryCode === 'SA' ? 'Asia/Riyadh' : 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false }).format(expiresAt);
-    // Midnight where the branch is, which is earlier than the 48 hours the caller asked for.
-    expect(startOfDay).toBe('00:00');
+    // The 48 hours the caller asked for are honoured, and the campaign's start day no longer caps them: a start
+    // date is a reason a visit cannot be booked, not a reason an offer cannot be answered (#440).
+    const hours = (expiresAt.getTime() - Date.now()) / 3_600_000;
+    expect(hours).toBeGreaterThan(47);
+    expect(hours).toBeLessThan(49);
 
     // And once the campaign has started, there is no invitation to give at all.
     await ctx.db.update(schema.campaigns).set({ startsOn: dayFrom(-1) }).where(eq(schema.campaigns.id, active.body.id));
