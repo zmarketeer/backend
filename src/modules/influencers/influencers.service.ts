@@ -560,6 +560,9 @@ export class InfluencersService {
     const bands = await this.settings.get('tiers');
     return {
       ...influencer,
+      // The row's own creation time, under the name the screen uses for it. `createdAt` is what the column is
+      // called; «تاريخ الانضمام للمنصة» is what it means to a brand reading the profile (#529).
+      joinedAt: influencer.createdAt.toISOString(),
       tier: tierForBands(bands, { followers: largest, engagementRate }),
       avatarUrl: resolveAvatar(accounts),
       handle: resolveHandle(accounts as { platform: string; handle: string; status: string }[]),
