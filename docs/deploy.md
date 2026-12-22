@@ -513,6 +513,11 @@ schema it does not match.
 
 ### A migration must only add
 
+**This rule is enforced, not only written:** `test/migration-safety.spec.ts` scans every file in `drizzle/` for
+`DROP COLUMN`, `DROP TABLE`, `RENAME` and `ALTER COLUMN ... TYPE` / `SET NOT NULL`, and fails unless the migration is
+declared there with a reason and the deploy it ships in. `drizzle/README.md` points at both, so the next person
+writing a migration meets the rule before the column rather than after.
+
 Write migrations that only add: new tables, new nullable columns, new indexes, new enum values. Do not drop or
 rename a column, narrow a type, or add a `NOT NULL` without a default in the same change that starts writing it.
 
@@ -525,6 +530,15 @@ that drops it once no image in use refers to it.
 
 ### The deploy window, measured
 
+> **2026-12-22, the same window again, and now measured from outside.** Deploying `3c5563e` (a background queue,
+> no schema change) put the public host on 503 from before 16:02:21Z until 16:04:32Z - at least 2m11s, and the
+> trigger ran at 16:01:05Z. The new api process was **already logging at 16:02:39Z**, so most of that window was
+> after the application was up: it is the swap and the route, which is what section 7.2 concluded in December from
+> the origin-IP probes. Coolify 4.7.13 documents rolling updates for Nixpacks, Railpack, Static, Dockerfile and
+> Docker Image applications, and says plainly that they are **not supported for Docker Compose applications** -
+> this resource is `build_pack: dockercompose`, so the gap is structural rather than a slow boot. The plan for
+> removing it is in "Moving the api to a Docker Image application" below; it is not applied.
+
 Three backend deploys of the same application on the same runner, 2026-12-10, in the order they happened:
 
 | commit | what the compose file said | window |
@@ -534,6 +548,45 @@ Three backend deploys of the same application on the same runner, 2026-12-10, in
 | `29cc5b4` | migrate in each container's entrypoint | Coolify's record for deployment `2fjwi1cefy4gpq0mdd0gio8z`: `deploy_started_at` 05:20:13Z, `finished_at` 05:20:49Z, **36s**, and the run's own gate confirmed the container was replaced |
 
 End to end from the webhook, `29cc5b4` still took 84s, because Coolify spends the first ~48s queueing and pulling the image before it touches a container. That part is not the compose file's, and no entrypoint change can shorten it. What the change removed is the stretch where the old api was already gone and nothing was listening: that stretch used to be the length of the migration, and it is now the length of one container replacement.
+
+### Moving the api to a Docker Image application (prepared, not applied)
+
+The only supported way to get Coolify's health-gated swap on this host. Everything here is prepared so that the
+person with dashboard access is clicking and copying rather than deciding.
+
+**What changes.** `api` becomes a Docker Image application instead of a service in the compose resource; `worker`
+becomes its own resource beside it. The compose resource stays as it is, stopped but **not deleted**, as the
+rollback.
+
+**Values, exactly as they go in.**
+
+| Field | Value |
+| --- | --- |
+| Resource type | Docker Image (not Docker Compose) |
+| Image | `ghcr.io/zmarketeer/backend` |
+| Tag | `sha-<short>` of the commit being deployed - never `latest` (section 7.1) |
+| Port | `3000` |
+| Health check | HTTP, path `/health`, port `3000`, expect 200 |
+| Domain | `api.oktomart.com`, moved from the compose resource to this one |
+| Env | every variable currently on the compose resource, copied verbatim |
+| Worker | its own resource, same image and tag, **health check disabled** (it serves no HTTP) |
+
+**Order.** (1) Create the api resource and paste the envs. (2) Create the worker resource. (3) Deploy the api
+resource once by hand with the current tag and confirm `/health` answers with that commit - the compose resource is
+still serving the domain, so this proves the new resource without moving traffic. (4) Move the domain. (5) Stop the
+compose resource's `api` service. (6) Watch one real deploy end to end.
+
+**Rollback.** Move the domain back to the compose resource and start it. Nothing is deleted until the new resource
+has served at least one real deploy.
+
+**What a person must do, and what can be done with the API.** Creating the resources, pasting the environment and
+moving the domain need the dashboard: the API token in use is scoped to the existing resources and cannot create new
+ones or read the server. Reading the envs to copy them, and setting the image tag on each deploy, can be done through
+the API.
+
+**What has to change outside Coolify.** The deploy workflow POSTs one fixed webhook for the compose application. With
+a Docker Image resource the tag has to move per deploy, so the pipeline has to PATCH the tag before triggering. That
+is `.github/workflows/deploy.yml`, which is a workflow file and therefore not a change a lane makes on its own.
 
 ### Invitations end at the campaign start
 
