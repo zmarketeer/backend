@@ -9,7 +9,8 @@ import { coverageReviewedRows, coverageSubmittedRows } from '../notifications/em
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { recordAudit } from '../platform/audit.service.js';
 import { StorageService } from '../storage/storage.service.js';
-import type { ArchivedPostSnapshot } from '../social/archive-snapshot.js';
+import { archiveStateFor, type ArchivedPostSnapshot } from '../social/archive-snapshot.js';
+import { ProviderRegistryService } from '../social/providers/provider-registry.service.js';
 
 /** The channels a coverage can be published on. One list, so a filter cannot drift from the enum. */
 export const COVERAGE_PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
@@ -73,6 +74,9 @@ export class CoveragesService {
     private readonly notifications: NotificationsService,
     private readonly settlements: SettlementsService,
     private readonly storage: StorageService,
+    // The same registration the collectors read: a platform with no provider that can read a post is a fact about
+    // the deployment, and the archive read says so rather than implying a copy is on its way.
+    private readonly providers: ProviderRegistryService,
   ) {}
 
   /** Influencer submits coverage after the visit is checked in. */
@@ -216,6 +220,7 @@ export class CoveragesService {
     const [row] = await this.db
       .select({
         id: schema.coverages.id,
+        platform: schema.coverages.platform,
         status: schema.coverages.mediaArchiveStatus,
         archivedAt: schema.coverages.archivedAt,
         attemptedAt: schema.coverages.archiveAttemptedAt,
@@ -237,7 +242,10 @@ export class CoveragesService {
     );
     return {
       coverageId,
+      // `status` is the column; `state` is what a screen reads. They differ only where the column cannot know: a
+      // coverage nobody has archived on a platform no provider serves.
       status: row.status,
+      state: archiveStateFor(row.status, this.providers.providersFor(row.platform, 'POST_CONTENT').length > 0),
       archivedAt: row.archivedAt,
       attemptedAt: row.attemptedAt,
       note: row.note,

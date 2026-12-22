@@ -101,6 +101,8 @@ export const mediaUrlSchema = z.object({
 const coverageArchiveSchema = z.object({
   coverageId: z.string().uuid(),
   status: z.string(),
+  /** What a screen says: the column's three states, plus NO_PROVIDER when no provider can read a post here. */
+  state: z.string(),
   archivedAt: z.coerce.date().nullable(),
   attemptedAt: z.coerce.date().nullable(),
   note: z.string().nullable(),

@@ -244,6 +244,7 @@ export class AdminCampaignsController {
     response: z.object({
       coverageId: z.string().uuid(),
       status: z.string(),
+      state: z.string(),
       archivedAt: z.coerce.date().nullable(),
       attemptedAt: z.coerce.date().nullable(),
       note: z.string().nullable(),

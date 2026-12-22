@@ -37183,6 +37183,9 @@
           "status": {
             "type": "string"
           },
+          "state": {
+            "type": "string"
+          },
           "archivedAt": {
             "anyOf": [
               {},
@@ -37262,6 +37265,7 @@
         "required": [
           "coverageId",
           "status",
+          "state",
           "archivedAt",
           "attemptedAt",
           "note",
@@ -37666,6 +37670,9 @@
           "status": {
             "type": "string"
           },
+          "state": {
+            "type": "string"
+          },
           "archivedAt": {
             "anyOf": [
               {},
@@ -37745,6 +37752,7 @@
         "required": [
           "coverageId",
           "status",
+          "state",
           "archivedAt",
           "attemptedAt",
           "note",
@@ -43016,6 +43024,9 @@
           "status": {
             "type": "string"
           },
+          "state": {
+            "type": "string"
+          },
           "archivedAt": {
             "anyOf": [
               {},
@@ -43086,6 +43097,7 @@
         "required": [
           "coverageId",
           "status",
+          "state",
           "archivedAt",
           "attemptedAt",
           "note",

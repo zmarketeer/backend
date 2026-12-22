@@ -74,3 +74,23 @@ export function archivedMediaFileName(index: number, url: string, contentType: s
   const ext = contentType.split('/')[1]?.replace('quicktime', 'mov').replace(/[^a-z0-9]/gi, '') || 'bin';
   return `${String(index).padStart(2, '0')}-${digest}.${ext}`;
 }
+
+/**
+ * What a screen says about a coverage's archive (WORK.md items 26-31).
+ *
+ * The stored column has three values and the screen needs four, because NOT_ARCHIVED means two different things:
+ * nobody has tried yet, and there is no provider in this deployment that can read a post on that platform at all.
+ * The first is a queue position; the second is a fact about the deployment, and a brand that reads the first when
+ * it is the second will wait for something that is not coming.
+ *
+ * NO_PROVIDER is computed here rather than stored, so it stops being true by itself on the deploy that registers a
+ * provider - no backfill, no row to correct, and no column that can disagree with the registry.
+ */
+export type ArchiveState = 'NO_PROVIDER' | 'NOT_ARCHIVED' | 'ARCHIVED' | 'FAILED';
+
+export function archiveStateFor(stored: string, hasProvider: boolean): ArchiveState {
+  // A finished archive and a failed one are facts about this row, and a provider arriving later changes neither:
+  // a failed archive is retried by the job, and an archived one is never rewritten.
+  if (stored === 'ARCHIVED' || stored === 'FAILED') return stored;
+  return hasProvider ? 'NOT_ARCHIVED' : 'NO_PROVIDER';
+}

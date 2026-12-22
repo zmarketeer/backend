@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createTestApp, seededContext, type TestCtx } from './helpers.js';
 import { CoveragesService } from '../src/modules/coverages/coverages.service.js';
+import { archiveStateFor } from '../src/modules/social/archive-snapshot.js';
 import { schema } from '../src/db/db.js';
 import { archiveCoverageMedia, ARCHIVE_RETRY_MS, markCoverageDeleted } from '../src/worker/handlers.js';
 import { coverageReadDue, nextCoverageReadAt } from '../src/modules/social/coverage-cadence.js';
@@ -373,5 +374,25 @@ describe('the archive as a screen reads it', () => {
     // The copy survives the deletion, and the screen can still draw it.
     expect((read.snapshot as any).caption).toBe('قهوة الصبح');
     expect(read.media).toHaveLength(2);
+  });
+});
+
+describe('the archive state a screen reads', () => {
+  it('names a platform with no provider instead of pretending a copy is on its way', () => {
+    // Four states from three columns: NOT_ARCHIVED means "nobody has tried" only when somebody could.
+    expect(archiveStateFor('NOT_ARCHIVED', false)).toBe('NO_PROVIDER');
+    expect(archiveStateFor('NOT_ARCHIVED', true)).toBe('NOT_ARCHIVED');
+    // A finished or failed archive is a fact about the row, and a provider arriving later changes neither.
+    expect(archiveStateFor('ARCHIVED', false)).toBe('ARCHIVED');
+    expect(archiveStateFor('FAILED', false)).toBe('FAILED');
+  });
+
+  it('reports NO_PROVIDER on the read while this build has no provider for the platform', async () => {
+    const row = await coverage({});
+    const read = await ctx.app.get(CoveragesService).archiveOf(row.id);
+    // Nothing is registered for POST_CONTENT in this deployment, so the honest answer is that archiving is not
+    // switched on for this platform - not that a copy is pending.
+    expect(read.status).toBe('NOT_ARCHIVED');
+    expect(read.state).toBe('NO_PROVIDER');
   });
 });
