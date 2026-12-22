@@ -29,6 +29,16 @@ const offerRowSchema = z.object({
   branchCountry: z.string().nullable(),
   branchCity: z.string().nullable(),
   late: z.boolean(),
+  /**
+   * CASH or GIFT, so the screen knows before its first render whether a price exists to ask for. Never derived from a
+   * null offer: an in-kind campaign and a cash campaign with no offer are both null there, and the two states call for
+   * different screens.
+   */
+  compensationKind: z.enum(['CASH', 'GIFT']),
+  /** Whether the invitation's own expiry has passed - the clock the accept path refuses with INVITATION_EXPIRED. */
+  closedByExpiry: z.boolean(),
+  /** Which clock closed it, when one has: the row's expiry or the campaign's deadline day. Null while it is open. */
+  closedReason: z.enum(['expiry', 'deadline']).nullable(),
 });
 
 const orgRatingSummarySchema = z.object({

@@ -7,6 +7,8 @@ import { loadBranchWorkingHours } from '../brands/visit-windows.js';
 import { InfluencersService } from '../influencers/influencers.service.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { CampaignsService } from './campaigns.service.js';
+import { offersCash } from './compensation.js';
+import { invitationIsClosed } from './invitation-window.js';
 import { withLate } from './lateness.js';
 
 const NOT_LIVE_CAMPAIGN_STATES = ['DRAFT', 'AWAITING_APPROVAL', 'AWAITING_PAYMENT'] as const;
@@ -30,6 +32,39 @@ function effectiveStatus<T extends { status: string; invitationDeadline?: string
   return rows.map((row) =>
     row.status === 'PENDING' && row.invitationDeadline && row.invitationDeadline < today ? { ...row, status: 'EXPIRED' } : row,
   );
+}
+
+/**
+ * The two facts the screen needs before its first render, decided here because the server already decides them.
+ *
+ * **What the invitation asks of her.** `offerNet` is null on an in-kind invitation and equally null on a cash
+ * campaign with no offer, so the app was reading one state as the other and drawing a price field and «إرسال طلب
+ * السعر» on a campaign whose only answer is the gift itself. `offersCash` is the one place that distinction lives, so
+ * the kind is projected from it rather than re-derived by whoever reads the payload.
+ *
+ * **Whether it can still be answered.** `invitationIsClosed` is the rule the accept path refuses with; the app had no
+ * way to see it, so it drew accept and decline on invitations that could only come back `INVITATION_EXPIRED`. The
+ * reason travels too, because the two refusals are two different sentences on the screen.
+ *
+ * A named kind rather than a boolean, and never a nullable that means "unknown": the screen has to act before it
+ * renders, and unknown is not a state it can act on.
+ */
+function decisionFacts<
+  T extends { expiresAt: Date | string | null; invitationDeadline: string | null; compensation: string },
+>(rows: T[], now = new Date()) {
+  return rows.map(({ compensation, ...row }) => {
+    const closed = invitationIsClosed({
+      now,
+      expiresAt: row.expiresAt ? new Date(row.expiresAt) : null,
+      invitationDeadline: row.invitationDeadline,
+    });
+    return {
+      ...row,
+      compensationKind: offersCash(compensation) ? ('CASH' as const) : ('GIFT' as const),
+      closedByExpiry: closed.reason === 'expiry',
+      closedReason: closed.reason,
+    };
+  });
 }
 
 @Injectable()
@@ -69,6 +104,7 @@ export class InfluencerInvitationsService {
         startsOn: schema.campaigns.startsOn,
         endsOn: schema.campaigns.endsOn,
         invitationDeadline: schema.campaigns.invitationDeadline,
+        compensation: schema.campaigns.compensation,
         branchId: schema.invitations.branchId,
         branchCountry: schema.branches.countryCode,
         branchCity: schema.branches.city,
@@ -80,7 +116,8 @@ export class InfluencerInvitationsService {
       .where(and(eq(schema.invitations.influencerId, me.id), notInArray(schema.campaigns.status, [...NOT_LIVE_CAMPAIGN_STATES])))
       .orderBy(desc(schema.invitations.createdAt));
     const labelled = await this.withIndustryLabel(effectiveStatus(rows));
-    return withLate(labelled, (await this.settings.get('visits')).noShowGraceHours);
+    const late = withLate(labelled, (await this.settings.get('visits')).noShowGraceHours);
+    return decisionFacts(late);
   }
 
   async detail(userId: string, id: string) {
@@ -110,6 +147,7 @@ export class InfluencerInvitationsService {
         startsOn: schema.campaigns.startsOn,
         endsOn: schema.campaigns.endsOn,
         invitationDeadline: schema.campaigns.invitationDeadline,
+        compensation: schema.campaigns.compensation,
         brandName: schema.brands.name,
         brandIndustry: schema.brands.industry,
         branchId: schema.branches.id,
@@ -150,8 +188,9 @@ export class InfluencerInvitationsService {
     const { qrToken, ...rest } = row;
     const [labelled] = await this.withIndustryLabel(effectiveStatus([rest]));
     const [late] = withLate([labelled], (await this.settings.get('visits')).noShowGraceHours);
+    const [decided] = decisionFacts([late]);
     return {
-      ...late,
+      ...decided,
       // The same gated number, for the flat field the row shape has always carried.
       branchPhone,
       // The token the QR above encodes, so the screen can print it beside the barcode. She is the one it is

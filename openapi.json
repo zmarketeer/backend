@@ -35398,6 +35398,30 @@
           },
           "late": {
             "type": "boolean"
+          },
+          "compensationKind": {
+            "type": "string",
+            "enum": [
+              "CASH",
+              "GIFT"
+            ]
+          },
+          "closedByExpiry": {
+            "type": "boolean"
+          },
+          "closedReason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "expiry",
+                  "deadline"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -35422,7 +35446,10 @@
           "branchId",
           "branchCountry",
           "branchCity",
-          "late"
+          "late",
+          "compensationKind",
+          "closedByExpiry",
+          "closedReason"
         ],
         "additionalProperties": false
       },
@@ -35551,6 +35578,30 @@
           },
           "late": {
             "type": "boolean"
+          },
+          "compensationKind": {
+            "type": "string",
+            "enum": [
+              "CASH",
+              "GIFT"
+            ]
+          },
+          "closedByExpiry": {
+            "type": "boolean"
+          },
+          "closedReason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "expiry",
+                  "deadline"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "campaignBrief": {
             "type": [
@@ -35834,6 +35885,9 @@
           "branchCountry",
           "branchCity",
           "late",
+          "compensationKind",
+          "closedByExpiry",
+          "closedReason",
           "campaignBrief",
           "campaignInstructions",
           "hashtags",
