@@ -13,6 +13,10 @@ import { appUrl } from '../platform/app-urls.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { deliverOtp, describeAttempts, OtpUndeliverableError } from './otp/channels.js';
 import { EmailOtpSender, SmsOtpSender, WhatsAppOtpSender } from './otp/senders.js';
+import { WhatsAppOutboxTransport } from './otp/whatsapp-outbox.transport.js';
+import { WhatsAppConversationsService } from '../whatsapp/whatsapp-conversations.service.js';
+import { WhatsAppOutboxService } from '../whatsapp/whatsapp-outbox.service.js';
+import { WhatsAppSessionService } from '../whatsapp/whatsapp-session.service.js';
 
 export const signupSchema = z.object({
   email: z.string().email(),
@@ -147,6 +151,9 @@ export class AuthService {
     private readonly brands: BrandsService,
     private readonly mail: MailService,
     private readonly settings: SettingsService,
+    private readonly whatsappSessions: WhatsAppSessionService,
+    private readonly whatsappConversations: WhatsAppConversationsService,
+    private readonly whatsappOutbox: WhatsAppOutboxService,
   ) {}
 
   /**
@@ -515,7 +522,7 @@ export class AuthService {
   async requestLoginCode(email: string) {
     const settings = await this.settings.get('otp');
     const [user] = await this.db
-      .select({ id: schema.users.id, email: schema.users.email, isActive: schema.users.isActive })
+      .select({ id: schema.users.id, email: schema.users.email, isActive: schema.users.isActive, mobile: schema.users.mobile })
       .from(schema.users)
       .where(sql`lower(${schema.users.email}) = lower(${email})`);
 
@@ -547,13 +554,24 @@ export class AuthService {
     // The hash carries the user id, so a code hash from one account can never match another's.
     const codeHash = sha256(`${user.id}:${code}`);
 
-    const senders = [new WhatsAppOtpSender(null), new EmailOtpSender(this.mail), new SmsOtpSender(null)];
+    // WhatsApp first, over the platform's own linked line, then email. The transport waits for the worker to
+    // confirm the send, so a queued code is never reported as a delivered one, and a line that is down refuses
+    // with the state it is in rather than accepting a code nobody will receive (#325).
+    const senders = [
+      new WhatsAppOtpSender(
+        new WhatsAppOutboxTransport(this.whatsappSessions, this.whatsappConversations, this.whatsappOutbox),
+      ),
+      new EmailOtpSender(this.mail),
+      new SmsOtpSender(null),
+    ];
     let delivered;
     try {
       delivered = await deliverOtp({
         senders,
         settings: settings.channels,
-        to: { email: user.email, phone: null },
+        // The person's own number: without it the WhatsApp channel has no address and is skipped, which is the
+        // honest outcome for an account with no mobile rather than a channel that silently never fires.
+        to: { email: user.email, phone: user.mobile ?? null },
         code,
         lifetimeMinutes: settings.lifetimeMinutes,
       });

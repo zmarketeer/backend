@@ -76,6 +76,9 @@ import { TaxonomyController } from './taxonomy.controller.js';
     WhatsAppSessionService,
     WhatsAppMessagesService,
     WhatsAppConversationsService,
+    // The login code's WhatsApp channel asks the outbox for a send and waits for the worker's answer, so the
+    // service has to be reachable from the module that owns AuthService (#325).
+    WhatsAppOutboxService,
     PushService,
     DevicesService,
     StorageService,
