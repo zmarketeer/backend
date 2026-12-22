@@ -89,10 +89,13 @@ async function main() {
     noShowSweep: async () => sweepNoShows(db, new Date(), (await new SettingsService(db).get('visits')).noShowGraceHours),
     socialSweep,
   });
-  const workers = await startQueues(plan, (name, run) => new Worker(name, run, { connection }), async (name, every) => {
+  // The scheduler id is the queue's own, derived in queue-plan.ts from its name (WORK.md item 23): every
+  // replica registers the same schedule and BullMQ upserts it, so a restart cannot leave a second one
+  // behind pulling the same work.
+  const workers = await startQueues(plan, (name, run) => new Worker(name, run, { connection }), async (name, jobId, every) => {
     const queue = new Queue(name, { connection });
     try {
-      await queue.upsertJobScheduler(name, { every }, { name, opts: { removeOnComplete: 100 } });
+      await queue.upsertJobScheduler(jobId, { every }, { name, opts: { removeOnComplete: 100 } });
     } finally {
       await queue.close();
     }

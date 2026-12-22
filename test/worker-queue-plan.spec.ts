@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { queuePlan, startQueues } from '../src/worker/queue-plan.js';
+import { queuePlan, schedulerIdFor, startQueues } from '../src/worker/queue-plan.js';
 
 const handlers = {
   metricsSnapshot: vi.fn(async () => 'metrics'),
@@ -12,7 +12,7 @@ describe('scheduled worker queues', () => {
     const socialSweep = vi.fn(async () => 'social');
     const consumers = new Map<string, () => Promise<unknown>>();
     const plan = queuePlan({ ...handlers, socialSweep });
-    const schedule = vi.fn(async (name: string) => {
+    const schedule = vi.fn(async (name: string, _jobId: string) => {
       expect(consumers.has(name), `${name} has no consumer`).toBe(true);
     });
     await startQueues(plan, (name, run) => consumers.set(name, run), schedule);
@@ -28,7 +28,23 @@ describe('scheduled worker queues', () => {
     await startQueues(queuePlan(handlers), register, schedule);
     expect(register).toHaveBeenCalledTimes(3);
     expect(schedule).toHaveBeenCalledTimes(3);
-    expect(schedule).not.toHaveBeenCalledWith('social-sweep', expect.anything());
+    expect(schedule.mock.calls.map(([name]) => name)).not.toContain('social-sweep');
+  });
+
+  it('gives every queue one schedule id derived from its name, so a restart cannot add a second', async () => {
+    // The same plan built twice is what two replicas booting look like, and a restarted process is the same
+    // again: identical ids, so BullMQ upserts one schedule per queue instead of stacking one per boot.
+    const first = queuePlan(handlers);
+    const second = queuePlan(handlers);
+    expect(first.map(({ name, jobId }) => [name, jobId])).toEqual(second.map(({ name, jobId }) => [name, jobId]));
+    for (const { name, jobId } of first) expect(jobId).toBe(schedulerIdFor(name));
+    expect(new Set(first.map((entry) => entry.jobId)).size).toBe(first.length);
+
+    const scheduled: string[] = [];
+    await startQueues(queuePlan(handlers), () => undefined, async (_name, jobId) => {
+      scheduled.push(jobId);
+    });
+    expect(scheduled).toEqual(first.map((entry) => entry.jobId));
   });
 
   it('refuses a missing consumer before scheduling anything', async () => {

@@ -1,8 +1,21 @@
 export type QueuePlanEntry = {
   name: string;
+  /** The one id this queue's schedule is registered under, derived from its name and nothing else. */
+  jobId: string;
   every: number;
   run: () => Promise<unknown>;
 };
+
+/**
+ * The id a queue's schedule is registered under (WORK.md item 23).
+ *
+ * Derived from the queue's name and nothing else, so every replica that starts the same plan registers
+ * the same schedule and BullMQ upserts it rather than adding a second one. A random or per-boot id would
+ * give a deployment as many schedules as it has had restarts, and each of them would pull the same work.
+ */
+export function schedulerIdFor(queue: string): string {
+  return queue;
+}
 
 type QueueHandlers = {
   metricsSnapshot: QueuePlanEntry['run'];
@@ -38,14 +51,14 @@ export function queuePlan(handlers: QueueHandlers): QueuePlanEntry[] {
   };
   return WORKER_SCHEDULES.flatMap(({ name, every }) => {
     const run = runs[name];
-    return run ? [{ name, every, run }] : [];
+    return run ? [{ name, jobId: schedulerIdFor(name), every, run }] : [];
   });
 }
 
 export async function startQueues<Consumer>(
   plan: readonly QueuePlanEntry[],
   register: (name: string, run: QueuePlanEntry['run']) => Consumer,
-  schedule: (name: string, every: number) => Promise<void>,
+  schedule: (name: string, jobId: string, every: number) => Promise<void>,
 ): Promise<Consumer[]> {
   const names = new Set<string>();
   for (const { name, run } of plan) {
@@ -53,6 +66,6 @@ export async function startQueues<Consumer>(
     names.add(name);
   }
   const consumers = plan.map(({ name, run }) => register(name, run));
-  for (const { name, every } of plan) await schedule(name, every);
+  for (const { name, jobId, every } of plan) await schedule(name, jobId, every);
   return consumers;
 }
