@@ -164,6 +164,9 @@ export class AdminCampaignsService {
         select cv.id, cv.platform, cv.format, cv.url, cv.status, cv.feedback, cv.created_at as "createdAt",
           cv.reviewed_at as "reviewedAt",
           cv.views, cv.likes, cv.comments, cv.metrics_read_at as "metricsReadAt", cv.metrics_note as "metricsNote",
+          cv.shares, cv.saves, cv.media_archive_status as "mediaArchiveStatus", cv.archived_at as "archivedAt",
+          cv.archive_note as "archiveNote", cv.is_deleted_on_platform as "isDeletedOnPlatform",
+          cv.deleted_detected_at as "deletedDetectedAt",
           exists (select 1 from coverages c2 where c2.supersedes_id = cv.id) as "superseded",
           inf.display_name as "influencerName", c.name as "campaignName", b.name as "brandName",
           br.name as "branchName"
@@ -182,12 +185,17 @@ export class AdminCampaignsService {
     );
     return {
       items: items.map((row) =>
-        withInstants(row as Record<string, unknown>, ['createdAt', 'reviewedAt', 'metricsReadAt']),
+        withInstants(row as Record<string, unknown>, ['createdAt', 'reviewedAt', 'metricsReadAt', 'archivedAt', 'deletedDetectedAt']),
       ),
       page,
       pageSize,
       total,
     };
+  }
+
+  /** The archive of one coverage, for the moderation screen: the same read the brand and the portal get. */
+  async coverageArchive(id: string) {
+    return this.coverageReview.archiveOf(id);
   }
 
   async reviewCoverage(id: string, body: z.infer<typeof coverageReviewSchema>, reviewerId: string) {

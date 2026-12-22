@@ -84,6 +84,37 @@ describe('the provider contract', () => {
     ]);
   });
 
+  it('refuses a provider that declares the archive capability without a way to read a post', () => {
+    // POST_CONTENT is the one optional method in the contract, because a provider that reads numbers may have no
+    // route to the text. Declaring it without implementing it would let the archive job run and write nothing,
+    // so the registry refuses the registration instead.
+    expect(
+      () => new ProviderRegistryService([testProvider({ capabilities: () => ['PROFILE', 'POST_CONTENT'] })]),
+    ).toThrow(/declares POST_CONTENT but does not implement fetchPostContent/);
+    // And a provider that does implement it registers, with the capability visible to the lookup.
+    const withContent = new ProviderRegistryService([
+      testProvider({
+        capabilities: () => ['POST_CONTENT'],
+        fetchPostContent: async (_handle: string, postUrl: string) =>
+          providerOk({
+            platform: 'TIKTOK',
+            postUrl,
+            postId: null,
+            caption: 'hello',
+            hashtags: ['#a'],
+            mentions: [],
+            links: [],
+            media: [],
+            publishedAt: null,
+            fetchedAt: new Date(),
+          }),
+      }),
+    ]);
+    expect(withContent.providersFor('TIKTOK', 'POST_CONTENT')).toHaveLength(1);
+    // A platform with nothing registered is unconfigured, not empty: the caller must be able to tell them apart.
+    expect(withContent.providersFor('INSTAGRAM', 'POST_CONTENT')).toHaveLength(0);
+  });
+
   it('refuses to start with two providers claiming the same platform, strategy and priority', () => {
     expect(() => new ProviderRegistryService([testProvider(), testProvider()])).toThrow(/same platform, strategy and priority/);
   });

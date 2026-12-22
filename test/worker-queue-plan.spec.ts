@@ -4,6 +4,7 @@ import { queuePlan, schedulerIdFor, startQueues } from '../src/worker/queue-plan
 const handlers = {
   profileSync: vi.fn(async () => 'profiles'),
   coverageSync: vi.fn(async () => 'coverages'),
+  mediaArchive: vi.fn(async () => 'archive'),
   invitationExpiry: vi.fn(async () => 'invitations'),
   noShowSweep: vi.fn(async () => 'no-shows'),
 };
@@ -17,7 +18,14 @@ describe('scheduled worker queues', () => {
       expect(consumers.has(name), `${name} has no consumer`).toBe(true);
     });
     await startQueues(plan, (name, run) => consumers.set(name, run), schedule);
-    expect([...consumers.keys()]).toEqual(['profile-sync', 'coverage-sync', 'invitation-expiry', 'no-show-sweep', 'social-sweep']);
+    expect([...consumers.keys()]).toEqual([
+      'profile-sync',
+      'coverage-sync',
+      'media-archive',
+      'invitation-expiry',
+      'no-show-sweep',
+      'social-sweep',
+    ]);
     expect(schedule.mock.calls.map(([name]) => name)).toEqual([...consumers.keys()]);
     expect(await consumers.get('social-sweep')?.()).toBe('social');
     expect(socialSweep).toHaveBeenCalledTimes(1);
@@ -27,8 +35,8 @@ describe('scheduled worker queues', () => {
     const register = vi.fn();
     const schedule = vi.fn();
     await startQueues(queuePlan(handlers), register, schedule);
-    expect(register).toHaveBeenCalledTimes(4);
-    expect(schedule).toHaveBeenCalledTimes(4);
+    expect(register).toHaveBeenCalledTimes(5);
+    expect(schedule).toHaveBeenCalledTimes(5);
     expect(schedule.mock.calls.map(([name]) => name)).not.toContain('social-sweep');
   });
 

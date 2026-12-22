@@ -1221,6 +1221,41 @@ export const coverages = pgTable('coverages', {
   views: integer('views'),
   likes: integer('likes'),
   comments: integer('comments'),
+  shares: integer('shares'),
+  saves: integer('saves'),
+  /**
+   * The post as the platform published it, copied before the link dies (WORK.md items 26-27).
+   *
+   * One document read as a whole - caption, hashtags, mentions, links, media, times - so it is jsonb rather than
+   * eight columns nobody queries one at a time. Null means nobody has archived this coverage yet.
+   */
+  archivedSnapshot: jsonb('archived_snapshot'),
+  /** When that copy was taken. Its presence is what makes the snapshot write-once: a row with one is never rewritten. */
+  archivedAt: timestamp('archived_at', { withTimezone: true }),
+  /**
+   * Whether the media is in our own storage: NOT_ARCHIVED, ARCHIVED or FAILED.
+   *
+   * Three states because a retry has to tell "nobody has tried" from "it failed and is worth another attempt",
+   * and because a failed archive must not fail the numbers read - so it cannot be an exception.
+   */
+  mediaArchiveStatus: text('media_archive_status').notNull().default('NOT_ARCHIVED'),
+  /**
+   * When the archive last tried, whether it worked or not, and why it did not.
+   *
+   * The status alone cannot pace a retry: FAILED with no attempt time would be retried on every sweep forever, and
+   * a metered provider is what a retry costs. The note is the same shape as `metricsNote` - a post whose media
+   * never arrived has to say why rather than look like one nobody tried.
+   */
+  archiveAttemptedAt: timestamp('archive_attempted_at', { withTimezone: true }),
+  archiveNote: text('archive_note'),
+  /**
+   * A deletion the platform confirmed, and when. A 404 is a deletion; a rate limit or a 5xx is not, and neither
+   * may set this. The media and the snapshot survive it - that is the whole point of having them.
+   */
+  isDeletedOnPlatform: boolean('is_deleted_on_platform').notNull().default(false),
+  deletedDetectedAt: timestamp('deleted_detected_at', { withTimezone: true }),
+  /** The platform's own id for the post, when the provider reports one. */
+  platformPostId: text('platform_post_id'),
   // When the counters were last read, and why they could not be when they could not. Both stay null
   // until something reads the post, so a row that was never read says so instead of implying a zero.
   metricsReadAt: timestamp('metrics_read_at', { withTimezone: true }),

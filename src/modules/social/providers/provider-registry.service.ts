@@ -32,6 +32,13 @@ export class ProviderRegistryService {
           `Two providers claim the same platform, strategy and priority: ${provider.platform}/${provider.strategy}/${provider.priority}`,
         );
       }
+      // A declared capability with no method behind it is refused here rather than discovered by the archive job
+      // that ran and wrote nothing. Only POST_CONTENT is optional in the contract, and this is why.
+      if (provider.capabilities().includes('POST_CONTENT') && typeof provider.fetchPostContent !== 'function') {
+        throw new Error(
+          `${provider.platform}/${provider.strategy} declares POST_CONTENT but does not implement fetchPostContent`,
+        );
+      }
       chain.push(provider);
       this.byPlatform.set(provider.platform, chain);
     }

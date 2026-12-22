@@ -20,6 +20,11 @@ export function schedulerIdFor(queue: string): string {
 type QueueHandlers = {
   profileSync: QueuePlanEntry['run'];
   coverageSync: QueuePlanEntry['run'];
+  // Required, not optional: a queue added to WORKER_SCHEDULES must make every caller of this function say what it
+  // runs. An optional handler is how a plan gets built with a queue missing - the test that compares the plan to the
+  // console's read passed a handler set that had no `media-archive` in it, and the console was right while the plan
+  // it was compared against was not.
+  mediaArchive: QueuePlanEntry['run'];
   invitationExpiry: QueuePlanEntry['run'];
   noShowSweep: QueuePlanEntry['run'];
   socialSweep?: QueuePlanEntry['run'];
@@ -40,6 +45,9 @@ export const WORKER_SCHEDULES: { name: string; every: number; conditionalOn?: st
   // Item 19. Hourly, because the tightest band of the taper is four hours: a finer schedule would find nothing
   // due and a coarser one would miss the first day, where a post's numbers move most.
   { name: 'coverage-sync', every: 3600_000 },
+  // Item 20. Hourly for the same reason, and its own queue rather than part of the counters read: a media host that
+  // is down must not stop the numbers being written (item 24), so the two cannot share a handler or a run.
+  { name: 'media-archive', every: 3600_000 },
   { name: 'invitation-expiry', every: 3600_000 },
   { name: 'no-show-sweep', every: 3600_000 },
   // Only started when the environment variable is set, and the console has to say that rather than draw a worker
@@ -52,6 +60,7 @@ export function queuePlan(handlers: QueueHandlers): QueuePlanEntry[] {
   const runs: Record<string, QueuePlanEntry['run'] | undefined> = {
     'profile-sync': handlers.profileSync,
     'coverage-sync': handlers.coverageSync,
+    'media-archive': handlers.mediaArchive,
     'invitation-expiry': handlers.invitationExpiry,
     'no-show-sweep': handlers.noShowSweep,
     'social-sweep': handlers.socialSweep,

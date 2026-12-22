@@ -5,9 +5,9 @@
  * That is the whole point: whether engagement arrives inside the posts response or needs a call of its own
  * is a property of the provider behind the adapter, so it changes a cost, not a schema.
  */
-export type Capability = 'PROFILE' | 'POSTS' | 'ENGAGEMENT';
+export type Capability = 'PROFILE' | 'POSTS' | 'ENGAGEMENT' | 'POST_CONTENT';
 
-export const CAPABILITIES: readonly Capability[] = ['PROFILE', 'POSTS', 'ENGAGEMENT'];
+export const CAPABILITIES: readonly Capability[] = ['PROFILE', 'POSTS', 'ENGAGEMENT', 'POST_CONTENT'];
 
 export function isCapability(value: string): value is Capability {
   return (CAPABILITIES as readonly string[]).includes(value);
@@ -44,4 +44,8 @@ export const DEFAULT_FRESHNESS_SECONDS: Record<Capability, number> = {
   POSTS: 12 * 60 * 60,
   // Engagement is derived from the posts it sits on, so it can never be fresher than they are.
   ENGAGEMENT: 12 * 60 * 60,
+  // What a post says: its caption, hashtags, mentions, links, media and when it was published. It is written
+  // once at publication and does not change, so a copy is worth believing for a week - the numbers beside it
+  // are a different capability with a shorter clock.
+  POST_CONTENT: 7 * 24 * 60 * 60,
 };

@@ -9199,6 +9199,52 @@
         "summary": "A short-lived signed link to the file this coverage was submitted with"
       }
     },
+    "/v1/brand/coverages/{id}/archive": {
+      "get": {
+        "operationId": "BrandCoveragesController_archive",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Brand-Id",
+            "in": "header",
+            "description": "Optional restatement of the brand the session is signed in to; the token decides",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandCoveragesController_archive_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "brand"
+        ],
+        "summary": "The archived copy of the post behind this coverage, and a signed link per stored file"
+      }
+    },
     "/v1/brand/coverages/{id}/comments": {
       "get": {
         "operationId": "BrandCoveragesController_comments",
@@ -9522,6 +9568,43 @@
           "influencer"
         ],
         "summary": "A short-lived signed link to her own coverage file"
+      }
+    },
+    "/v1/influencer/coverages/{id}/archive": {
+      "get": {
+        "operationId": "InfluencerCoveragesController_archive",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerCoveragesController_archive_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "influencer"
+        ],
+        "summary": "The archived copy of my post, and a signed link per stored file"
       }
     },
     "/v1/brand/campaigns/{id}/report": {
@@ -10857,6 +10940,43 @@
           "admin"
         ],
         "summary": "One page of the coverage moderation queue, with the total"
+      }
+    },
+    "/v1/admin/coverages/{id}/archive": {
+      "get": {
+        "operationId": "AdminCampaignsController_coverageArchive",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCampaignsController_coverageArchive_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "The archived copy of a post, with a signed link per stored file"
       }
     },
     "/v1/admin/coverages/{id}": {
@@ -37052,6 +37172,110 @@
         ],
         "additionalProperties": false
       },
+      "BrandCoveragesController_archive_Response": {
+        "type": "object",
+        "properties": {
+          "coverageId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "status": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "archivedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attemptedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "deletedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "snapshot": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "method": {
+                  "type": "string",
+                  "const": "GET"
+                },
+                "expiresAt": {},
+                "public": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "url",
+                "key",
+                "method",
+                "expiresAt",
+                "public",
+                "type"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "coverageId",
+          "status",
+          "state",
+          "archivedAt",
+          "attemptedAt",
+          "note",
+          "deleted",
+          "deletedAt",
+          "snapshot",
+          "media"
+        ],
+        "additionalProperties": false
+      },
       "BrandCoveragesController_comments_Response": {
         "type": "array",
         "items": {
@@ -37432,6 +37656,110 @@
           "method",
           "expiresAt",
           "public"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerCoveragesController_archive_Response": {
+        "type": "object",
+        "properties": {
+          "coverageId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "status": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "archivedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attemptedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "deletedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "snapshot": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "method": {
+                  "type": "string",
+                  "const": "GET"
+                },
+                "expiresAt": {},
+                "public": {
+                  "type": "boolean"
+                },
+                "type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "url",
+                "key",
+                "method",
+                "expiresAt",
+                "public",
+                "type"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "coverageId",
+          "status",
+          "state",
+          "archivedAt",
+          "attemptedAt",
+          "note",
+          "deleted",
+          "deletedAt",
+          "snapshot",
+          "media"
         ],
         "additionalProperties": false
       },
@@ -42554,6 +42882,58 @@
                     "null"
                   ]
                 },
+                "shares": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "saves": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "mediaArchiveStatus": {
+                  "type": "string"
+                },
+                "archivedAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "archiveNote": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "isDeletedOnPlatform": {
+                  "type": "boolean"
+                },
+                "deletedDetectedAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "createdAt": {},
                 "reviewedAt": {
                   "anyOf": [
@@ -42592,6 +42972,13 @@
                 "comments",
                 "metricsReadAt",
                 "metricsNote",
+                "shares",
+                "saves",
+                "mediaArchiveStatus",
+                "archivedAt",
+                "archiveNote",
+                "isDeletedOnPlatform",
+                "deletedDetectedAt",
                 "createdAt",
                 "reviewedAt",
                 "influencerName",
@@ -42623,6 +43010,101 @@
           "page",
           "pageSize",
           "total"
+        ],
+        "additionalProperties": false
+      },
+      "AdminCampaignsController_coverageArchive_Response": {
+        "type": "object",
+        "properties": {
+          "coverageId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "status": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "archivedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attemptedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "deletedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "snapshot": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "expiresAt": {}
+              },
+              "required": [
+                "key",
+                "type",
+                "url",
+                "expiresAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "coverageId",
+          "status",
+          "state",
+          "archivedAt",
+          "attemptedAt",
+          "note",
+          "deleted",
+          "deletedAt",
+          "snapshot",
+          "media"
         ],
         "additionalProperties": false
       },
@@ -42736,6 +43218,58 @@
               "null"
             ]
           },
+          "shares": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "saves": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mediaArchiveStatus": {
+            "type": "string"
+          },
+          "archivedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "archiveNote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "isDeletedOnPlatform": {
+            "type": "boolean"
+          },
+          "deletedDetectedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
           "createdAt": {},
           "reviewedAt": {
             "anyOf": [
@@ -42774,6 +43308,13 @@
           "comments",
           "metricsReadAt",
           "metricsNote",
+          "shares",
+          "saves",
+          "mediaArchiveStatus",
+          "archivedAt",
+          "archiveNote",
+          "isDeletedOnPlatform",
+          "deletedDetectedAt",
           "createdAt",
           "reviewedAt",
           "influencerName",

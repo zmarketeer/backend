@@ -1,5 +1,6 @@
 export {
   campaignStatusChangedRows,
+  coverageDeletedRows,
   coverageReviewedRows,
   coverageSubmittedRows,
   influencerApprovalRows,

@@ -49,11 +49,15 @@ export const RAPIDAPI_PROVIDER = 'RAPIDAPI';
  * all, so it is the cheap answer to "who is this" and not an answer to "how did this post do". The profile
  * and posts endpoints are the ones that carry the numbers a campaign is measured on.
  */
-const ENDPOINTS: Record<Platform, Record<Capability, { path: string; method: 'GET' | 'POST' }>> = {
+const ENDPOINTS: Record<Platform, Partial<Record<Capability, { path: string; method: 'GET' | 'POST' }>>> = {
   instagram: {
     PROFILE: { path: '/ig_get_fb_profile.php', method: 'GET' },
     POSTS: { path: '/get_ig_user_posts.php', method: 'GET' },
     ENGAGEMENT: { path: '/get_ig_user_posts.php', method: 'GET' },
+    // POST_CONTENT is absent on purpose: this host answers a search hit list and a user's post list, neither of
+    // which carries what a post says. A missing entry is a route that does not exist, and `capabilities()` below
+    // says the same thing - the registry reports the archive capability as unconfigured rather than pretending
+    // the numbers are the whole post.
   },
 };
 

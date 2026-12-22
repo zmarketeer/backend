@@ -53,6 +53,14 @@ export type CoverageReadState = {
   submittedAt: Date;
   /** The last successful read of its counters, or null when it has never been read. */
   lastReadAt: Date | null;
+  /**
+   * When the platform confirmed the post is gone, or null while it is still there.
+   *
+   * A deleted post stops the schedule outright (WORK.md item 31): the taper exists to follow numbers that move,
+   * and a post that no longer exists has no numbers to follow. Continuing would pay a metered provider to be told
+   * 404 every four hours, and every one of those calls is a fact we already have.
+   */
+  deletedAt?: Date | null;
 };
 
 /**
@@ -64,6 +72,9 @@ export type CoverageReadState = {
  * the timestamp alone - so a failure is retried on the next run rather than being treated as a reading.
  */
 export function coverageReadDue(state: CoverageReadState, now: Date): boolean {
+  // A deletion outranks the taper: the post is gone, so there is nothing left to read and no later band that
+  // brings it back.
+  if (state.deletedAt) return false;
   const ageMs = now.getTime() - state.submittedAt.getTime();
   const interval = coverageReadIntervalMs(ageMs);
   if (interval === null) return false;
@@ -77,6 +88,8 @@ export function coverageReadDue(state: CoverageReadState, now: Date): boolean {
 
 /** When the next read is expected, for a screen that says so rather than leaving the row blank. */
 export function nextCoverageReadAt(state: CoverageReadState, now: Date): Date | null {
+  // A deleted post has no next reading, and a screen showing one would promise a read that will never happen.
+  if (state.deletedAt) return null;
   const ageMs = now.getTime() - state.submittedAt.getTime();
   const interval = coverageReadIntervalMs(ageMs);
   if (interval === null) return null;
