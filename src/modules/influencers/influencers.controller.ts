@@ -98,6 +98,26 @@ export const influencerDetailSchema = influencerCardSchema.extend({
   userId: z.string().uuid().nullable(),
   bio: z.string().nullable(),
   birthYear: z.number().int().nullable(),
+  /**
+   * The five profile fields frame `_12` draws that the document did not declare (#529).
+   *
+   * They are on the row and were already in the payload - the read spreads the influencer - so what was missing
+   * was the declaration: without it a generated client has no type for them, and the portal's profile screen
+   * cannot draw a field it cannot read. Declaring them is the fix, and it is worth saying plainly rather than
+   * adding a second query that returns the same values.
+   *
+   * Every one is null or empty on rows that never collected it, and the screen says «غير مسجل» in words rather
+   * than drawing a dash: a dash over a field nobody filled reads as a person who left it blank.
+   *
+   * `socialSinceYear` is a year, not a date: that is the precision the column stores, and declaring it as a date
+   * would invite a screen to print a day nobody recorded. `languages` is a list of names - the frame draws fluency
+   * beside each one, and fluency is not collected, so it is not claimed here.
+   */
+  birthDate: z.string().nullable(),
+  joinedAt: z.string().datetime(),
+  socialSinceYear: z.number().int().nullable(),
+  nationalities: z.array(z.string()),
+  languages: z.array(z.string()),
   isVisible: z.boolean(),
   licenseNumber: z.string().nullable(),
   accounts: z.array(accountSchema),
