@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ProviderRegistryService } from '../src/modules/social/providers/provider-registry.service.js';
+import { ProviderOrchestrator } from '../src/modules/social/providers/provider-orchestrator.service.js';
 import {
   endsChain,
   providerOk,
@@ -104,6 +105,113 @@ describe('the three refusal types', () => {
     if (!refused.ok) {
       expect(refused.refusal.retryAfterSeconds).toBe(60);
       expect(refused.refusal.reason).toBe('rate limited');
+    }
+  });
+});
+
+/**
+ * The chain rule (WORK.md items 13-17): how far down the chain the orchestrator goes, and what it keeps.
+ */
+describe('the orchestrator that walks the chain', () => {
+  it('moves past a TRANSIENT refusal, serves from the next provider, and keeps the reason the first failed', async () => {
+    let secondCalls = 0;
+    const registry = new ProviderRegistryService([
+      testProvider({ strategy: 'official_api', priority: 30, fetchProfile: async () => providerRefused('TRANSIENT', 'rate limited by the provider', 60) }),
+      testProvider({
+        strategy: 'scraper',
+        priority: 10,
+        fetchProfile: async (handle: string) => {
+          secondCalls += 1;
+          return providerOk({
+            platform: 'TIKTOK',
+            handle,
+            displayName: 'Second',
+            bio: null,
+            avatarUrl: null,
+            followers: 1,
+            following: 0,
+            posts: 0,
+            verified: false,
+            averageViews: null,
+            fetchedAt: new Date(),
+          });
+        },
+      }),
+    ]);
+    const outcome = await new ProviderOrchestrator(registry).profile('TIKTOK', 'someone');
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.servedBy).toBe('scraper');
+    expect(secondCalls).toBe(1);
+    // "The answer came from the second" is not the same fact as "the first was down", and only the second one
+    // tells an operator to look at a key or a quota. So the failed attempt is kept, with its own words.
+    expect(outcome.attempts).toEqual([
+      { strategy: 'official_api', platform: 'TIKTOK', refusal: { type: 'TRANSIENT', reason: 'rate limited by the provider', retryAfterSeconds: 60 } },
+    ]);
+  });
+
+  it('stops on GONE and never calls the provider after it', async () => {
+    let secondCalls = 0;
+    const registry = new ProviderRegistryService([
+      testProvider({ strategy: 'official_api', priority: 30, fetchCoverageMetrics: async () => providerRefused('GONE', 'the post is 404') }),
+      testProvider({
+        strategy: 'scraper',
+        priority: 10,
+        fetchCoverageMetrics: async () => {
+          secondCalls += 1;
+          return providerRefused('TRANSIENT', 'should never be reached');
+        },
+      }),
+    ]);
+    const outcome = await new ProviderOrchestrator(registry).coverageMetrics('TIKTOK', 'someone', 'https://tiktok.com/p/1');
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) return;
+    expect(outcome.refusal.type).toBe('GONE');
+    // The assertion that matters: the fallback was not merely unused, it was never invoked. A second provider
+    // asked after GONE is the exact bug the rule exists to prevent.
+    expect(secondCalls).toBe(0);
+    expect(outcome.attempts).toHaveLength(1);
+  });
+
+  it('treats a provider that throws as one provider failing, not the platform going down', async () => {
+    let secondCalls = 0;
+    const registry = new ProviderRegistryService([
+      testProvider({ strategy: 'official_api', priority: 30, fetchProfile: async () => { throw new Error('socket hang up'); } }),
+      testProvider({
+        strategy: 'scraper',
+        priority: 10,
+        fetchProfile: async (handle: string) => {
+          secondCalls += 1;
+          return providerOk({
+            platform: 'TIKTOK',
+            handle,
+            displayName: null,
+            bio: null,
+            avatarUrl: null,
+            followers: null,
+            following: null,
+            posts: null,
+            verified: null,
+            averageViews: null,
+            fetchedAt: new Date(),
+          });
+        },
+      }),
+    ]);
+    const outcome = await new ProviderOrchestrator(registry).profile('TIKTOK', 'someone');
+    expect(secondCalls).toBe(1);
+    expect(outcome.ok).toBe(true);
+    if (outcome.ok) expect(outcome.attempts[0]!.refusal.reason).toBe('socket hang up');
+  });
+
+  it('answers UNSUPPORTED, not empty data, when no provider serves the platform', async () => {
+    const outcome = await new ProviderOrchestrator(new ProviderRegistryService([])).profile('SNAPCHAT', 'someone');
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) {
+      expect(outcome.refusal.type).toBe('UNSUPPORTED');
+      // The sentence names the platform and the capability: "no route" is a different fact from "no numbers".
+      expect(outcome.refusal.reason).toContain('SNAPCHAT');
+      expect(outcome.refusal.reason).toContain('PROFILE');
     }
   });
 });
