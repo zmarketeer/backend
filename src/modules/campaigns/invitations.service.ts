@@ -13,7 +13,7 @@ import { NotificationsService, type Executor, type StagedPush } from '../notific
 import { appUrl } from '../platform/app-urls.js';
 import { recordAudit } from '../platform/audit.service.js';
 import { SettingsService } from '../platform/settings.service.js';
-import { SettlementsService } from './settlements.service.js';
+import { agreedAmount, SettlementsService } from './settlements.service.js';
 import { assertAgreementTransition, OCCUPYING_EXECUTION } from './state.js';
 import { ensureBranchVisitWindows } from './visits.service.js';
 import { offersCash } from './compensation.js';
@@ -740,7 +740,7 @@ export class InvitationsService {
     const late = invitation.lateAddition;
     assertAgreementTransition(invitation.status as never, late ? 'ACCEPTED' : 'COMPLETED');
     const [campaign] = await this.db
-      .select({ deadline: schema.campaigns.invitationDeadline })
+      .select({ deadline: schema.campaigns.invitationDeadline, compensation: schema.campaigns.compensation })
       .from(schema.campaigns)
       .where(eq(schema.campaigns.id, invitation.campaignId));
     const deadline = campaign?.deadline ?? null;
@@ -755,6 +755,22 @@ export class InvitationsService {
           ? { code: 'INVITATION_DEADLINE_PASSED', message: 'The campaign stopped accepting invitations on ' + deadline }
           : { code: 'INVITATION_EXPIRED', message: 'This invitation expired on ' + (invitation.expiresAt?.toISOString() ?? 'its own date') },
       );
+    }
+    // The third door, and the last one that was open (#543). The brand's approval refuses a counter with no
+    // offer behind it (`assertCounterOfferIsMeaningful`) and the top-up refuses a late row with no price
+    // (`LATE_ROW_HAS_NO_PRICE`), but acceptance read the status and the two clocks and never the amount. A
+    // cash invitation stored with `offerNet: null` - every row written before 57a0905 priced a direct invite -
+    // therefore completed an agreement that owes her nothing: `accrue` answers null for it and returns without
+    // refusing, so nothing was written and nothing said so. She had agreed to do the work for free.
+    //
+    // The question asked here is the same one the ledger asks, through the same function, so the door and the
+    // settlement cannot disagree about what an agreement is worth. In kind is not this: a gift or voucher
+    // campaign offers no amount on purpose, and `offersCash` is the one place that distinction lives.
+    if (campaign && offersCash(campaign.compensation) && agreedAmount(invitation) === null) {
+      throw new ConflictException({
+        code: 'INVITATION_HAS_NO_AMOUNT',
+        message: 'العرض ده من غير مبلغ متفق عليه، فمفيش مبلغ هيتسجل باسمك لو قبلتيه. اطلبي من البراند يبعتلك عرض جديد بمبلغ محدد.',
+      });
     }
     const updated = await this.db.transaction(async (tx) => {
       const [row] = await tx
