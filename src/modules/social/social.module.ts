@@ -9,6 +9,8 @@ import { YouTubeAdapter } from './adapters/youtube.adapter.js';
 import type { PlatformAdapter } from './platform.js';
 import { PostCollectorService } from './post-collector.service.js';
 import { PlatformRegistry, SOCIAL_ADAPTERS } from './registry.js';
+import { ProviderRegistryService, SOCIAL_PROVIDERS } from './providers/provider-registry.service.js';
+import type { SocialProvider } from './providers/contract.js';
 import { SocialSpendService } from './spend.service.js';
 import { ScrapingPoolsService } from './scraping-pools.service.js';
 import { ScrapingPoolNotifier } from './scraping-pool-notifier.js';
@@ -44,6 +46,11 @@ export function createAdapters(scraper?: ScraperClient): PlatformAdapter[] {
     YouTubeAdapter,
     InstagramAdapter,
     { provide: SOCIAL_ADAPTERS, useFactory: (scraper: ScraperClient) => createAdapters(scraper), inject: [ScraperClient] },
+    // The provider contract's list (WORK.md items 1-7). Empty on purpose: the first real provider is the RapidAPI
+    // one (#360), and it waits on an account and a key. An empty list is the honest state - no collector that
+    // reads this registry will believe a platform is served when nothing serves it.
+    { provide: SOCIAL_PROVIDERS, useValue: [] as SocialProvider[] },
+    ProviderRegistryService,
     PlatformRegistry,
     AdapterOrchestrator,
     ScrapingKeyPool,
