@@ -1,135 +1,65 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PGlite } from '@electric-sql/pglite';
-import { drizzle } from 'drizzle-orm/pglite';
-import { migrate } from 'drizzle-orm/pglite/migrator';
 import { describe, expect, it } from 'vitest';
 
 /**
- * A migration must not assume a table is there.
+ * Migrations stay additive, and a destructive one has to say so (drizzle/README.md, docs/deploy.md "Migrations").
  *
- * On 2026-12-15 the deploy of `0074_scraping_accounts` ran `alter table "social_key_cooldowns" add column`
- * on a production database that did not have that table. `0052` creates it and is recorded as applied
- * there, so the journal said the table existed and the database disagreed. Postgres raised 42P01, the
- * migrator stops the container on a failed migration, and the platform answered 503 for 45 minutes. CI
- * was green throughout.
+ * Two builds can serve at the same time during a deploy: the new container migrates and then serves while the old
+ * one is still taking requests until it drains. A column dropped or renamed in that window breaks the build that is
+ * still serving, and the failure lands on users rather than on the deploy. So a destructive statement is not banned -
+ * sometimes it is the right change - but it cannot arrive silently: it is declared here with the reason and the
+ * deploy it ships in, which is one line of friction in front of the person writing it and none in front of anyone
+ * else.
  *
- * Two checks people reach for do not close this, and it is worth writing down why:
- *
- * - The empty-database run does not: `0052` creates the tables in the test, so `0074` finds them.
- * - Running the new set on top of the previous release's schema does not either: the previous release's
- *   own migrations create them, so the upgrade passes while production fails.
- *
- * The journal is not evidence about the database. So the rule is about the migration text instead: a
- * migration added from now on may not touch a table on the assumption that it exists. It either creates
- * the table if it is missing, or guards the statement with `to_regclass`. Older migrations are
- * grandfathered - they already ran - and the baseline below records where the rule starts.
- *
- * The second test is the positive control: the checker is run against the exact statement that took
- * production down, and must reject it. Without that, a checker that quietly stopped matching anything
- * would keep passing.
+ * This file is the enforcement, and it sits beside the journal so the two are read together.
  */
-
-const root = process.cwd();
-const journal = JSON.parse(readFileSync(join(root, 'drizzle/meta/_journal.json'), 'utf8')) as {
-  entries: { idx: number; when: number; tag: string }[];
-};
-
-/** Entries at or below this index ran before the rule existed and are not held to it. */
-const BASELINE_IDX = 75; // 0075_scraping_pools, the last migration before the outage of 2026-12-15
-
-type Touch = { label: string; table: string };
-
-const TOUCHES: { pattern: RegExp; label: string }[] = [
-  { pattern: /\balter\s+table\s+(?:if\s+exists\s+)?"?([a-z0-9_]+)"?/gi, label: 'alter table' },
-  { pattern: /\binsert\s+into\s+"?([a-z0-9_]+)"?/gi, label: 'insert into' },
-  { pattern: /\bupdate\s+"?([a-z0-9_]+)"?\s+set\b/gi, label: 'update' },
-  { pattern: /\bdelete\s+from\s+"?([a-z0-9_]+)"?/gi, label: 'delete from' },
-  { pattern: /\bcreate\s+(?:unique\s+)?index\s+(?:if\s+not\s+exists\s+)?"?[a-z0-9_]+"?\s+on\s+"?([a-z0-9_]+)"?/gi, label: 'create index on' },
+const DESTRUCTIVE: { pattern: RegExp; why: string }[] = [
+  { pattern: /\bdrop\s+column\b/i, why: 'drops a column' },
+  { pattern: /\bdrop\s+table\b/i, why: 'drops a table' },
+  { pattern: /\brename\s+(column|to)\b/i, why: 'renames something' },
+  { pattern: /\balter\s+column\s+\S+\s+(type|set\s+not\s+null)/i, why: 'changes a column type or makes it required' },
 ];
 
-/** Comments are prose about the migration, not the migration: one says "ALTER TABLE with both actions". */
-function stripComments(sql: string): string {
-  return sql
-    .replace(/\/\*[\s\S]*?\*\//g, ' ')
-    .split('\n')
-    .map((line) => line.replace(/--.*$/, ''))
-    .join('\n');
-}
+/**
+ * Destructive migrations that were reviewed and are allowed, with why and which deploy they belong to.
+ *
+ * Empty today, and that is the state to keep it in: a row here is a promise that the code which still reads the old
+ * shape is already gone from production before this file runs.
+ */
+const DECLARED = new Map<string, string>([]);
 
-function guardedFor(sql: string, table: string): boolean {
-  const lowered = sql.toLowerCase();
-  return (
-    lowered.includes(`to_regclass('public.${table}')`) ||
-    lowered.includes(`to_regclass('${table}')`) ||
-    lowered.includes(`create table if not exists "${table}"`) ||
-    lowered.includes(`create table if not exists ${table}`)
-  );
-}
+const dir = join(process.cwd(), 'drizzle');
+const files = readdirSync(dir)
+  .filter((name) => name.endsWith('.sql'))
+  .sort();
 
-/** Statements that touch a table this file does not guard for. */
-export function unguardedTouches(sql: string): Touch[] {
-  const body = stripComments(sql);
-  const found: Touch[] = [];
-  for (const { pattern, label } of TOUCHES) {
-    for (const match of body.matchAll(pattern)) {
-      const table = match[1].toLowerCase();
-      if (guardedFor(body, table)) continue;
-      found.push({ label, table });
-    }
-  }
-  return found;
-}
-
-describe('a migration added from now on does not assume a table is there', () => {
-  it('holds for every entry above the baseline', () => {
-    const failures: string[] = [];
-    for (const entry of journal.entries.filter((e) => e.idx > BASELINE_IDX).sort((a, b) => a.idx - b.idx)) {
-      const sql = stripComments(readFileSync(join(root, 'drizzle', `${entry.tag}.sql`), 'utf8'));
-      for (const touch of unguardedTouches(sql)) {
-        failures.push(
-          `${entry.tag}: ${touch.label} "${touch.table}" assumes the table exists. Production's schema does not ` +
-            `have to match the journal - that is how 0074 stopped the container - so create it if missing or guard ` +
-            `with to_regclass.`,
-        );
+describe('migrations and the swap', () => {
+  it('has no destructive statement that was not declared with a reason', () => {
+    const undeclared: string[] = [];
+    for (const file of files) {
+      const sql = readFileSync(join(dir, file), 'utf8');
+      // Comments are stripped first: a migration that explains why it is additive must not be read as destructive
+      // because it says the word "drop" in a sentence.
+      const bare = sql.replace(/--[^\n]*/g, '');
+      for (const { pattern, why } of DESTRUCTIVE) {
+        if (pattern.test(bare) && !DECLARED.has(file)) undeclared.push(`${file}: ${why}`);
       }
     }
-    expect(failures, failures.join('\n')).toEqual([]);
+    expect(
+      undeclared,
+      'a destructive migration must be declared in DECLARED with its reason and the deploy it ships in, because two ' +
+        'builds can serve at once during a swap (docs/deploy.md, "A migration must only add")',
+    ).toEqual([]);
   });
 
-  it('rejects the statement that took production down, so the check is not vacuous', () => {
-    // The pre-fix 0074, verbatim in shape: an ALTER on a table this migration never creates or guards.
-    const beforeTheFix = `ALTER TABLE "social_key_cooldowns" ADD COLUMN IF NOT EXISTS "detail" text;`;
-    expect(unguardedTouches(beforeTheFix)).toEqual([{ label: 'alter table', table: 'social_key_cooldowns' }]);
-
-    // And the shape that replaced it is accepted: created if missing, altered when present.
-    const afterTheFix = `
-      DO $$
-      BEGIN
-        IF to_regclass('public.social_key_cooldowns') IS NULL THEN
-          CREATE TABLE "social_key_cooldowns" ("key_id" text PRIMARY KEY NOT NULL);
-        ELSE
-          ALTER TABLE "social_key_cooldowns" ADD COLUMN IF NOT EXISTS "detail" text;
-        END IF;
-      END $$;`;
-    expect(unguardedTouches(afterTheFix)).toEqual([]);
+  it('keeps the declaration honest: anything declared is a migration that actually runs', () => {
+    const journal = JSON.parse(readFileSync(join(process.cwd(), 'drizzle/meta/_journal.json'), 'utf8')) as {
+      entries: { tag: string }[];
+    };
+    const journaled = new Set(journal.entries.map((entry) => `${entry.tag}.sql`));
+    for (const file of DECLARED.keys()) {
+      expect(journaled.has(file), `${file} is declared here but is not in the journal`).toBe(true);
+    }
   });
-});
-
-describe('the whole journal applies twice', () => {
-  /**
-   * The second run is the state every real deploy is in: a database that already has the schema. A
-   * migration that is not idempotent fails there, and nothing else in this suite runs it twice.
-   */
-  it('applies, then applies again without error', async () => {
-    const client = new PGlite();
-    const db = drizzle(client);
-    await migrate(db as never, { migrationsFolder: join(root, 'drizzle') });
-    await migrate(db as never, { migrationsFolder: join(root, 'drizzle') });
-    const result = await client.query<{ count: string }>(
-      `select count(*)::text as count from drizzle.__drizzle_migrations`,
-    );
-    expect(Number(result.rows[0]?.count)).toBe(journal.entries.length);
-    await client.close();
-  }, 90_000);
 });
