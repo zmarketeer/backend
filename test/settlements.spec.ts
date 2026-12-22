@@ -93,9 +93,17 @@ describe('accrual', () => {
   });
 
   it('writes nothing for a gift-only invitation', async () => {
-    const inv = await invitation(null);
-    await campaigns.acceptInvitation(inv.id);
-    expect((await rows()).filter((r) => r.invitationId === inv.id)).toHaveLength(0);
+    // A gift campaign, and it has to be one: the case is about in kind, where an offer of null is the
+    // intended shape. On a cash campaign the same row is the defect #543 refuses at acceptance, so this
+    // fixture says which of the two it is instead of relying on the campaign's default.
+    await ctx.db.update(schema.campaigns).set({ compensation: 'GIFT' }).where(eq(schema.campaigns.id, campaignId));
+    try {
+      const inv = await invitation(null);
+      await campaigns.acceptInvitation(inv.id);
+      expect((await rows()).filter((r) => r.invitationId === inv.id)).toHaveLength(0);
+    } finally {
+      await ctx.db.update(schema.campaigns).set({ compensation: 'CASH' }).where(eq(schema.campaigns.id, campaignId));
+    }
   });
 
   it('refuses an agreement that would cross the remaining budget, and says what is left', async () => {
