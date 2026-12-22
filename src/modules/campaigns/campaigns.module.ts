@@ -3,6 +3,8 @@ import { BrandCoveragesController, InfluencerCoveragesController } from '../cove
 import { CoveragesService } from '../coverages/coverages.service.js';
 import { ReportsController } from '../reports/reports.controller.js';
 import { ReportsService } from '../reports/reports.service.js';
+import { SocialModule } from '../social/social.module.js';
+import { BrandSnapshotsService } from './brand-snapshots.service.js';
 import { CampaignMetricsService } from './campaign-metrics.service.js';
 import { CampaignPricingService } from './campaign-pricing.service.js';
 import { CampaignTopupsService } from './campaign-topups.service.js';
@@ -18,6 +20,9 @@ import { VisitsService } from './visits.service.js';
 
 @Global()
 @Module({
+  // The brand's follower count comes from the same orchestrator and registry the influencer reads use, so the
+  // campaign transitions can capture a snapshot without a second fetch client (WORK.md item 25).
+  imports: [SocialModule],
   controllers: [
     CampaignsController,
     BrandPaymentsController,
@@ -32,6 +37,7 @@ import { VisitsService } from './visits.service.js';
     ReportsController,
   ],
   providers: [
+    BrandSnapshotsService,
     CampaignMetricsService,
     VisitsService,
     InvitationsService,
