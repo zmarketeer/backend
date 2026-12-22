@@ -140,6 +140,68 @@ const paymentRowSchema = z.object({
   verifiedAt: z.coerce.date().nullable(),
 });
 
+/**
+ * The billing page's batched read: every campaign's money, in one request.
+ *
+ * It sits on its own path rather than under `v1/brand/campaigns`, because that path already carries `GET :id`
+ * and a page of ids would be read as one campaign's id.
+ */
+const paymentSummariesQuery = z.object({
+  // One parameter, comma separated, because a page asks for its campaigns and nothing else: a repeated
+  // parameter would let a caller send a list the document cannot describe in one place.
+  ids: z
+    .string()
+    .min(1)
+    .transform((value) => value.split(',').map((part) => part.trim()).filter(Boolean))
+    // A page's worth, not a brand's whole history: the screen asks for what it is about to draw, and an
+    // unbounded list would be a way to make one request do the work of the report.
+    .pipe(z.array(z.string().uuid()).min(1).max(200)),
+});
+
+@ApiTags('brand')
+@ApiBearerAuth()
+@ApiHeader({ name: 'X-Brand-Id', required: false, description: 'Optional restatement of the brand the session is signed in to; the token decides' })
+@UseGuards(BrandWorkspaceGuard)
+@Controller('v1/brand')
+export class BrandPaymentSummariesController {
+  constructor(private readonly payments: PaymentsService) {}
+
+  @ZodApi({
+    summary: "The billing header's three figures per currency: reserved, paid this quarter, and the wallet balance",
+    response: z.object({
+      quarter: z.object({ from: z.string().datetime(), to: z.string().datetime(), label: z.string() }),
+      // Named so the tile's caption can say what «جارية» covers instead of leaving it to the reader.
+      reservedStates: z.array(z.string()),
+      currencies: z.array(
+        z.object({
+          currency: z.string().length(3),
+          // Money committed to campaigns that have not paid yet.
+          reserved: z.number().int(),
+          // Approved receipts whose approval date is inside this calendar quarter.
+          paidThisQuarter: z.number().int(),
+          walletAvailable: z.number().int(),
+        }),
+      ),
+    }),
+  })
+  @Get('billing-summary')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  billingSummary(@Req() req: any) {
+    return this.payments.billingSummary(req.brand);
+  }
+
+  @ZodApi({
+    summary: "The money summary of every campaign a page is about to draw, in one request",
+    query: paymentSummariesQuery,
+    response: z.object({ items: z.array(paymentSummarySchema), missing: z.array(z.string().uuid()) }),
+  })
+  @Get('campaign-payment-summaries')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  summaries(@Req() req: any, @Query(new ZodPipe(paymentSummariesQuery)) query: z.infer<typeof paymentSummariesQuery>) {
+    return this.payments.summaries(query.ids, req.brand);
+  }
+}
+
 /** A brand reads what it owes and submits its transfer receipt. */
 @ApiTags('brand')
 @ApiBearerAuth()
