@@ -430,6 +430,30 @@ export const influencerAccounts = pgTable('influencer_accounts', {
   // The account's own credibility rating, as the platform scored that account. Null when it has never
   // been scored: the person's score is a different fact and is not copied down here.
   credibilityScore: integer('credibility_score'),
+  /**
+   * What the platform says about this account, when anything has read it (WORK.md items 33-34).
+   *
+   * Every one of these is nullable and **null means not read**, never zero and never "no": a follower count of
+   * zero is a fact, an account nobody has read is the absence of one, and only the first belongs in a number.
+   * The badge is the sharp case - `false` is "the platform answered and it is not verified", which is ours to
+   * assert, while null is "nobody asked", which is not.
+   *
+   * They live here rather than on `influencers` because a badge and a bio belong to an account: one person can
+   * hold several, and the badge changes between them. The person's own `bio` and `isVerified` stay where they are
+   * and are not moved: two rows that disagree about one fact is a worse problem than a duplicate, and these are
+   * not the same fact.
+   */
+  following: integer('following'),
+  postsCount: integer('posts_count'),
+  /** An empty string is a bio the platform answered with nothing; null is one nobody has read. */
+  accountBio: text('account_bio'),
+  /** Null until a read answers. `false` is an answer; it is never a default. */
+  isVerified: boolean('is_verified'),
+  /** Whether the platform shows the account: null until read, so a private account is not mistaken for an unread one. */
+  isVisible: boolean('is_visible'),
+  averageViews: integer('average_views'),
+  /** When those facts were last read. Null on a row no read has touched, which is what makes the nulls above readable. */
+  factsReadAt: timestamp('facts_read_at', { withTimezone: true }),
   createdAt: createdAt(),
 }, (t) => [uniqueIndex('influencer_accounts_uq').on(t.platform, t.handle)]);
 
@@ -466,6 +490,11 @@ export const metricSnapshots = pgTable('metric_snapshots', {
   avgViews: integer('avg_views'),
   avgLikes: integer('avg_likes'),
   avgComments: integer('avg_comments'),
+  // The two the account's own row carries that a series needs too (WORK.md item 34): a following count and a post
+  // count that move over time belong beside the followers they moved with, not in a second table. Null on every row
+  // written before this column, which is "not read that day" rather than zero.
+  following: integer('following'),
+  postsCount: integer('posts_count'),
 }, (t) => [uniqueIndex('metric_snapshots_uq').on(t.accountId, t.day)]);
 
 /**
