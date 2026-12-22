@@ -331,11 +331,9 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     await db.insert(schema.brandMembers).values({ userId: owner.id, brandId: brand.id, role: 'ORG_OWNER' });
     // Where the organization publishes. The demo needs one because a brand snapshot names the accounts it
     // measured, and a growth figure over no accounts would be a number with nothing behind it.
-    const orgAccounts = await db
+    await db
       .insert(schema.organizationAccounts)
-      .values({ organizationId: org.id, platform: 'INSTAGRAM', handle: advertiser.brand.toLowerCase().replace(/[^a-z0-9]+/g, '') })
-      .returning();
-    const orgAccountIds = orgAccounts.map((account) => account.id);
+      .values({ organizationId: org.id, platform: 'INSTAGRAM', handle: advertiser.brand.toLowerCase().replace(/[^a-z0-9]+/g, '') });
 
     const branchIds: string[] = [];
     for (const branch of advertiser.branches) {
