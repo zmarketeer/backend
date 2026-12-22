@@ -39,7 +39,10 @@ export const CAMPAIGN_TRANSITIONS: Record<CampaignStatusValue, CampaignStatusVal
   // The cost is final and unpaid. Paying does not start the campaign: it puts the receipt in front of
   // the platform, because the review exists to confirm the transfer landed rather than to trust a file.
   // ACTIVE stays reachable from here for the campaigns that were paid under the old order.
-  AWAITING_PAYMENT: ['PAID_AWAITING_VERIFICATION', 'ACTIVE', 'DRAFT', 'CANCELED'],
+  // COLLECTING_RESPONSES is here for the campaign that closed its answers with nobody accepted (#441): the cost
+  // is final at zero, nothing can be paid, and without this exit the only way out was to cancel and start again.
+  // A brand who closed early to change the brief gets to reopen; one that means to abandon it still cancels.
+  AWAITING_PAYMENT: ['PAID_AWAITING_VERIFICATION', 'ACTIVE', 'COLLECTING_RESPONSES', 'DRAFT', 'CANCELED'],
   // Money in, campaign deliberately not running. The one approval starts it. A receipt that fails the
   // check goes back to AWAITING_PAYMENT rather than DRAFT: the cost is still final and still owed, and
   // sending the brand back to a draft would throw away the invitations its money was for.
