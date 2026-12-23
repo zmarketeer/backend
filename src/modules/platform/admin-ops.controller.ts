@@ -1,9 +1,10 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { ZodPipe } from '../../common/zod.js';
+import { ALL_PERMISSIONS, type Permission } from '../../common/permissions.js';
 import { schema } from '../../db/db.js';
 import { journalRowSchema, toJournalRow } from '../notifications/journal.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -78,6 +79,16 @@ const staffCreateSchema = z.object({
   email: z.string().trim().email(),
   role: z.enum(['PLATFORM_ADMIN', 'ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'INFLUENCER']),
   isActive: z.boolean(),
+});
+
+/**
+ * What a person may reach.
+ *
+ * The codes come from `ALL_PERMISSIONS`, so an invented one is refused here rather than stored and silently
+ * ignored by every guard that never asks for it.
+ */
+const userPermissionsSchema = z.object({
+  permissions: z.array(z.enum(ALL_PERMISSIONS as [Permission, ...Permission[]])).max(64),
 });
 
 const adminNotificationQuery = z.object({
@@ -264,6 +275,29 @@ export class AdminOpsController {
     @Body(new ZodPipe(staffActiveSchema)) body: z.infer<typeof staffActiveSchema>,
   ) {
     return body.isActive ? this.ops.restoreStaff(id, req.user.id) : this.ops.suspendStaff(id, req.user.id);
+  }
+
+  @ZodApi({
+    summary: 'Every permission the platform defines, so a screen lists what exists rather than what it remembers',
+    response: z.object({ permissions: z.array(z.string()) }),
+  })
+  @Get('permissions')
+  permissions() {
+    return this.ops.permissionCatalogue();
+  }
+
+  @ZodApi({
+    summary: 'Set what one account may reach, replacing the list, with an audit row carrying the change',
+    body: userPermissionsSchema,
+    response: z.object({ id: z.string().uuid(), permissions: z.array(z.string()) }),
+  })
+  @Put('users/:id/permissions')
+  setUserPermissions(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(userPermissionsSchema)) body: z.infer<typeof userPermissionsSchema>,
+  ) {
+    return this.ops.setPermissions(id, body.permissions as Permission[], req.user.id);
   }
 
   @ZodApi({
