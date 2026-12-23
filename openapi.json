@@ -19789,7 +19789,10 @@
             ]
           },
           "hasRate": {
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "minVoucherValue": {
             "anyOf": [
@@ -20241,7 +20244,10 @@
             ]
           },
           "hasRate": {
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "minVoucherValue": {
             "anyOf": [
@@ -20603,7 +20609,10 @@
             ]
           },
           "hasRate": {
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "minVoucherValue": {
             "anyOf": [
@@ -20997,7 +21006,10 @@
             ]
           },
           "hasRate": {
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "minVoucherValue": {
             "anyOf": [
@@ -21177,24 +21189,45 @@
             }
           },
           "gender": {
-            "type": "string",
-            "enum": [
-              "FEMALE",
-              "MALE",
-              "OTHER"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "FEMALE",
+                  "MALE",
+                  "OTHER"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "birthYear": {
-            "type": "integer",
-            "minimum": 1940,
-            "maximum": 2010
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1940,
+                "maximum": 2010
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "isVisible": {
             "type": "boolean"
           },
           "birthDate": {
-            "type": "string",
-            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "address": {
             "type": "string",
@@ -21252,12 +21285,22 @@
             "maxLength": 120
           },
           "socialSinceYear": {
-            "type": "integer",
-            "minimum": 1990,
-            "maximum": 2026
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1990,
+                "maximum": 2026
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "hasRate": {
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "minVoucherValue": {
             "anyOf": [
@@ -21500,7 +21543,10 @@
             ]
           },
           "hasRate": {
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "minVoucherValue": {
             "anyOf": [
@@ -40237,7 +40283,10 @@
                   ]
                 },
                 "hasRate": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 },
                 "minVoucherValue": {
                   "anyOf": [
@@ -41066,7 +41115,10 @@
             ]
           },
           "hasRate": {
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "minVoucherValue": {
             "anyOf": [
@@ -41280,7 +41332,10 @@
             ]
           },
           "hasRate": {
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "minVoucherValue": {
             "anyOf": [
@@ -41420,7 +41475,10 @@
             ]
           },
           "hasRate": {
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "minVoucherValue": {
             "anyOf": [
@@ -41659,7 +41717,10 @@
             ]
           },
           "hasRate": {
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "minVoucherValue": {
             "anyOf": [
@@ -41909,7 +41970,10 @@
             ]
           },
           "hasRate": {
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "minVoucherValue": {
             "anyOf": [

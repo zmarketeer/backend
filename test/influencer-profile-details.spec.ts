@@ -128,6 +128,57 @@ describe('her profile details', () => {
     expect(saved.body.childrenCount).toBe(1);
   });
 
+  it('clears a chosen gender, a start year and the pricing switch, and keeps a real "no" a real "no"', async () => {
+    // Three fields whose types have no empty-string spelling: an enum, a year, and a switch.
+    await patch({ gender: 'FEMALE', socialSinceYear: 2015, hasRate: true }).expect(200);
+    const cleared = await patch({ gender: null, socialSinceYear: null, hasRate: null }).expect(200);
+    expect(cleared.body.gender).toBeNull();
+    expect(cleared.body.socialSinceYear).toBeNull();
+    expect(cleared.body.hasRate).toBeNull();
+    const read = await me().expect(200);
+    expect([read.body.gender, read.body.socialSinceYear, read.body.hasRate]).toEqual([null, null, null]);
+
+    // false is an answer - "I do not price" - and must survive as one, not collapse into the unanswered state.
+    const no = await patch({ hasRate: false }).expect(200);
+    expect(no.body.hasRate).toBe(false);
+    expect((await me().expect(200)).body.hasRate).toBe(false);
+  });
+
+  it('clears the birth year with the birth date, in the same write', async () => {
+    // The year is derived from the date, so it cannot outlive it: leaving it behind would keep the age filter
+    // filtering her by a date she withdrew.
+    await patch({ birthDate: '1996-04-17' }).expect(200);
+    const cleared = await patch({ birthDate: null }).expect(200);
+    expect(cleared.body.birthDate).toBeNull();
+    expect(cleared.body.birthYear).toBeNull();
+    const read = await me().expect(200);
+    expect([read.body.birthDate, read.body.birthYear]).toEqual([null, null]);
+  });
+
+  it('handles the rows that hold only one of the pair', async () => {
+    // Rows written before the date existed hold a year and no date. Clearing that year is its own answer, and it
+    // must not need a date to be present first.
+    await ctx.db
+      .update(schema.influencers)
+      .set({ birthDate: null, birthYear: 1990 })
+      .where(eq(schema.influencers.id, seed.influencerProfileId));
+    const clearedYear = await patch({ birthYear: null }).expect(200);
+    expect(clearedYear.body.birthYear).toBeNull();
+    expect(clearedYear.body.birthDate).toBeNull();
+
+    // The other way round: a date with no year. Saving an unrelated field must not invent a year, and saving the
+    // date derives it.
+    await ctx.db
+      .update(schema.influencers)
+      .set({ birthDate: '1994-02-03', birthYear: null })
+      .where(eq(schema.influencers.id, seed.influencerProfileId));
+    const untouched = await patch({ profession: 'صيدلانية' }).expect(200);
+    expect(untouched.body.birthYear).toBeNull();
+    expect(untouched.body.birthDate).toBe('1994-02-03');
+    const derived = await patch({ birthDate: '1994-02-03' }).expect(200);
+    expect(derived.body.birthYear).toBe(1994);
+  });
+
   it('refuses a date that is not a date, in words she can act on', async () => {
     const shape = await patch({ birthDate: '17/04/1996' }).expect(400);
     expect(shape.body.issues[0].message).toContain('سنة-شهر-يوم');

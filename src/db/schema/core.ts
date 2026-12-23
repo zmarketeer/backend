@@ -300,7 +300,13 @@ export const influencers = pgTable('influencers', {
   licenseDocumentKey: text('license_document_key'),
   // Whether she sets a floor at all. A profile with no rate is not a profile with a rate of zero, and the
   // screen gates the two fields below on this switch rather than on a null.
-  hasRate: boolean('has_rate').notNull().default(false),
+  /**
+   * Whether she prices at all. Nullable with **no default**: null is "she has not answered", which is a different
+   * statement from `false` ("she answered: she does not price"), and a default of false made every profile that had
+   * never been asked say the second one. Rows written before this column became nullable keep their `false` - the two
+   * are indistinguishable in them, so nothing is invented by rewriting them either way.
+   */
+  hasRate: boolean('has_rate'),
   ratePerCampaignNet: integer('rate_per_campaign_net'),
   // The floor she will take on a voucher, in the same currency as the rate.
   minVoucherValue: integer('min_voucher_value'),

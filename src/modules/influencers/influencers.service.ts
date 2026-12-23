@@ -947,7 +947,16 @@ export class InfluencersService {
     // The year is kept in step with the date. birthYear is what the older screens and the age filter read,
     // and a profile that stores a birth date while still reporting a different birth year would answer two
     // ages for the same person.
-    if (typeof values.birthDate === 'string') values.birthYear = Number(values.birthDate.slice(0, 4));
+    //
+    // Clearing the date clears the year in the same statement: a derived value must not outlive the thing it was
+    // derived from, or the age filter goes on filtering her by a date she took back. One `set` object, one UPDATE -
+    // two writes could half-succeed and leave the pair disagreeing.
+    if (values.birthDate === null) {
+      values.birthDate = null;
+      values.birthYear = null;
+    } else if (typeof values.birthDate === 'string') {
+      values.birthYear = Number(values.birthDate.slice(0, 4));
+    }
     const [row] = await this.db
       .update(schema.influencers)
       .set({ ...values, updatedAt: new Date() })
