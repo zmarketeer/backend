@@ -114,6 +114,27 @@ describe('the billing header\'s figures', () => {
     expect(res.body.quarter.label).toMatch(/^\d{4}-Q[1-4]$/);
   });
 
+  it('names the quarter as calendar days beside the instants, so a label cannot read the wrong month', async () => {
+    const res = await read();
+    expect(res.status, String(res.text).slice(0, 300)).toBe(200);
+    const q = res.body.quarter as { from: string; to: string; fromDay: string; toDay: string; label: string };
+
+    // The days are the quarter's own first days, and they agree with the label the server computes.
+    expect(q.fromDay).toMatch(/^\d{4}-(01|04|07|10)-01$/);
+    expect(q.toDay).toMatch(/^\d{4}-(01|04|07|10)-01$/);
+    expect(q.label).toBe(`${q.fromDay.slice(0, 4)}-Q${Math.floor((Number(q.fromDay.slice(5, 7)) - 1) / 3) + 1}`);
+    expect(new Date(q.toDay).getTime()).toBeGreaterThan(new Date(q.fromDay).getTime());
+
+    // The point of the field: the instant and the day can fall in different months, and the day is the one that
+    // names the quarter. Cairo's 1 October is 30 September in UTC - a label read from `from` would say Q3.
+    const instantMonth = Number(q.from.slice(5, 7));
+    const dayMonth = Number(q.fromDay.slice(5, 7));
+    expect(new Date(q.from).toISOString()).toBe(q.from);
+    if (dayMonth === 1 || dayMonth === 4 || dayMonth === 7 || dayMonth === 10) {
+      expect([dayMonth, dayMonth === 1 ? 12 : dayMonth - 1]).toContain(instantMonth);
+    }
+  });
+
   it('answers one row per currency and never a total across them', async () => {
     const res = await read();
     expect(res.status, String(res.text).slice(0, 300)).toBe(200);
