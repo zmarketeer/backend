@@ -23,6 +23,9 @@ let messages: WhatsAppMessagesService;
 const LINE = '201000000000';
 const JID = '201111111111@s.whatsapp.net';
 
+/** The send in this file goes to this number, so the gate has to know it before the app is built. */
+process.env.WHATSAPP_ALLOWLIST = '201111111111';
+
 beforeAll(async () => {
   ctx = await createTestApp();
   const seeded = await seededContext(ctx);
