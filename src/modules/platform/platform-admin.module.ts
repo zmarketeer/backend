@@ -13,8 +13,10 @@ import { AdminOpsService } from './admin-ops.service.js';
 import { AdminOrganizationsController } from './admin-organizations.controller.js';
 import { AdminOrganizationsService } from './admin-organizations.service.js';
 import { AdminSettingsController } from './admin-settings.controller.js';
+import { AdminTaxonomiesController } from './admin-taxonomies.controller.js';
 import { AdminSettlementsService } from './admin-settlements.service.js';
 import { AdminService } from './admin.service.js';
+import { TaxonomyUsageService } from './taxonomy-usage.service.js';
 
 @Module({
   imports: [SocialModule],
@@ -23,6 +25,7 @@ import { AdminService } from './admin.service.js';
     AdminInfluencersController,
     AdminCampaignsController,
     AdminSettingsController,
+    AdminTaxonomiesController,
     AdminOpsController,
     ScrapingAccountsController,
     ScrapingPoolsController,
@@ -33,6 +36,7 @@ import { AdminService } from './admin.service.js';
     AdminCampaignsService,
     AdminSettlementsService,
     AdminOpsService,
+    TaxonomyUsageService,
     AdminService,
     ScrapingAccountsService,
     ScrapingPoolsAdminService,
