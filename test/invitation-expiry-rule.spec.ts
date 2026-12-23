@@ -100,6 +100,56 @@ describe('the invitation expiry rule', () => {
     expect(written!.expiresAt!.getTime()).toBeGreaterThan(startOfDayOn(branch!.countryCode, startsOn).getTime());
   });
 
+  it('refuses a campaign whose start day has passed, and allows one starting today', async () => {
+    const { InvitationsService } = await import('../src/modules/campaigns/invitations.service.js');
+    const service = ctx.app.get(InvitationsService);
+    const { todayInOperatingZone, operatingDayAgo } = await import('../src/common/local-day.js');
+
+    const setup = async (startsOn: string) => {
+      const [campaign] = await ctx.db.select().from(schema.campaigns).limit(1);
+      const [branch] = await ctx.db
+        .select({ id: schema.branches.id, countryCode: schema.branches.countryCode })
+        .from(schema.branches)
+        .where(eq(schema.branches.brandId, campaign!.brandId))
+        .limit(1);
+      const invited = await ctx.db
+        .select({ id: schema.invitations.influencerId })
+        .from(schema.invitations)
+        .where(eq(schema.invitations.campaignId, campaign!.id));
+      const taken = new Set(invited.map((row) => row.id));
+      const visible = await ctx.db
+        .select({ id: schema.influencers.id })
+        .from(schema.influencers)
+        .where(and(eq(schema.influencers.isVisible, true), eq(schema.influencers.countryCode, branch!.countryCode)));
+      const influencer = visible.find((row) => !taken.has(row.id));
+      expect(influencer, 'every visible influencer is already invited to this campaign').toBeDefined();
+      await ctx.db
+        .update(schema.campaigns)
+        .set({
+          status: 'COLLECTING_RESPONSES',
+          startsOn,
+          endsOn: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10),
+          invitationDeadline: new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10),
+        })
+        .where(eq(schema.campaigns.id, campaign!.id));
+      return () =>
+        service.invite({ brandId: campaign!.brandId, role: 'ORG_OWNER', branchIds: [] } as never, campaign!.id, {
+          branchId: branch!.id,
+          influencerIds: [influencer!.id],
+        } as never);
+    };
+
+    // Yesterday, in the branch's own zone: the campaign has begun, so an invitation is refused.
+    const inviteToStarted = await setup(operatingDayAgo(1));
+    await expect(inviteToStarted()).rejects.toMatchObject({ response: { code: 'CAMPAIGN_ALREADY_STARTED' } });
+
+    // Today, in the branch's own zone: the day has begun but the campaign has not passed, so it is allowed.
+    // This is the case that used to refuse itself between 22:00Z and midnight, when today's first instant is
+    // behind the clock while today's date has not arrived in UTC.
+    const inviteToToday = await setup(todayInOperatingZone());
+    await expect(inviteToToday()).resolves.toBeDefined();
+  });
+
   it('agrees with the sweep about every row, which is the whole point of one rule', async () => {
     const cases = [
       // Closed by its own expiry, deadline still open.

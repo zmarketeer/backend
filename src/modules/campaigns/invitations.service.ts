@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, NotFoundExc
 import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
-import { startOfDayOn } from '../../common/local-day.js';
+import { startOfDayOn, startOfTodayOn } from '../../common/local-day.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { MailService } from '../../mail/mail.service.js';
 import { ChatService } from '../chat/chat.service.js';
@@ -423,7 +423,10 @@ export class InvitationsService {
     // A campaign that has already begun cannot take an invitation at all. This used to be enforced through the
     // expiry - the start day capped it, so the row "expired on arrival" - which made the start day the answer to
     // how long an offer stands (#440). It is a refusal about the campaign, so it is stated as one.
-    if (campaignStart && campaignStart.getTime() <= now.getTime()) {
+    // Compared as days, not instants: the campaign starts on a date where the branch is, and the first instant
+    // of that date can already be behind the clock while the day itself has not begun (22:00Z for a Cairo
+    // morning). Only a day that has passed refuses the invitation.
+    if (campaignStart && campaignStart.getTime() < startOfTodayOn(invitationBranch?.countryCode, now).getTime()) {
       throw new BadRequestException({
         code: 'CAMPAIGN_ALREADY_STARTED',
         message: 'The campaign has already started, so an invitation to it would expire on arrival',
