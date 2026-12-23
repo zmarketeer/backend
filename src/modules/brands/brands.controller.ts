@@ -174,7 +174,15 @@ export class BrandsController {
 
   @ZodApi({
     summary: 'Brand-level participation figures',
-    response: z.object({ participatingInfluencers: z.number().int(), avgEngagementRate: z.number() }),
+    // Every field the service returns is declared here. This shape is the response the document publishes, and a
+    // field it leaves out is missing from the client built on it even though the wire carries it.
+    response: z.object({
+      participatingInfluencers: z.number().int(),
+      avgEngagementRate: z.number(),
+      // DEMO, MEASURED, MIXED, or null when the brand has no engagement reading at all. An average over a seeded
+      // line is a seeded average, and the dashboard says which one it is drawing.
+      avgEngagementSource: z.enum(['DEMO', 'MEASURED', 'MIXED']).nullable(),
+    }),
   })
   @Get('stats')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')

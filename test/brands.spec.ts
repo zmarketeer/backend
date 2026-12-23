@@ -5,6 +5,7 @@ import { and, eq } from 'drizzle-orm';
 import { createTestApp } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { DEFAULT_BRANCH_NAME } from '../src/modules/brands/brands.service.js';
+import { buildDocument } from '../src/bootstrap.js';
 
 let ctx: Awaited<ReturnType<typeof createTestApp>>;
 beforeAll(async () => { ctx = await createTestApp(); });
@@ -367,6 +368,17 @@ describe('brand workspace guard and branches', () => {
     expect(headerless.status).toBe(200);
     expect(headerless.body.participatingInfluencers).toBe(1);
     expect(headerless.body.avgEngagementRate === null || typeof headerless.body.avgEngagementRate === 'number').toBe(true);
+  });
+
+  it('publishes avgEngagementSource in the stats response, so a client built from the document has it', async () => {
+    // The body already carried the field; the document did not describe it, and a client generated from the document
+    // only knows the fields it names. The dashboard reads this one to decide which sentence to print.
+    const doc = buildDocument(ctx.app) as any;
+    const ref = doc.paths['/v1/brand/stats'].get.responses['200'].content['application/json'].schema.$ref as string;
+    const schemaName = ref.split('/').pop() as string;
+    const declared = doc.components.schemas[schemaName].properties;
+    expect(declared.avgEngagementSource).toBeTruthy();
+    expect(declared.avgEngagementSource.anyOf.map((v: any) => v.enum ?? v.type)).toEqual([['DEMO', 'MEASURED', 'MIXED'], 'null']);
   });
 
   it('blocks branch staff from brand routes', async () => {

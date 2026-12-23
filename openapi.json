@@ -16674,11 +16674,27 @@
           },
           "avgEngagementRate": {
             "type": "number"
+          },
+          "avgEngagementSource": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "DEMO",
+                  "MEASURED",
+                  "MIXED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "participatingInfluencers",
-          "avgEngagementRate"
+          "avgEngagementRate",
+          "avgEngagementSource"
         ],
         "additionalProperties": false
       },
