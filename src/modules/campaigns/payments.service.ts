@@ -33,9 +33,14 @@ function quarterWindow(countryCode: string | null | undefined, now: Date = new D
   const quarter = Math.floor(now.getUTCMonth() / 3);
   const startMonth = quarter * 3;
   const iso = (month: number) => `${month < 12 ? year : year + 1}-${String((month % 12) + 1).padStart(2, '0')}-01`;
-  const from = startOfDayOn(countryCode, iso(startMonth));
-  const to = startOfDayOn(countryCode, iso(startMonth + 3));
-  return { from, to, label: `${year}-Q${quarter + 1}` };
+  const fromDay = iso(startMonth);
+  const toDay = iso(startMonth + 3);
+  const from = startOfDayOn(countryCode, fromDay);
+  const to = startOfDayOn(countryCode, toDay);
+  // The quarter as calendar days in the brand's own operating day, beside the instants. An instant is only
+  // unambiguous to a reader who knows the zone: Cairo's first of October is 30 September in UTC, so a screen that
+  // reads the month out of `from` labels the quarter before it. The days say it without the arithmetic.
+  return { from, to, fromDay, toDay, label: `${year}-Q${quarter + 1}` };
 }
 
 const rows = <T>(result: unknown): T[] => (((result as { rows?: T[] }).rows ?? result) as T[]);
@@ -391,7 +396,7 @@ export class PaymentsService {
       .from(schema.branches)
       .where(eq(schema.branches.brandId, brand.brandId))
       .limit(1);
-    const { from, to, label } = quarterWindow(firstBranch?.countryCode);
+    const { from, to, fromDay, toDay, label } = quarterWindow(firstBranch?.countryCode);
     // A campaign that has paid is not reserved, so the receipt is what decides, not the status.
     const candidates = await this.db
       .select({ id: schema.campaigns.id })
@@ -421,7 +426,7 @@ export class PaymentsService {
       ...wallet.currencies.map((row) => row.currency),
     ]);
     return {
-      quarter: { from: from.toISOString(), to: to.toISOString(), label },
+      quarter: { from: from.toISOString(), to: to.toISOString(), fromDay, toDay, label },
       reservedStates: [...RESERVED_STATES],
       currencies: [...currencies].sort().map((currency) => ({
         currency,

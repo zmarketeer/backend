@@ -169,7 +169,16 @@ export class BrandPaymentSummariesController {
   @ZodApi({
     summary: "The billing header's three figures per currency: reserved, paid this quarter, and the wallet balance",
     response: z.object({
-      quarter: z.object({ from: z.string().datetime(), to: z.string().datetime(), label: z.string() }),
+      quarter: z.object({
+        from: z.string().datetime(),
+        to: z.string().datetime(),
+        // The same window as calendar days in the brand's operating day. `from` is an instant, and an instant is
+        // only readable in a zone: Cairo's 1 October is 30 September in UTC, so a label derived from `from` can name
+        // the quarter before. These are the days the quarter actually starts and ends on.
+        fromDay: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        toDay: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        label: z.string(),
+      }),
       // Named so the tile's caption can say what «جارية» covers instead of leaving it to the reader.
       reservedStates: z.array(z.string()),
       currencies: z.array(
