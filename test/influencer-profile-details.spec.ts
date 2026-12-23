@@ -95,6 +95,39 @@ describe('her profile details', () => {
     expect(cleared.body.profession).toBeNull();
   });
 
+  it('lets her clear a chosen answer, which a fixed list could not do before', async () => {
+    // She taps MARRIED, then sees it was the wrong row. There is no other way to take it back: an empty string is not
+    // one of the five choices, so before this the value could be replaced but never unset.
+    await patch({ maritalStatus: 'MARRIED', childrenCount: 2 }).expect(200);
+    const cleared = await patch({ maritalStatus: null, childrenCount: null }).expect(200);
+    expect(cleared.body.maritalStatus).toBeNull();
+    expect(cleared.body.childrenCount).toBeNull();
+
+    // And it stays cleared on the read, rather than falling back to a default.
+    const read = await me().expect(200);
+    expect(read.body.maritalStatus).toBeNull();
+    expect(read.body.childrenCount).toBeNull();
+  });
+
+  it('keeps a zero child count as an answer, not as an unanswered field', async () => {
+    // Zero is a fact she stated; null is the absence of one. Both have to survive the write, or the app cannot tell
+    // a woman with no children from one who has not reached the question.
+    const zero = await patch({ childrenCount: 0 }).expect(200);
+    expect(zero.body.childrenCount).toBe(0);
+    expect((await me().expect(200)).body.childrenCount).toBe(0);
+
+    const cleared = await patch({ childrenCount: null }).expect(200);
+    expect(cleared.body.childrenCount).toBeNull();
+  });
+
+  it('leaves a field she did not send exactly as it was', async () => {
+    // Absent is not null: a screen that saves one field must not wipe the others.
+    await patch({ maritalStatus: 'SINGLE', childrenCount: 1 }).expect(200);
+    const saved = await patch({ profession: 'صيدلانية' }).expect(200);
+    expect(saved.body.maritalStatus).toBe('SINGLE');
+    expect(saved.body.childrenCount).toBe(1);
+  });
+
   it('refuses a date that is not a date, in words she can act on', async () => {
     const shape = await patch({ birthDate: '17/04/1996' }).expect(400);
     expect(shape.body.issues[0].message).toContain('سنة-شهر-يوم');

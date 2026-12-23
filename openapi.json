@@ -21201,13 +21201,20 @@
             "maxLength": 500
           },
           "maritalStatus": {
-            "type": "string",
-            "enum": [
-              "SINGLE",
-              "ENGAGED",
-              "MARRIED",
-              "DIVORCED",
-              "WIDOWED"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "SINGLE",
+                  "ENGAGED",
+                  "MARRIED",
+                  "DIVORCED",
+                  "WIDOWED"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "religion": {
@@ -21215,9 +21222,16 @@
             "maxLength": 60
           },
           "childrenCount": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 30
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 30
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "nationalities": {
             "maxItems": 5,

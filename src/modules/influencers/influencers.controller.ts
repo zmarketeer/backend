@@ -328,13 +328,19 @@ export const profilePatch = z.object({
   // she has not reached yet is absent rather than an error.
   birthDate: birthDateInput.optional(),
   address: z.string().trim().max(500, { message: 'العنوان طويل أوي، اختصريه شوية.' }).optional(),
-  maritalStatus: z.enum(MARITAL_STATUSES, { message: 'الحالة الاجتماعية لازم تكون واحدة من الاختيارات المتاحة.' }).optional(),
+  // Nullable as well as optional, and the two mean different things: absent leaves what she chose, null clears it.
+  // A fixed list has no way to say "not answered" otherwise - an empty string is not one of its choices - so without
+  // the null a woman who tapped the wrong status could change it but never take it back.
+  maritalStatus: z.enum(MARITAL_STATUSES, { message: 'الحالة الاجتماعية لازم تكون واحدة من الاختيارات المتاحة.' }).nullable().optional(),
   religion: z.string().trim().max(60, { message: 'الديانة طويلة أوي، اكتبيها في كلمة أو اتنين.' }).optional(),
+  // Null clears it, zero is an answer: she may have no children, and that is not the same as never having said.
+  // The service stores both as they arrive, so the difference survives to every read.
   childrenCount: z
     .number()
     .int()
     .min(0, { message: 'عدد الأطفال ما ينفعش يكون أقل من صفر.' })
     .max(30, { message: 'العدد ده كبير أوي، راجعيه.' })
+    .nullable()
     .optional(),
   nationalities: z.array(countryCodeInput).max(5, { message: 'خمس جنسيات كفاية، اختاري الأهم.' }).optional(),
   languages: z
