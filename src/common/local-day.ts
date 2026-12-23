@@ -157,6 +157,22 @@ export function startOfDayOn(countryCode: string | null | undefined, isoDate: st
 }
 
 /**
+ * The first instant of today in the country's own zone.
+ *
+ * A campaign's start is a date, not an instant, so "has it started" is a question about days: between midnight
+ * and the end of the day in Cairo, a campaign starting tomorrow is still in the future, while its first instant
+ * (22:00Z tonight) is already behind the clock. Comparing instants made a brand's invitation for tomorrow's
+ * campaign refuse itself every night for two hours.
+ */
+export function startOfTodayOn(countryCode: string | null | undefined, now: Date = new Date()): Date {
+  const zone = countryCode ? COUNTRY_TIMEZONE[countryCode] : undefined;
+  if (!zone) {
+    throw new BadRequestException(`No timezone is configured for country ${countryCode ?? '(none)'}, so the start of today is undefined`);
+  }
+  return startOfDayOn(countryCode, dateKeyInOperatingZone(now, zone));
+}
+
+/**
  * The last instant of a given calendar day in the country's own zone. Used where the day is already
  * known as a date (a campaign's end date) rather than as an offset from today.
  */
