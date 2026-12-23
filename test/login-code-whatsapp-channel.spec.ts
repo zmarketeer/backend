@@ -26,7 +26,9 @@ afterAll(async () => {
   await ctx.close();
 });
 
-const MOBILE = '+201092858785';
+/** A test number, and the one number this file allows. Nothing here dials a real person. */
+const MOBILE = '+201000000001';
+process.env.WHATSAPP_ALLOWLIST = '201000000001';
 
 /** The card's order, switched on: WhatsApp first, then email. */
 async function enableChannels() {
@@ -99,7 +101,7 @@ describe('a login code when the WhatsApp line is linked', () => {
     }
 
     const rows = await ctx.db.select().from(schema.whatsappOutbox);
-    const mine = rows.filter((row) => row.conversationJid.startsWith('201092858785'));
+    const mine = rows.filter((row) => row.conversationJid.startsWith(MOBILE.replace(/\D/g, '')));
     expect(mine.length).toBeGreaterThan(0);
     // The key names the line and the person and nothing else: a key is stored for 30 days, and a stored code is
     // a code someone can read. The code travels in the body, which is the message itself.

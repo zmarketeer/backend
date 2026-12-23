@@ -2,6 +2,7 @@ import { WhatsAppConversationsService } from '../../whatsapp/whatsapp-conversati
 import { WhatsAppOutboxService } from '../../whatsapp/whatsapp-outbox.service.js';
 import { WhatsAppSessionService } from '../../whatsapp/whatsapp-session.service.js';
 import type { WhatsAppTransport } from './senders.js';
+import { WhatsAppAllowlist } from '../../whatsapp/whatsapp-allowlist.js';
 
 /**
  * The login code's way out through the platform's own WhatsApp line.
@@ -23,6 +24,11 @@ import type { WhatsAppTransport } from './senders.js';
  * code either lands inside a few seconds or the line is not working.
  */
 export interface WhatsAppOutboxTransportOptions {
+  /**
+   * Who the channel may reach. Defaults to the configured list, which starts empty - so a deployment that has
+   * not named a number reaches none, and the login flow falls back to email rather than dialling a person.
+   */
+  allowlist?: WhatsAppAllowlist;
   /** How long to wait for the worker to answer before treating the send as not delivered. */
   waitMs?: number;
   /** How often to look. */
@@ -38,10 +44,23 @@ export class WhatsAppOutboxTransport implements WhatsAppTransport {
     private readonly conversations: WhatsAppConversationsService,
     private readonly outbox: WhatsAppOutboxService,
     private readonly options: WhatsAppOutboxTransportOptions = {},
-  ) {}
+  ) {
+    // Defaulted here rather than left undefined: a transport that can be constructed without a gate is a
+    // transport someone will construct without one.
+    this.allowlist = options.allowlist ?? WhatsAppAllowlist.fromEnv();
+  }
+
+  /** Who this channel may reach. Read once, when the transport is built. */
+  private readonly allowlist: WhatsAppAllowlist;
 
   async send(to: string, text: string): Promise<void> {
-    // The session first: a row written on a line that is not connected is a row nobody answers, and the person
+    // The list first, before the session: a number that may not be reached must be refused for that reason
+    // even when the line is down, or the log says "not linked" and the real answer - nobody allowed this
+    // number - is lost.
+    if (!this.allowlist.allows(to)) {
+      throw new Error(`+${to.replace(/[^0-9]/g, '')} is not on WHATSAPP_ALLOWLIST, so the code was not sent`);
+    }
+    // The session next: a row written on a line that is not connected is a row nobody answers, and the person
     // waiting would be told a code is on its way.
     const state = await this.sessions.state();
     if (state.state !== 'LINKED') {
