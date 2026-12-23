@@ -1343,7 +1343,24 @@ export const campaignDailyMetrics = pgTable('campaign_daily_metrics', {
   // reported impressions for has no reading, which is not the same as zero impressions.
   impressions: integer('impressions'),
   likes: integer('likes'),
-}, (t) => [primaryKey({ columns: [t.campaignId, t.day] })]);
+  /**
+   * Where the row's figures came from: DEMO, MEASURED, MIXED, or null when nobody has said.
+   *
+   * Nullable with **no default**, unlike `metric_snapshots.source`. There the default is MEASURED because the only
+   * writer is a platform read, so a row that exists is a reading. Here the table is written by the seed and by real
+   * activity alike (a click, a coupon, a visit), and defaulting either way would be a claim nobody made: MEASURED
+   * would call seeded figures measurements, DEMO would call a real click a fiction. A row whose writer said nothing
+   * is unknown, and the reads say so rather than guessing - a label that is right most of the time is worse than no
+   * label, because it teaches people to trust the ones that are wrong.
+   *
+   * MIXED is a row-level state here, not only a window-level one: a day the seed wrote and a real click later landed
+   * on carries both, and no single word describes it except that one.
+   */
+  source: text('source'),
+}, (t) => [
+  primaryKey({ columns: [t.campaignId, t.day] }),
+  check('campaign_daily_metrics_source_ck', sql`${t.source} in ('DEMO', 'MEASURED', 'MIXED')`),
+]);
 
 /**
  * One coverage's counters on one day (WORK.md item 36).

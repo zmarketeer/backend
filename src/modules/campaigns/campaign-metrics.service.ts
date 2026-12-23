@@ -3,6 +3,7 @@ import { and, asc, eq, gte, sql } from 'drizzle-orm';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { todayInOperatingZone } from '../../common/local-day.js';
+import { seriesSourceOf } from '../../common/series-source.js';
 
 /**
  * A metrics row's day is a calendar day in the operating zone, the day the screens read. It used to be the UTC
@@ -71,6 +72,10 @@ export class CampaignMetricsService {
       currency: campaign.currency,
       windowDays: days,
       previousReach: previous && previous.days > 0 ? previous.reach : null,
+      // Where the window's figures came from, as one value the screen can print: DEMO, MEASURED, MIXED, or null when
+      // the window has no rows at all or every row predates provenance. A line is never drawn as one thing when it is
+      // two, and never as a measurement when nobody said it was.
+      seriesSource: seriesSourceOf(rows),
       days: rows.map((row) => ({
         day: row.day,
         reach: row.reach,
@@ -79,6 +84,9 @@ export class CampaignMetricsService {
         visits: row.visits,
         impressions: row.impressions,
         likes: row.likes,
+        // Per day as well as for the window: a chart that draws fourteen points needs to know which of them it is
+        // labelling, and the point is the row.
+        source: row.source,
       })),
       metricsNote,
       totals: rows.length ? { ...totals, impressions: reportedImpressions, likes: reportedLikes } : null,
@@ -120,6 +128,8 @@ export class CampaignMetricsService {
       .from(schema.campaignDailyMetrics)
       .where(and(eq(schema.campaignDailyMetrics.campaignId, campaignId), eq(schema.campaignDailyMetrics.day, d)));
     if (!existing) {
+      // The row exists because something happened: a link was opened, a coupon was redeemed, a visit was recorded.
+      // That is a measurement, so the row says MEASURED from the moment it is written.
       await this.db.insert(schema.campaignDailyMetrics).values({
         campaignId,
         day: d,
@@ -127,6 +137,7 @@ export class CampaignMetricsService {
         couponRedemptions: delta.couponRedemptions ?? 0,
         visits: delta.visits ?? 0,
         reach: delta.reach ?? 0,
+        source: 'MEASURED',
       });
       return;
     }
@@ -137,6 +148,11 @@ export class CampaignMetricsService {
         couponRedemptions: sql`${schema.campaignDailyMetrics.couponRedemptions} + ${delta.couponRedemptions ?? 0}`,
         visits: sql`${schema.campaignDailyMetrics.visits} + ${delta.visits ?? 0}`,
         reach: sql`${schema.campaignDailyMetrics.reach} + ${delta.reach ?? 0}`,
+        // The row already existed, so it was written by someone else first: the seed on a demo campaign, or a row
+        // from before this column. Adding a real event to it makes the row two things at once, and MIXED is the only
+        // word for that. A row that was already MEASURED stays MEASURED - one measurement plus another is still a
+        // measurement, and it must not be relabelled just because it was written twice.
+        source: sql`case when ${schema.campaignDailyMetrics.source} = 'MEASURED' then 'MEASURED' else 'MIXED' end`,
       })
       .where(and(eq(schema.campaignDailyMetrics.campaignId, campaignId), eq(schema.campaignDailyMetrics.day, d)));
   }

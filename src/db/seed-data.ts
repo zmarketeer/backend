@@ -802,6 +802,9 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       });
     if (coverageRows.length) await db.insert(schema.coverages).values(coverageRows);
 
+    // Every row the seed writes says DEMO, because it is one: a demo campaign's history, invented with a trend so
+    // the report screen has something to draw. The label is stated here rather than defaulted in the schema, so a
+    // writer that forgets it leaves an unknown row instead of a row that quietly claims to be a measurement.
     const metricRows = Array.from({ length: 14 }, (_, d) => ({
       campaignId: campaign.id,
       day: isoDay(dayOffset(-13 + d)),
@@ -809,6 +812,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
       clicks: between(planRnd, 40, 1800),
       couponRedemptions: between(planRnd, 0, 60),
       visits: between(planRnd, 0, 45),
+      source: 'DEMO' as const,
     }));
     await db.insert(schema.campaignDailyMetrics).values(metricRows).onConflictDoNothing();
 
