@@ -4,6 +4,7 @@ import type { WhatsAppSessionService } from './whatsapp-session.service.js';
 import type { WhatsAppIncomingMessage, WhatsAppMessagesService } from './whatsapp-messages.service.js';
 import type { WhatsAppOutboxService } from './whatsapp-outbox.service.js';
 import { DbAuthState } from './whatsapp-auth-state.js';
+import { OTP_KEY_PREFIX, REDACTED_OTP_BODY } from './whatsapp-redaction.js';
 
 /**
  * The one process that holds the WhatsApp link.
@@ -399,7 +400,11 @@ export class WhatsAppSocket {
    * library's answer, and a message the console believes it sent but WhatsApp refused is exactly the case a
    * console must not draw. Answers null when there is no open socket or the send failed, having logged why.
    */
-  async send(conversationJid: string, text: string): Promise<{ providerMessageId: string } | null> {
+  async send(
+    conversationJid: string,
+    text: string,
+    stored?: { body: string },
+  ): Promise<{ providerMessageId: string } | null> {
     const socket = this.socket;
     if (!socket || typeof socket.sendMessage !== 'function') {
       this.log('whatsapp.send_without_socket', { conversationJid });
@@ -417,7 +422,12 @@ export class WhatsAppSocket {
         this.log('whatsapp.send_unidentified', { conversationJid });
         return null;
       }
-      await this.deps.messages.recordOutbound({ lineNumber, conversationJid, providerMessageId, body: text });
+      await this.deps.messages.recordOutbound({
+        lineNumber,
+        conversationJid,
+        providerMessageId,
+        body: stored?.body ?? text,
+      });
       return { providerMessageId };
     } catch (error) {
       this.log('whatsapp.send_failed', { conversationJid, message: (error as Error).message });
@@ -525,7 +535,12 @@ export class WhatsAppSocket {
       if (!lineNumber) return;
       const claimed = await this.deps.outbox.claim(lineNumber);
       for (const row of claimed) {
-        const sent = await this.send(row.conversationJid, row.body);
+        // A login code is a one-time credential, and `whatsapp_messages` is a table nothing ever deletes. The
+        // row stays - that a code went out, to which number and when is the record - but the code itself is
+        // stored redacted, because a permanent copy of a working code is a liability, not a record. The key is
+        // what says so: the OTP transport is the only writer that prefixes it with `otp:`.
+        const stored = row.idempotencyKey.startsWith(OTP_KEY_PREFIX) ? { body: REDACTED_OTP_BODY } : undefined;
+        const sent = await this.send(row.conversationJid, row.body, stored);
         if (sent) await this.deps.outbox.markSent(row.id, sent.providerMessageId);
         else await this.deps.outbox.markFailed(row.id, 'SEND_FAILED');
       }

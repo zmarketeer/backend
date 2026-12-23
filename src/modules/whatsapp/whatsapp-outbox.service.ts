@@ -2,6 +2,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
 import { WhatsAppAllowlist, digitsOnly } from './whatsapp-allowlist.js';
+import { REDACTED_OTP_BODY } from './whatsapp-redaction.js';
 
 /**
  * The console's send, written down before it is attempted.
@@ -125,12 +126,20 @@ export class WhatsAppOutboxService {
       .orderBy(schema.whatsappOutbox.requestedAt);
   }
 
-  /** The message went out: WhatsApp gave it an id, and the id is written with the status in one statement. */
+  /**
+   * The message went out: WhatsApp gave it an id, and the id is written with the status in one statement.
+   *
+   * A login code's words are cleared in the same statement, because the code has done its job the moment it is
+   * delivered: the queue keeps the fact - which line, which number, when, and WhatsApp's id - and stops holding
+   * a credential that was valid for ten minutes and would otherwise sit here for thirty days.
+   */
   async markSent(id: string, providerMessageId: string): Promise<void> {
-    await this.db
-      .update(schema.whatsappOutbox)
-      .set({ status: 'SENT', providerMessageId, sentAt: new Date(), error: null })
-      .where(eq(schema.whatsappOutbox.id, id));
+    await this.db.execute(sql`
+      update ${schema.whatsappOutbox}
+         set status = 'SENT', provider_message_id = ${providerMessageId}, sent_at = now(), error = null,
+             body = case when idempotency_key like ${'otp:%'} then ${REDACTED_OTP_BODY} else body end
+       where id = ${id}::uuid
+    `);
   }
 
   /** It did not go out, and the reason is kept for whoever decides whether to try again. */
