@@ -11438,6 +11438,33 @@
         }
       }
     },
+    "/v1/admin/taxonomies/usage": {
+      "get": {
+        "operationId": "AdminTaxonomiesController_counts",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminTaxonomiesController_counts_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "How many profiles carry each category and content-profile code, in one answer"
+      }
+    },
     "/v1/admin/stats": {
       "get": {
         "operationId": "AdminOpsController_stats",
@@ -44837,6 +44864,66 @@
           "feeRateSource",
           "feeRateWarning",
           "giftFeeAmount"
+        ],
+        "additionalProperties": false
+      },
+      "AdminTaxonomiesController_counts_Response": {
+        "type": "object",
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "profiles": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "inTaxonomy": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "code",
+                "profiles",
+                "inTaxonomy"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "contentProfiles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "profiles": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "inTaxonomy": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "code",
+                "profiles",
+                "inTaxonomy"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "categories",
+          "contentProfiles"
         ],
         "additionalProperties": false
       },
