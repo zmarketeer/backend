@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Inject, Inj
 import { and, desc, eq, getTableColumns, ilike, inArray, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
-import { COUNTRY_TIMEZONE, endOfDayOn, startOfDayOn, todayInOperatingZone } from '../../common/local-day.js';
+import { COUNTRY_TIMEZONE, endOfDayOn, startOfDayOn, startOfTodayOn, todayInOperatingZone } from '../../common/local-day.js';
 import { withLate } from './lateness.js';
 import { missingBeforeSubmit } from './campaign-readiness.js';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -888,10 +888,14 @@ export class CampaignsService {
       // has not finished yet, so the two never argue about which answer the caller gets.
       if (campaign.endsOn && endOfDayOn(branch.countryCode, campaign.endsOn).getTime() < now.getTime()) continue;
       const campaignStart = startOfDayOn(branch.countryCode, campaign.startsOn);
-      if (campaignStart.getTime() <= now.getTime()) {
+      // Compared as days, for the reason the invitation guard is: a campaign's first instant can be behind the
+      // clock while its day has not begun (22:00Z for a Cairo morning), and a campaign starting tomorrow would
+      // then be refused as if it had started. Going live needs a day that has not begun, which is today's day
+      // or later - so the refusal is `startsOn` before today, not `first instant <= now`.
+      if (campaignStart.getTime() < startOfTodayOn(branch.countryCode, now).getTime()) {
         throw new BadRequestException({
           code: 'CAMPAIGN_START_HAS_PASSED',
-          message: 'The campaign cannot go live: its start day has already begun, so no invitation to it could be sent',
+          message: 'The campaign cannot go live: its start day has already passed, so no invitation to it could be sent',
           campaignStart,
           startsOn: campaign.startsOn,
         });

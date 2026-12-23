@@ -1568,6 +1568,20 @@ describe('launching a campaign whose start day has already begun', () => {
     expect(row.status).toBe('DRAFT');
   });
 
+  it('launches a campaign that starts today, even when today began in its own zone before UTC did', async () => {
+    // The case that used to refuse itself between 22:00Z and midnight: today's first instant in Cairo is behind
+    // the clock while today's date has not arrived in UTC. The start day has begun, which is allowed for a
+    // launch - it is a day in the past that cannot go live.
+    const campaign = await createCampaign({ name: 'Today start launch' });
+    await ctx.db.update(schema.campaigns).set({ startsOn: dayFrom(0) }).where(eq(schema.campaigns.id, campaign.body.id));
+    const launched = await request(ctx.http())
+      .post(`/v1/admin/campaigns/${campaign.body.id}/status`)
+      .set(platform())
+      .send({ status: 'ACTIVE' });
+    expect(launched.status, JSON.stringify(launched.body)).toBe(201);
+    expect(launched.body.status).toBe('ACTIVE');
+  });
+
   it('still launches a campaign whose start day is ahead', async () => {
     const campaign = await createCampaign({ name: 'Future start launch', startsOn: dayFrom(10) });
     const launched = await request(ctx.http())
