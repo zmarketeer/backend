@@ -321,12 +321,18 @@ export const profilePatch = z.object({
   bio: z.string().max(2000).optional(),
   categories: z.array(z.string().min(1)).max(10).optional(),
   contentProfile: z.array(z.string().min(1)).max(10).optional(),
-  gender: z.enum(GENDERS).optional(),
-  birthYear: z.number().int().min(1940).max(2010).optional(),
+  // Nullable as well as optional throughout: absent leaves what she chose, null clears it. An enum, a number and a
+  // date have no empty-string spelling, so without the null they can be replaced but never unset.
+  gender: z.enum(GENDERS).nullable().optional(),
+  // Legacy: the year the older screens and the age filter read. Kept in step with the date below, never sent alone by
+  // the current screen - but it is clearable on its own, because rows already exist that hold a year and no date.
+  birthYear: z.number().int().min(1940).max(2010).nullable().optional(),
   isVisible: z.boolean().optional(),
   // The ten fields her profile screen asks for. Everything is optional: she saves as she fills, and a field
   // she has not reached yet is absent rather than an error.
-  birthDate: birthDateInput.optional(),
+  // Clearing the date clears the year with it, in the same write: a derived value must not outlive the thing it was
+  // derived from, or the age filter keeps filtering her by a date she took back.
+  birthDate: birthDateInput.nullable().optional(),
   address: z.string().trim().max(500, { message: 'العنوان طويل أوي، اختصريه شوية.' }).optional(),
   // Nullable as well as optional, and the two mean different things: absent leaves what she chose, null clears it.
   // A fixed list has no way to say "not answered" otherwise - an empty string is not one of its choices - so without
@@ -353,11 +359,13 @@ export const profilePatch = z.object({
     .int()
     .min(1990, { message: 'السنة دي قديمة أوي على السوشيال ميديا، راجعيها.' })
     .max(new Date().getUTCFullYear(), { message: 'السنة دي لسه ما جاتش.' })
+    .nullable()
     .optional(),
   // التسعير والظهور: hers to set, because the professional information screen is where she decides whether she
   // prices at all, the floor she will not go under, and the kinds of work she takes. The validation is the
   // admin route's, so the two doors cannot drift into accepting different values for the same columns.
-  hasRate: z.boolean({ message: 'اختيار التسعير لازم يكون نعم أو لا.' }).optional(),
+  // Three states: absent leaves it, null is "not answered", false is "she answered: she does not price".
+  hasRate: z.boolean({ message: 'اختيار التسعير لازم يكون نعم أو لا.' }).nullable().optional(),
   minVoucherValue: z
     .number()
     .int({ message: 'أقل قيمة للفاوتشر لازم تكون رقم صحيح.' })
@@ -434,7 +442,8 @@ const myProfileSchema = z.object({
   licenseExpiresOn: z.string().nullable(),
   licenseDocumentUrl: z.string().nullable(),
   licenseDocumentExpiresAt: z.string().nullable(),
-  hasRate: z.boolean(),
+  // Null is "not answered", false is "she does not price": the screen draws a different thing for each.
+  hasRate: z.boolean().nullable(),
   minVoucherValue: z.number().int().nullable(),
   collaborationTypes: z.array(z.string()),
   ratePerCampaignNet: z.number().int().nullable(),

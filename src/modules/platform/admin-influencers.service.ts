@@ -25,7 +25,7 @@ export const influencerPatchSchema = z
     licenseDocumentKey: z.string().max(300).nullable().optional(),
     hasLicense: z.boolean().optional(),
     licenseCategory: z.enum(['TRUSTED_INDIVIDUAL_A', 'ADVERTISING_COMPANY', 'INDEPENDENT_CONTENT']).nullable().optional(),
-    hasRate: z.boolean().optional(),
+    hasRate: z.boolean().nullable().optional(),
     minVoucherValue: z.number().int().min(0).nullable().optional(),
     collaborationTypes: z.array(z.enum(['PAID_CAMPAIGNS', 'FIELD_VISITS', 'PRODUCT_SHIPPING', 'VOUCHERS'])).max(4).optional(),
     isActive: z.boolean().optional(),

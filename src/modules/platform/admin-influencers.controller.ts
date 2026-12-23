@@ -28,7 +28,7 @@ const adminInfluencerRow = z.object({
   licenseDocumentKey: z.string().nullable(),
   hasLicense: z.boolean(),
   licenseCategory: z.string().nullable(),
-  hasRate: z.boolean(),
+  hasRate: z.boolean().nullable(),
   minVoucherValue: z.number().int().nullable(),
   collaborationTypes: z.array(z.string()),
   isVerified: z.boolean(),
