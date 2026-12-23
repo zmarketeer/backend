@@ -96,6 +96,10 @@ export class InfluencerInvitationsService {
         couponCode: schema.invitations.couponCode,
         trackingCode: schema.invitations.trackingCode,
         clicks: schema.invitations.clicks,
+        // What the campaign asked her for, copied onto the invitation when it was sent. The list carries it because
+        // the card has to say what the work is before she opens anything; a card that only names the campaign makes
+        // her open it to find out whether it is one Story or three.
+        deliverables: schema.invitations.deliverables,
         campaignId: schema.campaigns.id,
         campaignName: schema.campaigns.name,
         brandName: schema.brands.name,
@@ -138,6 +142,9 @@ export class InfluencerInvitationsService {
         campaignId: schema.campaigns.id,
         campaignName: schema.campaigns.name,
         campaignBrief: schema.campaigns.brief,
+        // The same ask the list carries, on the screen where she decides. Read from the invitation, not the campaign:
+        // the invitation is what she was sent, and a campaign edited afterwards must not rewrite what she agreed to.
+        deliverables: schema.invitations.deliverables,
         // The brief she works to, read through the invitation rather than copied onto it: authored once on
         // the campaign, so a brand that fixes a typo fixes it for everyone including a late addition.
         campaignInstructions: schema.campaigns.contentInstructions,

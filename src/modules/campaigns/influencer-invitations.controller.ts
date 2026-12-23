@@ -17,6 +17,22 @@ const offerRowSchema = z.object({
   couponCode: z.string().nullable(),
   trackingCode: z.string().nullable(),
   clicks: z.number().int(),
+  /**
+   * What the campaign asks her for, per platform and per format, with how many of each: a Reel is one row with a
+   * quantity of 1, three Stories another with 3. Null - never an empty list - when the invitation records no ask,
+   * which is what every invitation sent before the campaign carried deliverables did; an empty array would say the
+   * campaign asked for nothing, and a campaign that asks for nothing does not exist.
+   */
+  deliverables: z
+    .array(
+      z.object({
+        key: z.string(),
+        platform: z.string(),
+        format: z.string(),
+        quantity: z.number().int(),
+      }),
+    )
+    .nullable(),
   campaignId: z.string().uuid(),
   campaignName: z.string(),
   campaignStatus: z.string(),

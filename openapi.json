@@ -35446,6 +35446,42 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "deliverables": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "platform": {
+                      "type": "string"
+                    },
+                    "format": {
+                      "type": "string"
+                    },
+                    "quantity": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "platform",
+                    "format",
+                    "quantity"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "campaignId": {
             "type": "string",
             "format": "uuid",
@@ -35541,6 +35577,7 @@
           "couponCode",
           "trackingCode",
           "clicks",
+          "deliverables",
           "campaignId",
           "campaignName",
           "campaignStatus",
@@ -35625,6 +35662,42 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "deliverables": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "platform": {
+                      "type": "string"
+                    },
+                    "format": {
+                      "type": "string"
+                    },
+                    "quantity": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "platform",
+                    "format",
+                    "quantity"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "campaignId": {
             "type": "string",
@@ -35979,6 +36052,7 @@
           "couponCode",
           "trackingCode",
           "clicks",
+          "deliverables",
           "campaignId",
           "campaignName",
           "campaignStatus",
