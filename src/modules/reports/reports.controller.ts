@@ -23,6 +23,10 @@ const reportSchema = z.object({
     ctr: z.number().nullable(),
     redemptionRate: z.number().nullable(),
   }),
+  // Where the report's figures came from, for the window: DEMO, MEASURED, MIXED, or null when there is no reading.
+  // Declared here because this schema is a whitelist - a field the service computes and this shape omits never
+  // reaches the wire, which is how a provenance field can exist in the API and be missing from its response.
+  seriesSource: z.enum(['DEMO', 'MEASURED', 'MIXED']).nullable(),
   funnel: z.array(z.object({ status: z.string(), count: z.number().int() })),
   daily: z.array(
     z.object({
@@ -31,6 +35,8 @@ const reportSchema = z.object({
       clicks: z.number().int(),
       couponRedemptions: z.number().int(),
       visits: z.number().int(),
+      // Per day, null when the row's writer said nothing: a point is never labelled with a guess.
+      source: z.enum(['DEMO', 'MEASURED', 'MIXED']).nullable(),
     }),
   ),
   topInfluencers: z.object({

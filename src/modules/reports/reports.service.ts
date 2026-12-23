@@ -3,6 +3,7 @@ import { SettingsService } from '../platform/settings.service.js';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
+import { seriesSourceOf } from '../../common/series-source.js';
 
 /** The default the settings schema carries for lists; the stored number is what the report draws. */
 export const LEADERBOARD_LIMIT = 20;
@@ -79,6 +80,10 @@ export class ReportsService {
         redemptionRate: totals && totals.visits > 0 ? Number((totals.couponRedemptions / totals.visits).toFixed(4)) : null,
       },
       funnel,
+      // The report's headline figures and its chart are the same rows, so the report says where they came from once,
+      // for the whole window, beside the per-day label each row carries. Null when there are no rows: a campaign
+      // nobody has read is not a demo, and it is not a measurement either.
+      seriesSource: seriesSourceOf(daily),
       daily,
       topInfluencers,
       brandSnapshots: {

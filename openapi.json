@@ -30666,6 +30666,21 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "seriesSource": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "DEMO",
+                  "MEASURED",
+                  "MIXED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "days": {
             "type": "array",
             "items": {
@@ -30717,6 +30732,21 @@
                       "type": "null"
                     }
                   ]
+                },
+                "source": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "DEMO",
+                        "MEASURED",
+                        "MIXED"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -30726,7 +30756,8 @@
                 "couponRedemptions",
                 "visits",
                 "impressions",
-                "likes"
+                "likes",
+                "source"
               ],
               "additionalProperties": false
             }
@@ -30807,6 +30838,7 @@
           "campaignId",
           "currency",
           "windowDays",
+          "seriesSource",
           "days",
           "totals",
           "metricsNote"
@@ -38205,6 +38237,21 @@
             ],
             "additionalProperties": false
           },
+          "seriesSource": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "DEMO",
+                  "MEASURED",
+                  "MIXED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "funnel": {
             "type": "array",
             "items": {
@@ -38253,6 +38300,21 @@
                   "type": "integer",
                   "minimum": -9007199254740991,
                   "maximum": 9007199254740991
+                },
+                "source": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "DEMO",
+                        "MEASURED",
+                        "MIXED"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -38260,7 +38322,8 @@
                 "reach",
                 "clicks",
                 "couponRedemptions",
-                "visits"
+                "visits",
+                "source"
               ],
               "additionalProperties": false
             }
@@ -38398,6 +38461,7 @@
         "required": [
           "campaign",
           "kpis",
+          "seriesSource",
           "funnel",
           "daily",
           "topInfluencers",
