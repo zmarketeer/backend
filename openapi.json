@@ -11726,6 +11726,80 @@
         }
       }
     },
+    "/v1/admin/permissions": {
+      "get": {
+        "operationId": "AdminOpsController_permissions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOpsController_permissions_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every permission the platform defines, so a screen lists what exists rather than what it remembers"
+      }
+    },
+    "/v1/admin/users/{id}/permissions": {
+      "put": {
+        "operationId": "AdminOpsController_setUserPermissions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOpsController_setUserPermissions_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Set what one account may reach, replacing the list, with an audit row carrying the change",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminOpsController_setUserPermissions_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/push-deliveries": {
       "get": {
         "operationId": "AdminOpsController_pushDeliveries",
@@ -45415,6 +45489,62 @@
         "required": [
           "id",
           "isActive"
+        ],
+        "additionalProperties": false
+      },
+      "AdminOpsController_permissions_Response": {
+        "type": "object",
+        "properties": {
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "permissions"
+        ],
+        "additionalProperties": false
+      },
+      "AdminOpsController_setUserPermissions_Body": {
+        "type": "object",
+        "properties": {
+          "permissions": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "conversations.read",
+                "conversations.write"
+              ]
+            }
+          }
+        },
+        "required": [
+          "permissions"
+        ],
+        "additionalProperties": false
+      },
+      "AdminOpsController_setUserPermissions_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "permissions"
         ],
         "additionalProperties": false
       },

@@ -4,6 +4,7 @@ import { withInstants } from '../../common/instant.js';
 import { hashPassword } from '../../common/password.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { startOfMonthInOperatingZone, startOfNextMonthInOperatingZone } from '../../common/local-day.js';
+import { ALL_PERMISSIONS, type Permission } from '../../common/permissions.js';
 import { recordAudit } from './audit.service.js';
 import { WORKER_SCHEDULES } from '../../worker/queue-plan.js';
 
@@ -214,7 +215,7 @@ export class AdminOpsService {
     const items = rows(
       await this.db.execute(sql`
         select u.id, u.full_name as "fullName", u.email, u.role, u.is_active as "isActive",
-          u.created_at as "createdAt",
+          u.permissions, u.created_at as "createdAt",
           (select max(rt.created_at) from refresh_tokens rt where rt.user_id = u.id) as "lastSessionAt"
         from users u
         where u.role = 'PLATFORM_ADMIN'
@@ -294,6 +295,58 @@ export class AdminOpsService {
       page: query.page,
       pageSize: query.pageSize,
     };
+  }
+
+  /**
+   * What a person may reach, set per person.
+   *
+   * The column has existed since migration 0096 and nothing could write it, so the model was real and the
+   * capability was not: granting a permission meant a migration or a hand-written update. This is the write, and
+   * it is deliberately narrow - it replaces the list with exactly what was sent, so a screen shows the truth
+   * rather than a diff, and it refuses two things:
+   *
+   * - an unknown code, because a permission string typed in two places is a typo waiting to become a silent hole;
+   * - changing your own list, because a person who can grant permissions must not be able to grant themselves one.
+   *
+   * Every change writes an audit row carrying the list before and after, so "who could read the platform's
+   * conversations last Tuesday" is answerable from the trail and not from memory.
+   */
+  async setPermissions(id: string, permissions: Permission[], actorUserId: string) {
+    if (id === actorUserId) {
+      throw new BadRequestException('لا يمكنك تغيير صلاحياتك أنت. اطلب من مدير آخر أن يغيّرها.');
+    }
+    const [target] = rows<{ id: string; permissions: string[] }>(
+      await this.db.execute(sql`select id, permissions from users where id = ${id}::uuid`),
+    );
+    if (!target) throw new NotFoundException('User not found');
+
+    const before = [...(target.permissions ?? [])].sort();
+    const after = [...new Set(permissions)].sort();
+    if (before.join(',') === after.join(',')) return { id: target.id, permissions: after };
+
+    await this.db
+      .update(schema.users)
+      .set({ permissions: after, updatedAt: new Date() })
+      .where(eq(schema.users.id, id));
+    await recordAudit(this.db, {
+      scope: 'PLATFORM',
+      actorUserId,
+      action: 'user.permissions.changed',
+      subjectKind: 'USER',
+      subjectId: target.id,
+      from: before,
+      to: after,
+      metadata: {
+        granted: after.filter((code) => !before.includes(code)),
+        revoked: before.filter((code) => !(after as string[]).includes(code)),
+      },
+    });
+    return { id: target.id, permissions: after };
+  }
+
+  /** Every permission this platform defines, so a screen lists what exists rather than what it remembers. */
+  permissionCatalogue() {
+    return { permissions: ALL_PERMISSIONS };
   }
 
   async suspendStaff(id: string, actorUserId: string) {
