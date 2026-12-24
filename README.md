@@ -80,7 +80,8 @@ characters, and no password is stored in this repository.
 
 ## Images and deployment
 `ghcr.io/zmarketeer/backend` is published by `.github/workflows/deploy.yml` on every push to `main`
-and on `v*.*.*` tags, for `linux/amd64` and `linux/arm64`. Tags: `latest`, `sha-<short>`, and semver.
+and on `v*.*.*` tags, for `linux/arm64` only: the deployed host is aarch64, so that is the one
+architecture Coolify pulls. Tags: `latest`, `sha-<short>`, and semver.
 Ready pull requests run lint, typecheck and the unit-test shards; draft pull requests run no CI jobs. After merge, the workflow runs the full quality gates, builds the release image, and publishes it.
 
 The image runs either entrypoint, so the API and the worker share one build:
@@ -131,7 +132,8 @@ Only Egypt (EGP) and Saudi Arabia (SAR) are enabled. Currency is per branch and 
 
 ## Images and deployment
 
-`.github/workflows/deploy.yml` lints, typechecks and builds, then builds a multi-arch image (linux/amd64, linux/arm64) with Buildx and QEMU and pushes it to GHCR:
+`.github/workflows/deploy.yml` lints, typechecks and builds, then builds the image for `linux/arm64`
+with Buildx and pushes it to GHCR:
 
 ```
 ghcr.io/zmarketeer/backend:latest
@@ -141,7 +143,7 @@ ghcr.io/zmarketeer/backend:<semver tag>   (only when a v* tag is pushed)
 
 `docker-compose.yml` runs the service locally; `docker-compose.prod.yml` pulls `ghcr.io/zmarketeer/*:${IMAGE_TAG:-latest}`. If the `COOLIFY_WEBHOOK_URL` and `COOLIFY_TOKEN` secrets are set, the workflow calls the Coolify deploy webhook after a successful push to `main`; without them that step skips cleanly, so the pipeline is green on a fresh fork with no secrets configured.
 
-**Caveat:** Docker and Docker Compose were never executed in the environment these repositories were built in. The multi-arch image build inside CI is the only validation of the container path, and the compose files have not been run end to end.
+**Caveat:** Docker and Docker Compose were never executed in the environment these repositories were built in. The image build inside CI is the only validation of the container path, and the compose files have not been run end to end.
 
 ## Language
 
