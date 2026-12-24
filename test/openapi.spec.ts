@@ -174,7 +174,9 @@ describe('openapi document', () => {
       'get /v1/admin/campaigns': ['page', 'pageSize', 'status', 'organizationId'],
       // The coverage queue takes an influencer filter: coverages carry both the campaign and the person,
       // so a person's own rows are read from here rather than through a campaign filter invented for it.
-      'get /v1/admin/coverages': ['page', 'pageSize', 'status', 'platform', 'influencerId'],
+      // The admin queue narrows by campaign, because the campaign page draws its own coverages: a key the
+      // schema does not name is dropped, which is how three campaigns came to show the same count (#586).
+      'get /v1/admin/coverages': ['page', 'pageSize', 'status', 'platform', 'influencerId', 'campaignId'],
       // The delivery read is paged and can be narrowed to the status the operator is chasing.
       'get /v1/admin/push-deliveries': ['page', 'pageSize', 'status'],
       'get /v1/admin/payments': ['status'],

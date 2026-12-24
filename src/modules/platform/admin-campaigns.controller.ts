@@ -84,6 +84,10 @@ const coverageQuery = pageQuerySchema.extend({
   status: z.string().optional(),
   platform: z.string().optional(),
   influencerId: z.string().uuid().optional(),
+  // The campaign page draws «تغطيات هذه الحملة», so the queue has to be able to answer for one campaign. The
+  // console was sending this and the schema ignored it: a key a schema does not name is dropped, so every
+  // campaign read the platform's whole queue and three pages showed the same count.
+  campaignId: z.string().uuid().optional(),
 });
 
 @ApiTags('admin')
