@@ -6,6 +6,7 @@ import { WhatsAppSessionService } from '../src/modules/whatsapp/whatsapp-session
 import { WhatsAppMessagesService } from '../src/modules/whatsapp/whatsapp-messages.service.js';
 import { WhatsAppOutboxService, WHATSAPP_OUTBOX_UNCONFIRMED } from '../src/modules/whatsapp/whatsapp-outbox.service.js';
 import { WhatsAppAllowlist } from '../src/modules/whatsapp/whatsapp-allowlist.js';
+import { REDACTED_OTP_BODY } from '../src/modules/whatsapp/whatsapp-redaction.js';
 import { WhatsAppSocket, type WhatsAppSocketLike } from '../src/modules/whatsapp/whatsapp-socket.js';
 
 /**
@@ -281,6 +282,35 @@ describe('the worker that answers the row', () => {
       `)) as unknown as { rows: { direction: string; body: string; providerMessageId: string }[] };
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ body: 'queued words', providerMessageId: 'out-1' });
+      await socket.stop();
+    });
+  });
+
+  it('stores a login code redacted, and keeps the fact that it went out', async () => {
+    await withSocket(true, async () => {
+      // The OTP transport is the only writer whose key starts with `otp:`, so that prefix is what marks a row
+      // as carrying a one-time credential.
+      const code = '4817';
+      const queued = await send(JID, `كود الدخول الخاص بك هو ${code}. صالح لمدة 10 دقيقة.`, 'otp:201000000000:201111111111:2026-12-24T00:00:00Z');
+      const { socket, library } = await started(true);
+      await tick(150);
+
+      // The message that left is the real one: the person received their code.
+      expect(library.sent[0]!.text).toContain(code);
+
+      const { rows } = (await ctx.db.execute(sql`
+        select body from whatsapp_messages where conversation_jid = ${JID} and direction = 'OUTBOUND'
+      `)) as unknown as { rows: { body: string }[] };
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.body).toBe(REDACTED_OTP_BODY);
+      expect(rows[0]!.body).not.toContain(code);
+
+      // And the queue row keeps its history - line, number, WhatsApp's id, when - without the code.
+      const row = await rowById(queued.body.id);
+      expect(row?.status).toBe('SENT');
+      expect(row?.providerMessageId).toBe('out-1');
+      expect(row?.body).toBe(REDACTED_OTP_BODY);
+      expect(row?.body).not.toContain(code);
       await socket.stop();
     });
   });
