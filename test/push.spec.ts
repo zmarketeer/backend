@@ -168,8 +168,11 @@ describe('delivering the journal to a phone', () => {
     await devices.register(influencerUserId, { token: 'ios-token-a', platform: 'IOS' });
     const send = vi.fn(async (_m: SentMessage) => ({ ok: true as const, messageId: 'unused' }));
     const push = new PushService(ctx.db, { client: { send } as unknown as FcmClient, iosEnabled: false, web: null });
+    // A fresh journal row: the one the previous test sent already carries a delivery row, and a decided
+    // notification is never dispatched again.
+    const fresh = await new NotificationsService(ctx.db).write(ctx.db, [row()]);
 
-    await push.dispatch([{ notificationId: (await deliveries())[0].notificationId!, row: row() }]);
+    await push.dispatch([{ notificationId: fresh[0].id, row: row() }]);
 
     const iosDelivery = (await deliveries()).filter((d) => d.platform === 'IOS');
     expect(iosDelivery.length).toBeGreaterThan(0);

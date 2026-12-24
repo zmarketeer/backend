@@ -11726,6 +11726,68 @@
         }
       }
     },
+    "/v1/admin/notification-preferences": {
+      "get": {
+        "operationId": "AdminOpsController_notificationPreferences",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOpsController_notificationPreferences_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "The notification matrix: every event and channel pair with the answer that applies"
+      },
+      "put": {
+        "operationId": "AdminOpsController_setNotificationPreference",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOpsController_setNotificationPreference_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Turn one notification switch on or off, with an audit row carrying the change",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminOpsController_setNotificationPreference_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/permissions": {
       "get": {
         "operationId": "AdminOpsController_permissions",
@@ -45489,6 +45551,129 @@
         "required": [
           "id",
           "isActive"
+        ],
+        "additionalProperties": false
+      },
+      "AdminOpsController_notificationPreferences_Response": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "labelAr": {
+                  "type": "string"
+                },
+                "declaredOnly": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "code",
+                "category",
+                "labelAr",
+                "declaredOnly"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "preferences": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "eventCode": {
+                  "type": "string"
+                },
+                "channel": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "isDefault": {
+                  "type": "boolean"
+                },
+                "labelAr": {
+                  "type": "string"
+                },
+                "declaredOnly": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "eventCode",
+                "channel",
+                "enabled",
+                "isDefault",
+                "labelAr",
+                "declaredOnly"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "events",
+          "channels",
+          "preferences"
+        ],
+        "additionalProperties": false
+      },
+      "AdminOpsController_setNotificationPreference_Body": {
+        "type": "object",
+        "properties": {
+          "eventCode": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "eventCode",
+          "channel",
+          "enabled"
+        ],
+        "additionalProperties": false
+      },
+      "AdminOpsController_setNotificationPreference_Response": {
+        "type": "object",
+        "properties": {
+          "eventCode": {
+            "type": "string"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "isDefault": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "eventCode",
+          "channel",
+          "enabled",
+          "isDefault"
         ],
         "additionalProperties": false
       },

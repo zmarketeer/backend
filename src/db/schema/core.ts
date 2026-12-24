@@ -1433,6 +1433,12 @@ export const notifications = pgTable('notifications', {
   /** The recipient. Brand users and influencers both read a journal; staff have their own stream. */
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   category: notificationCategory('category').notNull(),
+  /**
+   * The event this row is about, from `NOTIFICATION_EVENTS`. The category is the reader's chip and is coarser
+   * than the matrix the console draws, so the gate needs the event itself. Nullable because every row written
+   * before the matrix existed has none, and an unnamed row is sent rather than suppressed.
+   */
+  eventCode: text('event_code'),
   /** The headline the emitter wrote. Never assembled from the category on the client. */
   title: text('title').notNull(),
   /** The sentence, with its own emphasis. `bodyParams` carries the values interpolated into it. */
@@ -1655,6 +1661,20 @@ export const brandClosureRequests = pgTable('brand_closure_requests', {
  * can never land on the next person's lock screen. Nothing is deleted on sign-out; the row is marked
  * revoked, because a token that stopped working is a fact worth keeping.
  */
+/**
+ * The console's notification matrix, stored: one row per event and channel.
+ *
+ * A pair with no row answers its shipped default rather than "nothing", so the screen can draw every switch and
+ * the seed is a convenience rather than the source of truth. `enabled` is the whole row: there is no third state,
+ * because a switch a person has not touched is the default, and the default is written down in code.
+ */
+export const notificationPreferences = pgTable('notification_preferences', {
+  eventCode: text('event_code').notNull(),
+  channel: text('channel').notNull(),
+  enabled: boolean('enabled').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.eventCode, t.channel] })]);
+
 export const deviceTokens = pgTable('device_tokens', {
   id: id(),
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),

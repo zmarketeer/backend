@@ -24,6 +24,7 @@ export async function paymentSubmittedRows(
   return (await adminRecipients(exec)).map((userId) => ({
     userId,
     category: 'payments',
+    eventCode: 'payment.submitted',
     title: 'إيصال تحويل بانتظار المراجعة',
     body: 'حملة {campaign} من البراند {brand}.',
     bodyParams: { campaign: row.campaignName, brand: row.brandName },
@@ -75,6 +76,7 @@ export async function paymentReviewedRows(
     rows.push({
       userId,
       category: 'payments',
+      eventCode: 'payment.reviewed',
       title: approved ? 'تم اعتماد دفعتك' : 'لم تُعتمد دفعتك',
       body: approved ? 'حملة {campaign} أصبحت نشطة.' : note || 'راجع الإيصال وأعد إرساله لحملة {campaign}.',
       bodyParams: { campaign: row.campaignName },
@@ -99,6 +101,7 @@ export async function paymentReviewedRows(
     rows.push({
       userId,
       category: 'payments',
+      eventCode: 'payment.reviewed',
       title: approved ? 'اعتُمدت دفعة حملة {campaign}' : 'رُفضت دفعة حملة {campaign}',
       body: 'البراند {brand}.',
       bodyParams: { campaign: row.campaignName, brand: row.brandName },

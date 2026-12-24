@@ -785,6 +785,13 @@
       "when": 1797757800000,
       "tag": "0115_has_rate_optional",
       "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1797761400000,
+      "tag": "0116_notification_preferences",
+      "breakpoints": true
     }
   ]
 }

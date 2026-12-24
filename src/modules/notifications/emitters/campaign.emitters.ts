@@ -15,6 +15,7 @@ export async function coverageSubmittedRows(
   const brandRows: NotificationRow[] = recipients.map((userId) => ({
     userId,
     category: 'coverages',
+    eventCode: 'coverage.submitted',
     title: 'تغطية جديدة بانتظار المراجعة',
     body: 'أرسلت {influencer} تغطية جديدة لحملة {campaign}.',
     bodyParams: { influencer: ctx.influencerName, campaign: ctx.campaignName },
@@ -36,6 +37,7 @@ export async function coverageSubmittedRows(
   const adminRows: NotificationRow[] = admins.map((userId) => ({
     userId,
     category: 'coverages',
+    eventCode: 'coverage.submitted',
     title: 'تغطية جديدة بانتظار المراجعة',
     body: 'أرسلت {influencer} تغطية جديدة لحملة {campaign} من البراند {brand}.',
     bodyParams: { influencer: ctx.influencerName, campaign: ctx.campaignName, brand: ctx.brandName },
@@ -93,6 +95,7 @@ export async function coverageReviewedRows(
     {
       userId,
       category: 'coverages',
+      eventCode: 'coverage.reviewed',
       title: copy.title,
       body: byPlatform ? 'قرار المنصة على تغطيتك في حملة {campaign}.' : 'قرار {brand} على تغطيتك في حملة {campaign}.',
       bodyParams: byPlatform ? { campaign: row.campaignName } : { brand: row.brandName, campaign: row.campaignName },
@@ -144,6 +147,7 @@ export async function coverageDeletedRows(exec: Executor, coverageId: string): P
   const admins = await adminRecipients(exec);
   const base = {
     category: 'coverages' as const,
+    eventCode: 'coverage.deleted',
     title: 'منشور التغطية مابقاش موجود على المنصة',
     subjectType: 'coverage' as const,
     subjectId: coverageId,
@@ -187,6 +191,7 @@ export async function priceProposedRows(
   return recipients.map((userId) => ({
     userId,
     category: 'invitations',
+    eventCode: 'price.proposed',
     title: 'عرض سعر جديد بانتظار موافقتك',
     body: 'اقترحت {influencer} سعراً جديداً لحملة {campaign}.',
     bodyParams: { influencer: ctx.influencerName, campaign: ctx.campaignName },
@@ -218,6 +223,7 @@ export async function priceApprovedRows(exec: Executor, invitationId: string): P
     {
       userId,
       category: 'invitations',
+      eventCode: 'price.approved',
       title: 'تمت الموافقة على سعرك',
       body: 'وافقت {brand} على السعر المقترح لحملة {campaign}.',
       bodyParams: { brand: ctx.brandName, campaign: ctx.campaignName },
@@ -270,6 +276,7 @@ export async function invitationCreatedRows(
     .map((row) => ({
       userId: row.userId,
       category: 'invitations',
+      eventCode: 'invitation.created',
       title: 'دعوة للمشاركة في حملة {campaign}',
       body: 'دعتك {brand} للمشاركة في حملة {campaign}. راجع تفاصيل الحملة وردّ قبل انتهاء الدعوة.',
       bodyParams: { brand: row.brandName, campaign: row.campaignName },
@@ -308,6 +315,7 @@ export async function invitationAnsweredRows(
   return recipients.map((userId) => ({
     userId,
     category: 'invitations',
+    eventCode: 'invitation.answered',
     title: copy.title.replace('{influencer}', ctx.influencerName),
     body: 'حملة {campaign}.',
     bodyParams: { campaign: ctx.campaignName },
@@ -361,6 +369,7 @@ export async function campaignStatusChangedRows(
   const brandRows: NotificationRow[] = recipients.map((userId) => ({
     userId,
     category: 'campaigns',
+    eventCode: 'campaign.status_changed',
     title: copy.title,
     body: 'حملة {campaign}.',
     bodyParams: { campaign: campaign.name },
@@ -384,6 +393,7 @@ export async function campaignStatusChangedRows(
   const adminRows: NotificationRow[] = admins.map((userId) => ({
     userId,
     category: 'campaigns',
+    eventCode: 'campaign.status_changed',
     title: adminCopy.title.replace('{campaign}', campaign.name),
     body: 'البراند {brand}.',
     bodyParams: { brand: campaign.brandName },
@@ -415,6 +425,7 @@ export async function noShowRows(exec: Executor, invitationIds: string[]): Promi
       rows.push({
         userId,
         category: 'branches_visits',
+        eventCode: 'visit.no_show',
         title: 'لم يحضر المؤثر الزيارة',
         body: 'لم تُسجّل زيارة {influencer} في حملة {campaign}، وأُتيح الموعد لغيره.',
         bodyParams: { influencer: ctx.influencerName, campaign: ctx.campaignName },
@@ -456,6 +467,7 @@ export async function influencerApprovalRows(
     rows.push({
       userId: row.userId,
       category: 'system',
+      eventCode: 'influencer.approval',
       title: approved ? 'تم اعتماد ملفك' : 'لم يُعتمد ملفك',
       body: approved ? 'ملفك ظاهر الآن للمعلنين.' : reason || 'يمكنك تعديل ملفك وإعادة إرساله للمراجعة.',
       bodyParams: {},
@@ -478,6 +490,7 @@ export async function influencerApprovalRows(
     rows.push({
       userId,
       category: 'system',
+      eventCode: 'influencer.approval',
       title: approved ? 'اعتُمد ملف مؤثرة' : 'رُفض ملف مؤثرة',
       body: approved ? 'الملف {influencer} ظاهر الآن للمعلنين.' : 'الملف {influencer} لم يُعتمد.',
       bodyParams: { influencer: row.name },
@@ -524,6 +537,7 @@ export async function influencerLicenceRows(
     rows.push({
       userId: row.userId,
       category: 'verification_licences',
+      eventCode: 'licence.review',
       title: c.title,
       body: c.body,
       bodyParams: {},
@@ -546,6 +560,7 @@ export async function influencerLicenceRows(
     rows.push({
       userId,
       category: 'verification_licences',
+      eventCode: 'licence.review',
       title: 'تغيّر ترخيص مؤثرة',
       body: 'الملف {influencer}: {label}.',
       bodyParams: { influencer: row.name, label: c.label },

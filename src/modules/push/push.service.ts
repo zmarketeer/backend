@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { loadConfig, type AppConfig } from '../../config.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import type { NotificationRow } from '../notifications/notifications.service.js';
@@ -102,8 +102,13 @@ export class PushService {
    */
   async dispatch(rows: PushedRow[]): Promise<void> {
     if ((!this.client && !this.web) || rows.length === 0) return;
+    // A notification that already has a delivery row has been decided about - sent, failed, or suppressed by a
+    // preference - and this pass does not reopen that decision.
+    const decided = await this.alreadyDecided(rows.map((row) => row.notificationId));
+    const live = rows.filter((row) => !decided.has(row.notificationId));
+    if (live.length === 0) return;
     const byUser = new Map<string, PushedRow[]>();
-    for (const row of rows) {
+    for (const row of live) {
       const list = byUser.get(row.row.userId) ?? [];
       list.push(row);
       byUser.set(row.row.userId, list);
@@ -115,6 +120,39 @@ export class PushService {
         this.logger.error(`PUSH_DISPATCH_FAILED user=${userId} :: ${(err as Error).message}`);
       }
     }
+  }
+
+  /**
+   * Rows that a preference stopped, written down rather than dropped.
+   *
+   * A dropped row erases the fact that someone asked, and the difference between "we never tried" and "we decided
+   * not to" is the whole value of the queue. So the decision lands in `push_deliveries` as SKIPPED with the setting
+   * that made it, and `dispatch` treats any delivery row for a notification as final: a row suppressed at 23:00
+   * does not quietly send at 09:00 because the switch was turned back on.
+   */
+  async recordSuppressed(rows: PushedRow[], reason: string, detail?: string): Promise<void> {
+    if (rows.length === 0) return;
+    await this.db.insert(schema.pushDeliveries).values(
+      rows.map((row) => ({
+        notificationId: row.notificationId,
+        userId: row.row.userId,
+        deviceId: null,
+        platform: 'WEB' as const,
+        status: 'SKIPPED' as const,
+        errorCode: reason,
+        errorMessage: detail ?? null,
+      })),
+    );
+  }
+
+  /** Whether this notification has already been decided about, in any state. A decided row is never revisited. */
+  private async alreadyDecided(notificationIds: string[]): Promise<Set<string>> {
+    if (notificationIds.length === 0) return new Set();
+    const rows = await this.db
+      .select({ notificationId: schema.pushDeliveries.notificationId })
+      .from(schema.pushDeliveries)
+      .where(inArray(schema.pushDeliveries.notificationId, notificationIds));
+    return new Set(rows.map((row) => row.notificationId).filter((id): id is string => id !== null));
   }
 
   private async dispatchUser(userId: string, rows: PushedRow[]) {
