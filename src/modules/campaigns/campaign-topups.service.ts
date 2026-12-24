@@ -353,6 +353,18 @@ export class CampaignTopupsService {
       .where(eq(schema.campaignPayments.id, payment.id))
       .returning();
     await this.moveTopupLedgerFunds(tx, payment, campaign, adminUserId);
+    // The late participants this top-up paid for are the ones its fee was charged over, so they are the ones
+    // the record names. A participant already charged - by a receipt that was later rejected and re-priced -
+    // writes nothing, because the row that exists is the proof the fee was taken once.
+    if (!offersCash(campaign.compensation)) {
+      await this.pricing.recordGiftFeeAccruals(tx as unknown as Db, {
+        campaignId: campaign.id,
+        paymentId: payment.id,
+        invitationIds: covered.map((row) => row.id),
+        amount: payment.giftFeeAmount,
+        currency: payment.currency,
+      });
+    }
     await this.completeCoveredInvitations(tx, payment, campaign, covered, adminUserId);
     await recordAudit(tx as unknown as Db, {
       scope: 'PLATFORM',

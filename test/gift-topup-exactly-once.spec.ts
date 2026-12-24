@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { schema } from '../src/db/db.js';
 import { CampaignsService } from '../src/modules/campaigns/campaigns.service.js';
 import { PaymentsService } from '../src/modules/campaigns/payments.service.js';
+import { CampaignPricingService } from '../src/modules/campaigns/campaign-pricing.service.js';
 import { SettingsService } from '../src/modules/platform/settings.service.js';
 import { createTestApp, headers, seededContext, type TestCtx } from './helpers.js';
 
@@ -22,6 +23,7 @@ let ctx: TestCtx;
 let seed: Awaited<ReturnType<typeof seededContext>>;
 let campaigns: CampaignsService;
 let payments: PaymentsService;
+let pricing: CampaignPricingService;
 let branchId: string;
 let countryCode: string;
 let influencerIds: string[];
@@ -39,6 +41,7 @@ beforeAll(async () => {
   seed = await seededContext(ctx, 12);
   campaigns = ctx.app.get(CampaignsService);
   payments = ctx.app.get(PaymentsService);
+  pricing = ctx.app.get(CampaignPricingService);
   const [owner] = await ctx.db.select().from(schema.users).where(eq(schema.users.email, 'owner1@zmarketeer.com'));
   ownerUserId = owner.id;
   const [branch] = await ctx.db.select().from(schema.branches).where(eq(schema.branches.id, seed.branchIds[0]));
@@ -298,5 +301,66 @@ describe('a gift fee across a rejected top-up', () => {
     expect([409]).toContain(again.status);
     const live = (await paymentRows(campaign.id)).filter((row) => row.status !== 'REJECTED');
     expect(live).toHaveLength(1);
+  }, 120_000);
+});
+
+describe('the fee is recorded per participant, once', () => {
+  const accruals = (campaignId: string) =>
+    ctx.db.select().from(schema.campaignGiftFeeAccruals).where(eq(schema.campaignGiftFeeAccruals.campaignId, campaignId));
+
+  it('writes one row per charged participant when the receipt is approved, and the summary shows the breakdown', async () => {
+    const campaign = await giftCampaign('AWAITING_PAYMENT');
+    const paid = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${campaign.id}/payment`)
+      .set(brand())
+      .send({ receiptKey: 'receipts/initial.png', reference: 'P-1' });
+    expect(paid.status, JSON.stringify(paid.body)).toBe(201);
+    expect((await verify(paid.body.id)).status).toBe(201);
+    expect((await approve(paid.body.id)).status).toBe(201);
+
+    const rows = await accruals(campaign.id);
+    // One completed participant in this campaign, so one row, carrying the fee it was charged at.
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ paymentId: paid.body.id, amount: GIFT_FEE, currency: 'EGP' });
+
+    // A past receipt reads as a total and its parts, not a total alone.
+    const summary = await request(ctx.http()).get(`/v1/brand/campaigns/${campaign.id}/payment`).set(brand());
+    expect(summary.status, JSON.stringify(summary.body)).toBe(200);
+    expect(summary.body.payment).toMatchObject({
+      id: paid.body.id,
+      amount: paid.body.amount,
+      serviceFee: GIFT_FEE,
+      vatAmount: vatOn(GIFT_FEE),
+      giftFeeAmount: GIFT_FEE,
+      giftParticipants: 1,
+    });
+  }, 120_000);
+
+  it('does not charge the same participant twice, whichever door the money came through', async () => {
+    const campaign = await giftCampaign('AWAITING_PAYMENT');
+    const paid = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${campaign.id}/payment`)
+      .set(brand())
+      .send({ receiptKey: 'receipts/initial.png', reference: 'P-1' });
+    expect(paid.status).toBe(201);
+    expect((await verify(paid.body.id)).status).toBe(201);
+    expect((await approve(paid.body.id)).status).toBe(201);
+
+    const [first] = await accruals(campaign.id);
+    // The same participant cannot be recorded a second time: the key is the participant, not the payment.
+    await expect(
+      ctx.db.insert(schema.campaignGiftFeeAccruals).values({
+        campaignId: campaign.id,
+        invitationId: first.invitationId,
+        paymentId: paid.body.id,
+        amount: GIFT_FEE,
+        currency: 'EGP',
+      }),
+    ).rejects.toThrow();
+
+    // And the cost no longer counts her, so a resubmitted receipt would not multiply by her either. The
+    // payment read still reports the count it was charged at, which is the receipt's own figure.
+    const cost = await pricing.influencerCost(campaign.id);
+    expect(cost.completedInvitations).toBe(0);
   }, 120_000);
 });

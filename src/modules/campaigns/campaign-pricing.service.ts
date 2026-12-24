@@ -93,6 +93,7 @@ export class CampaignPricingService {
     if (!campaign) throw new NotFoundException('Campaign not found');
     const rows = await this.db
       .select({
+        id: schema.invitations.id,
         offerNet: schema.invitations.offerNet,
         proposedNet: schema.invitations.proposedNet,
         priceApprovedAt: schema.invitations.priceApprovedAt,
@@ -104,15 +105,57 @@ export class CampaignPricingService {
       .filter((row) => row.status === 'COMPLETED')
       .map((row) => agreedAmount(row))
       .filter((amount): amount is AgreedAmount => amount !== null);
+    // A participant whose in-kind fee has already been charged is not a participant this receipt is
+    // charging for: the count is what the fee is multiplied by, so counting her twice is charging twice.
+    const accrued = await this.accruedParticipants(campaignId);
+    const completed = rows.filter((row) => row.status === 'COMPLETED' && !accrued.has(row.id));
     return {
       campaignId,
       currency: campaign.currency,
       agreedInvitations: agreed.length,
       pendingInvitations: rows.filter((row) => ['PENDING', 'PRICED', 'ACCEPTED'].includes(row.status)).length,
-      completedInvitations: rows.filter((row) => row.status === 'COMPLETED').length,
+      completedInvitations: completed.length,
       influencerCost: agreed.reduce((total, amount) => total + amount.amount, 0),
       budget: campaign.budget,
     };
+  }
+
+  /** The participants already charged the in-kind fee in this campaign, by invitation. */
+  async accruedParticipants(campaignId: string): Promise<Set<string>> {
+    const rows = await this.db
+      .select({ invitationId: schema.campaignGiftFeeAccruals.invitationId })
+      .from(schema.campaignGiftFeeAccruals)
+      .where(eq(schema.campaignGiftFeeAccruals.campaignId, campaignId));
+    return new Set(rows.map((row) => row.invitationId));
+  }
+
+  /**
+   * Record the in-kind fee for each participant a payment covers.
+   *
+   * Called when the payment is approved, because that is when the fee becomes final. The unique key on
+   * (campaign, participant) is what makes a second charge impossible rather than merely unlikely: a resubmitted
+   * receipt that priced the same participant again writes nothing here and the conflict is swallowed only
+   * because the row that already exists is the proof the fee was charged.
+   */
+  async recordGiftFeeAccruals(
+    exec: Db,
+    input: { campaignId: string; paymentId: string; invitationIds: string[]; amount: number | null; currency: string },
+  ) {
+    if (input.amount === null || input.invitationIds.length === 0) return 0;
+    const written = await exec
+      .insert(schema.campaignGiftFeeAccruals)
+      .values(
+        input.invitationIds.map((invitationId) => ({
+          campaignId: input.campaignId,
+          invitationId,
+          paymentId: input.paymentId,
+          amount: input.amount as number,
+          currency: input.currency,
+        })),
+      )
+      .onConflictDoNothing({ target: [schema.campaignGiftFeeAccruals.campaignId, schema.campaignGiftFeeAccruals.invitationId] })
+      .returning({ id: schema.campaignGiftFeeAccruals.id });
+    return written.length;
   }
 
   async costLines(campaignId: string) {
