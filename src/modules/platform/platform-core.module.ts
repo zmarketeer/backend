@@ -8,6 +8,7 @@ import { DevicesService } from '../devices/devices.service.js';
 import { HealthController } from '../health/health.controller.js';
 import { NotificationsController } from '../notifications/notifications.controller.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { NotificationPreferencesService } from '../notifications/notification-preferences.service.js';
 import { PushService } from '../push/push.service.js';
 import { StorageController } from '../storage/storage.controller.js';
 import { StorageService } from '../storage/storage.service.js';
@@ -49,6 +50,7 @@ import { TaxonomyController } from './taxonomy.controller.js';
     IntegrationsService,
     AuditService,
     NotificationsService,
+    NotificationPreferencesService,
     WhatsAppSessionService,
     WhatsAppMessagesService,
     WhatsAppConversationsService,
@@ -73,6 +75,7 @@ import { TaxonomyController } from './taxonomy.controller.js';
     IntegrationsService,
     AuditService,
     NotificationsService,
+    NotificationPreferencesService,
     WhatsAppSessionService,
     WhatsAppMessagesService,
     WhatsAppConversationsService,

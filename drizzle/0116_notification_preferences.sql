@@ -19,6 +19,13 @@ BEGIN
     RETURN;
   END IF;
 
+  -- The journal row carries the event it is about, because the matrix keys on the event and the row's category
+  -- is coarser than that. Nullable: every row written before this deploy has no code, and a row that cannot
+  -- name its event follows today's behaviour rather than being suppressed by a mapping it never had.
+  IF to_regclass('public.notifications') IS NOT NULL THEN
+    ALTER TABLE "notifications" ADD COLUMN IF NOT EXISTS "event_code" text;
+  END IF;
+
   CREATE TABLE IF NOT EXISTS "notification_preferences" (
     "event_code" text NOT NULL,
     "channel" text NOT NULL CHECK ("channel" IN ('journal', 'push', 'email')),

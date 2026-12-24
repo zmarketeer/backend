@@ -72,6 +72,7 @@ export async function chatMessageRows(
   const row = (userId: string, actionTarget: string): NotificationRow => ({
     userId,
     category: 'messages',
+    eventCode: 'chat.message',
     title: 'رسالة جديدة',
     body: 'وصلتك رسالة جديدة من {sender}.',
     bodyParams: { sender: message.senderName },

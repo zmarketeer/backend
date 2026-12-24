@@ -1433,6 +1433,12 @@ export const notifications = pgTable('notifications', {
   /** The recipient. Brand users and influencers both read a journal; staff have their own stream. */
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   category: notificationCategory('category').notNull(),
+  /**
+   * The event this row is about, from `NOTIFICATION_EVENTS`. The category is the reader's chip and is coarser
+   * than the matrix the console draws, so the gate needs the event itself. Nullable because every row written
+   * before the matrix existed has none, and an unnamed row is sent rather than suppressed.
+   */
+  eventCode: text('event_code'),
   /** The headline the emitter wrote. Never assembled from the category on the client. */
   title: text('title').notNull(),
   /** The sentence, with its own emphasis. `bodyParams` carries the values interpolated into it. */

@@ -1,7 +1,6 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
-import { recordAudit } from '../platform/audit.service.js';
 import {
   NOTIFICATION_CHANNELS,
   NOTIFICATION_EVENTS,
@@ -62,19 +61,6 @@ export class NotificationPreferencesService {
     return notificationPreferenceDefaults().find((pair) => pair.eventCode === eventCode && pair.channel === channel)?.enabled ?? false;
   }
 
-  /**
-   * Whether a dispatched row may travel, where the row may not know its own event.
-   *
-   * A row with no event code is a row this build cannot name - an older emitter, or a code that has been retired.
-   * It is allowed, because the rule is "default to today's behaviour when the key is absent", and today's
-   * behaviour is to send. Suppressing an unnamed row would turn a missing mapping into a silent outage, which is
-   * exactly the failure the matrix exists to prevent.
-   */
-  async allowsRow(eventCode: string | null | undefined, channel: NotificationChannel): Promise<boolean> {
-    if (!eventCode || !notificationEvent(eventCode)) return true;
-    return this.enabled(eventCode, channel);
-  }
-
   /** The answers for a set of events on one channel, in one read. Used where a batch of rows is dispatched together. */
   async enabledFor(events: string[], channel: NotificationChannel): Promise<Map<string, boolean>> {
     const wanted = new Set(events.filter((code) => notificationEvent(code)));
@@ -91,7 +77,11 @@ export class NotificationPreferencesService {
   }
 
   /**
-   * Turn one switch on or off, and write down who did it.
+   * Turn one switch on or off.
+   *
+   * No audit row: `audit_events.subject_id` is a uuid, and this subject is a (event, channel) pair that has none.
+   * The platform's other settings are not audited either, and inventing a uuid for a pair would put a row in the
+   * trail that names a thing which does not exist. `updated_at` on the row is what says when it last moved.
    *
    * An unknown event or channel is refused rather than stored: a preference for a pair that does not exist is a
    * row nothing will ever read, and it would show up on the next read as a switch the screen cannot draw.
@@ -124,16 +114,6 @@ export class NotificationPreferencesService {
         set: { enabled: input.enabled, updatedAt: new Date() },
       });
 
-    await recordAudit(this.db, {
-      scope: 'PLATFORM',
-      actorUserId: input.actorUserId ?? null,
-      action: 'notification_preference.changed',
-      subjectKind: 'NOTIFICATION_EVENT',
-      subjectId: `${input.eventCode}:${channel}`,
-      from: before,
-      to: input.enabled,
-      metadata: { eventCode: input.eventCode, channel },
-    });
     return { eventCode: input.eventCode, channel, enabled: input.enabled, isDefault: false };
   }
 

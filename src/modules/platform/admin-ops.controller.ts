@@ -9,6 +9,7 @@ import { schema } from '../../db/db.js';
 import { journalRowSchema, toJournalRow } from '../notifications/journal.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { AdminOpsService } from './admin-ops.service.js';
+import { NotificationPreferencesService } from '../notifications/notification-preferences.service.js';
 import { pageQuerySchema } from './admin.service.js';
 
 
@@ -160,6 +161,7 @@ export class AdminOpsController {
   constructor(
     private readonly ops: AdminOpsService,
     private readonly notifications: NotificationsService,
+    private readonly notificationPreferencesService: NotificationPreferencesService,
   ) {}
 
   @ZodApi({
@@ -275,6 +277,31 @@ export class AdminOpsController {
     @Body(new ZodPipe(staffActiveSchema)) body: z.infer<typeof staffActiveSchema>,
   ) {
     return body.isActive ? this.ops.restoreStaff(id, req.user.id) : this.ops.suspendStaff(id, req.user.id);
+  }
+
+  @ZodApi({
+    summary: 'The notification matrix: every event and channel pair with the answer that applies',
+    response: z.object({
+      events: z.array(z.object({ code: z.string(), category: z.string(), labelAr: z.string(), declaredOnly: z.boolean() })),
+      channels: z.array(z.string()),
+      preferences: z.array(
+        z.object({ eventCode: z.string(), channel: z.string(), enabled: z.boolean(), isDefault: z.boolean(), labelAr: z.string(), declaredOnly: z.boolean() }),
+      ),
+    }),
+  })
+  @Get('notification-preferences')
+  async notificationPreferences() {
+    return { ...this.notificationPreferencesService.catalogue(), preferences: await this.notificationPreferencesService.all() };
+  }
+
+  @ZodApi({
+    summary: 'Turn one notification switch on or off, with an audit row carrying the change',
+    body: z.object({ eventCode: z.string(), channel: z.string(), enabled: z.boolean() }),
+    response: z.object({ eventCode: z.string(), channel: z.string(), enabled: z.boolean(), isDefault: z.boolean() }),
+  })
+  @Put('notification-preferences')
+  setNotificationPreference(@Req() req: any, @Body(new ZodPipe(z.object({ eventCode: z.string(), channel: z.string(), enabled: z.boolean() }))) body: { eventCode: string; channel: string; enabled: boolean }) {
+    return this.notificationPreferencesService.set({ ...body, actorUserId: req.user.id });
   }
 
   @ZodApi({

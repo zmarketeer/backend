@@ -19,6 +19,7 @@ export async function withdrawalRequestedRows(exec: Executor, withdrawalId: stri
   return (await adminRecipients(exec)).map((userId) => ({
     userId,
     category: 'payments',
+    eventCode: 'withdrawal.requested',
     title: 'طلب سحب بانتظار قرارك',
     body: '{influencer} طلبت سحب {amount} {currency}.',
     bodyParams: { influencer: row.influencerName, amount: row.amount, currency: row.currency },
@@ -74,6 +75,7 @@ export async function withdrawalDecidedRows(
     rows.push({
       userId,
       category: 'payments',
+      eventCode: 'withdrawal.decided',
       title: copy.title,
       body,
       bodyParams: { amount: row.amount, currency: row.currency },
@@ -98,6 +100,7 @@ export async function withdrawalDecidedRows(
     rows.push({
       userId: adminId,
       category: 'payments',
+      eventCode: 'withdrawal.decided',
       title:
         decision === 'APPROVED'
           ? 'تم تحويل طلب سحب {influencer}'

@@ -3,6 +3,7 @@ import { and, count, desc, eq, gte, ilike, inArray, isNull, lte, or, sql } from 
 import { DB, schema, type Db } from '../../db/db.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { PushService } from '../push/push.service.js';
+import { NotificationPreferencesService } from './notification-preferences.service.js';
 
 export type NotificationRow = typeof schema.notifications.$inferInsert;
 /** A journal row that is written, with the id push needs to record its delivery against. */
@@ -51,6 +52,9 @@ export class NotificationsService {
     // Optional because the worker builds this service by hand and a test wants the journal without
     // a push path behind it. A deployment with no FCM credentials has the same shape.
     @Optional() @Inject(PushService) private readonly pushService?: PushService,
+    // Optional for the same reason push is: the worker builds this by hand and only writes rows. Without it every
+    // row is sent, which is today's behaviour and the documented fallback.
+    @Optional() @Inject(NotificationPreferencesService) private readonly preferences?: NotificationPreferencesService,
     // Optional for the same reason push is: the worker builds this by hand and only writes rows.
     @Optional() @Inject(SettingsService) private readonly settings?: SettingsService,
   ) {}
@@ -112,7 +116,31 @@ export class NotificationsService {
    */
   async push(staged: StagedPush[]) {
     if (staged.length === 0) return;
-    await this.pushService?.dispatch(staged);
+    if (!this.pushService) return;
+
+    // The matrix is read here, at dispatch, and not carried from staging: the switch may have been turned off
+    // between the event committing and this call, and the later answer is the one that decides what a phone does.
+    // A row that cannot name its event is sent - today's behaviour - because a missing mapping must not become a
+    // silent outage.
+    let allowed = staged;
+    if (this.preferences) {
+      const codes = [...new Set(staged.map((item) => item.row.eventCode).filter((code): code is string => Boolean(code)))];
+      const answers = await this.preferences.enabledFor(codes, 'push');
+      allowed = [];
+      const suppressed: StagedPush[] = [];
+      for (const item of staged) {
+        const code = item.row.eventCode ?? null;
+        if (!code || answers.get(code) === true) allowed.push(item);
+        else suppressed.push(item);
+      }
+      if (suppressed.length > 0) {
+        const stopped = [...new Set(suppressed.map((item) => item.row.eventCode))].join(', ');
+        // Kept and marked, never dropped: the difference between "we never tried" and "we decided not to" is the
+        // whole value of the record. The mark is final - dispatch never revisits a notification that has one.
+        await this.pushService.recordSuppressed(suppressed, 'PREFERENCE_OFF', `push is off for ${stopped}`);
+      }
+    }
+    await this.pushService.dispatch(allowed);
   }
 
   /**
