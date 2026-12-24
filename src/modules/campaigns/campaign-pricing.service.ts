@@ -186,6 +186,12 @@ export class CampaignPricingService {
         vatRateBp: latest.vatRateBp,
         vatAmount: latest.vatAmount,
         totalDue: latest.amount,
+        // The receipt keeps the numbers it was charged on, not today's country setting: an in-kind campaign
+        // that was paid reads back its own fee per participant and its own participant count. Null stays null -
+        // a receipt written before these columns existed has an unknown basis, and answering 0 would claim it
+        // was charged for nobody. Unknown and zero are different answers, and the screen shows the difference.
+        giftFeeAmount: latest.giftFeeAmount ?? null,
+        giftParticipants: latest.giftParticipants ?? null,
         source: 'payment' as const,
         paymentId: latest.id,
       };

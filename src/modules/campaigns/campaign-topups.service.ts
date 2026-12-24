@@ -209,6 +209,8 @@ export class CampaignTopupsService {
           serviceFee: priced.feeAmount,
           vatAmount: priced.vatAmount,
           vatRateBp: priced.vatRateBp,
+          giftFeeAmount: 'giftFeeAmount' in priced ? priced.giftFeeAmount : null,
+          giftParticipants: 'giftParticipants' in priced ? priced.giftParticipants : 0,
           // Every method that transferred money has a receipt and a reference: the method does not decide
           // whether the brand uploaded one, and storing them only for transfers threw away the receipt on
           // an InstaPay or wallet top-up. A balance top-up transferred nothing and carries neither.

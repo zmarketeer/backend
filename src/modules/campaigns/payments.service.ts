@@ -524,6 +524,9 @@ export class PaymentsService {
           serviceFee: amounts.feeAmount,
           vatAmount: amounts.vatAmount,
           vatRateBp: amounts.vatRateBp,
+          // What a gift or voucher bill was charged on, kept with the total it explains.
+          giftFeeAmount: 'giftFeeAmount' in amounts ? amounts.giftFeeAmount : null,
+          giftParticipants: 'giftParticipants' in amounts ? amounts.giftParticipants : 0,
           receiptKey: body.receiptKey,
           reference: body.reference ?? null,
           fundingSource: body.method,
@@ -921,6 +924,8 @@ export class PaymentsService {
           serviceFee: cost.feeAmount,
           vatAmount: cost.vatAmount,
           vatRateBp: cost.vatRateBp,
+          giftFeeAmount: 'giftFeeAmount' in cost ? cost.giftFeeAmount : null,
+          giftParticipants: 'giftParticipants' in cost ? cost.giftParticipants : 0,
           // No receipt: nothing was transferred. The row says so by carrying no key rather than a made-up one.
           receiptKey: null,
           fundingSource: 'BALANCE',
