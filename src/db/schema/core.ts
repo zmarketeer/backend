@@ -1655,6 +1655,20 @@ export const brandClosureRequests = pgTable('brand_closure_requests', {
  * can never land on the next person's lock screen. Nothing is deleted on sign-out; the row is marked
  * revoked, because a token that stopped working is a fact worth keeping.
  */
+/**
+ * The console's notification matrix, stored: one row per event and channel.
+ *
+ * A pair with no row answers its shipped default rather than "nothing", so the screen can draw every switch and
+ * the seed is a convenience rather than the source of truth. `enabled` is the whole row: there is no third state,
+ * because a switch a person has not touched is the default, and the default is written down in code.
+ */
+export const notificationPreferences = pgTable('notification_preferences', {
+  eventCode: text('event_code').notNull(),
+  channel: text('channel').notNull(),
+  enabled: boolean('enabled').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.eventCode, t.channel] })]);
+
 export const deviceTokens = pgTable('device_tokens', {
   id: id(),
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
