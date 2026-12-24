@@ -145,16 +145,18 @@ export class AdminCampaignsService {
     };
   }
 
-  async coverages(query: { status?: string; platform?: string; influencerId?: string; page: number; pageSize: number }) {
+  async coverages(query: { status?: string; platform?: string; influencerId?: string; campaignId?: string; page: number; pageSize: number }) {
     const { page, pageSize } = query;
     const filter = coverageStatus.enumValues.includes(query.status as never) ? query.status : 'PENDING';
     const platformFilter = PLATFORMS.includes(query.platform as never) ? query.platform : null;
     const influencer = query.influencerId ?? null;
+    const campaign = query.campaignId ?? null;
     const [{ total }] = rows<{ total: number }>(
       await this.db.execute(sql`
         select count(*)::int as total from coverages cv
         join invitations ci on ci.id = cv.invitation_id
-        where (${influencer}::uuid is null or ci.influencer_id = ${influencer}::uuid)
+        where (${campaign}::uuid is null or ci.campaign_id = ${campaign}::uuid)
+          and (${influencer}::uuid is null or ci.influencer_id = ${influencer}::uuid)
           and (${influencer}::uuid is not null or cv.status = ${filter}::coverage_status)
           and (${platformFilter}::text is null or cv.platform = ${platformFilter}::platform_key)
       `),
@@ -176,7 +178,8 @@ export class AdminCampaignsService {
         join campaigns c on c.id = i.campaign_id
         join brands b on b.id = c.brand_id
         left join branches br on br.id = i.branch_id
-        where (${influencer}::uuid is null or i.influencer_id = ${influencer}::uuid)
+        where (${campaign}::uuid is null or i.campaign_id = ${campaign}::uuid)
+          and (${influencer}::uuid is null or i.influencer_id = ${influencer}::uuid)
           and (${influencer}::uuid is not null or cv.status = ${filter}::coverage_status)
           and (${platformFilter}::text is null or cv.platform = ${platformFilter}::platform_key)
         order by cv.created_at asc, cv.id
