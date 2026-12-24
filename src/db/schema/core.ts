@@ -951,6 +951,12 @@ export const campaignPayments = pgTable('campaign_payments', {
   // The VAT rate the amount was computed with, stored beside the fee rate for the same reason: history
   // must not move when a country's rate does.
   vatRateBp: integer('vat_rate_bp'),
+  // The two numbers a GIFT or VOUCHER receipt was charged on: the country's fixed fee per participant and
+  // the participant count it was multiplied by. Stored rather than recomputed, so a paid campaign reads
+  // back what it cost and not what today's country setting would charge. Null for CASH and on rows
+  // written before the columns existed.
+  giftFeeAmount: integer('gift_fee_amount'),
+  giftParticipants: integer('gift_participants'),
   // Null when the campaign was paid for out of the brand's balance: nothing was transferred, so there is no
   // receipt to point at, and a made-up key would be a receipt nobody can open.
   receiptKey: text('receipt_key'),

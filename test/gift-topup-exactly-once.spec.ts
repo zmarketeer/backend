@@ -25,6 +25,7 @@ let payments: PaymentsService;
 let branchId: string;
 let countryCode: string;
 let influencerIds: string[];
+let ownerUserId: string;
 let next = 0;
 
 const GIFT_FEE = 500;
@@ -38,6 +39,8 @@ beforeAll(async () => {
   seed = await seededContext(ctx, 12);
   campaigns = ctx.app.get(CampaignsService);
   payments = ctx.app.get(PaymentsService);
+  const [owner] = await ctx.db.select().from(schema.users).where(eq(schema.users.email, 'owner1@zmarketeer.com'));
+  ownerUserId = owner.id;
   const [branch] = await ctx.db.select().from(schema.branches).where(eq(schema.branches.id, seed.branchIds[0]));
   branchId = branch.id;
   countryCode = branch.countryCode as string;
@@ -61,7 +64,11 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await ctx.app.get(SettingsService).set('billing', { feeRateBp: 1000, bank: { bankName: '', accountName: '', iban: '' } });
+  await ctx.app.get(SettingsService).set('billing', {
+    feeRateBp: 1000,
+    // The initial receipt needs a transfer account to be configured; the top-up path does not read it.
+    bank: { bankName: 'بنك', accountName: 'ZMarketeer', iban: 'EG380019000500000000263180002' },
+  });
   // The fixed fee per participant and the VAT the country charges on it: both are what the bill is built from.
   await ctx.db
     .update(schema.countries)
@@ -74,13 +81,13 @@ const influencer = () => influencerIds[next++ % influencerIds.length];
 /** The VAT the platform adds, computed the way the pricing path computes it: on the fee, not on the gift. */
 const vatOn = (fee: number) => Math.round((fee * VAT_RATE_BP) / 10_000);
 
-async function giftCampaign() {
+async function giftCampaign(status: 'ACTIVE' | 'AWAITING_PAYMENT' = 'ACTIVE') {
   const [campaign] = await ctx.db
     .insert(schema.campaigns)
     .values({
       brandId: seed.brandId,
       name: `gift ${Math.random()}`,
-      status: 'ACTIVE',
+      status,
       currency: 'EGP',
       compensation: 'GIFT',
       budget: null,
@@ -199,6 +206,73 @@ describe('a gift fee across a rejected top-up', () => {
       .filter((row) => row.status !== 'REJECTED')
       .reduce((total, row) => total + row.amount, 0);
     expect(billed).toBe(GIFT_FEE * 2 + vatOn(GIFT_FEE) * 2);
+  }, 120_000);
+
+  it('keeps the numbers a paid campaign was charged on, and they do not move when the country fee does', async () => {
+    const campaign = await giftCampaign('AWAITING_PAYMENT');
+    // The initial receipt: one completed participant, so the fee is one unit and the VAT on it.
+    const paid = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${campaign.id}/payment`)
+      .set(brand())
+      .send({ receiptKey: 'receipts/initial.png', reference: 'P-1' });
+    expect(paid.status, JSON.stringify(paid.body)).toBe(201);
+    expect(paid.body).toMatchObject({ amount: GIFT_FEE + vatOn(GIFT_FEE), serviceFee: GIFT_FEE, vatAmount: vatOn(GIFT_FEE) });
+
+    // Approval is the state a brand lives with, so the read-back is asserted after it, not after submit.
+    expect((await verify(paid.body.id)).status).toBe(201);
+    expect((await approve(paid.body.id)).status).toBe(201);
+
+    const read = await payments.costRead(campaign.id);
+    // Read back from the stored row: the total, the fee per participant it was built from, and the count.
+    expect(read).toMatchObject({
+      source: 'payment',
+      totalDue: paid.body.amount,
+      feeAmount: GIFT_FEE,
+      vatAmount: vatOn(GIFT_FEE),
+      giftFeeAmount: GIFT_FEE,
+      giftParticipants: 1,
+    });
+
+    // The country's fee moves after the brand has paid. The receipt must not follow it.
+    await ctx.db.update(schema.countries).set({ giftFeeAmount: 900 }).where(eq(schema.countries.code, countryCode));
+    const after = await payments.costRead(campaign.id);
+    expect(after).toMatchObject({ totalDue: paid.body.amount, feeAmount: GIFT_FEE, giftFeeAmount: GIFT_FEE, giftParticipants: 1 });
+  }, 120_000);
+
+  it('reports an unknown basis as unknown, not as nobody billed', async () => {
+    const campaign = await giftCampaign('AWAITING_PAYMENT');
+    // A receipt from before these columns existed: it charged a positive fee and never recorded what on.
+    const [legacy] = await ctx.db
+      .insert(schema.campaignPayments)
+      .values({
+        campaignId: campaign.id,
+        amount: 1_140,
+        budget: 0,
+        currency: 'EGP',
+        influencerCost: 0,
+        serviceFee: 1_000,
+        vatAmount: 140,
+        vatRateBp: VAT_RATE_BP,
+        receiptKey: 'receipts/legacy.png',
+        reference: 'P-0',
+        submittedByUserId: ownerUserId,
+      })
+      .returning();
+    expect(legacy.id).toBeTruthy();
+
+    const read = (await payments.costRead(campaign.id)) as unknown as {
+      source: string;
+      totalDue: number | null;
+      feeAmount: number | null;
+      giftFeeAmount: number | null;
+      giftParticipants: number | null;
+    };
+    expect(read.source).toBe('payment');
+    // The total it charged stands; the basis is unknown, and zero would be a claim that it billed nobody.
+    expect(read.totalDue).toBe(1_140);
+    expect(read.feeAmount).toBe(1_000);
+    expect(read.giftFeeAmount).toBeNull();
+    expect(read.giftParticipants).toBeNull();
   }, 120_000);
 
   it('leaves the screen and the filed payment agreeing on the same figure', async () => {

@@ -792,6 +792,13 @@
       "when": 1797761400000,
       "tag": "0116_notification_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1797765000000,
+      "tag": "0117_campaign_payment_gift_figures",
+      "breakpoints": true
     }
   ]
 }
