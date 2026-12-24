@@ -138,8 +138,9 @@ services:
       retries: 10
 
 
-  # Optional for Phase 1: chat and tickets are switched off in the product, and the backend
-  # does not sign Centrifugo tokens yet. Keep it only if you want the socket layer warm.
+  # Optional: chat itself is on and reads over HTTP without this container. What the socket adds is
+  # live updates, and the backend signs the connection tokens for it from CENTRIFUGO_TOKEN_SECRET.
+  # Without a public socket host the surfaces read the thread over HTTP; nothing in chat stops working.
   centrifugo:
     image: centrifugo/centrifugo:v5
     command: ['centrifugo', '--config=/centrifugo/config.json']
@@ -336,7 +337,7 @@ Notes that matter:
 - Uploads go through the API: the browser posts the file to `POST /v1/brand/uploads/object` and the API writes the bytes to the bucket with its own credential, so no bucket CORS rule is needed. The presigned route (`POST /v1/brand/uploads/presign`) was removed once the portal moved; a file posted there answers 404.
 - Uploads are private data and are read one way: `GET /v1/brand/uploads/download?key=…` (and the admin receipt route) answer with a signed URL valid for 300 seconds, issued per request after the caller is checked against the key's own prefix. There is no public URL setting any more. **Both buckets must have no public access** - no public custom domain, no `r2.dev` public host - because a public bucket serves the object at its path no matter what the API returns.
 - The API calls `app.enableCors()` with no allow-list, so it accepts any origin and no credentials. That is why the portals work with a token in a cookie on the Next server side and a bearer token in the browser.
-- `CENTRIFUGO_TOKEN_SECRET` is parsed by the config but not used by the current backend build (chat is Phase 1-out). Set it to keep the service consistent, and expect no chat traffic yet.
+- `CENTRIFUGO_TOKEN_SECRET` signs the Centrifugo connection token a client subscribes with, so chat live updates need it. Leave it empty and the API issues no socket token: the surfaces read the thread over HTTP and lose freshness, not messages. `CENTRIFUGO_WS_URL` is the public socket host, a separate value because the API reaches Centrifugo on the compose network and no client can. There is no support-ticket feature in this build; `ticket` in the code means an upload ticket, not a support ticket.
 
 ---
 
@@ -375,7 +376,7 @@ docker run --rm -e DATABASE_URL="postgres://USER:PASS@HOST:5432/DB" \
 
 ## 4. Coolify specifics
 
-**Pull from GHCR, do not build in Coolify.** Reasons: the workflow already builds and pushes multi-arch images with lint, typecheck, unit tests and the Next/Expo build passing first, so a green `Deploy` run is the gate; Coolify building the same Dockerfile again doubles the build time, needs the build args repeated in its UI, and gives two places for the image to differ. Pulling also makes rollback a tag change.
+**Pull from GHCR, do not build in Coolify.** Reasons: the workflow already builds and pushes the image with lint, typecheck, unit tests and the Next/Expo build passing first, so a green `Deploy` run is the gate; Coolify building the same Dockerfile again doubles the build time, needs the build args repeated in its UI, and gives two places for the image to differ. Pulling also makes rollback a tag change.
 
 Setup:
 
