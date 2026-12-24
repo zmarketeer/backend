@@ -1,5 +1,5 @@
 import { ForbiddenException, Inject, Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
-import { and, asc, desc, eq, gte, ilike, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { accountFactsOf, verificationState } from './account-facts.js';
@@ -15,7 +15,10 @@ import { tierForBands } from './tier.js';
 import { linearForecast } from './forecast.js';
 
 export const searchSchema = z.object({
-  /** A name search, not a filter: it matches any part of the display name, case-insensitively. */
+  /**
+   * The typed search, not a filter: any part of the display name, the handle on a verified account, or
+   * a category's code or title, case-insensitively.
+   */
   q: z.string().trim().max(120).optional(),
   filter: filterNodeSchema.optional(),
   page: z.number().int().min(1).default(1),
@@ -35,6 +38,46 @@ const OUTER_ID = sql.raw('influencers.id');
  * until an operator approves it, and a hidden profile is one the platform has taken out of discovery;
  * neither may appear in a brand's search, profile, channels or invite list.
  */
+/**
+ * What a typed query reaches.
+ *
+ * The drawing's box says it searches «مبدعين، @حسابات، أو مجالات» - people, handles and fields - and this
+ * route only ever read the display name. So a handle copied out of a conversation found nobody, and a
+ * category word found nobody, on the screen where either is the first thing a brand types. An empty list
+ * reads as a broken screen, not as a narrow search.
+ *
+ * Three things it deliberately does not do. It does not read a PENDING handle: a handle she typed and
+ * nobody checked is not a fact about her yet, the same rule that keeps PENDING rows off every other
+ * advertiser-facing read. It drops a leading `@`, because the handle is stored without one and the
+ * placeholder invites the @. And it matches a category through its row, so a brand can type the Arabic
+ * title it reads on screen rather than the wire code underneath it.
+ *
+ * Shared by the list and the rail's counts, so a search cannot narrow the list while the numbers beside
+ * it still describe the whole set.
+ */
+const namedSearch = (q: string) => {
+  const pattern = `%${escapeLike(q.replace(/^@+/, ''))}%`;
+  return sql`(
+    ${schema.influencers.displayName} ilike ${pattern}
+    or exists (
+      select 1 from ${schema.influencerAccounts} as account
+      where account.influencer_id = ${schema.influencers.id}
+        and account.status = 'VERIFIED'
+        and account.handle ilike ${pattern}
+    )
+    or exists (
+      select 1
+      from jsonb_array_elements_text(${schema.influencers.categories}) as carried(code)
+      where carried.code ilike ${pattern}
+         or exists (
+           select 1 from ${schema.categories} as category
+           where category.code = carried.code
+             and (category.title_ar ilike ${pattern} or category.title_en ilike ${pattern})
+         )
+    )
+  )`;
+};
+
 const discoverable = sql`${schema.influencers.approvalStatus} = 'APPROVED' and ${schema.influencers.isVisible}`;
 
 /**
@@ -352,7 +395,7 @@ export class InfluencersService {
   async search(ctx: BrandContext, input: SearchInput) {
     const visible = discoverable;
     const predicate = input.filter ? compileFilter(input.filter, { brandId: ctx.brandId }) : undefined;
-    const named = input.q ? ilike(schema.influencers.displayName, `%${escapeLike(input.q)}%`) : undefined;
+    const named = input.q ? namedSearch(input.q) : undefined;
     const conditions = [visible, predicate, named].filter((part): part is NonNullable<typeof part> => part !== undefined);
     const where = conditions.length === 1 ? conditions[0] : and(...conditions);
 
@@ -409,7 +452,7 @@ export class InfluencersService {
    */
   async facets(ctx: BrandContext, input: FacetsInput) {
     const visible = discoverable;
-    const named = input.q ? ilike(schema.influencers.displayName, `%${escapeLike(input.q)}%`) : undefined;
+    const named = input.q ? namedSearch(input.q) : undefined;
     const facetFilter = input.filter ? withoutPlatform(input.filter) : undefined;
     const platformFilterApplied = facetFilter !== undefined && input.filter !== undefined && facetFilter === input.filter;
 
