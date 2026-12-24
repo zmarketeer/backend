@@ -5,6 +5,7 @@ import { WhatsAppSessionService } from '../src/modules/whatsapp/whatsapp-session
 import { WhatsAppMessagesService, toMessageRow } from '../src/modules/whatsapp/whatsapp-messages.service.js';
 import { WhatsAppSocket, type WhatsAppSocketLike } from '../src/modules/whatsapp/whatsapp-socket.js';
 import { WhatsAppOutboxService } from '../src/modules/whatsapp/whatsapp-outbox.service.js';
+import { WhatsAppAllowlist } from '../src/modules/whatsapp/whatsapp-allowlist.js';
 
 /**
  * Messages, from the socket's event to the row a console would read.
@@ -25,6 +26,9 @@ const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 const LINE = '201000000000';
 const CONTACT = '201111111111@s.whatsapp.net';
 const GROUP = '120363000000000000@g.us';
+
+/** The console sends in this file go to these two, so the gate has to know them. */
+process.env.WHATSAPP_ALLOWLIST = '201111111111,120363000000000000';
 
 function fakePool() {
   let held = false;
@@ -75,7 +79,7 @@ async function started(events: { event: string; detail?: Record<string, unknown>
     pool: fakePool(),
     sessions,
     messages,
-    outbox: new WhatsAppOutboxService(ctx.db),
+    outbox: new WhatsAppOutboxService(ctx.db, WhatsAppAllowlist.fromConfig(`${CONTACT.replace(/\D/g, '')},${GROUP.replace(/\D/g, '')}`)),
     connect: () => {
       const next = fakeSocket();
       created.push(next);

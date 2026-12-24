@@ -162,3 +162,17 @@ It is required. A deployment without it fails at boot rather than sealing under 
 
 Rotating it on purpose invalidates the stored link: the number has to be paired again, and the
 console reports `NOT_LINKED` rather than `LINKED`. That is the honest outcome of losing the key.
+
+## Who WhatsApp may reach
+
+`WHATSAPP_ALLOWLIST` is the only thing standing between this platform and somebody's phone. It is a
+comma-separated list of numbers, digits only, and it starts empty: an empty list reaches nobody, and
+every message that would have gone over WhatsApp falls back to email exactly as it did before the
+channel existed.
+
+The gate sits in the outbox, because the outbox is the only road from the api process to a phone: a
+console send, a notification and a login code all leave as a row, and a row is what the worker dials.
+A number not on the list is refused with a sentence naming it, and no row is written.
+
+Shipping the channel and dialling a number are two different decisions, which is why the list starts
+empty. Adding a number is a deploy, not a code change.

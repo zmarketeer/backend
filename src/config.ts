@@ -24,6 +24,15 @@ const schema = z.object({
    * whoever guesses next.
    */
   WHATSAPP_CREDENTIAL_KEY: z.string().min(32),
+  /**
+   * The numbers WhatsApp may actually reach: digits only, comma-separated.
+   *
+   * Empty by default, which reaches nobody. A message to a phone number is a message to a person, so the
+   * list is the gate and it starts empty on purpose: shipping a channel is not the same decision as
+   * dialling a number, and the two must not be made in one deploy. Everything else falls back to email,
+   * exactly as the platform did before this channel existed.
+   */
+  WHATSAPP_ALLOWLIST: z.string().default(''),
   JWT_ACCESS_TTL_SECONDS: z.coerce.number().default(900),
   JWT_REFRESH_TTL_SECONDS: z.coerce.number().default(2592000),
   // Plain S3 against any compatible store: Cloudflare R2 in production, never a local container.

@@ -5,6 +5,7 @@ import { createTestApp, seededContext, type TestCtx } from './helpers.js';
 import { WhatsAppSessionService } from '../src/modules/whatsapp/whatsapp-session.service.js';
 import { WhatsAppMessagesService } from '../src/modules/whatsapp/whatsapp-messages.service.js';
 import { WhatsAppOutboxService, WHATSAPP_OUTBOX_UNCONFIRMED } from '../src/modules/whatsapp/whatsapp-outbox.service.js';
+import { WhatsAppAllowlist } from '../src/modules/whatsapp/whatsapp-allowlist.js';
 import { WhatsAppSocket, type WhatsAppSocketLike } from '../src/modules/whatsapp/whatsapp-socket.js';
 
 /**
@@ -23,13 +24,16 @@ let outbox: WhatsAppOutboxService;
 const LINE = '201000000000';
 const JID = '201111111111@s.whatsapp.net';
 
+/** The console sends in this file go to these numbers, so the gate has to know them before the app is built. */
+process.env.WHATSAPP_ALLOWLIST = '201111111111,201999999999';
+
 beforeAll(async () => {
   ctx = await createTestApp();
   const seeded = await seededContext(ctx);
   adminToken = seeded.adminToken;
   sessions = new WhatsAppSessionService(ctx.db);
   messages = new WhatsAppMessagesService(ctx.db);
-  outbox = new WhatsAppOutboxService(ctx.db);
+  outbox = new WhatsAppOutboxService(ctx.db, WhatsAppAllowlist.fromConfig(`${JID.replace(/\D/g, '')},201999999999`));
 }, 120_000);
 
 afterAll(async () => {

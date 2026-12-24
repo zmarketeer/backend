@@ -1,6 +1,7 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
+import { WhatsAppAllowlist, digitsOnly } from './whatsapp-allowlist.js';
 
 /**
  * The console's send, written down before it is attempted.
@@ -27,7 +28,31 @@ export const WHATSAPP_OUTBOX_UNCONFIRMED = 'SEND_UNCONFIRMED';
 
 @Injectable()
 export class WhatsAppOutboxService {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  private readonly allowlist: WhatsAppAllowlist;
+
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    // Optional so a test can hand in its own list; in the app it comes from configuration at construction.
+    @Optional() allowlist?: WhatsAppAllowlist,
+  ) {
+    // Read once, at construction: a number that was allowed when the process started stays allowed until it
+    // restarts, so a gate cannot change under a request that is already deciding whether to send.
+    this.allowlist = allowlist ?? WhatsAppAllowlist.fromEnv();
+  }
+
+  /** Whether this number may be reached at all. Everything that ends on a phone passes this first. */
+  allows(number: string | null | undefined): boolean {
+    return this.allowlist.allows(number);
+  }
+
+  /** Why a number is refused, in words a person reading a log can act on. */
+  refusalReason(number: string | null | undefined): string {
+    const digits = digitsOnly(number ?? '');
+    if (this.allowlist.empty) {
+      return 'WHATSAPP_ALLOWLIST is empty, so nothing is sent over WhatsApp; add the number to send to it';
+    }
+    return `+${digits || '(no number)'} is not on WHATSAPP_ALLOWLIST, so nothing was sent to it`;
+  }
 
   /**
    * The row for this request, whether it was just written or was already there.
@@ -42,6 +67,11 @@ export class WhatsAppOutboxService {
     body: string;
     idempotencyKey: string;
   }): Promise<{ row: WhatsAppOutboxRow; inserted: boolean }> {
+    // The gate is here, not in the callers, because this is the only road from the api process to a phone:
+    // a console send, a notification and a login code all leave as a row, and a row is what the worker dials.
+    if (!this.allows(input.conversationJid)) {
+      throw new Error(this.refusalReason(input.conversationJid));
+    }
     const written = await this.db
       .insert(schema.whatsappOutbox)
       .values(input)
