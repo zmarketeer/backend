@@ -361,6 +361,15 @@ export class PaymentsService {
             amount: latest.amount,
             currency: latest.currency,
             feeRateBp: latest.feeRateBp,
+            // The breakdown the row has stored, not only the total: a brand reading a past receipt is
+            // entitled to see what the amount is made of, and for an in-kind campaign that is the fee per
+            // participant and the count it was multiplied by (#514).
+            influencerCost: latest.influencerCost,
+            serviceFee: latest.serviceFee,
+            vatAmount: latest.vatAmount,
+            vatRateBp: latest.vatRateBp,
+            giftFeeAmount: latest.giftFeeAmount,
+            giftParticipants: latest.giftParticipants,
             status: latest.status,
             reference: latest.reference,
             submittedAt: latest.submittedAt,
@@ -1021,6 +1030,28 @@ export class PaymentsService {
         metadata: { campaignId: payment.campaignId, amount: payment.amount, currency: payment.currency, note: note ?? null },
       });
       if (decision === 'APPROVED') {
+        // The in-kind fee becomes final here, so this is where each participant it was charged for gets a row.
+        // The payment charged `giftFeeAmount` per completed participant; the rows name them, so the fee can be
+        // read per person and a later receipt cannot charge the same participant again.
+        if (!offersCash(campaign.compensation)) {
+          const completed = await tx
+            .select({ id: schema.invitations.id })
+            .from(schema.invitations)
+            .where(
+              and(
+                eq(schema.invitations.campaignId, payment.campaignId),
+                eq(schema.invitations.status, 'COMPLETED'),
+                eq(schema.invitations.lateAddition, false),
+              ),
+            );
+          await this.pricing.recordGiftFeeAccruals(tx as unknown as Db, {
+            campaignId: payment.campaignId,
+            paymentId,
+            invitationIds: completed.map((row) => row.id),
+            amount: payment.giftFeeAmount,
+            currency: payment.currency,
+          });
+        }
         // The brand's money enters its wallet and leaves it again in the same breath: the transfer is what
         // put it there, and this campaign is what it was for. Both rows, because a transfer alone would
         // show the brand a balance it could spend while it is already spoken for.

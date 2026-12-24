@@ -43,6 +43,15 @@ const paymentSummarySchema = z.object({
       amount: z.number().int(),
       currency: z.string().length(3),
       feeRateBp: z.number().int().nullable(),
+      // The breakdown the row stores, so a past receipt reads as a total and its parts rather than a total
+      // alone. For an in-kind campaign the last two are the fee per participant and the count it was
+      // multiplied by; both are null on a receipt written before those columns existed (#514).
+      influencerCost: z.number().int().nullable(),
+      serviceFee: z.number().int().nullable(),
+      vatAmount: z.number().int().nullable(),
+      vatRateBp: z.number().int().nullable(),
+      giftFeeAmount: z.number().int().nullable(),
+      giftParticipants: z.number().int().nullable(),
       // The receipt's own state, and the reason `source` is not the whole answer: a row exists as soon as
       // anything is submitted, including a receipt the platform later rejected. A reader that needs to know
       // whether money was taken must read this, not `source`.

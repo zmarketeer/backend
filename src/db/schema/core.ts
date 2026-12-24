@@ -1024,6 +1024,27 @@ export const settlementStatements = pgTable('settlement_statements', {
   index('settlement_statements_influencer_idx').on(t.influencerId),
 ]);
 
+/**
+ * One row per participant whose gift or voucher fee has been charged.
+ *
+ * The fee is charged on the payment and this records who it was charged for, so a participant can never be
+ * charged twice in a campaign: the unique key is the participant, not the payment, because the money can come
+ * through a top-up and then through a resubmitted campaign receipt. Written when the covering payment is
+ * approved, which is when the fee becomes final, and it names that payment so the charge can be traced back.
+ */
+export const campaignGiftFeeAccruals = pgTable('campaign_gift_fee_accruals', {
+  id: id(),
+  campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
+  invitationId: uuid('invitation_id').notNull().references(() => invitations.id, { onDelete: 'cascade' }),
+  paymentId: uuid('payment_id').references(() => campaignPayments.id, { onDelete: 'set null' }),
+  amount: integer('amount').notNull(),
+  currency: varchar('currency', { length: 3 }).notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('campaign_gift_fee_accruals_participant_uq').on(t.campaignId, t.invitationId),
+  index('campaign_gift_fee_accruals_campaign_idx').on(t.campaignId),
+]);
+
 export const settlements = pgTable('settlements', {
   id: id(),
   campaignId: uuid('campaign_id').notNull().references(() => campaigns.id, { onDelete: 'cascade' }),
