@@ -4,6 +4,8 @@ import { ScrapingAccountsController } from '../scraping-accounts/scraping-accoun
 import { ScrapingAccountsService } from '../scraping-accounts/scraping-accounts.service.js';
 import { ScrapingPoolsAdminService } from '../scraping-accounts/scraping-pools-admin.service.js';
 import { ScrapingPoolsController } from '../scraping-accounts/scraping-pools.controller.js';
+import { ScrapingWorkersController } from '../scraping-accounts/scraping-workers.controller.js';
+import { ScrapingWorkersService } from '../scraping-accounts/scraping-workers.service.js';
 import { AdminCampaignsController } from './admin-campaigns.controller.js';
 import { AdminCampaignsService } from './admin-campaigns.service.js';
 import { AdminInfluencersController } from './admin-influencers.controller.js';
@@ -29,6 +31,7 @@ import { TaxonomyUsageService } from './taxonomy-usage.service.js';
     AdminOpsController,
     ScrapingAccountsController,
     ScrapingPoolsController,
+    ScrapingWorkersController,
   ],
   providers: [
     AdminOrganizationsService,
@@ -40,6 +43,7 @@ import { TaxonomyUsageService } from './taxonomy-usage.service.js';
     AdminService,
     ScrapingAccountsService,
     ScrapingPoolsAdminService,
+    ScrapingWorkersService,
   ],
   exports: [AdminService],
 })

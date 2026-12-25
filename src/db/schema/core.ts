@@ -616,6 +616,13 @@ export const scrapingAccounts = pgTable('scraping_accounts', {
    */
   hourlyCallCeiling: integer('hourly_call_ceiling'),
   monthlyCallCeiling: integer('monthly_call_ceiling'),
+  /**
+   * What the plan is billed in: requests, or compute units. A bar reading 420/500 means two different things
+   * to two providers, and a screen that prints the number without the unit is a number nobody can price.
+   */
+  quotaUnit: text('quota_unit').notNull().default('REQUESTS'),
+  /** The plan's own name, typed by a person. Null until somebody types one - not a tier we inferred. */
+  plan: text('plan'),
   lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
   lastOkAt: timestamp('last_ok_at', { withTimezone: true }),
   /** Failures since the last success, so a key that is dying is visible before it is rested. */
@@ -656,6 +663,11 @@ export const scrapingPools = pgTable('scraping_pools', {
   enabled: boolean('enabled').notNull().default(true),
   /** How many of its accounts may rotate at once. Null means all of them. */
   maxActiveAccounts: integer('max_active_accounts'),
+  /**
+   * How the pool picks between its accounts: ROUND_ROBIN (what it already does), PRIORITY, or LEAST_USED.
+   * Defaulted rather than nullable so no existing pool changes behaviour by being migrated.
+   */
+  rotationStrategy: text('rotation_strategy').notNull().default('ROUND_ROBIN'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [uniqueIndex('scraping_pools_name_idx').on(t.name)]);

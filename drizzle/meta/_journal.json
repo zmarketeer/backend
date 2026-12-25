@@ -820,6 +820,13 @@
       "when": 1797775800000,
       "tag": "0120_scraping_account_secret_tail",
       "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "7",
+      "when": 1797779400000,
+      "tag": "0121_scraping_console_contract",
+      "breakpoints": true
     }
   ]
 }
