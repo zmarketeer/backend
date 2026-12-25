@@ -1,6 +1,8 @@
+import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { KNOWN_SKIPPED } from '../src/db/migration-journal.js';
 
 /**
  * Migrations stay additive, and a destructive one has to say so (drizzle/README.md, docs/deploy.md "Migrations").
@@ -68,3 +70,93 @@ describe('migrations and the swap', () => {
     }
   });
 });
+
+/**
+ * The runner compares timestamps, not file names.
+ *
+ * `drizzle/migrate` applies an entry only when its `when` is newer than the newest row in
+ * `drizzle.__drizzle_migrations`, and it keeps no record of what it skipped. So an entry stamped below
+ * something already applied is not delayed - it is skipped forever, and the deploy that skips it is green.
+ * `0031` and `0052` are the two that happened (src/db/migration-journal.ts); on 2026-12-25 a change of mine
+ * was one merge away from being the third, because `0121` landed on main with a `when` above the two entries
+ * I had just added.
+ *
+ * Two assertions, both cheap and both without a database. The first needs nothing but this branch's journal.
+ * The second needs main's, and says so rather than passing quietly when it cannot read it.
+ */
+type JournalEntry = { idx: number; when: number; tag: string };
+
+const readJournal = (path: string): JournalEntry[] =>
+  (JSON.parse(readFileSync(path, 'utf8')) as { entries: JournalEntry[] }).entries;
+
+const numberIn = (tag: string): number => Number.parseInt(tag.slice(0, 4), 10);
+
+const journalHere = readJournal(join(process.cwd(), 'drizzle/meta/_journal.json'));
+
+describe('the journal moves in one direction', () => {
+  it('has a when that strictly increases down the file', () => {
+    // The known-skipped pair is out of order on purpose - that is what makes it a record - so it is filtered out
+    // here for the same reason it is filtered out below.
+    const known = new Set<string>(KNOWN_SKIPPED);
+    const entries = journalHere.filter((entry) => !known.has(entry.tag));
+    const outOfOrder = entries
+      .slice(1)
+      .filter((entry, index) => entry.when <= entries[index].when)
+      .map((entry, index) => {
+        const previous = entries[index];
+        return `${entry.tag}: when ${entry.when} does not come after ${previous.tag} (${previous.when})`;
+      });
+    expect(
+      outOfOrder,
+      'an entry whose when is behind the entry before it is skipped by the runner, not delayed: it will never run',
+    ).toEqual([]);
+  });
+
+  it('has a file number and a when that move together', () => {
+    // The known-skipped pair are out of order on purpose, and src/db/migration-journal.ts keeps them that way.
+    const known = new Set<string>(KNOWN_SKIPPED);
+    const entries = journalHere.filter((entry) => !known.has(entry.tag));
+    const byNumber = [...entries].sort((a, b) => numberIn(a.tag) - numberIn(b.tag));
+    const byWhen = [...entries].sort((a, b) => a.when - b.when);
+    expect(
+      byNumber.map((entry) => entry.tag),
+      'a file numbered above another but stamped below it is the trap: the number says it runs later and the runner decides by the stamp',
+    ).toEqual(byWhen.map((entry) => entry.tag));
+  });
+
+  it('stamps every new entry above the highest when already on main', () => {
+    const base = readBaseJournal();
+    if (base === null) {
+      // Not a silent pass: the assertion could not run, and saying so is the difference between a guard and a
+      // green tick that means nothing.
+      console.warn(
+        'migration-safety: origin/main is not readable from this checkout, so the comparison against main was skipped; the two assertions above still ran',
+      );
+      return;
+    }
+    const highest = base.reduce((max, entry) => Math.max(max, entry.when), 0);
+    const onMain = new Set(base.map((entry) => entry.tag));
+    const added = journalHere.filter((entry) => !onMain.has(entry.tag));
+    const stampedBelow = added.filter((entry) => entry.when <= highest).map((entry) => entry.tag);
+    expect(
+      stampedBelow,
+      `these entries are stamped at or below the newest entry on main (${highest}), so the runner will skip them once main deploys`,
+    ).toEqual([]);
+  });
+});
+
+function readBaseJournal(): JournalEntry[] | null {
+  for (const ref of ['origin/main', 'main']) {
+    try {
+      const raw = execFileSync('git', ['show', `${ref}:drizzle/meta/_journal.json`], {
+        cwd: process.cwd(),
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      return (JSON.parse(raw) as { entries: JournalEntry[] }).entries;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
