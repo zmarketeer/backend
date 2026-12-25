@@ -159,7 +159,6 @@ export const brands = pgTable('brands', {
   id: id(),
   organizationId: uuid('organization_id').notNull().references(() => organizations.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
-  logoUrl: text('logo_url'),
   industry: text('industry'),
   // The brand's public handle, without the @: what the design shows in the meta line.
   socialHandle: text('social_handle'),
@@ -238,10 +237,6 @@ export const brandMemberEvents = pgTable('brand_member_events', {
   // is still a true row.
   actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
   action: brandMemberEventAction('action').notNull(),
-  fromRole: userRole('from_role'),
-  toRole: userRole('to_role'),
-  fromBranchIds: jsonb('from_branch_ids').$type<string[]>().notNull().default([]),
-  toBranchIds: jsonb('to_branch_ids').$type<string[]>().notNull().default([]),
   createdAt: createdAt(),
 }, (t) => [index('brand_member_events_brand_idx').on(t.brandId, t.createdAt)]);
 
@@ -378,7 +373,6 @@ export const savedFilters = pgTable(
     // lower(trim(name)): the uniqueness key, so a brand cannot hold two saved filters that look identical.
     nameKey: text('name_key').notNull(),
     params: jsonb('params').$type<Record<string, string>>().notNull(),
-    createdBy: uuid('created_by').references(() => users.id),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -1031,7 +1025,6 @@ export const settlementStatements = pgTable('settlement_statements', {
   taxAmount: integer('tax_amount'),
   gross: integer('gross'),
   statusAtClose: text('status_at_close').notNull(),
-  frozenAt: timestamp('frozen_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   uniqueIndex('settlement_statements_settlement_idx').on(t.settlementId),
   index('settlement_statements_campaign_idx').on(t.campaignId),
@@ -1188,7 +1181,6 @@ export const withdrawalMethodFees = pgTable('withdrawal_method_fees', {
   currency: varchar('currency', { length: 3 }).notNull(),
   feeAmount: integer('fee_amount').notNull().default(0),
   /** Who set the price. A fee a person sees and nobody can attribute is the number in a screenshot with no answer. */
-  updatedByUserId: uuid('updated_by_user_id').references(() => users.id),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
