@@ -78,6 +78,15 @@ export class NotificationsController {
     return this.notifications.setRead(req.user.id, id, body.read);
   }
 
+  @Post('test')
+  @ZodApi({
+    summary: "Send a test notification to the caller's own devices",
+    response: z.object({ notifications: z.number().int() }),
+  })
+  sendTest(@Req() req: { user: { id: string } }) {
+    return this.notifications.sendTest(req.user.id);
+  }
+
   @Post('read-all')
   @ZodApi({
     summary: 'Mark every unread row read, optionally inside one category',

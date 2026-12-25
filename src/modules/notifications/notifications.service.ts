@@ -152,6 +152,36 @@ export class NotificationsService {
   }
 
   /**
+   * A notification to the caller's own devices, so the last leg of the push chain can be proven in
+   * seconds instead of waiting for a lifecycle event to happen to that person.
+   *
+   * It is written to the journal like any other row, because a test that only reaches the lock screen
+   * proves half the requirement: the same sentence has to be in the list when they open the app. The
+   * row says it is a test in its own words, so nobody mistakes it for something that happened.
+   */
+  async sendTest(userId: string) {
+    await this.emit(this.db, [
+      {
+        userId,
+        category: 'system',
+        title: 'إشعار تجريبي',
+        body: 'لو الإشعار ده وصلك على الجهاز، يبقى الإشعارات شغالة. وهو كمان في السجل ده.',
+        bodyParams: {},
+        subjectType: 'test',
+        subjectId: null,
+        subjectNames: {},
+        actorKind: 'system',
+        status: 'none',
+        actionLabel: 'افتح السجل',
+        actionKind: 'primary',
+        actionTarget: '/',
+        icon: 'message',
+      },
+    ]);
+    return { notifications: 1 };
+  }
+
+  /**
    * The journal as one page: rows, the unread total, and the per-category counts. Chips are set
    * algebra over these counts on the client; the payload never names a chip.
    */
