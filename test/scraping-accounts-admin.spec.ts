@@ -65,6 +65,51 @@ describe('adding a scraping account', () => {
     expect(JSON.stringify(list.body)).not.toContain('live-token-value');
   });
 
+  it('takes the optional label the dialog promises: absent or blank is generated from the provider and the tail', async () => {
+    providerAnswers(200);
+    // No label at all, the way the frame says optional and the screen sends nothing.
+    const noLabel = await request(ctx.http())
+      .post('/v1/admin/scraping-accounts')
+      .set(asAdmin())
+      .send({ provider: 'rapidapi', secret: 'unlabelled-key-ending-7b1d' });
+    expect(noLabel.status).toBe(201);
+    const [unlabelled] = await ctx.db.select().from(schema.scrapingAccounts).where(eq(schema.scrapingAccounts.id, noLabel.body.id));
+    expect(unlabelled.label).toBe('rapidapi 7b1d');
+
+    // Blank spaces are the same as absent: nothing was typed that a person could read.
+    const blank = await request(ctx.http())
+      .post('/v1/admin/scraping-accounts')
+      .set(asAdmin())
+      .send({ provider: 'apify', label: '   ', secret: 'blank-label-key-ending-2c4e' });
+    expect(blank.status).toBe(201);
+    const [blankRow] = await ctx.db.select().from(schema.scrapingAccounts).where(eq(schema.scrapingAccounts.id, blank.body.id));
+    expect(blankRow.label).toBe('apify 2c4e');
+  });
+
+  it('keeps a typed label exactly as typed, Arabic and spaces included', async () => {
+    providerAnswers(200);
+    const typed = '  مفتاح إعلانات رمضان  ';
+    const created = await request(ctx.http())
+      .post('/v1/admin/scraping-accounts')
+      .set(asAdmin())
+      .send({ provider: 'rapidapi', label: typed, secret: 'arabic-label-key-ending-5a3f' });
+    expect(created.status).toBe(201);
+    const [row] = await ctx.db.select().from(schema.scrapingAccounts).where(eq(schema.scrapingAccounts.id, created.body.id));
+    expect(row.label).toBe(typed);
+  });
+
+  it('gives two keys with the same last four characters different labels', async () => {
+    providerAnswers(200);
+    const first = await request(ctx.http()).post('/v1/admin/scraping-accounts').set(asAdmin()).send({ provider: 'rapidapi', secret: 'twin-key-one-ending-9e9e' });
+    const second = await request(ctx.http()).post('/v1/admin/scraping-accounts').set(asAdmin()).send({ provider: 'rapidapi', secret: 'twin-key-two-ending-9e9e' });
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    const [a] = await ctx.db.select().from(schema.scrapingAccounts).where(eq(schema.scrapingAccounts.id, first.body.id));
+    const [b] = await ctx.db.select().from(schema.scrapingAccounts).where(eq(schema.scrapingAccounts.id, second.body.id));
+    expect(a.label).toBe('rapidapi 9e9e');
+    expect(b.label).toBe('rapidapi 9e9e (2)');
+  });
+
   it('shows the last four characters and nothing else, and puts the account in the pool it names', async () => {
     providerAnswers(200);
     const created = await request(ctx.http())
