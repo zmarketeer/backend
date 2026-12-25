@@ -38008,6 +38008,41 @@
               "averageHours"
             ],
             "additionalProperties": false
+          },
+          "reviewEstimate": {
+            "type": "object",
+            "properties": {
+              "basis": {
+                "type": "string",
+                "enum": [
+                  "brand",
+                  "platform"
+                ]
+              },
+              "windowDays": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "samples": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "averageMinutes": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "basis",
+              "windowDays",
+              "samples",
+              "averageMinutes"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -38016,7 +38051,8 @@
           "pageSize",
           "total",
           "facets",
-          "reviewDuration"
+          "reviewDuration",
+          "reviewEstimate"
         ],
         "additionalProperties": false
       },

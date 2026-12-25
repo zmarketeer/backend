@@ -63,6 +63,19 @@ const coveragePageSchema = z.object({
     reviewed: z.number().int(),
     averageHours: z.number().nullable(),
   }),
+  /**
+   * «متوسط وقت المراجعة» for the card: how long reviews take, and what the figure rests on.
+   *
+   * `basis` says whose reviews were averaged - this brand's own, or every brand on the platform when the brand's own
+   * queue is too thin to answer with. `samples` travels with the average so the screen can state it, and
+   * `averageMinutes` is null below the floor rather than a mean over one or two reviews.
+   */
+  reviewEstimate: z.object({
+    basis: z.enum(['brand', 'platform']),
+    windowDays: z.number().int(),
+    samples: z.number().int(),
+    averageMinutes: z.number().nullable(),
+  }),
 });
 
 /** Where the app puts one file of a coverage: what it is, and how big, before it uploads. */
