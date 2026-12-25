@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, gte, isNotNull, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { operatingDayAgo } from '../../common/local-day.js';
@@ -13,6 +13,14 @@ import { StorageService } from '../storage/storage.service.js';
 import { archiveStateFor, type ArchivedPostSnapshot } from '../social/archive-snapshot.js';
 import { dailyDeltas, type DailyPoint } from '../social/coverage-daily.js';
 import { ProviderRegistryService } from '../social/providers/provider-registry.service.js';
+
+/**
+ * How many decided reviews a figure needs before it may be called an average.
+ *
+ * Five is the floor the review lane set and it is kept here rather than in the reader, because a screen that draws
+ * a mean over two reviews is the same lie as one that draws an invented number.
+ */
+export const REVIEW_ESTIMATE_FLOOR_SAMPLES = 5;
 
 /** The channels a coverage can be published on. One list, so a filter cannot drift from the enum. */
 export const COVERAGE_PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
@@ -625,7 +633,11 @@ export class CoveragesService {
       .where(and(...this.hubFilters(ctx, status, campaignId)))
       .groupBy(schema.coverages.platform);
     const facets = facetRows.map((row) => ({ platform: row.platform, count: Number(row.count) }));
-    return { items, total: Number(counted?.total ?? 0), page, pageSize, facets, reviewDuration: await this.reviewDuration(ctx, campaignId, platform) };
+    const [reviewDuration, reviewEstimate] = await Promise.all([
+      this.reviewDuration(ctx, campaignId, platform),
+      this.reviewEstimate(ctx, campaignId, platform),
+    ]);
+    return { items, total: Number(counted?.total ?? 0), page, pageSize, facets, reviewDuration, reviewEstimate };
   }
 
   /**
@@ -664,6 +676,54 @@ export class CoveragesService {
     const reviewed = Number(row?.reviewed ?? 0);
     const average = row?.averageHours === null || row?.averageHours === undefined ? null : Number(row.averageHours);
     return { windowDays, reviewed, averageHours: reviewed === 0 || average === null ? null : Math.round(average * 100) / 100 };
+  }
+
+  /**
+   * «متوسط وقت المراجعة» as the coverage card states it: how long this brand's reviews actually take.
+   *
+   * What counts as a sample: a coverage that reached a decision - approved, or rejected with a reason - inside the
+   * window, measured from when it was submitted to when it was decided. A submission still waiting is not a sample:
+   * counting it would pull the average toward whatever has been sitting longest, which is a fact about the queue and
+   * not about how long a review takes. A revision request is not the end of a review either, so it is not counted;
+   * the work it sends back will be decided later and counted then.
+   *
+   * Whose reviews: this brand's own, because the reviewer is the brand and its queue is what the card describes. Only
+   * when the brand has fewer than the floor does the figure widen to every brand on the platform - and it says so in
+   * `basis`, because a number that quietly changed whose reviews it averages is worse than no number. Below the floor
+   * on both, `averageMinutes` is null and `samples` carries the count it rests on: a single review dressed as an
+   * average is the same lie as an invented figure.
+   */
+  async reviewEstimate(ctx: BrandContext, campaignId?: string, platform?: CoveragePlatform, windowDays = 30) {
+    const from = new Date(Date.now() - windowDays * 86_400_000);
+    const decided = and(
+      inArray(schema.coverages.status, ['APPROVED', 'REJECTED']),
+      isNotNull(schema.coverages.reviewedAt),
+      gte(schema.coverages.reviewedAt, from),
+    );
+    const averageMinutes = sql<number | null>`avg(extract(epoch from (${schema.coverages.reviewedAt} - ${schema.coverages.createdAt})) / 60.0)`;
+    const [brandRow] = await this.db
+      .select({ samples: sql<number>`count(*)::int`, averageMinutes })
+      .from(schema.coverages)
+      .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .where(and(...this.hubFilters(ctx, undefined, campaignId, platform), decided));
+    const brandSamples = Number(brandRow?.samples ?? 0);
+    const round = (value: number | string | null | undefined) =>
+      value === null || value === undefined ? null : Math.round(Number(value) * 10) / 10;
+    if (brandSamples >= REVIEW_ESTIMATE_FLOOR_SAMPLES) {
+      return { basis: 'brand' as const, windowDays, samples: brandSamples, averageMinutes: round(brandRow?.averageMinutes) };
+    }
+    // The brand's own queue is too thin to answer with. Every brand on the platform is the wider reading, and
+    // `basis` says which one this is.
+    const [platformRow] = await this.db
+      .select({ samples: sql<number>`count(*)::int`, averageMinutes })
+      .from(schema.coverages)
+      .where(and(...(platform ? [eq(schema.coverages.platform, platform)] : []), decided));
+    const platformSamples = Number(platformRow?.samples ?? 0);
+    if (platformSamples >= REVIEW_ESTIMATE_FLOOR_SAMPLES) {
+      return { basis: 'platform' as const, windowDays, samples: platformSamples, averageMinutes: round(platformRow?.averageMinutes) };
+    }
+    return { basis: 'brand' as const, windowDays, samples: brandSamples, averageMinutes: null };
   }
 
   async listForInvitation(influencerId: string, invitationId: string) {
