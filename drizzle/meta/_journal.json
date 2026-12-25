@@ -841,6 +841,13 @@
       "when": 1797779420000,
       "tag": "0123_add_missing_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1797779430000,
+      "tag": "0124_drop_unused_columns",
+      "breakpoints": true
     }
   ]
 }
