@@ -123,6 +123,11 @@ export type PullProvenance = {
   items?: number;
   /** The scraping account that paid for the read: the unit the provider bills and the ceilings belong to. */
   scrapingAccountId?: string;
+  /**
+   * How long the provider took to answer, in milliseconds, as the scraper measured it. Absent on a read that
+   * did not go through a metered provider - a platform answered directly has no provider latency to report.
+   */
+  durationMs?: number;
 };
 
 export type PullResult<T> = ({ ok: true; provenance?: PullProvenance } & T) | PullFailure;

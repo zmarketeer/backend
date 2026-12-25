@@ -153,6 +153,7 @@ export class InstagramAdapter implements PlatformAdapter {
         pool: run.pool,
         items: run.items.length,
         scrapingAccountId: run.scrapingAccountId,
+        durationMs: run.durationMs,
       },
     };
   }
@@ -185,6 +186,7 @@ export class InstagramAdapter implements PlatformAdapter {
         pool: run.pool,
         items: run.items.length,
         scrapingAccountId: run.scrapingAccountId,
+        durationMs: run.durationMs,
       },
     };
   }
@@ -203,7 +205,7 @@ export class InstagramAdapter implements PlatformAdapter {
     input: Record<string, unknown>,
     limits?: PullLimits,
     job = 'instagram-profile',
-  ): Promise<{ ok: true; items: Item[]; fetchedAt: Date; pool: string; scrapingAccountId: string } | Failure> {
+  ): Promise<{ ok: true; items: Item[]; fetchedAt: Date; pool: string; scrapingAccountId: string; durationMs: number } | Failure> {
     if (!this.client) {
       return {
         ok: false,
@@ -243,6 +245,13 @@ export class InstagramAdapter implements PlatformAdapter {
     if (!Array.isArray(outcome.body)) {
       return { ok: false, code: 'PLATFORM_ERROR', detail: 'The scraper answered with no dataset', retryable: true };
     }
-    return { ok: true, items: outcome.body as Item[], fetchedAt, pool: outcome.pool, scrapingAccountId: outcome.keyId };
+    return {
+      ok: true,
+      items: outcome.body as Item[],
+      fetchedAt,
+      pool: outcome.pool,
+      scrapingAccountId: outcome.keyId,
+      durationMs: outcome.durationMs,
+    };
   }
 }

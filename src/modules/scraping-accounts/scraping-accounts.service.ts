@@ -1,9 +1,9 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, schema, type Db } from '../../db/db.js';
 import { ScrapingKeyPool, type KeyStatus } from '../social/key-pool.js';
-import { PROVIDER_CREDENTIAL_KEY, ProviderCredentialKeyMissing, providerSealingConfigured, sealScrapingSecret } from '../social/scraping-secret.js';
+import { PROVIDER_CREDENTIAL_KEY, ProviderCredentialKeyMissing, openScrapingSecret, providerSealingConfigured, sealScrapingSecret } from '../social/scraping-secret.js';
 import { verifyScrapingSecret } from '../social/scraping-account-verifier.js';
 
 /**
@@ -31,6 +31,10 @@ export const createScrapingAccountSchema = z.object({
    */
   pool: z.string().trim().min(1).max(80).optional(),
   poolPurpose: z.string().trim().max(200).optional(),
+  /** The plan's own name, as a person types it. Absent means nobody has named it. */
+  plan: z.string().trim().max(80).nullable().optional(),
+  /** What the plan bills in. Defaulted from the provider, because that is what each of them charges in. */
+  quotaUnit: z.enum(['REQUESTS', 'COMPUTE_UNITS']).optional(),
   enabled: z.boolean().default(true),
   // Null is a stated "this plan says nothing about it", which is different from leaving it out: the
   // dollar ceiling is the one that always applies, and these can only narrow it.
@@ -101,6 +105,29 @@ export class ScrapingAccountsService {
       .select()
       .from(schema.scrapingAccounts)
       .orderBy(schema.scrapingAccounts.provider, schema.scrapingAccounts.label);
+    // The pools each account serves, in one read, so a list row can name them without a call per row.
+    const memberships = await this.db
+      .select({ accountId: schema.scrapingPoolAccounts.accountId, name: schema.scrapingPools.name })
+      .from(schema.scrapingPoolAccounts)
+      .innerJoin(schema.scrapingPools, eq(schema.scrapingPools.id, schema.scrapingPoolAccounts.poolId))
+      .orderBy(schema.scrapingPools.name);
+    const poolsByAccount = new Map<string, string[]>();
+    for (const membership of memberships) {
+      const list = poolsByAccount.get(membership.accountId) ?? [];
+      list.push(membership.name);
+      poolsByAccount.set(membership.accountId, list);
+    }
+    // The average day's consumption over the last week, from the calls the log already recorded. Null when
+    // the account has never made a call: an average over no days is not zero.
+    const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const { rows: dailyRows } = (await this.db.execute(sql`
+      select scraping_account_id as "accountId", count(*)::int as calls
+      from social_fetch_log
+      where fetched_at >= ${weekAgo} and scraping_account_id is not null
+      group by scraping_account_id
+    `)) as unknown as { rows: { accountId: string; calls: number }[] };
+    const avgByAccount = new Map(dailyRows.map((row) => [row.accountId, Math.round((row.calls / 7) * 10) / 10]));
+
     const statuses = new Map<string, KeyStatus>();
     for (const provider of [...new Set(rows.map((row) => row.provider))]) {
       for (const status of await this.pool.status(provider)) statuses.set(status.id, status);
@@ -116,6 +143,12 @@ export class ScrapingAccountsService {
           label: row.label,
           // The masked tail and nothing else: the sealed value never leaves the row.
           secretTail: row.secretTail,
+          plan: row.plan,
+          quotaUnit: row.quotaUnit,
+          /** The pools this account serves, so a list row names them without a call per row. */
+          poolNames: poolsByAccount.get(row.id) ?? [],
+          /** Mean calls per day over the last seven days, or null when it has never been spent. */
+          avgDailyCalls: avgByAccount.get(row.id) ?? null,
           enabled: row.enabled,
           hourlyCallCeiling: row.hourlyCallCeiling,
           monthlyCallCeiling: row.monthlyCallCeiling,
@@ -157,6 +190,8 @@ export class ScrapingAccountsService {
           // Four characters, so the row can be told apart on a screen without the key ever being readable.
           secretTail: secretTailOf(input.secret),
           enabled: input.enabled,
+          plan: input.plan ?? null,
+          quotaUnit: input.quotaUnit ?? (input.provider === 'apify' ? 'COMPUTE_UNITS' : 'REQUESTS'),
           hourlyCallCeiling: input.hourlyCallCeiling ?? null,
           monthlyCallCeiling: input.monthlyCallCeiling ?? null,
           createdBy: actorUserId,
@@ -202,6 +237,55 @@ export class ScrapingAccountsService {
       .insert(schema.scrapingPoolAccounts)
       .values({ poolId, accountId, priority: 100, enabled: true })
       .onConflictDoNothing();
+  }
+
+  /**
+   * Ask the provider whether this account's key still works, without writing anything.
+   *
+   * The key is opened here and never leaves: the answer is a boolean and a sentence, and neither of them
+   * contains the credential. A key that will not open is reported as that, because a rotated sealing key and
+   * a revoked provider key are different jobs for whoever reads the screen.
+   */
+  async verify(id: string): Promise<{ ok: boolean; detail: string }> {
+    const [row] = await this.db
+      .select({ provider: schema.scrapingAccounts.provider, secretSealed: schema.scrapingAccounts.secretSealed })
+      .from(schema.scrapingAccounts)
+      .where(eq(schema.scrapingAccounts.id, id));
+    if (!row) throw new NotFoundException('no scraping account with that id');
+    let secret: string;
+    try {
+      secret = openScrapingSecret(row.secretSealed);
+    } catch (error) {
+      return { ok: false, detail: (error as Error).message };
+    }
+    const outcome = await verifyScrapingSecret(row.provider, secret);
+    return outcome.ok
+      ? { ok: true, detail: `the provider accepted this key${outcome.account ? ` for ${outcome.account}` : ''}` }
+      : { ok: false, detail: outcome.detail };
+  }
+
+  /**
+   * Remove an account.
+   *
+   * Refused while a pool still names it: an account that vanishes from under a pool leaves the pool looking
+   * configured while it can no longer answer, and the person deleting it should see which pools to empty first.
+   */
+  async remove(id: string): Promise<{ id: string }> {
+    const [existing] = await this.db
+      .select({ id: schema.scrapingAccounts.id })
+      .from(schema.scrapingAccounts)
+      .where(eq(schema.scrapingAccounts.id, id));
+    if (!existing) throw new NotFoundException('no scraping account with that id');
+    const pools = await this.db
+      .select({ name: schema.scrapingPools.name })
+      .from(schema.scrapingPoolAccounts)
+      .innerJoin(schema.scrapingPools, eq(schema.scrapingPools.id, schema.scrapingPoolAccounts.poolId))
+      .where(eq(schema.scrapingPoolAccounts.accountId, id));
+    if (pools.length > 0) {
+      throw new ConflictException(`this account still serves ${pools.map((pool) => pool.name).join(', ')}; take it out of them first`);
+    }
+    await this.db.delete(schema.scrapingAccounts).where(eq(schema.scrapingAccounts.id, id));
+    return { id };
   }
 
   async update(id: string, input: UpdateScrapingAccount): Promise<{ id: string }> {

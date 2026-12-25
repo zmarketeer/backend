@@ -35,7 +35,7 @@ function clientReturning(outcome: ScrapeOutcome) {
   return { client, calls };
 }
 
-const ok = (body: unknown): ScrapeOutcome => ({ ok: true, body, keyId: 'apify-1', pool: 'instagram-profile' });
+const ok = (body: unknown): ScrapeOutcome => ({ ok: true, body, keyId: 'apify-1', pool: 'instagram-profile', durationMs: 120 });
 
 describe('a post URL', () => {
   it('parses the four shapes Instagram uses and refuses everything else', () => {

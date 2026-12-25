@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
@@ -25,6 +25,14 @@ const accountRowSchema = z.object({
   label: z.string(),
   /** The last four characters of the credential, and the only part of it any read ever carries. */
   secretTail: z.string().nullable(),
+  /** The plan's own name, or null when nobody has typed one. */
+  plan: z.string().nullable(),
+  /** What the plan is billed in, so a quota bar has a unit. */
+  quotaUnit: z.enum(['REQUESTS', 'COMPUTE_UNITS']),
+  /** The pools this account serves. */
+  poolNames: z.array(z.string()),
+  /** Mean calls per day over the last seven days; null when it has never been spent. */
+  avgDailyCalls: z.number().nullable(),
   enabled: z.boolean(),
   hourlyCallCeiling: z.number().int().nullable(),
   monthlyCallCeiling: z.number().int().nullable(),
@@ -115,6 +123,21 @@ export class ScrapingAccountsController {
   @Get(':id/statistics')
   forAccount(@Param('id', new ParseUUIDPipe()) id: string) {
     return this.statistics.forAccount(id);
+  }
+
+  @ZodApi({
+    summary: 'Ask the provider whether this account still works, without writing anything',
+    response: z.object({ ok: z.boolean(), detail: z.string() }),
+  })
+  @Post(':id/verify')
+  verify(@Param('id', ParseUUIDPipe) id: string) {
+    return this.accounts.verify(id);
+  }
+
+  @ZodApi({ summary: 'Remove an account, refused while a pool still names it', response: z.object({ id: z.string().uuid() }) })
+  @Delete(':id')
+  remove(@Param('id', ParseUUIDPipe) id: string) {
+    return this.accounts.remove(id);
   }
 
   @ZodApi({
