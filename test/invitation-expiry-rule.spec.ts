@@ -103,7 +103,7 @@ describe('the invitation expiry rule', () => {
   it('refuses a campaign whose start day has passed, and allows one starting today', async () => {
     const { InvitationsService } = await import('../src/modules/campaigns/invitations.service.js');
     const service = ctx.app.get(InvitationsService);
-    const { todayInOperatingZone, operatingDayAgo, COUNTRY_TIMEZONE } = await import('../src/common/local-day.js');
+    const { operatingDayAgo, COUNTRY_TIMEZONE } = await import('../src/common/local-day.js');
 
     // `daysAgo` rather than a date string, because the date has to be computed in the branch's zone and the branch
     // is only known inside here.
