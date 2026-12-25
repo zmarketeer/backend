@@ -602,6 +602,13 @@ export const scrapingAccounts = pgTable('scraping_accounts', {
   /** What a person calls this account. Unique per provider, so two rows cannot read alike on a screen. */
   label: text('label').notNull(),
   secretSealed: text('secret_sealed').notNull(),
+  /**
+   * The last four characters of the credential, so a screen can tell two keys apart without ever holding one.
+   *
+   * Null on rows written before the column existed: the sealed value cannot be opened by a migration, and a
+   * migration that needed the sealing key could not run on a restored database.
+   */
+  secretTail: text('secret_tail'),
   enabled: boolean('enabled').notNull().default(true),
   /**
    * The plan's own allowances, in calls. Null means the plan states none, which is not the same as

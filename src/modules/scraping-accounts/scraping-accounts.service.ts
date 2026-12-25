@@ -24,6 +24,13 @@ export const createScrapingAccountSchema = z.object({
   provider: providerName,
   label: z.string().trim().min(1).max(80),
   secret: z.string().trim().min(8).max(500),
+  /**
+   * The pool the account should serve, by name. Given, the write creates the pool when it does not exist and
+   * adds the account to it: a screen that can add a key but not put it to work leaves the operator with a row
+   * nobody reads, which is the state this card exists to end.
+   */
+  pool: z.string().trim().min(1).max(80).optional(),
+  poolPurpose: z.string().trim().max(200).optional(),
   enabled: z.boolean().default(true),
   // Null is a stated "this plan says nothing about it", which is different from leaving it out: the
   // dollar ceiling is the one that always applies, and these can only narrow it.
@@ -71,6 +78,17 @@ export type ScrapingAccountsView = {
   accounts: ScrapingAccountRow[];
 };
 
+/**
+ * The four characters a screen may show, and the whole of what it may show.
+ *
+ * A tail is only useful when the secret is long enough that four characters cannot stand in for it; a short
+ * secret gets no tail at all rather than a tail that is most of it.
+ */
+export function secretTailOf(secret: string): string | null {
+  const trimmed = secret.trim();
+  return trimmed.length >= 12 ? trimmed.slice(-4) : null;
+}
+
 @Injectable()
 export class ScrapingAccountsService {
   constructor(
@@ -96,6 +114,8 @@ export class ScrapingAccountsService {
           id: row.id,
           provider: row.provider,
           label: row.label,
+          // The masked tail and nothing else: the sealed value never leaves the row.
+          secretTail: row.secretTail,
           enabled: row.enabled,
           hourlyCallCeiling: row.hourlyCallCeiling,
           monthlyCallCeiling: row.monthlyCallCeiling,
@@ -134,12 +154,17 @@ export class ScrapingAccountsService {
           provider: input.provider,
           label: input.label,
           secretSealed,
+          // Four characters, so the row can be told apart on a screen without the key ever being readable.
+          secretTail: secretTailOf(input.secret),
           enabled: input.enabled,
           hourlyCallCeiling: input.hourlyCallCeiling ?? null,
           monthlyCallCeiling: input.monthlyCallCeiling ?? null,
           createdBy: actorUserId,
         })
         .returning({ id: schema.scrapingAccounts.id });
+      // The pool comes after the account, in the same call, because a pool that names an account which does
+      // not exist is a row with a broken reference, and an account in no pool is a key nothing spends.
+      if (input.pool) await this.attachToPool(created.id, input);
       return { id: created.id };
     } catch (error) {
       if (isUniqueViolation(error)) {
@@ -147,6 +172,36 @@ export class ScrapingAccountsService {
       }
       throw error;
     }
+  }
+
+  /**
+   * Put an account into the pool it is meant to serve, creating the pool when it is new.
+   *
+   * The pool is bound to the account's provider, because a call is shaped by the provider: a pool that mixed
+   * two would hand a job to a host that cannot answer it. Priority is the default, so a pool with several
+   * accounts rotates rather than pinning one.
+   */
+  private async attachToPool(accountId: string, input: CreateScrapingAccount) {
+    const name = input.pool!.trim();
+    const [existing] = await this.db
+      .select({ id: schema.scrapingPools.id, provider: schema.scrapingPools.provider })
+      .from(schema.scrapingPools)
+      .where(eq(schema.scrapingPools.name, name));
+    if (existing && existing.provider !== input.provider) {
+      throw new BadRequestException(`pool "${name}" belongs to ${existing.provider}, not ${input.provider}`);
+    }
+    const poolId =
+      existing?.id ??
+      (
+        await this.db
+          .insert(schema.scrapingPools)
+          .values({ name, provider: input.provider, purpose: input.poolPurpose ?? null })
+          .returning({ id: schema.scrapingPools.id })
+      )[0]!.id;
+    await this.db
+      .insert(schema.scrapingPoolAccounts)
+      .values({ poolId, accountId, priority: 100, enabled: true })
+      .onConflictDoNothing();
   }
 
   async update(id: string, input: UpdateScrapingAccount): Promise<{ id: string }> {
@@ -160,7 +215,10 @@ export class ScrapingAccountsService {
     if (input.enabled !== undefined) values.enabled = input.enabled;
     if (input.hourlyCallCeiling !== undefined) values.hourlyCallCeiling = input.hourlyCallCeiling;
     if (input.monthlyCallCeiling !== undefined) values.monthlyCallCeiling = input.monthlyCallCeiling;
-    if (input.secret !== undefined) values.secretSealed = this.seal(input.secret);
+    if (input.secret !== undefined) {
+      values.secretSealed = this.seal(input.secret);
+      values.secretTail = secretTailOf(input.secret);
+    }
     try {
       await this.db.update(schema.scrapingAccounts).set(values).where(eq(schema.scrapingAccounts.id, id));
     } catch (error) {

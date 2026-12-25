@@ -23,6 +23,8 @@ const accountRowSchema = z.object({
   id: z.string().uuid(),
   provider: z.string(),
   label: z.string(),
+  /** The last four characters of the credential, and the only part of it any read ever carries. */
+  secretTail: z.string().nullable(),
   enabled: z.boolean(),
   hourlyCallCeiling: z.number().int().nullable(),
   monthlyCallCeiling: z.number().int().nullable(),

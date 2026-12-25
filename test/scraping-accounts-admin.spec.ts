@@ -65,6 +65,54 @@ describe('adding a scraping account', () => {
     expect(JSON.stringify(list.body)).not.toContain('live-token-value');
   });
 
+  it('shows the last four characters and nothing else, and puts the account in the pool it names', async () => {
+    providerAnswers(200);
+    const created = await request(ctx.http())
+      .post('/v1/admin/scraping-accounts')
+      .set(asAdmin())
+      .send({ provider: 'rapidapi', label: 'tail-check', secret: 'rapid-key-ending-in-9f2c', pool: 'instagram-profile-rapidapi', poolPurpose: 'قراءة أرقام حساب إنستجرام' });
+    expect(created.status).toBe(201);
+
+    const list = await request(ctx.http()).get('/v1/admin/scraping-accounts').set(asAdmin());
+    const row = list.body.accounts.find((account: { label: string }) => account.label === 'tail-check');
+    // Four characters, so two keys can be told apart; the secret itself is nowhere in the response.
+    expect(row.secretTail).toBe('9f2c');
+    expect(JSON.stringify(list.body)).not.toContain('rapid-key-ending-in-9f2c');
+
+    // The pool was created by the same call, bound to the account's provider, with the account in it.
+    const [pool] = await ctx.db.select().from(schema.scrapingPools).where(eq(schema.scrapingPools.name, 'instagram-profile-rapidapi'));
+    expect(pool).toBeDefined();
+    expect(pool.provider).toBe('rapidapi');
+    const members = await ctx.db.select().from(schema.scrapingPoolAccounts).where(eq(schema.scrapingPoolAccounts.poolId, pool.id));
+    expect(members.map((member) => member.accountId)).toEqual([created.body.id]);
+  });
+
+  it('refuses to put an account in a pool that belongs to another provider', async () => {
+    providerAnswers(200);
+    await ctx.db.insert(schema.scrapingPools).values({ name: 'apify-only', provider: 'apify' });
+    const res = await request(ctx.http())
+      .post('/v1/admin/scraping-accounts')
+      .set(asAdmin())
+      .send({ provider: 'rapidapi', label: 'wrong-pool', secret: 'another-key-value-here', pool: 'apify-only' });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toContain('apify');
+  });
+
+  it('moves the tail when the secret is rotated', async () => {
+    providerAnswers(200);
+    const created = await request(ctx.http())
+      .post('/v1/admin/scraping-accounts')
+      .set(asAdmin())
+      .send({ provider: 'apify', label: 'rotate-me', secret: 'first-token-ending-aaaa' });
+    expect(created.status).toBe(201);
+    await request(ctx.http()).patch(`/v1/admin/scraping-accounts/${created.body.id}`).set(asAdmin()).send({ secret: 'second-token-ending-bbbb' }).expect(200);
+
+    const list = await request(ctx.http()).get('/v1/admin/scraping-accounts').set(asAdmin());
+    const row = list.body.accounts.find((account: { label: string }) => account.label === 'rotate-me');
+    expect(row.secretTail).toBe('bbbb');
+    expect(JSON.stringify(list.body)).not.toContain('second-token-ending-bbbb');
+  });
+
   it('says the sealing key is missing rather than failing to start', async () => {
     const key = process.env.PROVIDER_CREDENTIAL_KEY;
     delete process.env.PROVIDER_CREDENTIAL_KEY;
