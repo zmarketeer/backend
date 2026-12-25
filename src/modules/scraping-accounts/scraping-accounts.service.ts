@@ -62,8 +62,8 @@ export type ScrapingAccountRow = {
   enabled: boolean;
   hourlyCallCeiling: number | null;
   monthlyCallCeiling: number | null;
-  hourlyUsed: number;
-  monthlyUsed: number;
+  hourlyUsed: number | null;
+  monthlyUsed: number | null;
   lastUsedAt: Date | null;
   lastOkAt: Date | null;
   consecutiveFailures: number;
@@ -152,8 +152,10 @@ export class ScrapingAccountsService {
           enabled: row.enabled,
           hourlyCallCeiling: row.hourlyCallCeiling,
           monthlyCallCeiling: row.monthlyCallCeiling,
-          hourlyUsed: status?.hourlyUsed ?? 0,
-          monthlyUsed: status?.monthlyUsed ?? 0,
+          // Null when no status row was read: a counter nobody read is not a zero, and the tile beside it
+          // must be able to say so instead of showing a reading that was never taken.
+          hourlyUsed: status?.hourlyUsed ?? null,
+          monthlyUsed: status?.monthlyUsed ?? null,
           lastUsedAt: row.lastUsedAt,
           lastOkAt: row.lastOkAt,
           consecutiveFailures: row.consecutiveFailures,
