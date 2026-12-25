@@ -27,7 +27,12 @@ const DESTRUCTIVE: { pattern: RegExp; why: string }[] = [
  * Empty today, and that is the state to keep it in: a row here is a promise that the code which still reads the old
  * shape is already gone from production before this file runs.
  */
-const DECLARED = new Map<string, string>([]);
+const DECLARED = new Map<string, string>([
+  [
+    '0124_drop_unused_columns.sql',
+    'Drops eight columns that carry no data (brands.logo_url 0 of 5 rows, brand_member_events 0 rows, saved_filters 0 rows, settlement_statements 0 rows, withdrawal_method_fees 0 of 6). It ships in the deploy after #599, which is the build that stopped declaring them in src/db/schema/core.ts, so no container still serving selects them.',
+  ],
+]);
 
 const dir = join(process.cwd(), 'drizzle');
 const files = readdirSync(dir)
