@@ -36,6 +36,9 @@ const BODYLESS_POSTS = new Set([
   // account making the call is the account whose devices it reaches. A body here would be a second way to say
   // who the target is, and the two could disagree.
   'post /v1/notifications/test',
+  // A verification asks the provider about the key already stored: there is nothing for the caller to send,
+  // and accepting a secret here would be a second way to write one without the write path's checks.
+  'post /v1/admin/scraping-accounts/{id}/verify',
   'post /v1/brand/conversations/with/platform',
   'post /v1/brand/conversations/with/{influencerId}',
   'post /v1/brand/conversations/{id}/read',

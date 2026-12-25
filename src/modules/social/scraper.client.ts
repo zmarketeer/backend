@@ -15,7 +15,7 @@ import { ScrapingPoolsService } from './scraping-pools.service.js';
  */
 
 export type ScrapeOutcome =
-  | { ok: true; body: unknown; keyId: string; pool: string }
+  | { ok: true; body: unknown; keyId: string; pool: string; durationMs: number }
   | { ok: false; code: 'NO_KEY' | 'RATE_LIMITED' | 'NOT_AUTHORIZED' | 'PROVIDER_ERROR'; detail: string; retryable: boolean };
 
 export type ScrapeRequest = {
@@ -70,6 +70,9 @@ export class ScraperClient {
       const accountId = lease.lease.accountId;
       const poolName = lease.lease.pool;
       let response: Response;
+      // Measured around the provider's own answer, not around the whole retry loop: a latency figure that
+      // included three refusals would describe the pool rather than the provider.
+      const startedAt = Date.now();
       try {
         response = await this.fetchImpl(request.url, {
           method: request.method ?? 'GET',
@@ -131,7 +134,7 @@ export class ScraperClient {
         };
       }
       await this.pools.reportOk(accountId);
-      return { ok: true, body, keyId: accountId, pool: poolName };
+      return { ok: true, body, keyId: accountId, pool: poolName, durationMs: Date.now() - startedAt };
     }
     if (rejected > 0 && rateLimited === 0) {
       return {
