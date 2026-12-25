@@ -130,6 +130,13 @@ export const organizations = pgTable('organizations', {
   // Nothing records whether a brand paid on time until the settlement ledger exists, so this stays null
   // and the API answers null. It is a column waiting for a source, not a number to be estimated.
   paymentCommitmentPct: integer('payment_commitment_pct'),
+  // The organisation's own contact and identity, as the console's organisation page prints them. All four are
+  // nullable because empty is the honest answer for an organisation nobody has asked yet: the country is the
+  // organisation's, not a branch's, so it is null for one with no branches rather than borrowed from one.
+  phone: text('phone'),
+  taxNumber: text('tax_number'),
+  countryCode: varchar('country_code', { length: 2 }),
+  city: text('city'),
   createdAt: createdAt(),
 });
 

@@ -18,6 +18,12 @@ const organizationPatchSchema = z
   .object({
     isActive: z.boolean().optional(),
     commercialRegister: z.string().trim().max(80).nullable().optional(),
+    // The organisation's own contact and identity. Null clears a value that is already there; a field left out
+    // is left alone, so a console form that does not carry the tax number cannot wipe it by saving the page.
+    phone: z.string().trim().max(40).nullable().optional(),
+    taxNumber: z.string().trim().max(60).nullable().optional(),
+    countryCode: z.string().trim().length(2).nullable().optional(),
+    city: z.string().trim().max(120).nullable().optional(),
     accountManagerUserId: z.string().uuid().nullable().optional(),
     about: z.string().trim().max(1000).nullable().optional(),
     website: z.string().trim().url().max(300).nullable().optional(),
@@ -55,6 +61,29 @@ const organizationDetailSchema = z.object({
   /** What the performance block prints, with its inputs. */
   performance: organizationPerformanceSchema,
   commercialRegister: z.string().nullable(),
+  /** The organisation's own contact and identity, null until somebody fills them in. */
+  phone: z.string().nullable(),
+  taxNumber: z.string().nullable(),
+  countryCode: z.string().length(2).nullable(),
+  city: z.string().nullable(),
+  /** The page's first tile and the list behind it: who is under this organisation, and in what role. */
+  team: z.object({
+    total: z.number().int(),
+    managers: z.number().int(),
+    members: z.number().int(),
+    users: z.array(
+      z.object({
+        id: z.string().uuid(),
+        name: z.string(),
+        email: z.string(),
+        role: z.enum(['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF']),
+        isActive: z.boolean(),
+        // Null when nothing has ever recorded this person proving who they are - not an old date.
+        lastActiveAt: z.string().nullable(),
+        brands: z.array(z.string()),
+      }),
+    ),
+  }),
   accountManager: z.object({ id: z.string().uuid(), name: z.string(), email: z.string() }).nullable(),
   about: z.string().nullable(),
   website: z.string().nullable(),
@@ -100,11 +129,24 @@ const brandRow = z.object({
   currencies: z.array(z.string().length(3)),
 });
 
+const branchHoursRow = z.object({
+  dayOfWeek: z.number().int(),
+  isClosed: z.boolean(),
+  // Null on a closed day, which is a shut day rather than a day open from midnight.
+  opensAt: z.string().nullable(),
+  closesAt: z.string().nullable(),
+});
+
 const branchRow = z.object({
   id: z.string().uuid(),
   name: z.string(),
   city: z.string(),
+  // The block's own line: an address an operator can read out, and the phone that reaches the branch.
+  address: z.string().nullable(),
   phone: z.string().nullable(),
+  /** Public opening hours and the hours an influencer may visit, per day. Empty when nobody has set them. */
+  openingHours: z.array(branchHoursRow),
+  visitHours: z.array(branchHoursRow),
   countryCode: z.string().length(2),
   currency: z.string().length(3),
   isDefault: z.boolean(),
