@@ -103,15 +103,23 @@ describe('the invitation expiry rule', () => {
   it('refuses a campaign whose start day has passed, and allows one starting today', async () => {
     const { InvitationsService } = await import('../src/modules/campaigns/invitations.service.js');
     const service = ctx.app.get(InvitationsService);
-    const { todayInOperatingZone, operatingDayAgo } = await import('../src/common/local-day.js');
+    const { operatingDayAgo, COUNTRY_TIMEZONE } = await import('../src/common/local-day.js');
 
-    const setup = async (startsOn: string) => {
+    // `daysAgo` rather than a date string, because the date has to be computed in the branch's zone and the branch
+    // is only known inside here.
+    const setup = async (daysAgo: number) => {
       const [campaign] = await ctx.db.select().from(schema.campaigns).limit(1);
       const [branch] = await ctx.db
         .select({ id: schema.branches.id, countryCode: schema.branches.countryCode })
         .from(schema.branches)
         .where(eq(schema.branches.brandId, campaign!.brandId))
         .limit(1);
+      // The guard compares the campaign's start day with the day it is *where the branch is*, so "today" has to be
+      // computed in that same zone. Using the default operating zone made this test refuse its own "today" case in
+      // the hour when Cairo and a Riyadh branch are already on different dates - the test's clock, not the rule.
+      const zone = COUNTRY_TIMEZONE[branch!.countryCode as string];
+      expect(zone, `no timezone is configured for branch country ${branch!.countryCode}`).toBeDefined();
+      const startsOn = operatingDayAgo(daysAgo, new Date(), zone);
       const invited = await ctx.db
         .select({ id: schema.invitations.influencerId })
         .from(schema.invitations)
@@ -140,13 +148,13 @@ describe('the invitation expiry rule', () => {
     };
 
     // Yesterday, in the branch's own zone: the campaign has begun, so an invitation is refused.
-    const inviteToStarted = await setup(operatingDayAgo(1));
+    const inviteToStarted = await setup(1);
     await expect(inviteToStarted()).rejects.toMatchObject({ response: { code: 'CAMPAIGN_ALREADY_STARTED' } });
 
     // Today, in the branch's own zone: the day has begun but the campaign has not passed, so it is allowed.
     // This is the case that used to refuse itself between 22:00Z and midnight, when today's first instant is
     // behind the clock while today's date has not arrived in UTC.
-    const inviteToToday = await setup(todayInOperatingZone());
+    const inviteToToday = await setup(0);
     await expect(inviteToToday()).resolves.toBeDefined();
   });
 

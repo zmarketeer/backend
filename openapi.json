@@ -47296,7 +47296,6 @@
           },
           "label": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 80
           },
           "secret": {
@@ -47362,7 +47361,6 @@
         },
         "required": [
           "provider",
-          "label",
           "secret",
           "enabled"
         ],

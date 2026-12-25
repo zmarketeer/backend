@@ -22,7 +22,12 @@ const providerName = z.string().trim().toLowerCase().min(2).max(40).regex(/^[a-z
 
 export const createScrapingAccountSchema = z.object({
   provider: providerName,
-  label: z.string().trim().min(1).max(80),
+  /**
+   * Optional, because the dialog says optional. A label that is supplied is stored exactly as typed - Arabic,
+   * spaces and all - and a blank or missing one is generated from what the row actually is: the provider and
+   * the last four characters of the key.
+   */
+  label: z.string().max(80).optional(),
   secret: z.string().trim().min(8).max(500),
   /**
    * The pool the account should serve, by name. Given, the write creates the pool when it does not exist and
@@ -182,15 +187,17 @@ export class ScrapingAccountsService {
     const verified = await verifyScrapingSecret(input.provider, input.secret);
     if (!verified.ok) throw new BadRequestException(verified.detail);
     const secretSealed = this.seal(input.secret);
+    // Four characters, so the row can be told apart on a screen without the key ever being readable.
+    const secretTail = secretTailOf(input.secret);
+    const label = await this.resolveLabel(input.provider, input.label, secretTail);
     try {
       const [created] = await this.db
         .insert(schema.scrapingAccounts)
         .values({
           provider: input.provider,
-          label: input.label,
+          label,
           secretSealed,
-          // Four characters, so the row can be told apart on a screen without the key ever being readable.
-          secretTail: secretTailOf(input.secret),
+          secretTail,
           enabled: input.enabled,
           plan: input.plan ?? null,
           quotaUnit: input.quotaUnit ?? (input.provider === 'apify' ? 'COMPUTE_UNITS' : 'REQUESTS'),
@@ -205,10 +212,35 @@ export class ScrapingAccountsService {
       return { id: created.id };
     } catch (error) {
       if (isUniqueViolation(error)) {
-        throw new ConflictException(`an account labelled "${input.label}" already exists for ${input.provider}`);
+        throw new ConflictException(`an account labelled "${label}" already exists for ${input.provider}`);
       }
       throw error;
     }
+  }
+
+  /**
+   * The label a row will carry.
+   *
+   * A label the operator typed is kept exactly as typed, because it is theirs and may be Arabic. A blank or
+   * missing one is built from what the row is: the provider and the last four characters of the key, which is
+   * what the row can actually be recognised by later. Two keys from one provider can end in the same four
+   * characters, so a taken label takes the next free suffix rather than failing a write the screen said was
+   * optional.
+   */
+  private async resolveLabel(provider: string, supplied: string | undefined, tail: string | null): Promise<string> {
+    if (supplied !== undefined && supplied.trim().length > 0) return supplied;
+    const base = tail ? `${provider} ${tail}` : `${provider} key`;
+    const rows = await this.db
+      .select({ label: schema.scrapingAccounts.label })
+      .from(schema.scrapingAccounts)
+      .where(eq(schema.scrapingAccounts.provider, provider));
+    const taken = new Set(rows.map((row) => row.label));
+    if (!taken.has(base)) return base;
+    for (let suffix = 2; suffix <= 99; suffix += 1) {
+      const candidate = `${base} (${suffix})`;
+      if (!taken.has(candidate)) return candidate;
+    }
+    return `${base} (${taken.size + 1})`;
   }
 
   /**
