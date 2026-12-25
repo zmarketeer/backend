@@ -43,6 +43,12 @@ const MAX_ATTEMPTS = 2;
 export const RAPIDAPI_PROVIDER = 'RAPIDAPI';
 
 /**
+ * The RapidAPI host that answers Instagram on this plan. Exported because the account verifier has to call the
+ * same host: two literals would let the check pass against one host while the collector calls another.
+ */
+export const RAPIDAPI_DEFAULT_HOST = 'instagram-scraper-api4.p.rapidapi.com';
+
+/**
  * The endpoints this host answers each capability with, per platform.
  *
  * `POST /search_ig.php` is a search hit list: it carries a follower count as prose and no engagement at
@@ -84,7 +90,7 @@ export class RapidApiProvider implements CapabilityProvider {
     private readonly pool: ScrapingKeyPool,
     // The seam: a test hands in a function, the deployment gets a real fetch in the wiring.
     @Optional() private readonly transport?: Transport,
-    @Optional() private readonly host = 'instagram-scraper-api4.p.rapidapi.com',
+    @Optional() private readonly host = RAPIDAPI_DEFAULT_HOST,
   ) {}
 
   capabilities(): readonly Capability[] {
