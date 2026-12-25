@@ -46859,6 +46859,12 @@
                 "label": {
                   "type": "string"
                 },
+                "secretTail": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "enabled": {
                   "type": "boolean"
                 },
@@ -46964,6 +46970,7 @@
                 "id",
                 "provider",
                 "label",
+                "secretTail",
                 "enabled",
                 "hourlyCallCeiling",
                 "monthlyCallCeiling",
@@ -47007,6 +47014,15 @@
             "type": "string",
             "minLength": 8,
             "maxLength": 500
+          },
+          "pool": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "poolPurpose": {
+            "type": "string",
+            "maxLength": 200
           },
           "enabled": {
             "default": true,
