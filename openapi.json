@@ -39249,6 +39249,115 @@
               "null"
             ]
           },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "taxNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "countryCode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "team": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "managers": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "members": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "users": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "ORG_OWNER",
+                        "BRAND_MANAGER",
+                        "BRANCH_STAFF"
+                      ]
+                    },
+                    "isActive": {
+                      "type": "boolean"
+                    },
+                    "lastActiveAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "brands": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "email",
+                    "role",
+                    "isActive",
+                    "lastActiveAt",
+                    "brands"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "total",
+              "managers",
+              "members",
+              "users"
+            ],
+            "additionalProperties": false
+          },
           "accountManager": {
             "anyOf": [
               {
@@ -39444,6 +39553,11 @@
           "campaignCount",
           "performance",
           "commercialRegister",
+          "phone",
+          "taxNumber",
+          "countryCode",
+          "city",
+          "team",
           "accountManager",
           "about",
           "website",
@@ -39467,6 +39581,51 @@
               {
                 "type": "string",
                 "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "taxNumber": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 60
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "countryCode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "city": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
               },
               {
                 "type": "null"
@@ -39690,6 +39849,115 @@
               "null"
             ]
           },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "taxNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "countryCode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "team": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "managers": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "members": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "users": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "email": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "ORG_OWNER",
+                        "BRAND_MANAGER",
+                        "BRANCH_STAFF"
+                      ]
+                    },
+                    "isActive": {
+                      "type": "boolean"
+                    },
+                    "lastActiveAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "brands": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "email",
+                    "role",
+                    "isActive",
+                    "lastActiveAt",
+                    "brands"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "total",
+              "managers",
+              "members",
+              "users"
+            ],
+            "additionalProperties": false
+          },
           "accountManager": {
             "anyOf": [
               {
@@ -39885,6 +40153,11 @@
           "campaignCount",
           "performance",
           "commercialRegister",
+          "phone",
+          "taxNumber",
+          "countryCode",
+          "city",
+          "team",
           "accountManager",
           "about",
           "website",
@@ -40195,11 +40468,87 @@
                 "city": {
                   "type": "string"
                 },
+                "address": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "phone": {
                   "type": [
                     "string",
                     "null"
                   ]
+                },
+                "openingHours": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "dayOfWeek": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "isClosed": {
+                        "type": "boolean"
+                      },
+                      "opensAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "closesAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "dayOfWeek",
+                      "isClosed",
+                      "opensAt",
+                      "closesAt"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "visitHours": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "dayOfWeek": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "isClosed": {
+                        "type": "boolean"
+                      },
+                      "opensAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "closesAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "dayOfWeek",
+                      "isClosed",
+                      "opensAt",
+                      "closesAt"
+                    ],
+                    "additionalProperties": false
+                  }
                 },
                 "countryCode": {
                   "type": "string",
@@ -40233,7 +40582,10 @@
                 "id",
                 "name",
                 "city",
+                "address",
                 "phone",
+                "openingHours",
+                "visitHours",
                 "countryCode",
                 "currency",
                 "isDefault",

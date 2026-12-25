@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { asc, eq, sql } from 'drizzle-orm';
+import { asc, eq, inArray, sql } from 'drizzle-orm';
 import { isoInstant, withInstants } from '../../common/instant.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { DEFAULT_BRANCH_NAME } from '../brands/brands.service.js';
@@ -167,6 +167,10 @@ export class AdminOrganizationsService {
       await this.db.execute(sql`
         select o.id, o.name, o.created_at as "createdAt", o.is_active as "isActive",
           o.commercial_register as "commercialRegister",
+          -- The organisation's own contact and identity, printed at the top of its page. Null when nobody has
+          -- filled them in: an organisation with no branches has no country to borrow from its branches, and a
+          -- city guessed from one would be a fact about a branch shown as a fact about the organisation.
+          o.phone, o.tax_number as "taxNumber", o.country_code as "countryCode", o.city,
           o.about, o.website, o.is_verified as "isVerified",
           o.verified_at as "verifiedAt", verifier.full_name as "verifiedByName",
           o.payment_commitment_pct as "paymentCommitmentPct",
@@ -226,6 +230,13 @@ export class AdminOrganizationsService {
       branchCount: org.branchCount,
       campaignCount: org.campaignCount,
       commercialRegister: (org.commercialRegister as string | null) ?? null,
+      phone: (org.phone as string | null) ?? null,
+      taxNumber: (org.taxNumber as string | null) ?? null,
+      countryCode: (org.countryCode as string | null) ?? null,
+      city: (org.city as string | null) ?? null,
+      // The tile at the top of the page and the list behind it, in the same call: a count with no list is a
+      // number an operator cannot act on, and a second request would let the two disagree.
+      team: await this.team(id),
       about: (org.about as string | null) ?? null,
       website: (org.website as string | null) ?? null,
       accounts: (org.accounts as { platform: string; handle: string }[] | null) ?? [],
@@ -248,6 +259,88 @@ export class AdminOrganizationsService {
       ),
       // The inputs the performance block prints, beside the detail rather than in a second call.
       performance: await this.performance(id),
+    };
+  }
+
+  /**
+   * The people under an organisation: the count the page's first tile prints, and the list behind it.
+   *
+   * Who counts as one of an organisation's users is a membership row on one of its brands, plus its owner.
+   * The owner is included even with no membership row, because an organisation with no brands yet still has
+   * the person who registered it, and a tile that reads zero beside an owner's name is a wrong count rather
+   * than an empty one. The account manager is deliberately not here: that is our staff looking after the
+   * client, not a user of the client's organisation, and counting them would inflate the client's own number.
+   *
+   * The three roles are the membership's, not the account's, and a person in two brands of one organisation is
+   * one user with the highest role they hold: ORG_OWNER over BRAND_MANAGER over BRANCH_STAFF. That is what the
+   * frame's «مدراء • أعضاء» counts, and a person listed twice would make the tile disagree with its own list.
+   *
+   * `lastActiveAt` is the last moment this person proved who they are - a login code they consumed, or a
+   * session issued to them. There is no sign-in column to read, and a rotated session refreshes the newest
+   * row, so the honest name is "last active" rather than "last signed in". Null means no session and no code
+   * has ever been recorded for them, which is different from an old date and is answered as null.
+   */
+  async team(organizationId: string) {
+    const people = rows<{
+      id: string;
+      fullName: string;
+      email: string;
+      role: 'ORG_OWNER' | 'BRAND_MANAGER' | 'BRANCH_STAFF';
+      isActive: boolean;
+      lastActiveAt: unknown;
+      brands: string[] | null;
+    }>(
+      await this.db.execute(sql`
+        with org_members as (
+          select m.user_id as user_id, m.role::text as role
+          from brand_members m
+          join brands b on b.id = m.brand_id
+          where b.organization_id = ${organizationId}::uuid
+          union all
+          select o.owner_user_id, 'ORG_OWNER'
+          from organizations o
+          where o.id = ${organizationId}::uuid
+        )
+        select u.id, u.full_name as "fullName", u.email, u.is_active as "isActive",
+          case
+            when bool_or(om.role = 'ORG_OWNER') then 'ORG_OWNER'
+            when bool_or(om.role = 'BRAND_MANAGER') then 'BRAND_MANAGER'
+            else 'BRANCH_STAFF'
+          end as role,
+          (select max(seen.at) from (
+            select max(rt.created_at) as at from refresh_tokens rt where rt.user_id = u.id
+            union all
+            select max(lc.consumed_at) as at from login_codes lc where lc.user_id = u.id
+          ) seen) as "lastActiveAt",
+          coalesce((
+            select json_agg(named.name order by named.name)
+            from (
+              select distinct b2.name as name
+              from brand_members m2
+              join brands b2 on b2.id = m2.brand_id
+              where m2.user_id = u.id and b2.organization_id = ${organizationId}::uuid
+            ) named
+          ), '[]'::json) as "brands"
+        from org_members om
+        join users u on u.id = om.user_id
+        group by u.id, u.full_name, u.email, u.is_active
+        order by u.full_name, u.id
+      `),
+    );
+    const managers = people.filter((person) => person.role !== 'BRANCH_STAFF').length;
+    return {
+      total: people.length,
+      managers,
+      members: people.length - managers,
+      users: people.map((person) => ({
+        id: person.id,
+        name: person.fullName,
+        email: person.email,
+        role: person.role,
+        isActive: person.isActive,
+        lastActiveAt: (isoInstant(person.lastActiveAt) as string | null) ?? null,
+        brands: person.brands ?? [],
+      })),
     };
   }
 
@@ -436,9 +529,9 @@ export class AdminOrganizationsService {
         where (${org}::uuid is null or b.organization_id = ${org}::uuid)
       `),
     );
-    const items = rows(
+    const items = rows<Record<string, unknown>>(
       await this.db.execute(sql`
-        select br.id, br.name, br.country_code as "countryCode", br.city, br.phone, br.currency,
+        select br.id, br.name, br.country_code as "countryCode", br.city, br.address, br.phone, br.currency,
           br.is_default as "isDefault", br.is_active as "isActive",
           br.brand_id as "brandId", b.name as "brandName", o.name as "organizationName"
         from branches br join brands b on b.id = br.brand_id join organizations o on o.id = b.organization_id
@@ -447,7 +540,59 @@ export class AdminOrganizationsService {
         limit ${query.pageSize} offset ${(query.page - 1) * query.pageSize}
       `),
     );
-    return { items, page: query.page, pageSize: query.pageSize, total };
+    // The frame's branch block prints the address and two sets of hours - public opening hours and the hours
+    // an influencer may visit - and the row carried neither. They come in one query for the whole page rather
+    // than one per branch: a page of twenty branches would otherwise be twenty round trips to draw one block.
+    const hoursByBranch = await this.hoursFor(items.map((item) => String(item.id)));
+    return {
+      items: items.map((item) => ({
+        ...item,
+        openingHours: hoursByBranch.get(String(item.id))?.opening ?? [],
+        visitHours: hoursByBranch.get(String(item.id))?.visit ?? [],
+      })),
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+    };
+  }
+
+  /**
+   * The two kinds of hours for a set of branches, grouped by branch and kind.
+   *
+   * A branch with no hours row for a day has nothing to print for that day, and that is left as an absent
+   * entry rather than a made-up closed day: a shut branch and a branch nobody has filled in are two different
+   * facts, and the screen says which one it is looking at.
+   */
+  private async hoursFor(branchIds: string[]) {
+    const byBranch = new Map<string, { opening: unknown[]; visit: unknown[] }>();
+    if (branchIds.length === 0) return byBranch;
+    const hours = await this.db
+      .select({
+        branchId: schema.branchWorkingHours.branchId,
+        kind: schema.branchWorkingHours.kind,
+        dayOfWeek: schema.branchWorkingHours.dayOfWeek,
+        isClosed: schema.branchWorkingHours.isClosed,
+        opensAt: schema.branchWorkingHours.opensAt,
+        closesAt: schema.branchWorkingHours.closesAt,
+      })
+      .from(schema.branchWorkingHours)
+      .where(inArray(schema.branchWorkingHours.branchId, branchIds))
+      .orderBy(asc(schema.branchWorkingHours.dayOfWeek));
+    for (const row of hours) {
+      const entry = byBranch.get(row.branchId) ?? { opening: [], visit: [] };
+      const target = row.kind === 'VISIT' ? entry.visit : entry.opening;
+      // Postgres writes a time as HH:MM:SS; a block that prints hours prints minutes, and seconds on a
+      // screen read by a person are noise the contract should not carry.
+      const clock = (value: string | null) => (value === null ? null : value.slice(0, 5));
+      target.push({
+        dayOfWeek: row.dayOfWeek,
+        isClosed: row.isClosed,
+        opensAt: clock(row.opensAt),
+        closesAt: clock(row.closesAt),
+      });
+      byBranch.set(row.branchId, entry);
+    }
+    return byBranch;
   }
 
   async updateOrganization(
@@ -458,6 +603,10 @@ export class AdminOrganizationsService {
       accountManagerUserId?: string | null;
       about?: string | null;
       website?: string | null;
+      phone?: string | null;
+      taxNumber?: string | null;
+      countryCode?: string | null;
+      city?: string | null;
       accounts?: { platform: string; handle: string }[];
       verified?: boolean;
     },
@@ -469,7 +618,8 @@ export class AdminOrganizationsService {
     const fields: string[] = [];
     const snapshot = sql`
       select commercial_register as "commercialRegister", account_manager_user_id as "accountManagerUserId",
-        about, website, is_verified as "isVerified", payment_commitment_pct as "paymentCommitmentPct",
+        about, website, phone, tax_number as "taxNumber", country_code as "countryCode", city,
+        is_verified as "isVerified", payment_commitment_pct as "paymentCommitmentPct",
         (select coalesce(json_agg(json_build_object('platform', a.platform, 'handle', a.handle) order by a.platform, a.handle), '[]'::json)
            from organization_accounts a where a.organization_id = o.id) as accounts
       from organizations o where o.id = ${id}::uuid
@@ -515,6 +665,28 @@ export class AdminOrganizationsService {
       const value = patch.commercialRegister === null || patch.commercialRegister === '' ? null : patch.commercialRegister;
       await this.db.execute(sql`update organizations set commercial_register = ${value} where id = ${id}::uuid`);
       fields.push('commercialRegister');
+    }
+    // The four the page prints at the top. An empty string clears them rather than storing a blank, because a
+    // blank and a null are the same absence and only one of them can be told apart from a value.
+    for (const key of ['phone', 'taxNumber', 'city'] as const) {
+      if (patch[key] === undefined) continue;
+      const value = patch[key] === null || patch[key] === '' ? null : patch[key];
+      const column = key === 'taxNumber' ? 'tax_number' : key;
+      await this.db.execute(sql`update organizations set ${sql.raw(`"${column}"`)} = ${value} where id = ${id}::uuid`);
+      fields.push(key);
+    }
+    if (patch.countryCode !== undefined) {
+      // The organisation's country is the same list as a branch's, so a code the list does not carry is refused
+      // here rather than stored and left to fail later against the reference.
+      const value = patch.countryCode === null || patch.countryCode === '' ? null : patch.countryCode.trim().toUpperCase();
+      if (value !== null) {
+        const [country] = rows<{ code: string }>(
+          await this.db.execute(sql`select code from countries where code = ${value}`),
+        );
+        if (!country) throw new BadRequestException('The country is not one this platform carries');
+      }
+      await this.db.execute(sql`update organizations set country_code = ${value} where id = ${id}::uuid`);
+      fields.push('countryCode');
     }
     if (patch.accountManagerUserId !== undefined) {
       if (patch.accountManagerUserId !== null) {
