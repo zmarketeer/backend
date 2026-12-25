@@ -32,6 +32,10 @@ const BODYLESS_POSTS = new Set([
   'post /v1/admin/conversations/with/influencer/{influencerId}',
   'post /v1/admin/conversations/with/brand/{brandId}',
   'post /v1/admin/conversations/{id}/read',
+  // The test notification addresses the caller and nobody else: there is no recipient to send, because the
+  // account making the call is the account whose devices it reaches. A body here would be a second way to say
+  // who the target is, and the two could disagree.
+  'post /v1/notifications/test',
   'post /v1/brand/conversations/with/platform',
   'post /v1/brand/conversations/with/{influencerId}',
   'post /v1/brand/conversations/{id}/read',
