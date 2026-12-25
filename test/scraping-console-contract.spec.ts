@@ -196,7 +196,7 @@ describe('the statistics the screens read', () => {
     // No call has measured a duration in this test, so the honest answer is null rather than a zero.
     expect(res.body.avgResponseMs === null || typeof res.body.avgResponseMs === 'number').toBe(true);
     expect(Array.isArray(res.body.credit)).toBe(true);
-    for (const unit of res.body.credit as { unit: string; ceiling: number; remaining: number; percentAvailable: number | null }[]) {
+    for (const unit of res.body.credit as { unit: string; ceiling: number; used: number; remaining: number; percentAvailable: number | null }[]) {
       expect(['REQUESTS', 'COMPUTE_UNITS']).toContain(unit.unit);
       expect(unit.remaining).toBe(unit.ceiling - unit.used);
       // A percentage of no ceiling is null, never 100.
