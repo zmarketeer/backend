@@ -5,6 +5,12 @@ import { hourWindow, monthWindow } from './key-pool.js';
 import { monthStartUtc } from './spend.service.js';
 import { utcDayKey } from '../../common/local-day.js';
 
+/** The first instant of the day the caller is in, as the log's timestamps are stored. */
+function startOfUtcDay(now: Date): Date {
+  return new Date(`${utcDayKey(now)}T00:00:00.000Z`);
+}
+
+
 /**
  * What a pool did, derived from the rows the collectors already write.
  *
@@ -49,6 +55,13 @@ export type PoolStatistics = {
     disabled: number;
   };
   lastCallAt: Date | null;
+  /** Today's calls, so the frame's fourth tile is one call rather than a second one. */
+  today: { calls: number; successes: number; failures: number };
+  /**
+   * Mean provider latency this month, in milliseconds, over the calls that measured one. Null when none has
+   * been measured: "no measurement yet" is not zero milliseconds.
+   */
+  avgResponseMs: number | null;
   lastError: { code: string | null; detail: string | null; at: Date } | null;
   /** The last seven days, oldest first, one entry per day whether or not anything was read. */
   daily: { day: string; calls: number; successes: number; failures: number; items: number }[];
@@ -65,6 +78,24 @@ export type PoolsSummary = {
   attributedSpendUsd: number;
   failuresByCode: { code: string; count: number }[];
   accounts: { total: number; usable: number; resting: number; atCeiling: number; disabled: number };
+  today: { calls: number; successes: number; failures: number };
+  avgResponseMs: number | null;
+  /**
+   * What is left of the month's allowances, one row per billing unit.
+   *
+   * Two providers bill in different units, so a single summed figure would add requests to compute units. The
+   * coverage counts say how many accounts the figure covers, and `percentAvailable` is null when no account
+   * declares a ceiling - a percentage of nothing is not 100%.
+   */
+  credit: {
+    unit: string;
+    ceiling: number;
+    used: number;
+    remaining: number;
+    percentAvailable: number | null;
+    coveredAccounts: number;
+    totalAccounts: number;
+  }[];
 };
 
 export type AccountStatistics = {
@@ -150,6 +181,24 @@ export class ScrapingPoolStatisticsService {
       daily.push({ day, calls, successes, failures: calls - successes, items: found?.items ?? 0 });
     }
 
+    // Today, so the tile has today's number without a second call.
+    const dayStart = startOfUtcDay(now);
+    const { rows: todayRows } = (await this.db.execute(sql`
+      select count(*)::int as calls, count(*) filter (where ok)::int as successes
+      from social_fetch_log
+      where pool = ${name} and fetched_at >= ${dayStart}
+    `)) as unknown as { rows: { calls: number; successes: number }[] };
+    const todayCalls = todayRows[0]?.calls ?? 0;
+    const todaySuccesses = todayRows[0]?.successes ?? 0;
+
+    // Latency is an average over the rows that actually measured one. No row measured means null, not zero:
+    // "no measurement yet" and "instant" are different facts and only one of them is true.
+    const { rows: latencyRows } = (await this.db.execute(sql`
+      select round(avg(duration_ms))::int as ms, count(duration_ms)::int as measured
+      from social_fetch_log
+      where pool = ${name} and fetched_at >= ${monthStart} and duration_ms is not null
+    `)) as unknown as { rows: { ms: number | null; measured: number }[] };
+
     const accounts = await this.accountState(pool.id, now);
     const lastErrorRow = lastErrorRows[0];
     return {
@@ -164,6 +213,8 @@ export class ScrapingPoolStatisticsService {
       accounts,
       lastCallAt: total.lastCallAt ? new Date(total.lastCallAt) : null,
       lastError: lastErrorRow ? { code: lastErrorRow.code, detail: lastErrorRow.detail, at: new Date(lastErrorRow.at) } : null,
+      today: { calls: todayCalls, successes: todaySuccesses, failures: todayCalls - todaySuccesses },
+      avgResponseMs: latencyRows[0]?.measured ? latencyRows[0].ms : null,
       daily,
     };
   }
@@ -242,6 +293,59 @@ export class ScrapingPoolStatisticsService {
     for (const pool of pools) perPool.push(await this.forPool(pool.name, now));
     const byCode = new Map<string, number>();
     for (const pool of perPool) for (const failure of pool.failuresByCode) byCode.set(failure.code, (byCode.get(failure.code) ?? 0) + failure.count);
+
+    const dayStart = startOfUtcDay(now);
+    const { rows: todayRows } = (await this.db.execute(sql`
+      select count(*)::int as calls, count(*) filter (where ok)::int as successes
+      from social_fetch_log
+      where fetched_at >= ${dayStart}
+    `)) as unknown as { rows: { calls: number; successes: number }[] };
+    const todayCalls = todayRows[0]?.calls ?? 0;
+    const todaySuccesses = todayRows[0]?.successes ?? 0;
+
+    const { rows: latencyRows } = (await this.db.execute(sql`
+      select round(avg(duration_ms))::int as ms, count(duration_ms)::int as measured
+      from social_fetch_log
+      where fetched_at >= ${monthStartUtc(now)} and duration_ms is not null
+    `)) as unknown as { rows: { ms: number | null; measured: number }[] };
+
+    // The credit tile: what is left of the month's allowances, per unit. Two providers bill in different
+    // units, so one summed figure would add requests to compute units - arithmetically possible and
+    // meaningless. Per unit, and the coverage says how many accounts the figure actually covers.
+    const { rows: creditRows } = (await this.db.execute(sql`
+      select a.quota_unit as unit,
+             count(*)::int as "totalAccounts",
+             count(*) filter (where a.monthly_call_ceiling is not null)::int as "coveredAccounts",
+             coalesce(sum(a.monthly_call_ceiling), 0)::int as ceiling,
+             coalesce(sum(case when a.monthly_call_ceiling is not null then coalesce(u.used, 0) else 0 end), 0)::int as used
+      from scraping_accounts a
+      left join (
+        select key_id, sum(used)::int as used
+        from social_key_usage
+        where "window" = 'month' and window_start = date_trunc('month', ${now.toISOString()}::timestamptz)
+        group by key_id
+      ) u on u.key_id = a.id::text
+      where a.enabled
+      group by a.quota_unit
+      order by a.quota_unit
+    `)) as unknown as {
+      rows: { unit: string; totalAccounts: number; coveredAccounts: number; ceiling: number; used: number }[];
+    };
+    const credit = creditRows.map((row) => {
+      const remaining = row.ceiling - row.used;
+      return {
+        unit: row.unit,
+        ceiling: row.ceiling,
+        used: row.used,
+        remaining,
+        // Only over the accounts that declare a ceiling, and null when none does: a percentage of nothing is
+        // not 100%.
+        percentAvailable: row.ceiling > 0 ? Math.round((remaining / row.ceiling) * 1000) / 10 : null,
+        coveredAccounts: row.coveredAccounts,
+        totalAccounts: row.totalAccounts,
+      };
+    });
+
     return {
       monthStart: monthStartUtc(now),
       pools: perPool.length,
@@ -251,6 +355,9 @@ export class ScrapingPoolStatisticsService {
       items: perPool.reduce((sum, pool) => sum + pool.items, 0),
       attributedSpendUsd: perPool.reduce((sum, pool) => sum + pool.attributedSpendUsd, 0),
       failuresByCode: [...byCode.entries()].map(([code, count]) => ({ code, count })).sort((a, b) => b.count - a.count),
+      today: { calls: todayCalls, successes: todaySuccesses, failures: todayCalls - todaySuccesses },
+      avgResponseMs: latencyRows[0]?.measured ? latencyRows[0].ms : null,
+      credit,
       accounts: {
         total: perPool.reduce((sum, pool) => sum + pool.accounts.total, 0),
         usable: perPool.reduce((sum, pool) => sum + pool.accounts.usable, 0),

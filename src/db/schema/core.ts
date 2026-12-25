@@ -555,6 +555,11 @@ export const socialFetchLog = pgTable('social_fetch_log', {
   failureCode: text('failure_code'),
   failureDetail: text('failure_detail'),
   fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull(),
+  /**
+   * How long the read took, in milliseconds, measured by the fetcher around its own call. Null on rows that
+   * predate the column: an average over rows that never carried a duration would be an invented number.
+   */
+  durationMs: integer('duration_ms'),
   raw: jsonb('raw'),
   createdAt: createdAt(),
 }, (t) => [index('social_fetch_log_account_idx').on(t.accountId, t.fetchedAt)]);

@@ -283,7 +283,7 @@ export class SocialSweepService {
         source = 'MEASURED'
     `);
     await this.db.execute(sql`
-      insert into social_fetch_log (account_id, platform, strategy, ok, fetched_at, raw, pool, scraping_account_id, items)
+      insert into social_fetch_log (account_id, platform, strategy, ok, fetched_at, raw, pool, scraping_account_id, items, duration_ms)
       values (
         ${grant.accountId}::uuid,
         ${result.platform},
@@ -293,7 +293,8 @@ export class SocialSweepService {
         ${result.provenance?.raw === undefined ? null : JSON.stringify(result.provenance.raw)}::jsonb,
         ${result.provenance?.pool ?? null},
         ${result.provenance?.scrapingAccountId ?? null}::uuid,
-        ${result.provenance?.items ?? null}
+        ${result.provenance?.items ?? null},
+        ${result.provenance?.durationMs ?? null}
       )
     `);
     if (reading.followers !== null) {

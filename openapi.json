@@ -12214,7 +12214,79 @@
         "summary": "One account across every pool it serves: usage against its ceilings, calls, failures, pools"
       }
     },
+    "/v1/admin/scraping-accounts/{id}/verify": {
+      "post": {
+        "operationId": "ScrapingAccountsController_verify",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScrapingAccountsController_verify_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Ask the provider whether this account still works, without writing anything"
+      }
+    },
     "/v1/admin/scraping-accounts/{id}": {
+      "delete": {
+        "operationId": "ScrapingAccountsController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScrapingAccountsController_remove_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Remove an account, refused while a pool still names it"
+      },
       "patch": {
         "operationId": "ScrapingAccountsController_update",
         "parameters": [
@@ -12436,6 +12508,104 @@
         }
       }
     },
+    "/v1/admin/scraping-pools/{id}/accounts/{accountId}": {
+      "patch": {
+        "operationId": "ScrapingPoolsController_updateAccount",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScrapingPoolsController_updateAccount_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Change a membership: its priority, or whether the pool may spend it",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScrapingPoolsController_updateAccount_Body"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "ScrapingPoolsController_removeAccount",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScrapingPoolsController_removeAccount_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Take an account out of a pool"
+      }
+    },
     "/v1/admin/scraping-pools/{id}/accounts": {
       "post": {
         "operationId": "ScrapingPoolsController_addAccount",
@@ -12477,6 +12647,82 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ScrapingPoolsController_addAccount_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/scraping-workers": {
+      "get": {
+        "operationId": "ScrapingWorkersController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ScrapingWorkersController_list_Response"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "The five system workers, each with the pool it draws from"
+      }
+    },
+    "/v1/admin/scraping-workers/{code}": {
+      "patch": {
+        "operationId": "ScrapingWorkersController_assign",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScrapingWorkersController_assign_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Point a worker at a pool, or at none",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScrapingWorkersController_assign_Body"
               }
             }
           }
@@ -46865,6 +47111,31 @@
                     "null"
                   ]
                 },
+                "plan": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "quotaUnit": {
+                  "type": "string",
+                  "enum": [
+                    "REQUESTS",
+                    "COMPUTE_UNITS"
+                  ]
+                },
+                "poolNames": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "avgDailyCalls": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
                 "enabled": {
                   "type": "boolean"
                 },
@@ -46971,6 +47242,10 @@
                 "provider",
                 "label",
                 "secretTail",
+                "plan",
+                "quotaUnit",
+                "poolNames",
+                "avgDailyCalls",
                 "enabled",
                 "hourlyCallCeiling",
                 "monthlyCallCeiling",
@@ -47023,6 +47298,24 @@
           "poolPurpose": {
             "type": "string",
             "maxLength": 200
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quotaUnit": {
+            "type": "string",
+            "enum": [
+              "REQUESTS",
+              "COMPUTE_UNITS"
+            ]
           },
           "enabled": {
             "default": true,
@@ -47267,6 +47560,36 @@
         ],
         "additionalProperties": false
       },
+      "ScrapingAccountsController_verify_Response": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "detail"
+        ],
+        "additionalProperties": false
+      },
+      "ScrapingAccountsController_remove_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
       "ScrapingAccountsController_update_Body": {
         "type": "object",
         "properties": {
@@ -47359,6 +47682,14 @@
               }
             ]
           },
+          "rotationStrategy": {
+            "type": "string",
+            "enum": [
+              "ROUND_ROBIN",
+              "PRIORITY",
+              "LEAST_USED"
+            ]
+          },
           "accounts": {
             "type": "array",
             "items": {
@@ -47379,13 +47710,95 @@
                 },
                 "enabled": {
                   "type": "boolean"
+                },
+                "provider": {
+                  "type": "string"
+                },
+                "secretTail": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "plan": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "quotaUnit": {
+                  "type": "string",
+                  "enum": [
+                    "REQUESTS",
+                    "COMPUTE_UNITS"
+                  ]
+                },
+                "hourlyCallCeiling": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "monthlyCallCeiling": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "hourlyUsed": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "monthlyUsed": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "cooldownUntil": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "ACTIVE",
+                    "COOLING_DOWN",
+                    "DISABLED"
+                  ]
                 }
               },
               "required": [
                 "accountId",
                 "label",
                 "priority",
-                "enabled"
+                "enabled",
+                "provider",
+                "secretTail",
+                "plan",
+                "quotaUnit",
+                "hourlyCallCeiling",
+                "monthlyCallCeiling",
+                "hourlyUsed",
+                "monthlyUsed",
+                "cooldownUntil",
+                "state"
               ],
               "additionalProperties": false
             }
@@ -47398,6 +47811,7 @@
           "provider",
           "enabled",
           "maxActiveAccounts",
+          "rotationStrategy",
           "accounts"
         ],
         "additionalProperties": false
@@ -47492,6 +47906,96 @@
               "disabled"
             ],
             "additionalProperties": false
+          },
+          "today": {
+            "type": "object",
+            "properties": {
+              "calls": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "successes": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "failures": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "calls",
+              "successes",
+              "failures"
+            ],
+            "additionalProperties": false
+          },
+          "avgResponseMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "credit": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "unit": {
+                  "type": "string"
+                },
+                "ceiling": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "used": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "remaining": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "percentAvailable": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "coveredAccounts": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "totalAccounts": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "unit",
+                "ceiling",
+                "used",
+                "remaining",
+                "percentAvailable",
+                "coveredAccounts",
+                "totalAccounts"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -47503,7 +48007,10 @@
           "items",
           "attributedSpendUsd",
           "failuresByCode",
-          "accounts"
+          "accounts",
+          "today",
+          "avgResponseMs",
+          "credit"
         ],
         "additionalProperties": false
       },
@@ -47675,6 +48182,44 @@
               ],
               "additionalProperties": false
             }
+          },
+          "today": {
+            "type": "object",
+            "properties": {
+              "calls": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "successes": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "failures": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "calls",
+              "successes",
+              "failures"
+            ],
+            "additionalProperties": false
+          },
+          "avgResponseMs": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -47689,7 +48234,9 @@
           "accounts",
           "lastCallAt",
           "lastError",
-          "daily"
+          "daily",
+          "today",
+          "avgResponseMs"
         ],
         "additionalProperties": false
       },
@@ -47732,12 +48279,22 @@
                 "type": "null"
               }
             ]
+          },
+          "rotationStrategy": {
+            "default": "ROUND_ROBIN",
+            "type": "string",
+            "enum": [
+              "ROUND_ROBIN",
+              "PRIORITY",
+              "LEAST_USED"
+            ]
           }
         },
         "required": [
           "name",
           "provider",
-          "enabled"
+          "enabled",
+          "rotationStrategy"
         ],
         "additionalProperties": false
       },
@@ -47758,6 +48315,11 @@
       "ScrapingPoolsController_update_Body": {
         "type": "object",
         "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
           "purpose": {
             "anyOf": [
               {
@@ -47783,6 +48345,14 @@
                 "type": "null"
               }
             ]
+          },
+          "rotationStrategy": {
+            "type": "string",
+            "enum": [
+              "ROUND_ROBIN",
+              "PRIORITY",
+              "LEAST_USED"
+            ]
           }
         },
         "additionalProperties": false
@@ -47798,6 +48368,60 @@
         },
         "required": [
           "id"
+        ],
+        "additionalProperties": false
+      },
+      "ScrapingPoolsController_updateAccount_Body": {
+        "type": "object",
+        "properties": {
+          "priority": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ScrapingPoolsController_updateAccount_Response": {
+        "type": "object",
+        "properties": {
+          "poolId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "accountId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "poolId",
+          "accountId"
+        ],
+        "additionalProperties": false
+      },
+      "ScrapingPoolsController_removeAccount_Response": {
+        "type": "object",
+        "properties": {
+          "poolId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "accountId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "poolId",
+          "accountId"
         ],
         "additionalProperties": false
       },
@@ -47844,6 +48468,107 @@
         "required": [
           "poolId",
           "accountId"
+        ],
+        "additionalProperties": false
+      },
+      "ScrapingWorkersController_list_Response": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "job": {
+            "type": "string"
+          },
+          "poolId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "poolName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "label",
+          "job",
+          "poolId",
+          "poolName"
+        ],
+        "additionalProperties": false
+      },
+      "ScrapingWorkersController_assign_Body": {
+        "type": "object",
+        "properties": {
+          "poolId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "poolId"
+        ],
+        "additionalProperties": false
+      },
+      "ScrapingWorkersController_assign_Response": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "job": {
+            "type": "string"
+          },
+          "poolId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "poolName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "label",
+          "job",
+          "poolId",
+          "poolName"
         ],
         "additionalProperties": false
       },

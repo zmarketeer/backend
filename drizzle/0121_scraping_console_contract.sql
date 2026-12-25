@@ -32,6 +32,12 @@ BEGIN
 
   ALTER TABLE "scraping_pools" ADD COLUMN IF NOT EXISTS "rotation_strategy" text NOT NULL DEFAULT 'ROUND_ROBIN';
 
+  -- How long a read took, written by the fetchers themselves. Null on every row that predates it, and the
+  -- screen says "no measurement yet" rather than an average over rows that never carried one.
+  IF to_regclass('public.social_fetch_log') IS NOT NULL THEN
+    ALTER TABLE "social_fetch_log" ADD COLUMN IF NOT EXISTS "duration_ms" integer;
+  END IF;
+
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'scraping_accounts_quota_unit_ck') THEN
     ALTER TABLE "scraping_accounts" ADD CONSTRAINT "scraping_accounts_quota_unit_ck"
       CHECK ("quota_unit" IN ('REQUESTS', 'COMPUTE_UNITS'));
