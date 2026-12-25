@@ -38,8 +38,8 @@ const poolRowSchema = z.object({
       quotaUnit: z.enum(['REQUESTS', 'COMPUTE_UNITS']),
       hourlyCallCeiling: z.number().int().nullable(),
       monthlyCallCeiling: z.number().int().nullable(),
-      hourlyUsed: z.number().int(),
-      monthlyUsed: z.number().int(),
+      hourlyUsed: z.number().int().nullable(),
+      monthlyUsed: z.number().int().nullable(),
       /** Set while the account is resting after a provider refusal. */
       cooldownUntil: z.coerce.date().nullable(),
       state: z.enum(['ACTIVE', 'COOLING_DOWN', 'DISABLED']),

@@ -67,8 +67,8 @@ export class ScrapingPoolsAdminService {
           monthlyCallCeiling: member.monthlyCallCeiling,
           // The counters and the state beside the ceilings, so the quota column and the status chip do not
           // need a second call each. A row that cannot be read is said plainly rather than shown as zero.
-          hourlyUsed: usage.get(member.accountId)?.hourlyUsed ?? 0,
-          monthlyUsed: usage.get(member.accountId)?.monthlyUsed ?? 0,
+          hourlyUsed: usage.get(member.accountId)?.hourlyUsed ?? null,
+          monthlyUsed: usage.get(member.accountId)?.monthlyUsed ?? null,
           cooldownUntil: usage.get(member.accountId)?.cooldownUntil ?? null,
           state: !member.accountEnabled
             ? 'DISABLED'

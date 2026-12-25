@@ -115,6 +115,8 @@ describe('a pool member row', () => {
       quotaUnit: 'REQUESTS',
       hourlyCallCeiling: 500,
       monthlyCallCeiling: 10000,
+      // The counters are read from our own usage ledger, so a zero here is a real reading: this account has
+      // made no call in the window. Null is reserved for an account with no status row at all.
       hourlyUsed: 0,
       monthlyUsed: 0,
       cooldownUntil: null,
