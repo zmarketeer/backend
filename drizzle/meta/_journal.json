@@ -827,6 +827,20 @@
       "when": 1797779400000,
       "tag": "0121_scraping_console_contract",
       "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1797779410000,
+      "tag": "0122_drop_redundant_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1797779420000,
+      "tag": "0123_add_missing_indexes",
+      "breakpoints": true
     }
   ]
 }
