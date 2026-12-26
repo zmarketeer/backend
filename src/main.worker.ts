@@ -6,6 +6,7 @@ import { Redis } from 'ioredis';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { loadConfig } from './config.js';
+import { JsonLogger, serviceName } from './common/json-logger.js';
 import * as schema from './db/schema/index.js';
 import { expireInvitations, archiveCoverageMedia, sweepNoShows, syncCoverageMetrics, syncProfiles } from './worker/handlers.js';
 import { SettingsService } from './modules/platform/settings.service.js';
@@ -61,6 +62,8 @@ async function startWhatsAppSocket(databaseUrl: string, db: any): Promise<WhatsA
 }
 
 async function main() {
+  // Before anything logs: the worker runs the same image as the api, so the lines have to say which one this is.
+  Logger.overrideLogger(new JsonLogger(serviceName('zmarketeer-worker')));
   const cfg = loadConfig();
   const connection = new Redis(cfg.REDIS_URL, { maxRetriesPerRequest: null });
   const db = drizzle(new Pool({ connectionString: cfg.DATABASE_URL, max: cfg.DATABASE_POOL_MAX }), { schema }) as any;

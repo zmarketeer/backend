@@ -1,4 +1,5 @@
 import { Logger, type INestApplication } from '@nestjs/common';
+import { JsonLogger, serviceName } from './common/json-logger.js';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { applyZodApi } from './common/openapi.js';
@@ -27,7 +28,9 @@ export function setupSwagger(app: INestApplication) {
 }
 
 export async function createApp(db: Db) {
-  const app = await NestFactory.create(AppModule.forRoot(db), { logger: ['error', 'warn', 'log'] });
+  // JSON lines with the service named inside them: the log drain cannot tell the api from the worker, so the
+  // line has to. See src/common/json-logger.ts for why the keys are New Relic's.
+  const app = await NestFactory.create(AppModule.forRoot(db), { logger: new JsonLogger(serviceName('zmarketeer-api')) });
   // The filesystem upload driver. Mounted as middleware rather than a controller because a route
   // whose body is a receipt's raw bytes declares no JSON body, no query and no response schema, and
   // the OpenAPI document requires all three of every operation.
