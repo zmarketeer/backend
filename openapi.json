@@ -7010,6 +7010,329 @@
         }
       }
     },
+    "/v1/brand/wallet/topups/terms": {
+      "get": {
+        "operationId": "BrandWalletTopupsController_terms",
+        "parameters": [
+          {
+            "name": "X-Brand-Id",
+            "in": "header",
+            "description": "Optional restatement of the brand the session is signed in to; the token decides",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandWalletTopupsController_terms_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "brand"
+        ],
+        "summary": "What a top-up needs: the floor, how long a submitted one may sit, and where to send the money"
+      }
+    },
+    "/v1/brand/wallet/topups": {
+      "get": {
+        "operationId": "BrandWalletTopupsController_list",
+        "parameters": [
+          {
+            "name": "X-Brand-Id",
+            "in": "header",
+            "description": "Optional restatement of the brand the session is signed in to; the token decides",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandWalletTopupsController_list_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "brand"
+        ],
+        "summary": "The brand's top-ups, newest first, with the words an admin refused one in"
+      },
+      "post": {
+        "operationId": "BrandWalletTopupsController_create",
+        "parameters": [
+          {
+            "name": "X-Brand-Id",
+            "in": "header",
+            "description": "Optional restatement of the brand the session is signed in to; the token decides",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandWalletTopupsController_create_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "brand"
+        ],
+        "summary": "Submit a top-up with its receipt. It waits for the platform and does not move the balance",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrandWalletTopupsController_create_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/brand/wallet/topups/{id}/receipt": {
+      "get": {
+        "operationId": "BrandWalletTopupsController_receipt",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Brand-Id",
+            "in": "header",
+            "description": "Optional restatement of the brand the session is signed in to; the token decides",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandWalletTopupsController_receipt_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "brand"
+        ],
+        "summary": "A short-lived link to the receipt behind one of the brand's own top-ups"
+      }
+    },
+    "/v1/admin/wallet/topups": {
+      "get": {
+        "operationId": "AdminWalletTopupsController_queue",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminWalletTopupsController_queue_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every top-up a brand submitted, newest first, with its brand and who decided it"
+      }
+    },
+    "/v1/admin/wallet/topups/{id}/receipt": {
+      "get": {
+        "operationId": "AdminWalletTopupsController_receipt",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminWalletTopupsController_receipt_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "A short-lived link to the receipt behind a submitted top-up"
+      }
+    },
+    "/v1/admin/wallet/topups/{id}/confirm": {
+      "post": {
+        "operationId": "AdminWalletTopupsController_confirm",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminWalletTopupsController_confirm_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "The transfer was checked and is in the account: this credits the wallet, once",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminWalletTopupsController_confirm_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/wallet/topups/{id}/cancel": {
+      "post": {
+        "operationId": "AdminWalletTopupsController_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminWalletTopupsController_cancel_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Refuse a submitted top-up, with the reason the brand will read. Nothing is credited",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminWalletTopupsController_cancel_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/brand/campaigns": {
       "get": {
         "operationId": "CampaignsController_list",
@@ -29385,6 +29708,661 @@
         ],
         "additionalProperties": false
       },
+      "BrandWalletTopupsController_terms_Response": {
+        "type": "object",
+        "properties": {
+          "minimumAmount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "staleAfterHours": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "bank": {
+            "type": "object",
+            "properties": {
+              "bankName": {
+                "type": "string"
+              },
+              "accountName": {
+                "type": "string"
+              },
+              "iban": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "bankName",
+              "accountName",
+              "iban"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "minimumAmount",
+          "staleAfterHours",
+          "bank"
+        ],
+        "additionalProperties": false
+      },
+      "BrandWalletTopupsController_list_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "amount": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "currency": {
+                  "type": "string",
+                  "minLength": 3,
+                  "maxLength": 3
+                },
+                "method": {
+                  "type": "string",
+                  "enum": [
+                    "BANK_TRANSFER",
+                    "INSTAPAY",
+                    "DIGITAL_WALLET"
+                  ]
+                },
+                "reference": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "SUBMITTED",
+                    "CONFIRMED",
+                    "CANCELLED"
+                  ]
+                },
+                "receiptKey": {
+                  "type": "string"
+                },
+                "submittedAt": {},
+                "decidedAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "cancelReason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "stale": {
+                  "type": "boolean"
+                },
+                "ledgerEntryId": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "amount",
+                "currency",
+                "method",
+                "reference",
+                "status",
+                "receiptKey",
+                "submittedAt",
+                "decidedAt",
+                "cancelReason",
+                "stale",
+                "ledgerEntryId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "BrandWalletTopupsController_create_Body": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "method": {
+            "default": "BANK_TRANSFER",
+            "type": "string",
+            "enum": [
+              "BANK_TRANSFER",
+              "INSTAPAY",
+              "DIGITAL_WALLET"
+            ]
+          },
+          "receiptKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "instapayAddress": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 120
+          },
+          "walletProvider": {
+            "type": "string",
+            "enum": [
+              "VODAFONE_CASH",
+              "ORANGE_CASH",
+              "WE_PAY",
+              "ETISALAT_CASH",
+              "BANK_WALLET"
+            ]
+          },
+          "walletPhone": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 20
+          }
+        },
+        "required": [
+          "amount",
+          "currency",
+          "method",
+          "receiptKey"
+        ],
+        "additionalProperties": false
+      },
+      "BrandWalletTopupsController_create_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "BANK_TRANSFER",
+              "INSTAPAY",
+              "DIGITAL_WALLET"
+            ]
+          },
+          "reference": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SUBMITTED",
+              "CONFIRMED",
+              "CANCELLED"
+            ]
+          },
+          "receiptKey": {
+            "type": "string"
+          },
+          "submittedAt": {},
+          "decidedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cancelReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "ledgerEntryId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "amount",
+          "currency",
+          "method",
+          "reference",
+          "status",
+          "receiptKey",
+          "submittedAt",
+          "decidedAt",
+          "cancelReason",
+          "stale",
+          "ledgerEntryId"
+        ],
+        "additionalProperties": false
+      },
+      "BrandWalletTopupsController_receipt_Response": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "url",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      },
+      "AdminWalletTopupsController_queue_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "amount": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "currency": {
+                  "type": "string",
+                  "minLength": 3,
+                  "maxLength": 3
+                },
+                "method": {
+                  "type": "string",
+                  "enum": [
+                    "BANK_TRANSFER",
+                    "INSTAPAY",
+                    "DIGITAL_WALLET"
+                  ]
+                },
+                "reference": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "SUBMITTED",
+                    "CONFIRMED",
+                    "CANCELLED"
+                  ]
+                },
+                "receiptKey": {
+                  "type": "string"
+                },
+                "submittedAt": {},
+                "decidedAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "cancelReason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "stale": {
+                  "type": "boolean"
+                },
+                "ledgerEntryId": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "brandId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "brandName": {
+                  "type": "string"
+                },
+                "statementReference": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "decidedByName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "amount",
+                "currency",
+                "method",
+                "reference",
+                "status",
+                "receiptKey",
+                "submittedAt",
+                "decidedAt",
+                "cancelReason",
+                "stale",
+                "ledgerEntryId",
+                "brandId",
+                "brandName",
+                "statementReference",
+                "decidedByName"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "AdminWalletTopupsController_receipt_Response": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "url",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      },
+      "AdminWalletTopupsController_confirm_Body": {
+        "type": "object",
+        "properties": {
+          "statementReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "additionalProperties": false
+      },
+      "AdminWalletTopupsController_confirm_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "BANK_TRANSFER",
+              "INSTAPAY",
+              "DIGITAL_WALLET"
+            ]
+          },
+          "reference": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SUBMITTED",
+              "CONFIRMED",
+              "CANCELLED"
+            ]
+          },
+          "receiptKey": {
+            "type": "string"
+          },
+          "submittedAt": {},
+          "decidedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cancelReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "ledgerEntryId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "amount",
+          "currency",
+          "method",
+          "reference",
+          "status",
+          "receiptKey",
+          "submittedAt",
+          "decidedAt",
+          "cancelReason",
+          "stale",
+          "ledgerEntryId"
+        ],
+        "additionalProperties": false
+      },
+      "AdminWalletTopupsController_cancel_Body": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "AdminWalletTopupsController_cancel_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "BANK_TRANSFER",
+              "INSTAPAY",
+              "DIGITAL_WALLET"
+            ]
+          },
+          "reference": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SUBMITTED",
+              "CONFIRMED",
+              "CANCELLED"
+            ]
+          },
+          "receiptKey": {
+            "type": "string"
+          },
+          "submittedAt": {},
+          "decidedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cancelReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "ledgerEntryId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "amount",
+          "currency",
+          "method",
+          "reference",
+          "status",
+          "receiptKey",
+          "submittedAt",
+          "decidedAt",
+          "cancelReason",
+          "stale",
+          "ledgerEntryId"
+        ],
+        "additionalProperties": false
+      },
       "CampaignsController_list_Query": {
         "type": "object",
         "properties": {
@@ -46019,6 +46997,7 @@
           "billing": {},
           "invitations": {},
           "wallet": {},
+          "walletTopup": {},
           "auth": {},
           "uploads": {},
           "storage": {},
@@ -46042,6 +47021,7 @@
           "billing",
           "invitations",
           "wallet",
+          "walletTopup",
           "auth",
           "uploads",
           "storage",
@@ -46095,6 +47075,7 @@
           "billing": {},
           "invitations": {},
           "wallet": {},
+          "walletTopup": {},
           "auth": {},
           "uploads": {},
           "storage": {},
@@ -46118,6 +47099,7 @@
           "billing",
           "invitations",
           "wallet",
+          "walletTopup",
           "auth",
           "uploads",
           "storage",

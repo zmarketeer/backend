@@ -48,8 +48,8 @@ export async function uploadCeilings(settings: SettingsService): Promise<{ uploa
  * The area is part of the key so an operator looking at the bucket can tell a receipt from a logo, and it
  * is a closed list rather than a free string because the key is what the download check reads back.
  */
-export type BrandUploadArea = 'coverage' | 'logo';
-export const BRAND_UPLOAD_AREAS: BrandUploadArea[] = ['coverage', 'logo'];
+export type BrandUploadArea = 'coverage' | 'logo' | 'receipt';
+export const BRAND_UPLOAD_AREAS: BrandUploadArea[] = ['coverage', 'logo', 'receipt'];
 
 /** The largest file the routes will even accept, whatever the setting says: the schema's own ceiling. */
 export const UPLOAD_BODY_CEILING_BYTES = MAX_UPLOAD_MB_CEILING * MB;
