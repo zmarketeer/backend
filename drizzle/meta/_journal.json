@@ -848,6 +848,13 @@
       "when": 1797779430000,
       "tag": "0124_drop_unused_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1797861000000,
+      "tag": "0125_organization_profile",
+      "breakpoints": true
     }
   ]
 }

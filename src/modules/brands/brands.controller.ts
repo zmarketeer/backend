@@ -53,6 +53,13 @@ const myBrandSchema = z.object({
   industry: z.string(),
   organizationId: z.string().uuid(),
   organizationName: z.string(),
+  // The organisation's identity behind the brand: the country it is registered in, its commercial registry
+  // number and the key of its logo. Null means nobody has given them, which the organisation tab prints as
+  // "not available" rather than as an empty field. The logo is a key, not a URL: the object is private and
+  // a screen asks `/v1/brand/uploads/download?key=` for a link it can render.
+  organizationCountryCode: z.string().length(2).nullable(),
+  organizationRegistryNumber: z.string().nullable(),
+  logoKey: z.string().nullable(),
   role: z.enum(['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'INFLUENCER', 'PLATFORM_ADMIN']),
   currencies: z.array(z.string().length(3)),
   // What `branchCount` counts for a branch staff member, and the list a branch picker offers them: the branches
@@ -131,15 +138,43 @@ export class BrandsController {
 
   @ZodApi({
     summary: 'Set the brand sector from the configured list, or its public handle',
-    body: z.object({ industry: z.string().min(1).optional(), socialHandle: z.string().max(60).nullable().optional() }),
-    response: z.object({ id: z.string().uuid(), industry: z.string().nullable(), industryLabelAr: z.string().nullable(), socialHandle: z.string().nullable() }).passthrough(),
+    body: z.object({
+      industry: z.string().min(1).optional(),
+      socialHandle: z.string().max(60).nullable().optional(),
+      // The organisation behind the brand: where it is registered, its commercial registry number, and the
+      // key of a logo it has already uploaded through `/v1/brand/uploads/object?area=logo`.
+      countryCode: z.string().trim().length(2).nullable().optional(),
+      registryNumber: z.string().max(40).nullable().optional(),
+      logoKey: z.string().max(300).nullable().optional(),
+    }),
+    response: z
+      .object({
+        id: z.string().uuid(),
+        industry: z.string().nullable(),
+        industryLabelAr: z.string().nullable(),
+        socialHandle: z.string().nullable(),
+        organizationCountryCode: z.string().nullable(),
+        organizationRegistryNumber: z.string().nullable(),
+        logoKey: z.string().nullable(),
+      })
+      .passthrough(),
   })
   @Patch('profile')
   @BrandRoles('ORG_OWNER')
   updateProfile(
     @Req() req: any,
-    @Body(new ZodPipe(z.object({ industry: z.string().min(1).optional(), socialHandle: z.string().max(60).nullable().optional() })))
-    body: { industry?: string; socialHandle?: string | null },
+    @Body(
+      new ZodPipe(
+        z.object({
+          industry: z.string().min(1).optional(),
+          socialHandle: z.string().max(60).nullable().optional(),
+          countryCode: z.string().trim().length(2).nullable().optional(),
+          registryNumber: z.string().max(40).nullable().optional(),
+          logoKey: z.string().max(300).nullable().optional(),
+        }),
+      ),
+    )
+    body: { industry?: string; socialHandle?: string | null; countryCode?: string | null; registryNumber?: string | null; logoKey?: string | null },
   ) {
     if (Object.keys(body).length === 0) throw new BadRequestException('Nothing to update');
     return this.brands.updateProfile(req.brand, body);

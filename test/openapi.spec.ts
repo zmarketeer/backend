@@ -152,6 +152,9 @@ describe('openapi document', () => {
     // generated client cannot send, which is how the download endpoint lost its `key`.
     const expected: Record<string, string[]> = {
       'get /v1/brand/uploads/download': ['key'],
+      // The upload door takes the file in the body and, optionally, which area of the brand's prefix it
+      // belongs to. Absent means "coverage", which is what every caller sent before the logo existed.
+      'post /v1/brand/uploads/object': ['area'],
       'get /v1/notifications': ['category', 'from', 'to', 'search', 'unread', 'page', 'pageSize'],
       // The console's notification centre: the same journal, paged, with the period the screen offers.
       'get /v1/admin/notifications': ['page', 'pageSize', 'from', 'to', 'search', 'unread', 'category', 'categories'],
