@@ -1,11 +1,12 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { resolveRates, singleCountry, vatAmountFor, vatBase, type ResolvedRates } from './rates.js';
 import { agreedAmount, type AgreedAmount } from './settlements.service.js';
 import type { CampaignStatusValue } from './state.js';
 import { offersCash } from './compensation.js';
+import { priceInfluencers } from './invitation-pricing.js';
 
 export function computeCost(input: { influencerCost: number; feeRateBp: number | null; vatAmount: number | null }): {
   influencerCost: number;
@@ -44,6 +45,139 @@ export class CampaignPricingService {
     @Inject(DB) private readonly db: Db,
     private readonly settings: SettingsService,
   ) {}
+
+  /**
+   * Price a campaign the wizard has not saved yet.
+   *
+   * The wizard's fourth step draws the money box before a campaign row exists, so there is nothing to price
+   * against. This answers the same question `priceCampaign` answers for a real one, from what the wizard
+   * already knows - the branches it chose, the pay shape, and the influencers with their prices - and it
+   * runs the same helpers (`resolveRates`, `computeCost`, `computeGiftCost`, `vatAmountFor`) so the preview
+   * and the charge cannot disagree. A second copy of the arithmetic is how a brand gets quoted one number
+   * and charged another.
+   *
+   * It writes nothing: no campaign, no invitation, no reservation. The only rows it touches are reads.
+   *
+   * The rates are read at the moment of the call - the country's fee and VAT as they stand, with the
+   * global fee fallback - because those are settings that change, and a preview built on constants would
+   * be a preview of last month's prices.
+   */
+  async quoteDraft(
+    brandId: string,
+    input: {
+      branchIds: string[];
+      compensation: string;
+      paymentModel: string;
+      amountPerInfluencer?: number | null;
+      budget?: number | null;
+      campaignTypes?: string[];
+      influencerIds: string[];
+    },
+  ) {
+    const wanted = [...new Set(input.branchIds)];
+    if (wanted.length === 0) {
+      throw new BadRequestException({ code: 'NO_BRANCH', message: 'A campaign is priced for the branches it runs in, and none was given' });
+    }
+    const branchRows = await this.db
+      .select({ id: schema.branches.id, countryCode: schema.branches.countryCode })
+      .from(schema.branches)
+      .where(and(eq(schema.branches.brandId, brandId), inArray(schema.branches.id, wanted)));
+    if (branchRows.length !== wanted.length) {
+      throw new BadRequestException({
+        code: 'BRANCH_NOT_YOURS',
+        message: 'One of those branches is not this brand\'s, so a quote for it would price somebody else\'s campaign',
+      });
+    }
+    let countryCode: string | null;
+    try {
+      countryCode = singleCountry(branchRows.map((row) => row.countryCode));
+    } catch {
+      throw new BadRequestException({
+        code: 'CAMPAIGN_SPANS_COUNTRIES',
+        message: 'The chosen branches are in more than one country, and a campaign is priced in one currency',
+      });
+    }
+    const [country] = countryCode
+      ? await this.db
+          .select({
+            countryCode: schema.countries.code,
+            currency: schema.countries.currency,
+            feeRateBp: schema.countries.feeRateBp,
+            taxRateBp: schema.countries.taxRateBp,
+            vatEnabled: schema.countries.vatEnabled,
+            giftFeeAmount: schema.countries.giftFeeAmount,
+          })
+          .from(schema.countries)
+          .where(eq(schema.countries.code, countryCode))
+      : [];
+    if (!country) {
+      throw new BadRequestException({
+        code: 'COUNTRY_NOT_CONFIGURED',
+        message: 'The chosen branches have no country on the platform, so there is no rate to price them with',
+      });
+    }
+    const global = await this.settings.get('billing');
+    const rates = resolveRates(country, global.feeRateBp);
+
+    // The influencers are priced by the code the invitations themselves run, so the preview and the offers
+    // cannot disagree: same payment model, same post type, same rate lookup, same refusals.
+    const rateType = input.campaignTypes && input.campaignTypes.length === 1 ? input.campaignTypes[0] : null;
+    const { priced, refused } = await priceInfluencers(
+      this.db,
+      {
+        paymentModel: input.paymentModel,
+        amountPerInfluencer: input.amountPerInfluencer ?? null,
+        currency: country.currency,
+        compensation: input.compensation,
+        rateType,
+      },
+      [...new Set(input.influencerIds)],
+    );
+    const participants = priced.length;
+    const cash = offersCash(input.compensation);
+    const dues = cash ? priced.reduce((total, row) => total + (row.offerNet ?? 0), 0) : 0;
+
+    const common = {
+      countryCode: rates.countryCode,
+      currency: country.currency,
+      compensation: input.compensation,
+      paymentModel: input.paymentModel,
+      participants,
+      refused,
+      budget: input.budget ?? null,
+      dues,
+      feeRateBp: null as number | null,
+      feeRateSource: rates.feeRateSource,
+      vatRateBp: rates.vatRateBp,
+      // VAT is a state, not an amount: when the country does not charge it the portal omits the line, and a
+      // zero there would say VAT was computed and came to nothing.
+      vatApplicable: rates.vatRateBp !== null,
+    };
+
+    if (!cash) {
+      if (rates.giftFeeAmount === null) {
+        return { ...common, fee: null, vat: null, total: null, giftFeeAmount: null, priceable: false, reason: 'GIFT_FEE_NOT_SET' };
+      }
+      const gift = computeGiftCost({ participants, giftFeeAmount: rates.giftFeeAmount, vatRateBp: rates.vatRateBp });
+      return { ...common, fee: gift.serviceFee, vat: gift.vatAmount, total: gift.totalDue, giftFeeAmount: rates.giftFeeAmount, priceable: true, reason: null };
+    }
+
+    const feeOnly = computeCost({ influencerCost: dues, feeRateBp: rates.feeRateBp, vatAmount: null });
+    const vat = vatAmountFor(vatBase({ influencerCost: dues, serviceFee: feeOnly.serviceFee }), rates.vatRateBp);
+    const amounts = computeCost({ influencerCost: dues, feeRateBp: rates.feeRateBp, vatAmount: vat });
+    return {
+      ...common,
+      feeRateBp: rates.feeRateBp,
+      fee: amounts.serviceFee,
+      vat: amounts.vatAmount,
+      total: amounts.totalDue,
+      giftFeeAmount: null,
+      // A country with no fee rate anywhere has no fee to quote, and the screen says so rather than drawing a
+      // total built on a rate nobody set.
+      priceable: rates.feeRateBp !== null,
+      reason: rates.feeRateBp !== null ? null : 'FEE_RATE_NOT_SET',
+    };
+  }
 
   async campaignRates(campaignId: string): Promise<ResolvedRates> {
     const codes = await this.db

@@ -6,6 +6,7 @@ import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { AllowBranchStaff, BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
 import { CampaignsService, campaignSearchSchema, campaignStatusFilter, createCampaignSchema, inviteeSelectionSchema, inviteSchema, updateCampaignSchema } from './campaigns.service.js';
+import { CampaignPricingService } from './campaign-pricing.service.js';
 import { settlementLedgerSchema } from './settlements.schema.js';
 import type { CampaignStatusValue } from './state.js';
 
@@ -112,13 +113,70 @@ const campaignDetailSchema = campaignSchema.extend({
   ),
 });
 
+/**
+ * What the wizard knows at the fourth step, before a campaign exists: the branches it chose, the pay shape, the
+ * payment model, and who it is inviting.
+ *
+ * No prices. The portal holds an influencer's profile rate and nothing per post type, so a price from the client
+ * would differ from the offer the campaign then sends - on the screen where the brand decides to commit. The
+ * server prices each person through the same code the invitations use.
+ */
+const campaignQuoteBody = z.object({
+  branchIds: z.array(z.string().uuid()).min(1).max(50),
+  compensation: z.enum(['CASH', 'GIFT', 'VOUCHER']),
+  paymentModel: z.enum(['PER_INFLUENCER', 'CAMPAIGN_TOTAL']),
+  /** The campaign's own amount, used for a PER_INFLUENCER offer when she has no posted rate for the post type. */
+  amountPerInfluencer: z.number().int().min(0).max(100_000_000).nullable().optional(),
+  /** The campaign's ceiling, carried back on the quote so the screen can compare the two. */
+  budget: z.number().int().min(0).max(1_000_000_000).nullable().optional(),
+  /**
+   * The post types the campaign will carry. One type prices a PER_INFLUENCER offer at her rate for it; several
+   * types have no single rate to read, which is the campaign's own amount - the same rule the invitations follow.
+   */
+  campaignTypes: z.array(z.string()).max(10).optional(),
+  influencerIds: z.array(z.string().uuid()).max(500).default([]),
+});
+
+/**
+ * The money box: dues, the platform's fee, VAT and the total that will be reserved.
+ *
+ * `fee`, `vat` and `total` are null when the country has no fee rate anywhere, and `priceable` says why - a total
+ * built on a rate nobody set is an invented figure. `vatApplicable` is the state the portal needs to omit the VAT
+ * line instead of printing a zero that would claim VAT was computed. `refused` names the influencers the
+ * invitations would also refuse, with the reason, so the screen can say who cannot be priced rather than quietly
+ * quoting a smaller number.
+ */
+const campaignQuoteSchema = z.object({
+  countryCode: z.string().nullable(),
+  currency: z.string(),
+  compensation: z.string(),
+  paymentModel: z.string(),
+  participants: z.number().int(),
+  refused: z.array(z.object({ influencerId: z.string().uuid(), displayName: z.string().nullable(), reason: z.enum(['NO_RATE', 'RATE_CURRENCY_MISMATCH']) })),
+  budget: z.number().int().nullable(),
+  dues: z.number().int(),
+  feeRateBp: z.number().int().nullable(),
+  feeRateSource: z.enum(['country', 'global', 'unset']),
+  vatRateBp: z.number().int().nullable(),
+  vatApplicable: z.boolean(),
+  fee: z.number().int().nullable(),
+  vat: z.number().int().nullable(),
+  total: z.number().int().nullable(),
+  giftFeeAmount: z.number().int().nullable(),
+  priceable: z.boolean(),
+  reason: z.string().nullable(),
+});
+
 @ApiTags('brand')
 @ApiBearerAuth()
 @ApiHeader({ name: 'X-Brand-Id', required: false, description: 'Optional restatement of the brand the session is signed in to; the token decides' })
 @UseGuards(BrandWorkspaceGuard)
 @Controller('v1/brand/campaigns')
 export class CampaignsController {
-  constructor(private readonly campaigns: CampaignsService) {}
+  constructor(
+    private readonly campaigns: CampaignsService,
+    private readonly pricing: CampaignPricingService,
+  ) {}
 
   @ZodApi({
     summary: 'Campaigns of this brand',
@@ -149,6 +207,25 @@ export class CampaignsController {
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   search(@Req() req: any, @Query() query: Record<string, string>) {
     return this.campaigns.search(req.brand, campaignSearchSchema.parse(query));
+  }
+
+  /**
+   * Declared before `:id` for the same reason as `search`.
+   *
+   * A pure read: it creates no campaign, reserves nothing and writes no row. The portal draws the money box
+   * from it before the wizard is submitted, and it runs the same arithmetic the charge will run.
+   */
+  @ZodApi({
+    summary: 'Price a campaign the wizard has not saved yet: dues, fee, VAT and the total that will be reserved',
+    body: campaignQuoteBody,
+    response: campaignQuoteSchema,
+  })
+  @Post('quote')
+  // 200, not the 201 a POST defaults to: nothing was created.
+  @HttpCode(200)
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  quote(@Req() req: any, @Body(new ZodPipe(campaignQuoteBody)) body: z.infer<typeof campaignQuoteBody>) {
+    return this.pricing.quoteDraft(req.brand.brandId, body);
   }
 
   @ZodApi({ summary: 'Create a campaign', body: createCampaignSchema, response: campaignSchema })

@@ -17,6 +17,7 @@ import { agreedAmount, SettlementsService } from './settlements.service.js';
 import { assertAgreementTransition, OCCUPYING_EXECUTION } from './state.js';
 import { ensureBranchVisitWindows } from './visits.service.js';
 import { offersCash } from './compensation.js';
+import { priceInfluencers } from './invitation-pricing.js';
 import { invitationExpiresAt, invitationIsClosed } from './invitation-window.js';
 
 export const inviteeSelectionSchema = z.object({
@@ -458,97 +459,31 @@ export class InvitationsService {
       .from(schema.campaignTypes)
       .where(eq(schema.campaignTypes.campaignId, campaign.id));
     const rateType = campaignPostTypes.length === 1 ? campaignPostTypes[0].type : null;
-    /**
-     * Her posted rate for this post type, in the campaign's currency - or a refusal when she has one in another.
-     *
-     * The two cases are not the same and used to be answered identically. An influencer with **no** posted rate for
-     * this type has not priced this work, and offering the campaign's own amount is the platform's intended offer.
-     * An influencer whose rate exists **in another currency** has priced it, and substituting the campaign's default
-     * for her number is a money surface stating something false: the offer looks normal and is not her price.
-     *
-     * So the mismatch refuses by name instead. "We could not price you, so we priced you as the default" is worse
-     * than "we cannot price you yet", because the first one asks her to accept a number nobody chose for her.
-     */
-    const postedRate = async (influencerId: string): Promise<number | null> => {
-      if (!rateType) return null;
-      const rates = await this.db
-        .select({ amountNet: schema.influencerRates.amountNet, currency: schema.influencerRates.currency })
-        .from(schema.influencerRates)
-        .where(and(eq(schema.influencerRates.influencerId, influencerId), eq(schema.influencerRates.type, rateType)));
-      const inCampaignCurrency = rates.find((rate) => rate.currency === campaign.currency);
-      if (inCampaignCurrency) return inCampaignCurrency.amountNet;
-      const otherCurrency = rates[0];
-      if (otherCurrency) {
-        throw new BadRequestException({
-          code: 'INFLUENCER_RATE_CURRENCY_MISMATCH',
-          message: `سعرها مسجل بعملة ${otherCurrency.currency} والحملة بعملة ${campaign.currency}، فمش هنقدر نعرض عليها سعر من غير تحويل.`,
-          influencerId,
-          rateCurrency: otherCurrency.currency,
-          campaignCurrency: campaign.currency,
-        });
-      }
-      return null;
-    };
-    /**
-     * Her rate on her profile, which is the number the discovery card shows and the number the queue path offers.
-     *
-     * A campaign-budget campaign used to invite through this door with `offerNet: null`, and nothing downstream
-     * looked at the amount: `acceptInvitation` does not read it, `agreedAmount` answers null, and `accrue` returns
-     * without writing a settlement. She held a valid invitation that owed her nothing, and nothing refused it and
-     * nothing recorded it. A direct invite is the same agreement reached by a different door, so it carries the
-     * same price and the same two refusals the queue path gives.
-     */
-    const profileOf = async (influencerId: string) => {
-      const [profile] = await this.db
-        .select({
-          displayName: schema.influencers.displayName,
-          ratePerCampaignNet: schema.influencers.ratePerCampaignNet,
-          rateCurrency: schema.influencers.rateCurrency,
-        })
-        .from(schema.influencers)
-        .where(eq(schema.influencers.id, influencerId));
-      return profile ?? null;
-    };
-    const refused: { influencerId: string; displayName: string | null; reason: 'NO_RATE' | 'RATE_CURRENCY_MISMATCH' }[] = [];
-    const rows = await Promise.all(
-      targets.map(async (influencerId) => {
-        const explicit = input.input.offerNet;
-        // A campaign that pays in kind offers no money at all: the gift or the voucher is the value, and an
-        // offer of 0 would read as a price.
-        if (explicit === undefined && !offersCash(campaign.compensation)) {
-          return { campaignId: campaign.id, influencerId, branchId, offerNet: null, offerSource: 'NONE' as const, expiresAt, lateAddition: late, deliverables: input.input.deliverables ?? campaign.deliverables ?? null };
-        }
-        let offerNet: number | null;
-        // Where the number came from, written beside it so a screen can state the basis as a fact rather than
-        // inferring it from her rate today.
-        let offerSource: 'REQUEST' | 'POSTED_RATE' | 'CAMPAIGN_AMOUNT' | 'PROFILE_RATE';
-        if (explicit !== undefined) {
-          offerNet = explicit;
-          offerSource = 'REQUEST';
-        } else if (campaign.paymentModel === 'PER_INFLUENCER') {
-          const herRate = await postedRate(influencerId);
-          offerNet = herRate ?? campaign.amountPerInfluencer;
-          // Two different facts: her own price for this post type, or the campaign's own amount used because
-          // she has never priced this work.
-          offerSource = herRate === null ? 'CAMPAIGN_AMOUNT' : 'POSTED_RATE';
-        } else {
-          const profile = await profileOf(influencerId);
-          // No conversion, no invented exchange rate: her rate is in a currency or it is not this campaign's.
-          if (profile && profile.ratePerCampaignNet !== null && profile.rateCurrency !== campaign.currency) {
-            refused.push({ influencerId, displayName: profile.displayName, reason: 'RATE_CURRENCY_MISMATCH' });
-            return null;
-          }
-          if (!profile || profile.ratePerCampaignNet === null) {
-            refused.push({ influencerId, displayName: profile?.displayName ?? null, reason: 'NO_RATE' });
-            return null;
-          }
-          offerNet = profile.ratePerCampaignNet;
-          offerSource = 'PROFILE_RATE';
-        }
-        return { campaignId: campaign.id, influencerId, branchId, offerNet, offerSource, expiresAt, lateAddition: late, deliverables: input.input.deliverables ?? campaign.deliverables ?? null };
-      }),
+    // The pricing itself lives in invitation-pricing.ts, because the wizard's quote has to price a person the
+    // same way the invitation that follows will. A copy of these rules in the quote is the copy that drifts.
+    const { priced, refused } = await priceInfluencers(
+      this.db,
+      {
+        paymentModel: campaign.paymentModel,
+        amountPerInfluencer: campaign.amountPerInfluencer,
+        currency: campaign.currency,
+        compensation: campaign.compensation,
+        rateType,
+        offerNet: input.input.offerNet,
+      },
+      targets,
     );
-    return { rows: rows.filter((row): row is NonNullable<typeof row> => row !== null), refused };
+    const rows = priced.map((price) => ({
+      campaignId: campaign.id,
+      influencerId: price.influencerId,
+      branchId,
+      offerNet: price.offerNet,
+      offerSource: price.offerSource,
+      expiresAt,
+      lateAddition: late,
+      deliverables: input.input.deliverables ?? campaign.deliverables ?? null,
+    }));
+    return { rows, refused };
   }
 
   private async insertInvitationsTx(input: {
