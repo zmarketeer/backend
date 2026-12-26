@@ -186,6 +186,11 @@ export const branches = pgTable('branches', {
   phone: text('phone'),
   latitude: doublePrecision('latitude'),
   longitude: doublePrecision('longitude'),
+  // The name of the place, as a person says it: "فرع مدينة نصر", "the Corniche branch". Coordinates
+  // put a pin on a map; this is what the map's card calls the pin, and what a check-in screen names when
+  // it asks whether the phone is where the branch is. Nullable and independent of the coordinates: a
+  // branch can have a name for its place before anybody has dropped a pin on it.
+  placeLabel: text('place_label'),
   currency: varchar('currency', { length: 3 }).notNull(),
   isDefault: boolean('is_default').notNull().default(false),
   isActive: boolean('is_active').notNull().default(true),

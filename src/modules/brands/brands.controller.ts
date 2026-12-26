@@ -17,6 +17,7 @@ const branchSchema = z.object({
   address: z.string(),
   latitude: z.union([z.string(), z.number()]).nullable(),
   longitude: z.union([z.string(), z.number()]).nullable(),
+  placeLabel: z.string().nullable(),
   currency: z.string().length(3),
   isDefault: z.boolean(),
   isActive: z.boolean(),
