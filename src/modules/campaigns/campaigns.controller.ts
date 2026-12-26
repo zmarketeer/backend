@@ -6,6 +6,7 @@ import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
 import { AllowBranchStaff, BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
 import { CampaignsService, campaignSearchSchema, campaignStatusFilter, createCampaignSchema, inviteeSelectionSchema, inviteSchema, updateCampaignSchema } from './campaigns.service.js';
+import { CampaignPricingService } from './campaign-pricing.service.js';
 import { settlementLedgerSchema } from './settlements.schema.js';
 import type { CampaignStatusValue } from './state.js';
 
@@ -112,13 +113,55 @@ const campaignDetailSchema = campaignSchema.extend({
   ),
 });
 
+/**
+ * What the wizard knows at the fourth step, before a campaign exists: the branches it chose, the pay shape,
+ * and the influencers with the price each is being offered.
+ */
+const campaignQuoteBody = z.object({
+  branchIds: z.array(z.string().uuid()).min(1).max(50),
+  compensation: z.enum(['CASH', 'GIFT', 'VOUCHER']),
+  // The dues as the wizard typed them, in the campaign's minor units. A gift or voucher campaign pays in
+  // kind, so its prices are ignored rather than summed.
+  influencers: z
+    .array(z.object({ influencerId: z.string().uuid(), price: z.number().int().min(0).max(100_000_000) }))
+    .max(500)
+    .default([]),
+});
+
+/**
+ * The money box: dues, the platform's fee, VAT and the total that will be reserved.
+ *
+ * `fee`, `vat` and `total` are null when the country has no fee rate anywhere, and `priceable` says why -
+ * a total built on a rate nobody set is an invented figure. `feeRateSource` says whether the fee came from
+ * the country or the global fallback, and `vatRateBp` is null when the country charges no VAT.
+ */
+const campaignQuoteSchema = z.object({
+  countryCode: z.string().nullable(),
+  currency: z.string().nullable(),
+  compensation: z.string(),
+  participants: z.number().int(),
+  dues: z.number().int(),
+  feeRateBp: z.number().int().nullable(),
+  feeRateSource: z.enum(['country', 'global', 'unset']),
+  vatRateBp: z.number().int().nullable(),
+  fee: z.number().int().nullable(),
+  vat: z.number().int().nullable(),
+  total: z.number().int().nullable(),
+  giftFeeAmount: z.number().int().nullable(),
+  priceable: z.boolean(),
+  reason: z.string().nullable(),
+});
+
 @ApiTags('brand')
 @ApiBearerAuth()
 @ApiHeader({ name: 'X-Brand-Id', required: false, description: 'Optional restatement of the brand the session is signed in to; the token decides' })
 @UseGuards(BrandWorkspaceGuard)
 @Controller('v1/brand/campaigns')
 export class CampaignsController {
-  constructor(private readonly campaigns: CampaignsService) {}
+  constructor(
+    private readonly campaigns: CampaignsService,
+    private readonly pricing: CampaignPricingService,
+  ) {}
 
   @ZodApi({
     summary: 'Campaigns of this brand',
@@ -149,6 +192,25 @@ export class CampaignsController {
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   search(@Req() req: any, @Query() query: Record<string, string>) {
     return this.campaigns.search(req.brand, campaignSearchSchema.parse(query));
+  }
+
+  /**
+   * Declared before `:id` for the same reason as `search`.
+   *
+   * A pure read: it creates no campaign, reserves nothing and writes no row. The portal draws the money box
+   * from it before the wizard is submitted, and it runs the same arithmetic the charge will run.
+   */
+  @ZodApi({
+    summary: 'Price a campaign the wizard has not saved yet: dues, fee, VAT and the total that will be reserved',
+    body: campaignQuoteBody,
+    response: campaignQuoteSchema,
+  })
+  @Post('quote')
+  // 200, not the 201 a POST defaults to: nothing was created.
+  @HttpCode(200)
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  quote(@Req() req: any, @Body(new ZodPipe(campaignQuoteBody)) body: z.infer<typeof campaignQuoteBody>) {
+    return this.pricing.quoteDraft(req.brand.brandId, body);
   }
 
   @ZodApi({ summary: 'Create a campaign', body: createCampaignSchema, response: campaignSchema })
