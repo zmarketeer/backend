@@ -302,7 +302,7 @@ export class CampaignsController {
     response: invitationSchema,
   })
   @Post(':id/invitations/:invitationId/approve-price')
-  @BrandRoles(...FINANCE_ROLES)
+  @BrandRoles(...MARKETING_AND_FINANCE_ROLES)
   approvePrice(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Param('invitationId', ParseUUIDPipe) invitationId: string) {
     return this.campaigns.approvePrice(req.brand, id, invitationId, req.user?.id ?? null);
   }
@@ -314,7 +314,7 @@ export class CampaignsController {
   })
   @HttpCode(200)
   @Post(':id/invitations/:invitationId/reject-price')
-  @BrandRoles(...FINANCE_ROLES)
+  @BrandRoles(...MARKETING_AND_FINANCE_ROLES)
   rejectPrice(
     @Req() req: any,
     @Param('id', ParseUUIDPipe) id: string,

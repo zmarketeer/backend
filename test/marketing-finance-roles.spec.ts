@@ -63,6 +63,20 @@ describe('marketing', () => {
     expect(discovery.status).toBeLessThan(400);
   });
 
+  it('can approve or reject a price, because a role that cannot finish its own flow is not a role', async () => {
+    // A price decision inside a budget that was already set is part of running the negotiation. The id does not
+    // exist, so the answer that proves the guard let the role through is 404 rather than 403.
+    const approve = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${campaignId}/invitations/00000000-0000-4000-8000-000000000000/approve-price`)
+      .set(asMarketing());
+    expect(approve.status).toBe(404);
+    const reject = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${campaignId}/invitations/00000000-0000-4000-8000-000000000000/reject-price`)
+      .set(asMarketing())
+      .send({});
+    expect(reject.status).toBe(404);
+  });
+
   it('cannot reach the money', async () => {
     const billing = await request(ctx.http()).get('/v1/brand/billing-summary').set(asMarketing());
     expect(billing.status).toBe(403);
@@ -70,7 +84,7 @@ describe('marketing', () => {
     expect(wallet.status).toBe(403);
     const pay = await request(ctx.http()).post(`/v1/brand/campaigns/${campaignId}/payment`).set(asMarketing()).send({});
     expect(pay.status).toBe(403);
-    // Approving a price commits money, so it is finance's call even though the campaign is marketing's.
+    // A settlement is money that has moved, so marketing does not read it.
     const settlements = await request(ctx.http()).get(`/v1/brand/campaigns/${campaignId}/settlements`).set(asMarketing());
     expect(settlements.status).toBe(403);
   });
@@ -89,6 +103,13 @@ describe('finance', () => {
     expect((await request(ctx.http()).get('/v1/brand/campaigns').set(asFinance())).status).toBe(200);
     expect((await request(ctx.http()).get(`/v1/brand/campaigns/${campaignId}/settlements`).set(asFinance())).status).toBe(200);
     expect((await request(ctx.http()).get(`/v1/brand/campaigns/${campaignId}/payment`).set(asFinance())).status).toBe(200);
+  });
+
+  it('can approve a price as well, because it owns the money', async () => {
+    const approve = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${campaignId}/invitations/00000000-0000-4000-8000-000000000000/approve-price`)
+      .set(asFinance());
+    expect(approve.status).toBe(404);
   });
 
   it('cannot edit a campaign, invite anybody, or touch the team', async () => {
