@@ -16,7 +16,7 @@ import {
   pageDraftSchemaFor,
   siteSettingsSchema,
 } from '../src/modules/cms/cms.schemas.js';
-import { createTestApp } from './helpers.js';
+import { createTestDb } from './db-fixtures.js';
 
 describe('CMS defaults and idempotent seeding', () => {
   it('validates every default page against its page schema in both locales', () => {
@@ -39,7 +39,7 @@ describe('CMS defaults and idempotent seeding', () => {
   });
 
   it('seeds 12 published pages and chrome on a fresh database and is idempotent on rerun', async () => {
-    const ctx = await createTestApp();
+    const ctx = await createTestDb();
     try {
       const first = await seedCmsDefaults(ctx.db);
       expect(first.pagesInserted).toBe(12);

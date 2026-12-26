@@ -9,7 +9,8 @@ import {
   assertExecutionTransition,
 } from '../src/modules/campaigns/state.js';
 import * as schema from '../src/db/schema/index.js';
-import { createTestApp, seedDemo } from './helpers.js';
+import { createTestDb } from './db-fixtures.js';
+import { seedDemo } from '../src/db/seed-data.js';
 
 describe('invitation agreement axis', () => {
   it('agrees a review that carries no price by accepting it', () => {
@@ -85,7 +86,7 @@ describe('0009 backfill', () => {
   // the 0009 backfill eleven times. It ran 20s on an idle box and crossed thirty on three different
   // runs on 2026-12-14, failing unrelated pull requests. The work is real; the ceiling was generic.
   it('maps every row written before the split onto the two axes', async () => {
-    const ctx = await createTestApp();
+    const ctx = await createTestDb();
     try {
       await seedDemo(ctx.db, { reset: true, influencerCount: 6, demoPush: false });
       const [invitation] = await ctx.db.select({ id: schema.invitations.id }).from(schema.invitations).limit(1);

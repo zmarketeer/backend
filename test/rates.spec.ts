@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolveRates, singleCountry, vatAmountFor, vatBase } from '../src/modules/campaigns/rates.js';
+import { figuresAreReproducible, resolveRates, singleCountry, vatAmountFor, vatBase } from '../src/modules/campaigns/rates.js';
 
 const eg = { countryCode: 'EG', feeRateBp: null, taxRateBp: 1400, vatEnabled: true };
 const sa = { countryCode: 'SA', feeRateBp: 500, taxRateBp: 1500, vatEnabled: true };
@@ -55,5 +55,24 @@ describe('the money rule', () => {
   it('charges VAT on the fee too, not on the cost alone', () => {
     expect(vatBase({ influencerCost: 10_000, serviceFee: 1000 })).toBe(11_000);
     expect(vatBase({ influencerCost: 10_000, serviceFee: null })).toBe(10_000);
+  });
+});
+
+describe('whether a stored split could have come out of the pricing path', () => {
+  it('accepts a row the rule reproduces and a row that never carried the split', () => {
+    expect(figuresAreReproducible({ influencerCost: 2_500, serviceFee: 250, vatAmount: 385, feeRateBp: 1000, vatRateBp: 1400 })).toMatchObject({ ok: true, fields: [] });
+    // A gift payment is priced by the country's fixed fee, so it has no rate to reproduce.
+    expect(figuresAreReproducible({ influencerCost: 0, serviceFee: 500, vatAmount: 70, feeRateBp: null, vatRateBp: 1400 }).ok).toBe(true);
+    // A row from before these columns existed carries nothing to contradict.
+    expect(figuresAreReproducible({ influencerCost: null, serviceFee: null, vatAmount: null, feeRateBp: 1000, vatRateBp: 1400 }).ok).toBe(true);
+  });
+
+  it('rejects the production shape and states each gap', () => {
+    const check = figuresAreReproducible({ influencerCost: 2_850, serviceFee: 250, vatAmount: 35, feeRateBp: 1000, vatRateBp: 1400 });
+    expect(check.ok).toBe(false);
+    // The fee the rule gives on 2,850 is 285, not 250; the VAT is 14% of (2,850 + 285) = 439, not 35.
+    expect(check.fields).toEqual(['serviceFee', 'vatAmount']);
+    expect(check.feeShortfall).toBe(35);
+    expect(check.vatShortfall).toBe(404);
   });
 });

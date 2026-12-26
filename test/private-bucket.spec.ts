@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StorageService } from '../src/modules/storage/storage.service.js';
-import { createTestApp, seededContext, type TestCtx } from './helpers.js';
+import type { SettingsService } from '../src/modules/platform/settings.service.js';
 
 /**
  * Two buckets: private data in one, anything the public is meant to see in the other.
@@ -10,60 +10,50 @@ import { createTestApp, seededContext, type TestCtx } from './helpers.js';
  * returns. These cases pin the routing, the fallback that keeps an old key readable, and the fact
  * that an unset variable leaves everything exactly as it was.
  */
-const KEYS = ['S3_ENDPOINT', 'S3_BUCKET', 'S3_ACCESS_KEY', 'S3_SECRET_KEY', 'S3_PRIVATE_DATA_BUCKET'] as const;
-const saved: Record<string, string | undefined> = {};
-for (const key of KEYS) saved[key] = process.env[key];
-
 const PNG = Buffer.from(
   '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a5c40000000049454e44ae426082',
   'hex',
 );
 
-let ctx: TestCtx;
-let storage: StorageService;
-let brandId: string;
-
-const bucketEnv = (privateBucket: string | undefined) => {
-  process.env.S3_ENDPOINT = 'https://s3.example.test';
-  process.env.S3_BUCKET = 'zmarketeer-media';
-  process.env.S3_ACCESS_KEY = 'AKIAEXAMPLE';
-  process.env.S3_SECRET_KEY = 'secretexample';
-  if (privateBucket === undefined) delete process.env.S3_PRIVATE_DATA_BUCKET;
-  else process.env.S3_PRIVATE_DATA_BUCKET = privateBucket;
+const brandId = '10000000-0000-4000-8000-000000000001';
+const settings = {
+  async get(key: string) {
+    if (key === 'uploads') return { maxUploadMb: 25, chatAttachmentMaxMb: 50 };
+    if (key === 'storage') return { downloadLinkSeconds: 300, uploadTicketSeconds: 900 };
+    throw new Error(`Unexpected storage setting: ${key}`);
+  },
 };
+const storage = new StorageService(settings as unknown as SettingsService);
 
-/** Runs a body with fetch captured, so the signed URL the API produced can be read. */
-async function withFetch<T>(answer: (url: string, method?: string) => { ok: boolean; headers?: Record<string, string> }, body: () => Promise<T>) {
-  const calls: { url: string; method?: string }[] = [];
-  const real = globalThis.fetch;
-  globalThis.fetch = (async (url: any, init: any) => {
+beforeEach(() => {
+  vi.stubEnv('DATABASE_URL', 'postgres://unused');
+  vi.stubEnv('JWT_SECRET', 'test-jwt-secret-not-for-production');
+  vi.stubEnv('WHATSAPP_CREDENTIAL_KEY', 'test-whatsapp-key-not-for-production');
+  vi.stubEnv('S3_ENDPOINT', 'https://s3.example.test');
+  vi.stubEnv('S3_BUCKET', 'zmarketeer-media');
+  vi.stubEnv('S3_ACCESS_KEY', 'AKIAEXAMPLE');
+  vi.stubEnv('S3_SECRET_KEY', 'secretexample');
+  vi.stubEnv('S3_FORCE_PATH_STYLE', 'true');
+});
+
+const bucketEnv = (privateBucket: string | undefined) => vi.stubEnv('S3_PRIVATE_DATA_BUCKET', privateBucket);
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+/** Runs a body with the network boundary stubbed and records the requests the service makes. */
+async function withFetch<T>(answer: (url: string, method: string) => { ok: boolean; headers?: Record<string, string> }, body: () => Promise<T>) {
+  const calls: { url: string; method: string }[] = [];
+  vi.stubGlobal('fetch', async (url: string | URL, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     calls.push({ url: String(url), method });
-    const a = answer(String(url), method);
-    return { ok: a.ok, status: a.ok ? 200 : 404, headers: { get: (n: string) => (a.headers ?? {})[n.toLowerCase()] ?? null } } as any;
-  }) as any;
-  try {
-    const value = await body();
-    return { value, calls };
-  } finally {
-    globalThis.fetch = real;
-  }
+    const result = answer(String(url), method);
+    return new Response(null, { status: result.ok ? 200 : 404, headers: result.headers });
+  });
+  return { value: await body(), calls };
 }
-
-beforeAll(async () => {
-  ctx = await createTestApp();
-  const s = await seededContext(ctx);
-  brandId = s.brandId;
-  storage = ctx.app.get(StorageService);
-}, 60000);
-
-afterAll(async () => {
-  await ctx.close();
-  for (const [k, v] of Object.entries(saved)) {
-    if (v === undefined) delete process.env[k];
-    else process.env[k] = v;
-  }
-});
 
 describe('with no private bucket configured', () => {
   it('writes to the one bucket, exactly as before the setting existed', async () => {

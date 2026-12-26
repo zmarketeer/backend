@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { classifyNetworkFailure } from '../src/modules/social/adapters/rapidapi.provider.js';
 import { refusalForStatus } from '../src/modules/social/providers/http-refusal.js';
 import { resetUnrecognisedStatuses, unrecognisedStatuses } from '../src/modules/social/providers/unrecognised-status.js';
 
@@ -76,5 +77,14 @@ describe('a status nobody has a rule for', () => {
     resetUnrecognisedStatuses();
     refusalForStatus(451);
     expect(unrecognisedStatuses()[0]).toMatchObject({ platform: 'unrecorded', provider: 'unrecorded', status: 451 });
+  });
+});
+
+describe('classifying a failure nobody answered', () => {
+  it('separates never sent from may have been sent', () => {
+    expect(classifyNetworkFailure({ cause: { code: 'ECONNREFUSED' } })).toEqual({ kind: 'unspent', code: 'ECONNREFUSED' });
+    expect(classifyNetworkFailure({ cause: { code: 'ENOTFOUND' } })).toEqual({ kind: 'unspent', code: 'ENOTFOUND' });
+    expect(classifyNetworkFailure({ cause: { code: 'ECONNRESET' } })).toEqual({ kind: 'unknown', code: 'ECONNRESET' });
+    expect(classifyNetworkFailure({ name: 'AbortError' })).toEqual({ kind: 'unknown', code: 'AbortError' });
   });
 });

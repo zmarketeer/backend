@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { createTestApp, type TestCtx } from './helpers.js';
+import { createTestDb, type TestDb } from './db-fixtures.js';
 import { schema } from '../src/db/db.js';
 import { ScrapingKeyPool } from '../src/modules/social/key-pool.js';
 import { ScrapingPoolsService } from '../src/modules/social/scraping-pools.service.js';
@@ -14,7 +14,7 @@ import { sealScrapingSecret } from '../src/modules/social/scraping-secret.js';
  * next one, and the account an answer came from is the least recently used one rather than the first row
  * a query happened to return.
  */
-let ctx: TestCtx;
+let ctx: TestDb;
 let pools: ScrapingPoolsService;
 
 const NOW = new Date('2026-12-15T18:00:00.000Z');
@@ -23,7 +23,7 @@ beforeAll(async () => {
   // The sealing key is a test secret, set here rather than assumed: the whole point of the design is that
   // a missing key is a state the screens show, so the tests have to state which side of it they run on.
   process.env.PROVIDER_CREDENTIAL_KEY = 'test-provider-credential-key-that-is-long-enough';
-  ctx = await createTestApp();
+  ctx = await createTestDb();
   pools = new ScrapingPoolsService(ctx.db, new ScrapingKeyPool(ctx.db));
 });
 

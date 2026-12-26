@@ -3,7 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { schema } from '../src/db/db.js';
 import { settingsSchemas } from '../src/modules/platform/settings.service.js';
-import { createTestApp, type TestCtx } from './helpers.js';
+import { createTestDb, type TestDb } from './db-fixtures.js';
 
 /**
  * A stored setting the schema no longer accepts.
@@ -14,7 +14,7 @@ import { createTestApp, type TestCtx } from './helpers.js';
  * 500 on the console's settings screen. This exercises the migration against real rows rather than
  * trusting the statement, and asserts the rewritten value is one the schema actually takes.
  */
-let ctx: TestCtx;
+let ctx: TestDb;
 
 const migrate = () => ctx.db.execute(sql.raw(readFileSync(new URL('../drizzle/0038_discovery_default_sort.sql', import.meta.url), 'utf8')));
 
@@ -30,7 +30,7 @@ const discovery = async () => {
 };
 
 beforeAll(async () => {
-  ctx = await createTestApp();
+  ctx = await createTestDb();
 }, 120000);
 afterAll(async () => {
   await ctx.close();
