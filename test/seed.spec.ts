@@ -1,13 +1,14 @@
 import { eq, sql } from 'drizzle-orm';
-import { createTestApp, seedDemo, type TestCtx } from './helpers.js';
+import { createTestDb, type TestDb } from './db-fixtures.js';
+import { seedDemo } from '../src/db/seed-data.js';
 import { schema } from '../src/db/db.js';
 import { asHHMM, zonedVisitSlot } from '../src/common/local-day.js';
 import { FIRST_NAMES_FEMALE, FIRST_NAMES_MALE, seedPassword } from '../src/db/seed-data.js';
 
-let ctx: TestCtx;
+let ctx: TestDb;
 let seedResult: Awaited<ReturnType<typeof seedDemo>>;
 beforeAll(async () => {
-  ctx = await createTestApp();
+  ctx = await createTestDb();
   seedResult = await seedDemo(ctx.db);
 }, 120000);
 afterAll(async () => {

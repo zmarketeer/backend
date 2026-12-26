@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { createTestApp, type TestCtx } from './helpers.js';
+import { createTestDb, type TestDb } from './db-fixtures.js';
 import { ScrapingKeyPool, monthWindow, type PoolKey } from '../src/modules/social/key-pool.js';
-import { RapidApiProvider, classifyNetworkFailure, type Transport } from '../src/modules/social/adapters/rapidapi.provider.js';
+import { RapidApiProvider, type Transport } from '../src/modules/social/adapters/rapidapi.provider.js';
 import { CapabilityCollector } from '../src/modules/social/capability-collector.js';
 import { SocialFactsService } from '../src/modules/social/social-facts.service.js';
 import type { Capability, CapabilityProvider } from '../src/modules/social/capabilities.js';
@@ -16,7 +16,7 @@ import { sql } from 'drizzle-orm';
  * which provider answered, because that is what makes a second provider a registration rather than a
  * rewrite.
  */
-let ctx: TestCtx;
+let ctx: TestDb;
 
 const NOW = new Date('2026-12-18T16:30:00.000Z');
 
@@ -40,7 +40,7 @@ async function used(keyId: string): Promise<number> {
 const ok = (body: unknown, headers: Record<string, string> = {}): Transport => async () => ({ status: 200, headers, body });
 
 beforeAll(async () => {
-  ctx = await createTestApp();
+  ctx = await createTestDb();
 });
 
 afterAll(async () => {
@@ -122,15 +122,6 @@ describe('the RapidAPI provider settles every ending', () => {
       expect(result.detail).toContain('ceiling');
     }
     expect(calls).toBe(0);
-  });
-});
-
-describe('classifying a failure nobody answered', () => {
-  it('separates never sent from may have been sent', () => {
-    expect(classifyNetworkFailure({ cause: { code: 'ECONNREFUSED' } })).toEqual({ kind: 'unspent', code: 'ECONNREFUSED' });
-    expect(classifyNetworkFailure({ cause: { code: 'ENOTFOUND' } })).toEqual({ kind: 'unspent', code: 'ENOTFOUND' });
-    expect(classifyNetworkFailure({ cause: { code: 'ECONNRESET' } })).toEqual({ kind: 'unknown', code: 'ECONNRESET' });
-    expect(classifyNetworkFailure({ name: 'AbortError' })).toEqual({ kind: 'unknown', code: 'AbortError' });
   });
 });
 

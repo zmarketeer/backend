@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
-import { createTestApp, type TestCtx } from './helpers.js';
+import { createTestDb, type TestDb } from './db-fixtures.js';
 import { WhatsAppSessionService } from '../src/modules/whatsapp/whatsapp-session.service.js';
 import { WhatsAppMessagesService, toMessageRow } from '../src/modules/whatsapp/whatsapp-messages.service.js';
 import { WhatsAppSocket, type WhatsAppSocketLike } from '../src/modules/whatsapp/whatsapp-socket.js';
@@ -16,7 +16,7 @@ import { WhatsAppAllowlist } from '../src/modules/whatsapp/whatsapp-allowlist.js
  *
  * The phone is fake and the database is real (PGlite), so every assertion below is about what was written.
  */
-let ctx: TestCtx;
+let ctx: TestDb;
 let sessions: WhatsAppSessionService;
 let messages: WhatsAppMessagesService;
 
@@ -97,7 +97,7 @@ async function started(events: { event: string; detail?: Record<string, unknown>
 }
 
 beforeAll(async () => {
-  ctx = await createTestApp();
+  ctx = await createTestDb();
   sessions = new WhatsAppSessionService(ctx.db);
   messages = new WhatsAppMessagesService(ctx.db);
 }, 120_000);

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import { createTestApp, type TestCtx } from './helpers.js';
+import { createTestDb, type TestDb } from './db-fixtures.js';
 import { ScrapingKeyPool, hourWindow, monthWindow, type PoolKey } from '../src/modules/social/key-pool.js';
 import { parseProviderLimits, spentFromLimits } from '../src/modules/social/provider-headers.js';
 
@@ -13,7 +13,7 @@ import { parseProviderLimits, spentFromLimits } from '../src/modules/social/prov
  * free tier usable. Everything after it is about what happens to a reservation once the call is over -
  * because reserving before the call is only safe if a known failure can give the reservation back.
  */
-let ctx: TestCtx;
+let ctx: TestDb;
 
 const NOW = new Date('2026-12-18T16:25:00.000Z');
 
@@ -36,7 +36,7 @@ async function used(keyId: string, now = NOW, window: 'hour' | 'month' = 'month'
 }
 
 beforeAll(async () => {
-  ctx = await createTestApp();
+  ctx = await createTestDb();
 });
 
 afterAll(async () => {

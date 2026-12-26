@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
-import { createTestApp, type TestCtx } from './helpers.js';
+import { createTestDb, type TestDb } from './db-fixtures.js';
 import { schema } from '../src/db/db.js';
 import { ScrapingPoolStatisticsService } from '../src/modules/social/scraping-pool-statistics.service.js';
 import { sealScrapingSecret } from '../src/modules/social/scraping-secret.js';
@@ -13,7 +13,7 @@ import { sealScrapingSecret } from '../src/modules/social/scraping-secret.js';
  * already exist, so these tests write the rows a collector would write and check the arithmetic rather
  * than a counter.
  */
-let ctx: TestCtx;
+let ctx: TestDb;
 let statistics: ScrapingPoolStatisticsService;
 let profilePoolId: string;
 let postsPoolId: string;
@@ -23,7 +23,7 @@ const NOW = new Date('2026-12-15T12:00:00.000Z');
 
 beforeAll(async () => {
   process.env.PROVIDER_CREDENTIAL_KEY = 'test-provider-credential-key-that-is-long-enough';
-  ctx = await createTestApp();
+  ctx = await createTestDb();
   statistics = new ScrapingPoolStatisticsService(ctx.db);
 
   const [account] = await ctx.db

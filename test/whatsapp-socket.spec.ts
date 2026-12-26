@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
-import { createTestApp, type TestCtx } from './helpers.js';
+import { createTestDb, type TestDb } from './db-fixtures.js';
 import { WhatsAppSessionService } from '../src/modules/whatsapp/whatsapp-session.service.js';
 import { WhatsAppMessagesService } from '../src/modules/whatsapp/whatsapp-messages.service.js';
 import { WhatsAppOutboxService } from '../src/modules/whatsapp/whatsapp-outbox.service.js';
@@ -18,7 +18,7 @@ import {
  * about: a code to store, a link to record, a drop to retry, an event from a socket that has already been
  * replaced. The database is real (PGlite), so what the console would read is read here.
  */
-let ctx: TestCtx;
+let ctx: TestDb;
 let sessions: WhatsAppSessionService;
 let messages: WhatsAppMessagesService;
 
@@ -110,7 +110,7 @@ const socketFor = (input: {
 };
 
 beforeAll(async () => {
-  ctx = await createTestApp();
+  ctx = await createTestDb();
   sessions = new WhatsAppSessionService(ctx.db);
   messages = new WhatsAppMessagesService(ctx.db);
 }, 120_000);

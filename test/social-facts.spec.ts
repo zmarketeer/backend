@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { createTestApp, type TestCtx } from './helpers.js';
+import { createTestDb, type TestDb } from './db-fixtures.js';
 import { SocialFactsService } from '../src/modules/social/social-facts.service.js';
 import { DEFAULT_FRESHNESS_SECONDS, type Capability } from '../src/modules/social/capabilities.js';
 
@@ -11,14 +11,14 @@ import { DEFAULT_FRESHNESS_SECONDS, type Capability } from '../src/modules/socia
  * The second read in each case is the assertion. A cache that stores and returns the same thing proves
  * nothing about quota; a cache that stops the loader from being called is the feature.
  */
-let ctx: TestCtx;
+let ctx: TestDb;
 let facts: SocialFactsService;
 
 /** A handle no other test uses, so these rows are this test's own and nothing else reads them. */
 const handle = () => `t-${randomUUID().slice(0, 8)}`;
 
 beforeAll(async () => {
-  ctx = await createTestApp();
+  ctx = await createTestDb();
   facts = new SocialFactsService(ctx.db);
 });
 

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createTestApp, type TestCtx } from './helpers.js';
+import { createTestDb, type TestDb } from './db-fixtures.js';
 import { ScrapingKeyPool, hourWindow, loadKeyPool, monthWindow, type PoolKey } from '../src/modules/social/key-pool.js';
 import { ScraperClient } from '../src/modules/social/scraper.client.js';
 import { ScrapingPoolsService } from '../src/modules/social/scraping-pools.service.js';
@@ -12,7 +12,7 @@ import { ScrapingPoolsService } from '../src/modules/social/scraping-pools.servi
  * hand the work to another. Every ceiling here is a number the test owns, because the numbers belong
  * to the provider's plan and this product must never invent one.
  */
-let ctx: TestCtx;
+let ctx: TestDb;
 
 const key = (id: string, hourlyLimit: number, monthlyLimit: number, provider = 'RAPIDAPI'): PoolKey => ({
   id,
@@ -27,7 +27,7 @@ const NOW = new Date('2026-12-12T09:20:00.000Z');
 const pool = (keys: PoolKey[]) => new ScrapingKeyPool(ctx.db, keys);
 
 beforeAll(async () => {
-  ctx = await createTestApp();
+  ctx = await createTestDb();
 });
 
 afterAll(async () => {

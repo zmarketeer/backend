@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { todayInOperatingZone } from '../src/common/local-day.js';
-import { createTestApp, seedDemo } from './helpers.js';
+import { createTestDb } from './db-fixtures.js';
+import { seedDemo } from '../src/db/seed-data.js';
 
 /**
  * The seed's days are the operating zone's days.
@@ -23,7 +24,7 @@ describe('the seeded days', () => {
     expect(todayInOperatingZone()).toBe('2026-12-20');
     expect(new Date().toISOString().slice(0, 10)).toBe('2026-12-19');
 
-    const ctx = await createTestApp();
+    const ctx = await createTestDb();
     await seedDemo(ctx.db, { reset: true, influencerCount: 4, demoPush: false });
 
     // The seed writes fourteen days of metrics ending today, so the newest day is the seed's own idea of today.

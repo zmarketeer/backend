@@ -2,43 +2,18 @@ import 'reflect-metadata';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
-import { migrate } from 'drizzle-orm/pglite/migrator';
 import { eq, inArray } from 'drizzle-orm';
 import { Test } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
-import type { Db } from '../src/db/db.js';
 import * as schema from '../src/db/schema/index.js';
 import { seedDemo } from '../src/db/seed-data.js';
-
-process.env.JWT_SECRET = 'test-secret-test-secret-123';
-// The WhatsApp seal key is its own secret, so the tests set their own too.
-process.env.WHATSAPP_CREDENTIAL_KEY = 'test-whatsapp-credential-key-0123456789';
-process.env.DATABASE_URL = 'postgres://unused';
-process.env.S3_ENDPOINT = 'https://r2.test.example';
-process.env.S3_BUCKET = 'test-bucket';
-process.env.S3_ACCESS_KEY = 'test-key';
-process.env.S3_SECRET_KEY = 'test-secret';
-// The seed reads its password from the environment; tests supply their own, never the published one.
-process.env.SEED_DEMO_PASSWORD = 'test-seed-password-1';
+import { createTestDb, loadSnapshotBlob, type TestDb } from './db-fixtures.js';
 
 export { seedDemo };
 
-const snapshotCache = new Map<string, Uint8Array<ArrayBuffer>>();
-
-function loadSnapshotBlob(envKey: string): Blob | undefined {
-  const snapshotPath = process.env[envKey];
-  if (!snapshotPath) return undefined;
-  let bytes = snapshotCache.get(snapshotPath);
-  if (!bytes) {
-    bytes = Uint8Array.from(readFileSync(snapshotPath));
-    snapshotCache.set(snapshotPath, bytes);
-  }
-  return new Blob([bytes]);
-}
-
-async function bootAppFromDb(client: PGlite, db: Db) {
+async function bootAppFromDb({ db, close }: TestDb) {
   const moduleRef = await Test.createTestingModule({ imports: [AppModule.forRoot(db)] }).compile();
   const app = moduleRef.createNestApplication();
   await app.init();
@@ -48,24 +23,13 @@ async function bootAppFromDb(client: PGlite, db: Db) {
     http: () => app.getHttpServer(),
     close: async () => {
       await app.close();
-      await client.close();
+      await close();
     },
   };
 }
 
 export async function createTestApp() {
-  const snapshot = loadSnapshotBlob('ZMARKETEER_PG_SNAPSHOT');
-  const client = snapshot ? new PGlite({ loadDataDir: snapshot }) : new PGlite();
-  const db = drizzle(client, { schema }) as unknown as Db;
-  if (!snapshot) {
-    await migrate(db as any, { migrationsFolder: './drizzle' });
-    await db.insert(schema.countries).values([
-      { code: 'EG', nameAr: 'مصر', nameEn: 'Egypt', currency: 'EGP', campaignsEnabled: true },
-      { code: 'SA', nameAr: 'السعودية', nameEn: 'Saudi Arabia', currency: 'SAR', campaignsEnabled: true },
-      { code: 'AE', nameAr: 'الإمارات', nameEn: 'United Arab Emirates', currency: 'AED', campaignsEnabled: false },
-    ]);
-  }
-  return bootAppFromDb(client, db);
+  return bootAppFromDb(await createTestDb());
 }
 
 export type TestCtx = Awaited<ReturnType<typeof createTestApp>>;
@@ -197,8 +161,8 @@ export async function createSeededTestApp() {
     cachedSeededMeta = JSON.parse(readFileSync(`${seededPath}.json`, 'utf8')) as { nileId: string; glowId: string };
   }
   const client = new PGlite({ loadDataDir: seededSnapshot });
-  const db = drizzle(client, { schema }) as unknown as Db;
-  const ctx = await bootAppFromDb(client, db);
+  const db = drizzle(client, { schema }) as unknown as TestDb['db'];
+  const ctx = await bootAppFromDb({ db, close: () => client.close() });
   const seed = await resolveSeededResult(ctx, cachedSeededMeta, true);
   return { ctx, seed };
 }
