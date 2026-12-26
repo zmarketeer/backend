@@ -25,6 +25,9 @@ const roleSchema = z.enum(['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'INFLUE
 
 const rosterRowSchema = z.object({
   kind: z.enum(['MEMBER', 'INVITE']),
+  // ACTIVE or SUSPENDED for a member, PENDING or EXPIRED for an invite. The kind alone could not say
+  // whether an invite had run out, which is the difference between a team and a wish.
+  state: z.enum(['ACTIVE', 'SUSPENDED', 'PENDING', 'EXPIRED']),
   id: z.string(),
   memberId: z.string().uuid().nullable(),
   userId: z.string().uuid().nullable(),
