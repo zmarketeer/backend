@@ -7,6 +7,7 @@ import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard
 import {
   InfluencerGroupsService,
   createGroupSchema,
+  groupCampaignSchema,
   groupDetailSchema,
   groupMembersSchema,
   groupSummarySchema,
@@ -54,6 +55,26 @@ export class BrandInfluencerGroupsController {
     @Query(new ZodPipe(pageQuerySchema)) query: { page: number; pageSize: number },
   ) {
     return this.groups.detail(req.brand.brandId, id, query.page, query.pageSize);
+  }
+
+  @ZodApi({
+    summary: 'The campaigns this group has been part of, newest first',
+    query: pageQuerySchema,
+    response: z.object({
+      campaigns: z.array(groupCampaignSchema),
+      total: z.number().int(),
+      page: z.number().int(),
+      pageSize: z.number().int(),
+    }),
+  })
+  @Get(':id/campaigns')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  campaigns(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query(new ZodPipe(pageQuerySchema)) query: { page: number; pageSize: number },
+  ) {
+    return this.groups.campaignHistory(req.brand.brandId, id, query.page, query.pageSize);
   }
 
   @ZodApi({ summary: 'Rename a group', body: renameGroupSchema, response: groupSummarySchema })

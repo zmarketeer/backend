@@ -50,7 +50,27 @@ export const groupMemberSchema = z.object({
   unavailableReason: z.enum(['NOT_APPROVED', 'HIDDEN', 'GONE']).nullable(),
 });
 
+/**
+ * One campaign the group has been part of, as the group's second tab draws it.
+ *
+ * `invited` counts the group's members who were invited to that campaign, which is the honest number: a
+ * group of twenty sent to a campaign that invited nine of them has not "joined" it twenty times.
+ */
+export const groupCampaignSchema = z.object({
+  campaignId: z.string().uuid(),
+  name: z.string(),
+  status: z.string(),
+  startsOn: z.string().nullable(),
+  endsOn: z.string().nullable(),
+  invited: z.number().int(),
+});
+
 export const groupDetailSchema = groupSummarySchema.extend({
+  // How many campaigns the group has been part of, and how many of those are running now. A campaign
+  // counts for the group when at least one of its current members was invited to it - the group has no
+  // record of its own of having been "sent" anywhere, and inventing one would be a table nobody writes.
+  campaignsJoined: z.number().int(),
+  campaignsRunning: z.number().int(),
   members: z.array(groupMemberSchema),
   total: z.number().int(),
   page: z.number().int(),
@@ -182,8 +202,81 @@ export class InfluencerGroupsService {
 
   async detail(brandId: string, id: string, page: number, pageSize: number) {
     const group = await this.owned(brandId, id);
-    const members = await this.members(group.id, page, pageSize);
-    return { id: group.id, name: group.name, memberCount: members.total, updatedAt: group.updatedAt, ...members };
+    const [members, campaigns] = await Promise.all([this.members(group.id, page, pageSize), this.campaignCounts(group.id)]);
+    return {
+      id: group.id,
+      name: group.name,
+      memberCount: members.total,
+      updatedAt: group.updatedAt,
+      campaignsJoined: campaigns.joined,
+      campaignsRunning: campaigns.running,
+      ...members,
+    };
+  }
+
+  /**
+   * The campaigns this group has been part of, newest first, one page at a time.
+   *
+   * A campaign belongs to the group when at least one of the group's current members was invited to it.
+   * That is a read over the invitations the brand already has, not a stored membership: removing somebody
+   * from a group changes this history, and it should - the tab answers "what has this group done", and
+   * a person who is no longer in the group did not do it with them.
+   */
+  async campaignHistory(brandId: string, id: string, page: number, pageSize: number) {
+    const group = await this.owned(brandId, id);
+    const [total] = await this.db
+      .select({ count: sql<number>`count(distinct ${schema.invitations.campaignId})::int` })
+      .from(schema.influencerGroupMembers)
+      .innerJoin(schema.invitations, eq(schema.invitations.influencerId, schema.influencerGroupMembers.influencerId))
+      .where(eq(schema.influencerGroupMembers.groupId, group.id));
+    const rows = await this.db
+      .select({
+        campaignId: schema.campaigns.id,
+        name: schema.campaigns.name,
+        status: schema.campaigns.status,
+        startsOn: schema.campaigns.startsOn,
+        endsOn: schema.campaigns.endsOn,
+        invited: sql<number>`count(distinct ${schema.invitations.influencerId})::int`,
+      })
+      .from(schema.influencerGroupMembers)
+      .innerJoin(schema.invitations, eq(schema.invitations.influencerId, schema.influencerGroupMembers.influencerId))
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .where(eq(schema.influencerGroupMembers.groupId, group.id))
+      .groupBy(schema.campaigns.id, schema.campaigns.name, schema.campaigns.status, schema.campaigns.startsOn, schema.campaigns.endsOn)
+      .orderBy(desc(schema.campaigns.startsOn), desc(schema.campaigns.id))
+      .limit(pageSize)
+      .offset((page - 1) * pageSize);
+    return {
+      campaigns: rows.map((row) => ({
+        campaignId: row.campaignId,
+        name: row.name,
+        status: row.status,
+        startsOn: row.startsOn ?? null,
+        endsOn: row.endsOn ?? null,
+        invited: row.invited,
+      })),
+      total: total?.count ?? 0,
+      page,
+      pageSize,
+    };
+  }
+
+  /**
+   * How many campaigns the group has been part of, and how many are running.
+   *
+   * Running is ACTIVE and nothing else: PAUSED is a campaign that is not running, and COMPLETED is one
+   * that is over. Counting a paused campaign as running would tell a brand its group is at work when
+   * nobody is being invited anywhere.
+   */
+  private async campaignCounts(groupId: string) {
+    const rows = await this.db
+      .select({ status: schema.campaigns.status })
+      .from(schema.influencerGroupMembers)
+      .innerJoin(schema.invitations, eq(schema.invitations.influencerId, schema.influencerGroupMembers.influencerId))
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .where(eq(schema.influencerGroupMembers.groupId, groupId))
+      .groupBy(schema.campaigns.id, schema.campaigns.status);
+    return { joined: rows.length, running: rows.filter((row) => row.status === 'ACTIVE').length };
   }
 
   async rename(brandId: string, id: string, name: string) {

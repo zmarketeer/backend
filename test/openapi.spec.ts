@@ -198,6 +198,8 @@ describe('openapi document', () => {
       // Saved groups: the list is paged, and a group's members are read a page at a time.
       'get /v1/brand/influencer-groups': ['page', 'pageSize'],
       'get /v1/brand/influencer-groups/{id}': ['page', 'pageSize'],
+      // The group's second tab: the campaigns it has been part of, a page at a time.
+      'get /v1/brand/influencer-groups/{id}/campaigns': ['page', 'pageSize'],
       'get /v1/brand/influencers/cities': ['country'],
       'get /v1/brand/influencers/{id}/channels': ['days'],
       'get /v1/brand/campaigns/{id}/series': ['days'],
