@@ -19795,13 +19795,40 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "influencersInGroups": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "influencersTotal": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "campaignsRunning": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "influencersInGroups",
+              "influencersTotal",
+              "campaignsRunning"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
           "groups",
           "total",
           "page",
-          "pageSize"
+          "pageSize",
+          "summary"
         ],
         "additionalProperties": false
       },

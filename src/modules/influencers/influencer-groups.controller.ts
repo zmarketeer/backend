@@ -10,6 +10,7 @@ import {
   groupCampaignSchema,
   groupDetailSchema,
   groupMembersSchema,
+  groupListSummarySchema,
   groupSummarySchema,
   pageQuerySchema,
   renameGroupSchema,
@@ -31,6 +32,8 @@ export class BrandInfluencerGroupsController {
       total: z.number().int(),
       page: z.number().int(),
       pageSize: z.number().int(),
+      // The KPI row above the list, over every group the brand has rather than the page on screen.
+      summary: groupListSummarySchema,
     }),
   })
   @Get()
