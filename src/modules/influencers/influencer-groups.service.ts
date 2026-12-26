@@ -30,6 +30,24 @@ export const groupSummarySchema = z.object({
   updatedAt: z.string(),
 });
 
+/**
+ * The KPI row above the groups list.
+ *
+ * Two aggregates a screen cannot compute from the rows it holds: the rows are one page, and a person in
+ * three groups is one person, not three. Both use the same definitions the per-group numbers use, so the
+ * header and the rows cannot say different things about the same data.
+ */
+export const groupListSummarySchema = z.object({
+  // Distinct people: one influencer in three groups is one influencer, which is what "classified" means.
+  influencersInGroups: z.number().int(),
+  // The directory she is being classified out of: every influencer row, the same table the discovery list
+  // counts. Not the page, and not the groups' memberships summed.
+  influencersTotal: z.number().int(),
+  // Campaigns running across all of this brand's groups, counted once each however many members were
+  // invited, and ACTIVE only - the same rule the per-group running count applies.
+  campaignsRunning: z.number().int(),
+});
+
 export const groupMemberSchema = z.object({
   // Null when the influencer row is gone: the member is still listed, so the brand sees why its count
   // does not match what it can invite.
@@ -111,7 +129,37 @@ export class InfluencerGroupsService {
       : [];
     const byGroup = new Map(counts.map((row) => [row.groupId, row.count]));
     const groups = rows.map((row) => ({ ...row, memberCount: byGroup.get(row.id) ?? 0 }));
-    return { groups, total: total.count, page, pageSize };
+    return { groups, total: total.count, page, pageSize, summary: await this.summary(brandId) };
+  }
+
+  /**
+   * The figures above the list, over the brand's groups rather than the page on screen.
+   *
+   * People are counted distinctly: membership rows are not people, and an influencer saved into three
+   * groups is one influencer classified. Campaigns follow the per-group definition exactly - a campaign
+   * belongs to a group when at least one of its current members was invited to it, and running is ACTIVE
+   * and nothing else - then counted once across every group, so a campaign two groups both joined is one
+   * campaign and not two.
+   */
+  async summary(brandId: string) {
+    const [grouped] = await this.db
+      .select({ count: sql<number>`count(distinct ${schema.influencerGroupMembers.influencerId})::int` })
+      .from(schema.influencerGroupMembers)
+      .innerJoin(schema.influencerGroups, eq(schema.influencerGroups.id, schema.influencerGroupMembers.groupId))
+      .where(eq(schema.influencerGroups.brandId, brandId));
+    const [directory] = await this.db.select({ count: sql<number>`count(*)::int` }).from(schema.influencers);
+    const [running] = await this.db
+      .select({ count: sql<number>`count(distinct ${schema.campaigns.id})::int` })
+      .from(schema.influencerGroupMembers)
+      .innerJoin(schema.influencerGroups, eq(schema.influencerGroups.id, schema.influencerGroupMembers.groupId))
+      .innerJoin(schema.invitations, eq(schema.invitations.influencerId, schema.influencerGroupMembers.influencerId))
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .where(and(eq(schema.influencerGroups.brandId, brandId), eq(schema.campaigns.status, 'ACTIVE')));
+    return {
+      influencersInGroups: grouped.count,
+      influencersTotal: directory.count,
+      campaignsRunning: running.count,
+    };
   }
 
   private async owned(brandId: string, id: string) {
