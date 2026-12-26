@@ -138,6 +138,16 @@ export class BrandsController {
   }
 
   @ZodApi({
+    summary: 'Take the brand out of the workspace; nothing is deleted',
+    response: z.object({ id: z.string().uuid(), archivedAt: z.coerce.date().nullable() }),
+  })
+  @Delete()
+  @BrandRoles('ORG_OWNER')
+  archive(@Req() req: any) {
+    return this.brands.archiveBrand(req.brand);
+  }
+
+  @ZodApi({
     summary: 'Set the brand sector from the configured list, or its public handle',
     body: z.object({
       industry: z.string().min(1).optional(),

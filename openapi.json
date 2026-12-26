@@ -2347,6 +2347,43 @@
         "summary": "The fixed sector list, code and Arabic label"
       }
     },
+    "/v1/brand": {
+      "delete": {
+        "operationId": "BrandsController_archive",
+        "parameters": [
+          {
+            "name": "X-Brand-Id",
+            "in": "header",
+            "description": "Optional restatement of the brand the session is signed in to; the token decides",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandsController_archive_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "brand"
+        ],
+        "summary": "Take the brand out of the workspace; nothing is deleted"
+      }
+    },
     "/v1/brand/profile": {
       "patch": {
         "operationId": "BrandsController_updateProfile",
@@ -17145,6 +17182,29 @@
         "required": [
           "code",
           "labelAr"
+        ],
+        "additionalProperties": false
+      },
+      "BrandsController_archive_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "archivedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "archivedAt"
         ],
         "additionalProperties": false
       },

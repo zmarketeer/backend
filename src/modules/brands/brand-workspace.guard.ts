@@ -110,10 +110,18 @@ export class BrandWorkspaceGuard implements CanActivate {
     this.recordSuppliedBrand(req, user, brandId);
 
     const [member] = await this.db
-      .select()
+      .select({
+        id: schema.brandMembers.id,
+        role: schema.brandMembers.role,
+        // The brand's own state rides along on the membership read rather than costing a second query: a
+        // brand that has been archived is not a workspace, whatever the membership still says.
+        archivedAt: schema.brands.archivedAt,
+      })
       .from(schema.brandMembers)
+      .innerJoin(schema.brands, eq(schema.brands.id, schema.brandMembers.brandId))
       .where(and(eq(schema.brandMembers.userId, user.id), eq(schema.brandMembers.brandId, brandId)));
     if (!member) throw new ForbiddenException('Not a member of this brand');
+    if (member.archivedAt) throw new ForbiddenException('This brand has been archived');
 
     const allowed = this.reflector.getAllAndOverride<Role[] | undefined>(ROLES_KEY, [ctx.getHandler(), ctx.getClass()]);
     const staffOk = this.reflector.getAllAndOverride<boolean>(BRANCH_STAFF_OK, [ctx.getHandler(), ctx.getClass()]);

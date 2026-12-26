@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, gte, ilike, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -191,6 +191,69 @@ export class BrandsService {
       organizationRegistryNumber: org?.registryNumber ?? null,
       logoKey: org?.logoKey ?? null,
     };
+  }
+
+  /**
+   * Take a brand out of the workspace, without deleting anything.
+   *
+   * The rule this route states, and the reason it is not a delete: a brand has campaigns, invitations,
+   * settlements and wallet rows behind it, and deleting the row cascades every one of them away. An orphaned
+   * settlement is worse than a brand that is still listed, so nothing is deleted here - the brand is archived,
+   * which stops it being offered, refused and read while its history stays whole.
+   *
+   * Three things refuse it, each because something is still alive inside:
+   *  - a campaign that has not finished (anything but DRAFT, COMPLETED or CANCELED), because influencers are
+   *    being asked to work for a brand that would no longer exist;
+   *  - an open closure request, because that flow freezes the wallet and decides where the money goes, and two
+   *    ways to leave would let one of them move money the other is accounting for;
+   *  - the organisation's only brand, because an organisation with no brand has no workspace to open, and the
+   *    portal would send its people to a screen that cannot help them.
+   */
+  async archiveBrand(ctx: BrandContext) {
+    const [brand] = await this.db
+      .select({ id: schema.brands.id, organizationId: schema.brands.organizationId, archivedAt: schema.brands.archivedAt })
+      .from(schema.brands)
+      .where(eq(schema.brands.id, ctx.brandId));
+    if (!brand) throw new NotFoundException('Brand not found');
+    if (brand.archivedAt) return { id: brand.id, archivedAt: brand.archivedAt };
+
+    const [live] = await this.db
+      .select({ name: schema.campaigns.name })
+      .from(schema.campaigns)
+      .where(
+        and(
+          eq(schema.campaigns.brandId, brand.id),
+          notInArray(schema.campaigns.status, ['DRAFT', 'COMPLETED', 'CANCELED']),
+        ),
+      )
+      .limit(1);
+    if (live) {
+      throw new ConflictException(`A campaign is still running (${live.name}); finish or cancel it before archiving the brand`);
+    }
+
+    const [closure] = await this.db
+      .select({ id: schema.brandClosureRequests.id })
+      .from(schema.brandClosureRequests)
+      .where(and(eq(schema.brandClosureRequests.brandId, brand.id), eq(schema.brandClosureRequests.status, 'PENDING')))
+      .limit(1);
+    if (closure) {
+      throw new ConflictException('A closure request is open for this brand; withdraw it before archiving');
+    }
+
+    const siblings = await this.db
+      .select({ id: schema.brands.id })
+      .from(schema.brands)
+      .where(and(eq(schema.brands.organizationId, brand.organizationId), isNull(schema.brands.archivedAt)));
+    if (siblings.length <= 1) {
+      throw new ConflictException('This is the organisation’s only brand; an organisation with no brand has no workspace to open');
+    }
+
+    const [archived] = await this.db
+      .update(schema.brands)
+      .set({ archivedAt: new Date(), updatedAt: new Date() })
+      .where(eq(schema.brands.id, brand.id))
+      .returning({ id: schema.brands.id, archivedAt: schema.brands.archivedAt });
+    return archived;
   }
 
   /** Creates a brand plus its default branch. Currency comes from the (campaign-enabled) country. */
@@ -572,7 +635,9 @@ export class BrandsService {
       .from(schema.brandMembers)
       .innerJoin(schema.brands, eq(schema.brands.id, schema.brandMembers.brandId))
       .innerJoin(schema.organizations, eq(schema.organizations.id, schema.brands.organizationId))
-      .where(eq(schema.brandMembers.userId, userId));
+      // An archived brand is not offered: the switcher is the list of workspaces a person can open, and this
+      // one has been taken out of the workspace without losing a single row of its history.
+      .where(and(eq(schema.brandMembers.userId, userId), isNull(schema.brands.archivedAt)));
 
     return Promise.all(
       rows.map(async (row) => {
