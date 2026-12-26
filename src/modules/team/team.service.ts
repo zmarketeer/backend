@@ -31,8 +31,19 @@ export const rosterStatuses = ['all', 'members', 'invites'] as const;
 export type RosterStatus = (typeof rosterStatuses)[number];
 
 /** A row of the team table: a member, or a pending invite drawn as a body row beside them. */
+/**
+ * The state a team row is in, which is not the same question as its kind.
+ *
+ * A member is ACTIVE or SUSPENDED; an invite is PENDING or EXPIRED. Before this, a row said only
+ * `kind`, and the invite query filtered on `acceptedAt IS NULL` and never looked at the date, so an
+ * invite that ran out three weeks ago drew as a person waiting to join. A brand reading that thinks
+ * its team is bigger than it is, and it never sends the invite again.
+ */
+export type RosterState = 'ACTIVE' | 'SUSPENDED' | 'PENDING' | 'EXPIRED';
+
 export interface RosterRow {
   kind: 'MEMBER' | 'INVITE';
+  state: RosterState;
   id: string;
   memberId: string | null;
   userId: string | null;
@@ -262,6 +273,9 @@ export class TeamService {
       .where(inArray(schema.brandMemberBranches.memberId, rows.map((row) => row.memberId)));
     return rows.map((row) => ({
       kind: 'MEMBER' as const,
+      // A deactivated account keeps its row: the membership is real and the person may come back, so the
+      // screen says SUSPENDED rather than dropping somebody from the team list without a word.
+      state: (row.isActive ? 'ACTIVE' : 'SUSPENDED') as RosterState,
       id: row.memberId,
       memberId: row.memberId,
       userId: row.userId,
@@ -292,8 +306,12 @@ export class TeamService {
       .orderBy(desc(schema.teamInvites.expiresAt), desc(schema.teamInvites.id))
       .limit(limit)
       .offset(offset);
+    // Read once for the page rather than per row: every invite on the page is compared to the same instant,
+    // so two rows cannot disagree about whether the same moment has passed.
+    const now = Date.now();
     return rows.map((row) => ({
       kind: 'INVITE' as const,
+      state: (row.expiresAt.getTime() > now ? 'PENDING' : 'EXPIRED') as RosterState,
       id: row.inviteId,
       memberId: null,
       userId: null,

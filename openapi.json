@@ -17710,6 +17710,15 @@
                     "INVITE"
                   ]
                 },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "ACTIVE",
+                    "SUSPENDED",
+                    "PENDING",
+                    "EXPIRED"
+                  ]
+                },
                 "id": {
                   "type": "string"
                 },
@@ -17793,6 +17802,7 @@
               },
               "required": [
                 "kind",
+                "state",
                 "id",
                 "memberId",
                 "userId",
