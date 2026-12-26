@@ -16249,6 +16249,8 @@
               "ORG_OWNER",
               "BRAND_MANAGER",
               "BRANCH_STAFF",
+              "MARKETING_MANAGER",
+              "FINANCE_MANAGER",
               "INFLUENCER",
               "PLATFORM_ADMIN"
             ]
@@ -16320,6 +16322,8 @@
               "ORG_OWNER",
               "BRAND_MANAGER",
               "BRANCH_STAFF",
+              "MARKETING_MANAGER",
+              "FINANCE_MANAGER",
               "INFLUENCER",
               "PLATFORM_ADMIN"
             ]
@@ -17724,8 +17728,6 @@
               "ORG_OWNER",
               "BRAND_MANAGER",
               "BRANCH_STAFF",
-              "MARKETING_MANAGER",
-              "FINANCE_MANAGER",
               "INFLUENCER",
               "PLATFORM_ADMIN"
             ]

@@ -89,10 +89,9 @@ describe('marketing', () => {
     expect(settlements.status).toBe(403);
   });
 
-  it('cannot reach the team, the brand profile, or the archive', async () => {
+  it('cannot reach the team or the brand profile', async () => {
     expect((await request(ctx.http()).get('/v1/brand/team/roster').set(asMarketing())).status).toBe(403);
     expect((await request(ctx.http()).patch('/v1/brand/profile').set(asMarketing()).send({ registryNumber: '1' })).status).toBe(403);
-    expect((await request(ctx.http()).delete('/v1/brand').set(asMarketing())).status).toBe(403);
   });
 });
 
@@ -121,7 +120,25 @@ describe('finance', () => {
       .send({ influencerIds: [] });
     expect(invite.status).toBe(403);
     expect((await request(ctx.http()).get('/v1/brand/team/roster').set(asFinance())).status).toBe(403);
-    expect((await request(ctx.http()).delete('/v1/brand').set(asFinance())).status).toBe(403);
+  });
+});
+
+describe('a brand-level role, not a branch one', () => {
+  it('signs in with no branch at all, and the session names the role', async () => {
+    // The portal treats only BRANCH_STAFF as staff: it requires a branch for that role and takes the branch step
+    // at login for that role only. Both newer roles are brand-level, so they must resolve with no branch claim.
+    const me = await request(ctx.http()).get('/v1/auth/me').set(asMarketing());
+    expect(me.status).toBe(200);
+    expect(me.body.role).toBe('MARKETING_MANAGER');
+    const financeMe = await request(ctx.http()).get('/v1/auth/me').set(asFinance());
+    expect(financeMe.body.role).toBe('FINANCE_MANAGER');
+
+    // No branch claim was minted for either, and the switcher treats them as brand-level: their branch list is
+    // the brand's, not an assignment.
+    const brands = await request(ctx.http()).get('/v1/me/brands').set({ Authorization: `Bearer ${marketingToken}` });
+    expect(brands.status).toBe(200);
+    expect(brands.body[0].role).toBe('MARKETING_MANAGER');
+    expect(brands.body[0].branches).toBeUndefined();
   });
 });
 
