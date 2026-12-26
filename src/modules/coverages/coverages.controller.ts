@@ -5,7 +5,7 @@ import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
-import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
+import { BrandRoles, BrandWorkspaceGuard, MARKETING_ROLES } from '../brands/brand-workspace.guard.js';
 import { InfluencersService } from '../influencers/influencers.service.js';
 import { COVERAGE_PLATFORMS, CoveragesService, coverageCommentSchema, reviewSchema, submitSchema } from './coverages.service.js';
 import { UPLOAD_BODY_CEILING_BYTES } from '../storage/storage.service.js';
@@ -162,7 +162,7 @@ export class BrandCoveragesController {
     response: coveragePageSchema,
   })
   @Get('search')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   hubPage(@Req() req: any, @Query(new ZodPipe(coveragePageQuery)) query: z.infer<typeof coveragePageQuery>) {
     return this.coverages.hubPage(req.brand, {
       page: query.page,
@@ -175,35 +175,35 @@ export class BrandCoveragesController {
 
   @ZodApi({ summary: 'Approve, request a revision or reject a coverage', body: reviewSchema, response: reviewQueueItemSchema })
   @Patch(':id')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   review(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(reviewSchema)) body: any) {
     return this.coverages.review(req.brand, id, body, req.user?.id);
   }
 
   @ZodApi({ summary: 'A short-lived signed link to the file this coverage was submitted with', response: mediaUrlSchema })
   @Get(':id/media')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   media(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     return this.coverages.mediaUrlForBrand(req.brand, id);
   }
 
   @ZodApi({ summary: 'The archived copy of the post behind this coverage, and a signed link per stored file', response: coverageArchiveSchema })
   @Get(':id/archive')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   archive(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     return this.coverages.archiveForBrand(req.brand, id);
   }
 
   @ZodApi({ summary: 'The comment thread on one coverage', response: z.array(coverageCommentSchema.extend({ id: z.string().uuid(), coverageId: z.string().uuid(), authorKind: z.string(), authorName: z.string(), createdAt: z.coerce.date() })) })
   @Get(':id/comments')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   comments(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     return this.coverages.comments(req.brand, id);
   }
 
   @ZodApi({ summary: 'Add a comment to a coverage without changing its status', body: coverageCommentSchema, response: coverageCommentSchema.extend({ id: z.string().uuid(), coverageId: z.string().uuid(), authorKind: z.string(), authorName: z.string(), createdAt: z.coerce.date() }) })
   @Post(':id/comments')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   addComment(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(coverageCommentSchema)) body: z.infer<typeof coverageCommentSchema>) {
     return this.coverages.addComment(req.brand, id, body, req.user?.id);
   }

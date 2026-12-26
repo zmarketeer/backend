@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { ZodPipe } from '../../common/zod.js';
-import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
+import { BrandRoles, BrandWorkspaceGuard, MARKETING_ROLES } from '../brands/brand-workspace.guard.js';
 import {
   attachmentKeyQuerySchema,
   attachmentTicketSchema,
@@ -122,7 +122,7 @@ export class BrandChatController {
     response: conversationPageSchema,
   })
   @Get()
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   list(@Req() req: any, @Query(new ZodPipe(conversationQuerySchema)) query: z.infer<typeof conversationQuerySchema>) {
     return this.chat.list(viewerOf(req), query);
   }
@@ -131,21 +131,21 @@ export class BrandChatController {
   // one that takes a uuid: otherwise "platform" is read as an id and answers 400.
   @ZodApi({ summary: 'This brand’s thread with the platform, opened if it does not exist', response: conversationPageSchema.shape.items.element })
   @Post('with/platform')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   support(@Req() req: any) {
     return this.chat.openBrandSupport(viewerOf(req));
   }
 
   @ZodApi({ summary: 'This brand’s thread with one influencer, opened if it does not exist', response: conversationPageSchema.shape.items.element })
   @Post('with/:influencerId')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   withInfluencer(@Req() req: any, @Param('influencerId', ParseUUIDPipe) influencerId: string) {
     return this.chat.openBrandInfluencer(viewerOf(req), influencerId);
   }
 
   @ZodApi({ summary: 'One page of a thread', query: messageQuerySchema, response: messagePageSchema })
   @Get(':id/messages')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   messages(
     @Req() req: any,
     @Param('id', ParseUUIDPipe) id: string,
@@ -156,7 +156,7 @@ export class BrandChatController {
 
   @ZodApi({ summary: 'Say something in one of this brand’s threads', body: sendMessageSchema, response: messageSchema })
   @Post(':id/messages')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   send(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(sendMessageSchema)) body: z.infer<typeof sendMessageSchema>) {
     return this.chat.send(viewerOf(req), id, body);
   }
@@ -168,7 +168,7 @@ export class BrandChatController {
    */
   @ZodApi({ summary: 'Where to upload one attachment for a message in this thread', body: presignAttachmentSchema, response: attachmentTicketSchema })
   @Post(':id/attachments/presign')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   presignAttachment(
     @Req() req: any,
     @Param('id', ParseUUIDPipe) id: string,
@@ -179,7 +179,7 @@ export class BrandChatController {
 
   @ZodApi({ summary: 'A short-lived link to one attachment of a thread', query: attachmentKeyQuerySchema, response: attachmentUrlSchema })
   @Get(':id/attachments')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   attachment(
     @Req() req: any,
     @Param('id', ParseUUIDPipe) id: string,
@@ -190,7 +190,7 @@ export class BrandChatController {
 
   @ZodApi({ summary: 'Move this reader’s mark to now', response: readSchema })
   @Post(':id/read')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   read(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     return this.chat.markRead(viewerOf(req), id);
   }

@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
-import { BrandRoles, BrandWorkspaceGuard } from './brand-workspace.guard.js';
+import { BrandRoles, BrandWorkspaceGuard, FINANCE_ROLES } from './brand-workspace.guard.js';
 import { BrandsService, createBranchSchema, updateBranchSchema, visitWindowSchema, workingHoursSchema } from './brands.service.js';
 import { BrandPaymentMethodsService, addBrandPaymentMethodSchema } from './brand-payment-methods.service.js';
 
@@ -241,6 +241,7 @@ export class BrandsController {
     response: { schema: z.object({ currency: z.string().length(3), totalBudget: z.number(), spent: z.number() }), isArray: true },
   })
   @Get('budget-by-currency')
+  @BrandRoles(...FINANCE_ROLES)
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   budget(@Req() req: any) {
     return this.brands.budgetByCurrency(req.brand);
@@ -292,21 +293,21 @@ export class BrandPaymentMethodsController {
 
   @ZodApi({ summary: 'Save a payment method; the first one saved becomes the default by itself', body: addBrandPaymentMethodSchema, response: brandPaymentMethodSchema })
   @Post()
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...FINANCE_ROLES)
   add(@Req() req: any, @Body(new ZodPipe(addBrandPaymentMethodSchema)) body: any) {
     return this.methods.add(req.brand.brandId, body);
   }
 
   @ZodApi({ summary: 'Remove a saved method; removing the default leaves none rather than promoting another', response: z.object({ id: z.string(), removed: z.boolean() }) })
   @Delete(':id')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...FINANCE_ROLES)
   remove(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     return this.methods.remove(req.brand.brandId, id);
   }
 
   @ZodApi({ summary: 'Make one saved method the default, in one transaction so there is never a moment with two', response: brandPaymentMethodSchema })
   @Post(':id/default')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...FINANCE_ROLES)
   setDefault(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     return this.methods.setDefault(req.brand.brandId, id);
   }

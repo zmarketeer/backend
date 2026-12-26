@@ -2,7 +2,7 @@ import { Controller, Get, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
-import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
+import { BrandRoles, BrandWorkspaceGuard, FINANCE_ROLES } from '../brands/brand-workspace.guard.js';
 import { BrandLedgerService } from './brand-ledger.service.js';
 import { brandLedgerEntryBaseSchema, brandWalletSchema } from './wallet.schema.js';
 
@@ -32,7 +32,7 @@ export class BrandWalletController {
     summary: "The brand's balance per currency: what came in, what it spent, what came back",
     response: brandWalletSchema,
   })
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...FINANCE_ROLES)
   @Get()
   read(@Req() req: any) {
     return this.ledger.read(req.brand.brandId);
@@ -42,7 +42,7 @@ export class BrandWalletController {
     summary: "Every movement of the brand's money, newest first, with the reason each one happened",
     response: brandLedgerSchema,
   })
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...FINANCE_ROLES)
   @Get('entries')
   entries(@Req() req: any) {
     return this.ledger.list(req.brand.brandId);

@@ -1,6 +1,6 @@
 import { pgEnum } from 'drizzle-orm/pg-core';
 
-export const userRole = pgEnum('user_role', ['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'INFLUENCER', 'PLATFORM_ADMIN']);
+export const userRole = pgEnum('user_role', ['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'MARKETING_MANAGER', 'FINANCE_MANAGER', 'INFLUENCER', 'PLATFORM_ADMIN']);
 export const platformKey = pgEnum('platform_key', ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK']);
 // A campaign waits for approval after the brand submits it, then for the transfer that pays for it.
 // The campaign's own path. The brand submits and the invitations go out at that moment; answers arrive

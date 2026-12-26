@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
-import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
+import { BrandRoles, BrandWorkspaceGuard, MARKETING_ROLES } from '../brands/brand-workspace.guard.js';
 import { SavedFiltersService, createSavedFilterSchema, savedFilterSchema } from './saved-filters.service.js';
 
 /**
@@ -26,7 +26,7 @@ export class BrandSavedFiltersController {
     response: z.object({ filters: z.array(savedFilterSchema), total: z.number().int() }),
   })
   @Get()
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   list(@Req() req: any) {
     return this.filters.list(req.brand);
   }
@@ -38,7 +38,7 @@ export class BrandSavedFiltersController {
   })
   @Post()
   @HttpCode(201)
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   create(@Req() req: any, @Body(new ZodPipe(createSavedFilterSchema)) body: { name: string; params: Record<string, string> }) {
     return this.filters.create(req.brand, body);
   }
@@ -49,7 +49,7 @@ export class BrandSavedFiltersController {
   })
   @Delete(':id')
   @HttpCode(200)
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   remove(@Req() req: any, @Param('id', new ParseUUIDPipe()) id: string) {
     return this.filters.remove(req.brand, id);
   }

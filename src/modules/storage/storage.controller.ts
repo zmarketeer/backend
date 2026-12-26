@@ -3,7 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
-import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
+import { BrandRoles, BrandWorkspaceGuard, MARKETING_ROLES } from '../brands/brand-workspace.guard.js';
 import { StorageService, BRAND_UPLOAD_AREAS, UPLOAD_BODY_CEILING_BYTES, type BrandUploadArea } from './storage.service.js';
 
 const presignedSchema = z.object({
@@ -40,7 +40,7 @@ export class StorageController {
     response: z.object({ key: z.string(), url: z.string().nullable(), bytes: z.number().int() }),
   })
   @Post('object')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
     // The body guard is the schema's ceiling, not the current setting: multer's limit is fixed when the
   // route is built, and a guard set to today's 25 MB would refuse a limit an operator raised to 40.
   // The setting itself is enforced inside the service, with the sentence that names the current number.
@@ -69,7 +69,7 @@ export class StorageController {
     response: downloadSchema,
   })
   @Get('download')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   download(@Req() req: any, @Query('key') key: string) {
     return this.storage.downloadForBrand(req.brand.brandId, key);
   }

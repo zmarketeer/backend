@@ -1,4 +1,14 @@
-export type Role = 'ORG_OWNER' | 'BRAND_MANAGER' | 'BRANCH_STAFF' | 'INFLUENCER' | 'PLATFORM_ADMIN';
+export type Role =
+  | 'ORG_OWNER'
+  | 'BRAND_MANAGER'
+  | 'BRANCH_STAFF'
+  // The two roles the frame draws and the product did not have. Marketing runs campaigns and content;
+  // finance reads and moves the money. Neither is a manager: what each may reach is listed on the routes
+  // themselves, one guard at a time, and both start from least privilege.
+  | 'MARKETING_MANAGER'
+  | 'FINANCE_MANAGER'
+  | 'INFLUENCER'
+  | 'PLATFORM_ADMIN';
 
 export interface AuthUser {
   id: string;

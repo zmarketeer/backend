@@ -869,6 +869,13 @@
       "when": 1797877600000,
       "tag": "0127_brand_archive",
       "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1797881200000,
+      "tag": "0128_marketing_finance_roles",
+      "breakpoints": true
     }
   ]
 }

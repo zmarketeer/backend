@@ -272,7 +272,8 @@ export class AdminOrganizationsService {
    * client, not a user of the client's organisation, and counting them would inflate the client's own number.
    *
    * The three roles are the membership's, not the account's, and a person in two brands of one organisation is
-   * one user with the highest role they hold: ORG_OWNER over BRAND_MANAGER over BRANCH_STAFF. That is what the
+   * one user with the highest role they hold: ORG_OWNER over BRAND_MANAGER over marketing or finance over branch
+   * staff. That is what the
    * frame's «مدراء • أعضاء» counts, and a person listed twice would make the tile disagree with its own list.
    *
    * `lastActiveAt` is the last moment this person proved who they are - a login code they consumed, or a
@@ -285,7 +286,9 @@ export class AdminOrganizationsService {
       id: string;
       fullName: string;
       email: string;
-      role: 'ORG_OWNER' | 'BRAND_MANAGER' | 'BRANCH_STAFF';
+      // The two newer roles are brand-level, like a manager: they rank above branch staff, so the console's
+      // «مدراء • أعضاء» split does not file a marketing person under members.
+      role: 'ORG_OWNER' | 'BRAND_MANAGER' | 'MARKETING_MANAGER' | 'FINANCE_MANAGER' | 'BRANCH_STAFF';
       isActive: boolean;
       lastActiveAt: unknown;
       brands: string[] | null;
@@ -305,6 +308,8 @@ export class AdminOrganizationsService {
           case
             when bool_or(om.role = 'ORG_OWNER') then 'ORG_OWNER'
             when bool_or(om.role = 'BRAND_MANAGER') then 'BRAND_MANAGER'
+            when bool_or(om.role = 'MARKETING_MANAGER') then 'MARKETING_MANAGER'
+            when bool_or(om.role = 'FINANCE_MANAGER') then 'FINANCE_MANAGER'
             else 'BRANCH_STAFF'
           end as role,
           (select max(seen.at) from (

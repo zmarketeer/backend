@@ -115,7 +115,7 @@ export const influencerSignupResponseSchema = tokenPairSchema.extend({
 
 export const currentUserSchema = z.object({
   id: z.string().uuid(),
-  role: z.enum(['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'INFLUENCER', 'PLATFORM_ADMIN']),
+  role: z.enum(['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'MARKETING_MANAGER', 'FINANCE_MANAGER', 'INFLUENCER', 'PLATFORM_ADMIN']),
   email: z.string().email(),
   fullName: z.string(),
   mobile: z.string().nullable(),

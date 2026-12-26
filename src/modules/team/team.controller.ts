@@ -21,7 +21,7 @@ const rosterQuery = teamPageQuery.extend({
   status: z.enum(rosterStatuses).default('all'),
 });
 
-const roleSchema = z.enum(['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'INFLUENCER', 'PLATFORM_ADMIN']);
+const roleSchema = z.enum(['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'MARKETING_MANAGER', 'FINANCE_MANAGER', 'INFLUENCER', 'PLATFORM_ADMIN']);
 
 const rosterRowSchema = z.object({
   kind: z.enum(['MEMBER', 'INVITE']),
@@ -34,7 +34,7 @@ const rosterRowSchema = z.object({
   inviteId: z.string().uuid().nullable(),
   email: z.string(),
   fullName: z.string().nullable(),
-  role: z.enum(['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'INFLUENCER', 'PLATFORM_ADMIN']),
+  role: z.enum(['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'MARKETING_MANAGER', 'FINANCE_MANAGER', 'INFLUENCER', 'PLATFORM_ADMIN']),
   isActive: z.boolean().nullable(),
   branchIds: z.array(z.string().uuid()),
   expiresAt: z.coerce.date().nullable(),
