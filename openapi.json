@@ -29434,36 +29434,60 @@
               "VOUCHER"
             ]
           },
-          "influencers": {
+          "paymentModel": {
+            "type": "string",
+            "enum": [
+              "PER_INFLUENCER",
+              "CAMPAIGN_TOTAL"
+            ]
+          },
+          "amountPerInfluencer": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100000000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "campaignTypes": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "influencerIds": {
             "default": [],
             "maxItems": 500,
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "influencerId": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                },
-                "price": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 100000000
-                }
-              },
-              "required": [
-                "influencerId",
-                "price"
-              ],
-              "additionalProperties": false
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             }
           }
         },
         "required": [
           "branchIds",
           "compensation",
-          "influencers"
+          "paymentModel",
+          "influencerIds"
         ],
         "additionalProperties": false
       },
@@ -29477,18 +29501,62 @@
             ]
           },
           "currency": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "compensation": {
+            "type": "string"
+          },
+          "paymentModel": {
             "type": "string"
           },
           "participants": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "refused": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "influencerId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "displayName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "NO_RATE",
+                    "RATE_CURRENCY_MISMATCH"
+                  ]
+                }
+              },
+              "required": [
+                "influencerId",
+                "displayName",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "dues": {
             "type": "integer",
@@ -29526,6 +29594,9 @@
                 "type": "null"
               }
             ]
+          },
+          "vatApplicable": {
+            "type": "boolean"
           },
           "fee": {
             "anyOf": [
@@ -29589,11 +29660,15 @@
           "countryCode",
           "currency",
           "compensation",
+          "paymentModel",
           "participants",
+          "refused",
+          "budget",
           "dues",
           "feeRateBp",
           "feeRateSource",
           "vatRateBp",
+          "vatApplicable",
           "fee",
           "vat",
           "total",

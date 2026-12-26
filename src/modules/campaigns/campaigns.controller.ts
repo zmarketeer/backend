@@ -114,36 +114,51 @@ const campaignDetailSchema = campaignSchema.extend({
 });
 
 /**
- * What the wizard knows at the fourth step, before a campaign exists: the branches it chose, the pay shape,
- * and the influencers with the price each is being offered.
+ * What the wizard knows at the fourth step, before a campaign exists: the branches it chose, the pay shape, the
+ * payment model, and who it is inviting.
+ *
+ * No prices. The portal holds an influencer's profile rate and nothing per post type, so a price from the client
+ * would differ from the offer the campaign then sends - on the screen where the brand decides to commit. The
+ * server prices each person through the same code the invitations use.
  */
 const campaignQuoteBody = z.object({
   branchIds: z.array(z.string().uuid()).min(1).max(50),
   compensation: z.enum(['CASH', 'GIFT', 'VOUCHER']),
-  // The dues as the wizard typed them, in the campaign's minor units. A gift or voucher campaign pays in
-  // kind, so its prices are ignored rather than summed.
-  influencers: z
-    .array(z.object({ influencerId: z.string().uuid(), price: z.number().int().min(0).max(100_000_000) }))
-    .max(500)
-    .default([]),
+  paymentModel: z.enum(['PER_INFLUENCER', 'CAMPAIGN_TOTAL']),
+  /** The campaign's own amount, used for a PER_INFLUENCER offer when she has no posted rate for the post type. */
+  amountPerInfluencer: z.number().int().min(0).max(100_000_000).nullable().optional(),
+  /** The campaign's ceiling, carried back on the quote so the screen can compare the two. */
+  budget: z.number().int().min(0).max(1_000_000_000).nullable().optional(),
+  /**
+   * The post types the campaign will carry. One type prices a PER_INFLUENCER offer at her rate for it; several
+   * types have no single rate to read, which is the campaign's own amount - the same rule the invitations follow.
+   */
+  campaignTypes: z.array(z.string()).max(10).optional(),
+  influencerIds: z.array(z.string().uuid()).max(500).default([]),
 });
 
 /**
  * The money box: dues, the platform's fee, VAT and the total that will be reserved.
  *
- * `fee`, `vat` and `total` are null when the country has no fee rate anywhere, and `priceable` says why -
- * a total built on a rate nobody set is an invented figure. `feeRateSource` says whether the fee came from
- * the country or the global fallback, and `vatRateBp` is null when the country charges no VAT.
+ * `fee`, `vat` and `total` are null when the country has no fee rate anywhere, and `priceable` says why - a total
+ * built on a rate nobody set is an invented figure. `vatApplicable` is the state the portal needs to omit the VAT
+ * line instead of printing a zero that would claim VAT was computed. `refused` names the influencers the
+ * invitations would also refuse, with the reason, so the screen can say who cannot be priced rather than quietly
+ * quoting a smaller number.
  */
 const campaignQuoteSchema = z.object({
   countryCode: z.string().nullable(),
-  currency: z.string().nullable(),
+  currency: z.string(),
   compensation: z.string(),
+  paymentModel: z.string(),
   participants: z.number().int(),
+  refused: z.array(z.object({ influencerId: z.string().uuid(), displayName: z.string().nullable(), reason: z.enum(['NO_RATE', 'RATE_CURRENCY_MISMATCH']) })),
+  budget: z.number().int().nullable(),
   dues: z.number().int(),
   feeRateBp: z.number().int().nullable(),
   feeRateSource: z.enum(['country', 'global', 'unset']),
   vatRateBp: z.number().int().nullable(),
+  vatApplicable: z.boolean(),
   fee: z.number().int().nullable(),
   vat: z.number().int().nullable(),
   total: z.number().int().nullable(),

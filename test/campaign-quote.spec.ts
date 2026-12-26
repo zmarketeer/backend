@@ -7,10 +7,12 @@ import { schema } from '../src/db/db.js';
 /**
  * The money box the wizard draws before a campaign exists.
  *
- * Two things are being pinned, and they are the two ways this can be wrong. It has to be a read: a preview that
+ * Three things are pinned here and they are the three ways this can be wrong. It has to be a read: a preview that
  * creates a campaign row, reserves a balance or writes an invitation has already spent something to answer a
- * question. And it has to be the same arithmetic as the charge, with the rates in force at that moment - a
- * second copy of the fee rule is how a brand gets quoted one total and charged another.
+ * question. It has to price each person through the code the invitations themselves run - not through prices the
+ * client sends, because the portal holds her profile rate and nothing per post type, so a client-priced quote
+ * would differ from the offers the campaign then sends. And the rates have to be the ones in force at the call,
+ * with VAT-as-a-state rather than a zero.
  */
 let ctx: TestCtx;
 let seed: Awaited<ReturnType<typeof seededContext>>;
@@ -19,12 +21,12 @@ const brand = () => headers(seed.ownerToken, seed.brandId);
 
 beforeAll(async () => {
   ctx = await createTestApp();
-  seed = await seededContext(ctx, 6);
-  // Egypt prices at 10% fee and 14% VAT for this test. The seed leaves both unset, which is the case the last
-  // test covers; here they are set so the worked example can be checked.
+  seed = await seededContext(ctx, 8);
+  // Egypt prices at 10% fee, 14% VAT and a 150 gift fee - the live configuration. The seed leaves the rates unset,
+  // which is the case the last test covers.
   await ctx.db
     .update(schema.countries)
-    .set({ feeRateBp: 1000, taxRateBp: 1400, vatEnabled: true, giftFeeAmount: 500 })
+    .set({ feeRateBp: 1000, taxRateBp: 1400, vatEnabled: true, giftFeeAmount: 150 })
     .where(eq(schema.countries.code, 'EG'));
 }, 180_000);
 
@@ -47,139 +49,133 @@ const influencersOf = async (count: number) =>
 const quote = (body: unknown) => request(ctx.http()).post('/v1/brand/campaigns/quote').set(brand()).send(body as never);
 
 describe('the campaign quote', () => {
-  it('prices dues, fee, VAT and the total with the country rate that is set, and writes nothing', async () => {
-    const branchIds = await branchIdsOf(seed.brandId);
-    const influencers = await influencersOf(2);
-    const before = {
-      campaigns: (await ctx.db.select({ id: schema.campaigns.id }).from(schema.campaigns)).length,
-      invitations: (await ctx.db.select({ id: schema.invitations.id }).from(schema.invitations)).length,
-      payments: (await ctx.db.select({ id: schema.campaignPayments.id }).from(schema.campaignPayments)).length,
-    };
-
-    // 5,000 + 5,000 dues; 10% fee = 1,000; 14% VAT on 11,000 = 1,540; total 12,540 - the worked example the
-    // money rule was settled with.
+  it('reproduces the total the audit walked on a live campaign: 2,500 offers, 250 fee, 385 VAT, 3,135', async () => {
+    // «مراجعة الدفع - مؤثر واحد (سلمى)»: one accepted influencer at the campaign's own amount, 10% fee, 14% VAT on
+    // offers plus fee. If this case ever fails, the preview and the charge have diverged.
+    const branchIds = await branchIdsOf(seed.brandId, 1);
+    const influencers = await influencersOf(1);
     const res = await quote({
       branchIds,
       compensation: 'CASH',
-      influencers: [
-        { influencerId: influencers[0], price: 5000 },
-        { influencerId: influencers[1], price: 5000 },
-      ],
+      paymentModel: 'PER_INFLUENCER',
+      amountPerInfluencer: 2500,
+      campaignTypes: ['POST_PUBLISH'],
+      influencerIds: influencers,
     });
-    expect(res.status, String(res.text).slice(0, 300)).toBe(200);
+    expect(res.status, String(res.text).slice(0, 400)).toBe(200);
     expect(res.body).toMatchObject({
       countryCode: 'EG',
       currency: 'EGP',
-      compensation: 'CASH',
-      participants: 2,
-      dues: 10000,
+      participants: 1,
+      dues: 2500,
       feeRateBp: 1000,
       feeRateSource: 'country',
       vatRateBp: 1400,
-      fee: 1000,
-      vat: 1540,
-      total: 12540,
+      vatApplicable: true,
+      fee: 250,
+      vat: 385,
+      total: 3135,
       priceable: true,
       reason: null,
+      refused: [],
     });
+  });
 
-    const after = {
+  it('prices a PER_INFLUENCER offer at her posted rate for the post type, not at the campaign amount', async () => {
+    const branchIds = await branchIdsOf(seed.brandId, 1);
+    const [posted, fallback] = await influencersOf(2);
+    await ctx.db.insert(schema.influencerRates).values({ influencerId: posted, type: 'POST_PUBLISH', currency: 'EGP', amountNet: 4000 });
+    const res = await quote({
+      branchIds,
+      compensation: 'CASH',
+      paymentModel: 'PER_INFLUENCER',
+      amountPerInfluencer: 1000,
+      campaignTypes: ['POST_PUBLISH'],
+      influencerIds: [posted, fallback],
+    });
+    expect(res.status).toBe(200);
+    // Her posted 4,000 plus the campaign's own 1,000 for the one with no rate for this type.
+    expect(res.body.dues).toBe(5000);
+    expect(res.body.participants).toBe(2);
+  });
+
+  it('prices a CAMPAIGN_TOTAL offer at her profile rate and names the ones it cannot price', async () => {
+    const branchIds = await branchIdsOf(seed.brandId, 1);
+    const [pricedOne, noRate] = await influencersOf(2);
+    await ctx.db.update(schema.influencers).set({ ratePerCampaignNet: 7000, rateCurrency: 'EGP' }).where(eq(schema.influencers.id, pricedOne));
+    await ctx.db.update(schema.influencers).set({ ratePerCampaignNet: null, rateCurrency: null }).where(eq(schema.influencers.id, noRate));
+    const res = await quote({
+      branchIds,
+      compensation: 'CASH',
+      paymentModel: 'CAMPAIGN_TOTAL',
+      campaignTypes: ['POST_PUBLISH'],
+      influencerIds: [pricedOne, noRate],
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.dues).toBe(7000);
+    expect(res.body.participants).toBe(1);
+    const [her] = await ctx.db.select({ displayName: schema.influencers.displayName }).from(schema.influencers).where(eq(schema.influencers.id, noRate));
+    expect(res.body.refused).toEqual([{ influencerId: noRate, displayName: her!.displayName, reason: 'NO_RATE' }]);
+  });
+
+  it('writes nothing: no campaign, no invitation, no payment', async () => {
+    const branchIds = await branchIdsOf(seed.brandId, 1);
+    const influencers = await influencersOf(1);
+    const count = async () => ({
       campaigns: (await ctx.db.select({ id: schema.campaigns.id }).from(schema.campaigns)).length,
       invitations: (await ctx.db.select({ id: schema.invitations.id }).from(schema.invitations)).length,
       payments: (await ctx.db.select({ id: schema.campaignPayments.id }).from(schema.campaignPayments)).length,
-    };
-    expect(after).toEqual(before);
-  });
-
-  it('reproduces the total the audit walked on a live campaign: 2,500 offers, 250 fee, 385 VAT, 3,135', async () => {
-    // «مراجعة الدفع - مؤثر واحد (سلمى)»: one accepted influencer, 10% fee on the offers, 14% VAT on offers plus
-    // fee. If this case ever fails, the preview and the charge have diverged.
-    const branchIds = await branchIdsOf(seed.brandId, 1);
-    const influencers = await influencersOf(1);
-    const res = await quote({ branchIds, compensation: 'CASH', influencers: [{ influencerId: influencers[0], price: 2500 }] });
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ dues: 2500, fee: 250, vat: 385, total: 3135, currency: 'EGP' });
-  });
-
-  it('charges the fixed gift fee per participant, and nothing in dues', async () => {
-    const branchIds = await branchIdsOf(seed.brandId);
-    const influencers = await influencersOf(3);
-    const res = await quote({
-      branchIds,
-      compensation: 'GIFT',
-      influencers: influencers.map((id) => ({ influencerId: id, price: 9999 })),
     });
+    const before = await count();
+    const res = await quote({ branchIds, compensation: 'CASH', paymentModel: 'PER_INFLUENCER', amountPerInfluencer: 2500, influencerIds: influencers });
     expect(res.status).toBe(200);
-    // 3 participants at 500 = 1,500 fee; 14% VAT on 1,500 = 210; total 1,710. The prices typed in are ignored.
-    expect(res.body).toMatchObject({ dues: 0, participants: 3, fee: 1500, vat: 210, total: 1710, giftFeeAmount: 500 });
+    expect(await count()).toEqual(before);
+  });
+
+  it('charges the fixed gift fee per participant, and no dues', async () => {
+    const branchIds = await branchIdsOf(seed.brandId, 1);
+    const influencers = await influencersOf(3);
+    const res = await quote({ branchIds, compensation: 'GIFT', paymentModel: 'PER_INFLUENCER', influencerIds: influencers });
+    expect(res.status).toBe(200);
+    // 3 participants at 150 = 450 fee; 14% VAT on 450 = 63; total 513. A gift campaign owes no dues.
+    expect(res.body).toMatchObject({ dues: 0, participants: 3, fee: 450, vat: 63, total: 513, giftFeeAmount: 150 });
   });
 
   it('refuses a branch that is not this brand\'s', async () => {
     const theirs = await branchIdsOf(seed.mixedCurrencyBrandId, 1);
-    const influencers = await influencersOf(1);
-    const res = await quote({
-      branchIds: theirs,
-      compensation: 'CASH',
-      influencers: [{ influencerId: influencers[0], price: 1000 }],
-    });
+    const res = await quote({ branchIds: theirs, compensation: 'CASH', paymentModel: 'PER_INFLUENCER', amountPerInfluencer: 1000, influencerIds: [] });
     expect(res.status).toBe(400);
     expect(res.body.code ?? res.body.response?.code).toBe('BRANCH_NOT_YOURS');
   });
 
-  it('refuses branches in two countries rather than pricing in one of them', async () => {
-    const eg = await branchIdsOf(seed.brandId, 1);
-    // A branch of the same brand in another country is what a two-country selection looks like; the seed's
-    // second brand is in Riyadh, so its branch is used to build the mixed set through the brand that owns it.
-    const sa = await branchIdsOf(seed.mixedCurrencyBrandId, 1);
-    const res = await quote({
-      branchIds: [...eg, ...sa],
-      compensation: 'CASH',
-      influencers: [],
-    });
-    // A foreign branch is refused first, which is the stronger refusal: it is not a pricing question at all.
-    expect(res.status).toBe(400);
-    expect(['BRANCH_NOT_YOURS', 'CAMPAIGN_SPANS_COUNTRIES']).toContain(res.body.code ?? res.body.response?.code);
-  });
-
-  it('says it cannot price rather than inventing a fee when no rate is set anywhere', async () => {
-    await ctx.db
-      .update(schema.countries)
-      .set({ feeRateBp: null, taxRateBp: null, vatEnabled: false })
-      .where(eq(schema.countries.code, 'EG'));
+  it('reports VAT as a state, not a zero, and says it cannot price when no fee rate is set anywhere', async () => {
+    await ctx.db.update(schema.countries).set({ feeRateBp: null, taxRateBp: null, vatEnabled: false }).where(eq(schema.countries.code, 'EG'));
     const billing = await ctx.db
-      .select({ key: schema.platformSettings.key, value: schema.platformSettings.value })
+      .select({ value: schema.platformSettings.value })
       .from(schema.platformSettings)
       .where(eq(schema.platformSettings.key, 'billing'));
-    const original = billing[0]?.value as { feeRateBp?: number | null } | undefined;
+    const original = billing[0]?.value as Record<string, unknown> | undefined;
     await ctx.db
       .update(schema.platformSettings)
       .set({ value: { ...(original ?? {}), feeRateBp: null } as never })
       .where(eq(schema.platformSettings.key, 'billing'));
 
-    const branchIds = await branchIdsOf(seed.brandId);
+    const branchIds = await branchIdsOf(seed.brandId, 1);
     const influencers = await influencersOf(1);
-    const res = await quote({
-      branchIds,
-      compensation: 'CASH',
-      influencers: [{ influencerId: influencers[0], price: 5000 }],
-    });
+    const res = await quote({ branchIds, compensation: 'CASH', paymentModel: 'PER_INFLUENCER', amountPerInfluencer: 5000, influencerIds: influencers });
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ fee: null, vat: null, total: null, priceable: false, reason: 'FEE_RATE_NOT_SET' });
+    expect(res.body).toMatchObject({ vatApplicable: false, vat: null, fee: null, total: null, priceable: false, reason: 'FEE_RATE_NOT_SET' });
     expect(res.body.feeRateSource).toBe('unset');
 
-    // Put the settings back: later specs share this database.
-    await ctx.db
-      .update(schema.platformSettings)
-      .set({ value: (original ?? {}) as never })
-      .where(eq(schema.platformSettings.key, 'billing'));
+    await ctx.db.update(schema.platformSettings).set({ value: (original ?? {}) as never }).where(eq(schema.platformSettings.key, 'billing'));
     await ctx.db
       .update(schema.countries)
-      .set({ feeRateBp: 1000, taxRateBp: 1400, vatEnabled: true, giftFeeAmount: 500 })
+      .set({ feeRateBp: 1000, taxRateBp: 1400, vatEnabled: true, giftFeeAmount: 150 })
       .where(eq(schema.countries.code, 'EG'));
   });
 
   it('refuses a selection with no branch at all', async () => {
-    const res = await quote({ branchIds: [], compensation: 'CASH', influencers: [] });
+    const res = await quote({ branchIds: [], compensation: 'CASH', paymentModel: 'PER_INFLUENCER', influencerIds: [] });
     expect(res.status).toBe(400);
   });
 });

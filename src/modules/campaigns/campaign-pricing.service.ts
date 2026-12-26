@@ -6,6 +6,7 @@ import { resolveRates, singleCountry, vatAmountFor, vatBase, type ResolvedRates 
 import { agreedAmount, type AgreedAmount } from './settlements.service.js';
 import type { CampaignStatusValue } from './state.js';
 import { offersCash } from './compensation.js';
+import { priceInfluencers } from './invitation-pricing.js';
 
 export function computeCost(input: { influencerCost: number; feeRateBp: number | null; vatAmount: number | null }): {
   influencerCost: number;
@@ -66,7 +67,11 @@ export class CampaignPricingService {
     input: {
       branchIds: string[];
       compensation: string;
-      influencers: { influencerId: string; price: number }[];
+      paymentModel: string;
+      amountPerInfluencer?: number | null;
+      budget?: number | null;
+      campaignTypes?: string[];
+      influencerIds: string[];
     },
   ) {
     const wanted = [...new Set(input.branchIds)];
@@ -105,82 +110,70 @@ export class CampaignPricingService {
           .from(schema.countries)
           .where(eq(schema.countries.code, countryCode))
       : [];
-    const global = await this.settings.get('billing');
-    const rates = resolveRates(country ?? null, global.feeRateBp);
-
-    const ids = [...new Set(input.influencers.map((row) => row.influencerId))];
-    if (ids.length > 0) {
-      const found = await this.db
-        .select({ id: schema.influencers.id })
-        .from(schema.influencers)
-        .where(inArray(schema.influencers.id, ids));
-      if (found.length !== ids.length) {
-        throw new BadRequestException({ code: 'INFLUENCER_NOT_FOUND', message: 'One of those influencers does not exist' });
-      }
+    if (!country) {
+      throw new BadRequestException({
+        code: 'COUNTRY_NOT_CONFIGURED',
+        message: 'The chosen branches have no country on the platform, so there is no rate to price them with',
+      });
     }
+    const global = await this.settings.get('billing');
+    const rates = resolveRates(country, global.feeRateBp);
 
-    const participants = ids.length;
+    // The influencers are priced by the code the invitations themselves run, so the preview and the offers
+    // cannot disagree: same payment model, same post type, same rate lookup, same refusals.
+    const rateType = input.campaignTypes && input.campaignTypes.length === 1 ? input.campaignTypes[0] : null;
+    const { priced, refused } = await priceInfluencers(
+      this.db,
+      {
+        paymentModel: input.paymentModel,
+        amountPerInfluencer: input.amountPerInfluencer ?? null,
+        currency: country.currency,
+        compensation: input.compensation,
+        rateType,
+      },
+      [...new Set(input.influencerIds)],
+    );
+    const participants = priced.length;
     const cash = offersCash(input.compensation);
-    // The dues the wizard typed, per influencer. A gift or voucher pays in kind, so nothing is owed in cash
-    // and the platform's fixed fee per participant is what the brand is charged.
-    const dues = cash ? input.influencers.reduce((total, row) => total + row.price, 0) : 0;
+    const dues = cash ? priced.reduce((total, row) => total + (row.offerNet ?? 0), 0) : 0;
+
+    const common = {
+      countryCode: rates.countryCode,
+      currency: country.currency,
+      compensation: input.compensation,
+      paymentModel: input.paymentModel,
+      participants,
+      refused,
+      budget: input.budget ?? null,
+      dues,
+      feeRateBp: null as number | null,
+      feeRateSource: rates.feeRateSource,
+      vatRateBp: rates.vatRateBp,
+      // VAT is a state, not an amount: when the country does not charge it the portal omits the line, and a
+      // zero there would say VAT was computed and came to nothing.
+      vatApplicable: rates.vatRateBp !== null,
+    };
 
     if (!cash) {
       if (rates.giftFeeAmount === null) {
-        return {
-          countryCode: rates.countryCode,
-          currency: country?.currency ?? null,
-          compensation: input.compensation,
-          participants,
-          dues: 0,
-          feeRateBp: null,
-          feeRateSource: rates.feeRateSource,
-          vatRateBp: rates.vatRateBp,
-          fee: null,
-          vat: null,
-          total: null,
-          giftFeeAmount: null,
-          priceable: false,
-          reason: 'GIFT_FEE_NOT_SET',
-        };
+        return { ...common, fee: null, vat: null, total: null, giftFeeAmount: null, priceable: false, reason: 'GIFT_FEE_NOT_SET' };
       }
       const gift = computeGiftCost({ participants, giftFeeAmount: rates.giftFeeAmount, vatRateBp: rates.vatRateBp });
-      return {
-        countryCode: rates.countryCode,
-        currency: country?.currency ?? null,
-        compensation: input.compensation,
-        participants,
-        dues: gift.influencerCost,
-        feeRateBp: null,
-        feeRateSource: rates.feeRateSource,
-        vatRateBp: rates.vatRateBp,
-        fee: gift.serviceFee,
-        vat: gift.vatAmount,
-        total: gift.totalDue,
-        giftFeeAmount: rates.giftFeeAmount,
-        priceable: true,
-        reason: null,
-      };
+      return { ...common, fee: gift.serviceFee, vat: gift.vatAmount, total: gift.totalDue, giftFeeAmount: rates.giftFeeAmount, priceable: true, reason: null };
     }
 
     const feeOnly = computeCost({ influencerCost: dues, feeRateBp: rates.feeRateBp, vatAmount: null });
     const vat = vatAmountFor(vatBase({ influencerCost: dues, serviceFee: feeOnly.serviceFee }), rates.vatRateBp);
     const amounts = computeCost({ influencerCost: dues, feeRateBp: rates.feeRateBp, vatAmount: vat });
     return {
-      countryCode: rates.countryCode,
-      currency: country?.currency ?? null,
-      compensation: input.compensation,
-      participants,
-      dues: amounts.influencerCost,
+      ...common,
       feeRateBp: rates.feeRateBp,
-      feeRateSource: rates.feeRateSource,
-      vatRateBp: rates.vatRateBp,
       fee: amounts.serviceFee,
       vat: amounts.vatAmount,
       total: amounts.totalDue,
       giftFeeAmount: null,
-      // A country with no fee rate anywhere has no fee to quote, and the screen says so rather than
-      // drawing a total built on a rate nobody set.
+      // A country with no fee rate anywhere has no fee to quote, and the screen says so rather than drawing a
+      // total built on a rate nobody set.
       priceable: rates.feeRateBp !== null,
       reason: rates.feeRateBp !== null ? null : 'FEE_RATE_NOT_SET',
     };
