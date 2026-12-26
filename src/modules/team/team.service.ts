@@ -11,7 +11,9 @@ import { recordAudit } from '../platform/audit.service.js';
 
 export const inviteSchema = z.object({
   email: z.string().email(),
-  role: z.enum(['BRAND_MANAGER', 'BRANCH_STAFF', 'ORG_OWNER']),
+  // The two newer roles are invitable too, otherwise a brand could never have one: the role exists on the
+  // guard and nowhere a person could be given it.
+  role: z.enum(['BRAND_MANAGER', 'BRANCH_STAFF', 'ORG_OWNER', 'MARKETING_MANAGER', 'FINANCE_MANAGER']),
   branchIds: z.array(z.string().uuid()).default([]),
 });
 export const acceptSchema = z.object({
@@ -20,7 +22,7 @@ export const acceptSchema = z.object({
 });
 
 export const updateMemberSchema = z.object({
-  role: z.enum(['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF']),
+  role: z.enum(['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'MARKETING_MANAGER', 'FINANCE_MANAGER']),
   branchIds: z.array(z.string().uuid()).default([]),
 });
 

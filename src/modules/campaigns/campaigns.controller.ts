@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { campaignStatus } from '../../db/schema/enums.js';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
-import { AllowBranchStaff, BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
+import { AllowBranchStaff, BrandRoles, BrandWorkspaceGuard, MARKETING_ROLES, FINANCE_ROLES, MARKETING_AND_FINANCE_ROLES } from '../brands/brand-workspace.guard.js';
 import { CampaignsService, campaignSearchSchema, campaignStatusFilter, createCampaignSchema, inviteeSelectionSchema, inviteSchema, updateCampaignSchema } from './campaigns.service.js';
 import { CampaignPricingService } from './campaign-pricing.service.js';
 import { settlementLedgerSchema } from './settlements.schema.js';
@@ -184,7 +184,7 @@ export class CampaignsController {
     response: { schema: campaignSchema, isArray: true },
   })
   @Get()
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_AND_FINANCE_ROLES)
   list(@Req() req: any, @Query('status') status?: CampaignStatusValue) {
     return this.campaigns.list(req.brand, status);
   }
@@ -204,7 +204,7 @@ export class CampaignsController {
     response: z.object({ items: z.array(campaignSchema), total: z.number().int(), limit: z.number().int(), page: z.number().int() }),
   })
   @Get('search')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   search(@Req() req: any, @Query() query: Record<string, string>) {
     return this.campaigns.search(req.brand, campaignSearchSchema.parse(query));
   }
@@ -230,14 +230,14 @@ export class CampaignsController {
 
   @ZodApi({ summary: 'Create a campaign', body: createCampaignSchema, response: campaignSchema })
   @Post()
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   create(@Req() req: any, @Body(new ZodPipe(createCampaignSchema)) body: any) {
     return this.campaigns.create(req.brand, body);
   }
 
   @ZodApi({ summary: 'One campaign with its branches and invitations', response: campaignDetailSchema })
   @Get(':id')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_AND_FINANCE_ROLES)
   detail(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     return this.campaigns.detail(req.brand, id);
   }
@@ -247,14 +247,14 @@ export class CampaignsController {
     response: settlementLedgerSchema,
   })
   @Get(':id/settlements')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...FINANCE_ROLES)
   settlements(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     return this.campaigns.settlementsFor(req.brand, id);
   }
 
   @ZodApi({ summary: 'Update a campaign', body: updateCampaignSchema, response: campaignSchema })
   @Patch(':id')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   update(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(updateCampaignSchema)) body: any) {
     return this.campaigns.update(req.brand, id, body);
   }
@@ -264,14 +264,14 @@ export class CampaignsController {
     response: z.object({ deleted: z.boolean() }),
   })
   @Delete(':id')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   remove(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     return this.campaigns.remove(req.brand, id);
   }
 
   @ZodApi({ summary: 'Move a campaign through its state machine', body: transitionSchema, response: campaignSchema })
   @Post(':id/status')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   transition(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(transitionSchema)) body: any) {
     return this.campaigns.transition(req.brand, id, body.status);
   }
@@ -292,7 +292,7 @@ export class CampaignsController {
     }),
   })
   @Get(':id/series')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_AND_FINANCE_ROLES)
   series(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Query('days') days?: string) {
     return this.campaigns.series(req.brand, id, parseWindow(days));
   }
@@ -302,7 +302,7 @@ export class CampaignsController {
     response: invitationSchema,
   })
   @Post(':id/invitations/:invitationId/approve-price')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...FINANCE_ROLES)
   approvePrice(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Param('invitationId', ParseUUIDPipe) invitationId: string) {
     return this.campaigns.approvePrice(req.brand, id, invitationId, req.user?.id ?? null);
   }
@@ -314,7 +314,7 @@ export class CampaignsController {
   })
   @HttpCode(200)
   @Post(':id/invitations/:invitationId/reject-price')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...FINANCE_ROLES)
   rejectPrice(
     @Req() req: any,
     @Param('id', ParseUUIDPipe) id: string,
@@ -387,7 +387,7 @@ export class CampaignsController {
     }),
   })
   @Post(':id/invitations')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   invite(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(inviteSchema)) body: any) {
     return this.campaigns.invite(req.brand, id, body, req.user.id);
   }

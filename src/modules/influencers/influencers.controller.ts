@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
-import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
+import { BrandRoles, BrandWorkspaceGuard, MARKETING_ROLES } from '../brands/brand-workspace.guard.js';
 import { PLATFORMS, filterCatalog } from './filters.js';
 import { GENDERS } from '../platform/settings-shapes.js';
 import { InfluencersService, facetsSchema, searchSchema } from './influencers.service.js';
@@ -170,7 +170,7 @@ export class BrandInfluencersController {
 
   @ZodApi({ summary: 'The filter catalog discovery is built from', response: { schema: filterGroupSchema, isArray: true } })
   @Get('filters')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   filters() {
     return filterCatalog();
   }
@@ -183,7 +183,7 @@ export class BrandInfluencersController {
     }),
   })
   @Get('cities')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   cities(@Query(new ZodPipe(z.object({ country: z.string().length(2).optional() }))) query: { country?: string }) {
     return this.influencers.cities(query.country);
   }
@@ -199,7 +199,7 @@ export class BrandInfluencersController {
     }),
   })
   @Post('search')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   search(@Req() req: any, @Body(new ZodPipe(searchSchema)) body: any) {
     return this.influencers.search(req.brand, body);
   }
@@ -216,7 +216,7 @@ export class BrandInfluencersController {
     }),
   })
   @Post('facets')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   facets(@Req() req: any, @Body(new ZodPipe(facetsSchema)) body: any) {
     return this.influencers.facets(req.brand, body);
   }
@@ -243,7 +243,7 @@ export class BrandInfluencersController {
     },
   })
   @Get(':id/channels')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   channels(@Param('id', ParseUUIDPipe) id: string, @Query('days') days?: string) {
     return this.influencers.channels(id, parseWindow(days));
   }
@@ -259,14 +259,14 @@ export class BrandInfluencersController {
     }),
   })
   @Post(':id/ratings')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   rate(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(ratingSchema)) body: z.infer<typeof ratingSchema>) {
     return this.influencers.rate(req.brand, id, body);
   }
 
   @ZodApi({ summary: 'Full profile: accounts, 15-day series, forecast and lookalikes', response: influencerDetailSchema })
   @Get(':id')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   detail(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     return this.influencers.detail(req.brand, id);
   }

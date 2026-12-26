@@ -17724,6 +17724,8 @@
               "ORG_OWNER",
               "BRAND_MANAGER",
               "BRANCH_STAFF",
+              "MARKETING_MANAGER",
+              "FINANCE_MANAGER",
               "INFLUENCER",
               "PLATFORM_ADMIN"
             ]
@@ -17901,6 +17903,8 @@
                     "ORG_OWNER",
                     "BRAND_MANAGER",
                     "BRANCH_STAFF",
+                    "MARKETING_MANAGER",
+                    "FINANCE_MANAGER",
                     "INFLUENCER",
                     "PLATFORM_ADMIN"
                   ]
@@ -18029,6 +18033,8 @@
                     "ORG_OWNER",
                     "BRAND_MANAGER",
                     "BRANCH_STAFF",
+                    "MARKETING_MANAGER",
+                    "FINANCE_MANAGER",
                     "INFLUENCER",
                     "PLATFORM_ADMIN"
                   ]
@@ -18128,6 +18134,8 @@
                     "ORG_OWNER",
                     "BRAND_MANAGER",
                     "BRANCH_STAFF",
+                    "MARKETING_MANAGER",
+                    "FINANCE_MANAGER",
                     "INFLUENCER",
                     "PLATFORM_ADMIN"
                   ]
@@ -18198,7 +18206,9 @@
             "enum": [
               "BRAND_MANAGER",
               "BRANCH_STAFF",
-              "ORG_OWNER"
+              "ORG_OWNER",
+              "MARKETING_MANAGER",
+              "FINANCE_MANAGER"
             ]
           },
           "branchIds": {
@@ -18237,6 +18247,8 @@
               "ORG_OWNER",
               "BRAND_MANAGER",
               "BRANCH_STAFF",
+              "MARKETING_MANAGER",
+              "FINANCE_MANAGER",
               "INFLUENCER",
               "PLATFORM_ADMIN"
             ]
@@ -18263,7 +18275,9 @@
             "enum": [
               "ORG_OWNER",
               "BRAND_MANAGER",
-              "BRANCH_STAFF"
+              "BRANCH_STAFF",
+              "MARKETING_MANAGER",
+              "FINANCE_MANAGER"
             ]
           },
           "branchIds": {
@@ -18296,6 +18310,8 @@
               "ORG_OWNER",
               "BRAND_MANAGER",
               "BRANCH_STAFF",
+              "MARKETING_MANAGER",
+              "FINANCE_MANAGER",
               "INFLUENCER",
               "PLATFORM_ADMIN"
             ]
@@ -18348,6 +18364,8 @@
               "ORG_OWNER",
               "BRAND_MANAGER",
               "BRANCH_STAFF",
+              "MARKETING_MANAGER",
+              "FINANCE_MANAGER",
               "INFLUENCER",
               "PLATFORM_ADMIN"
             ]

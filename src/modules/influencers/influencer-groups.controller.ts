@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
-import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
+import { BrandRoles, BrandWorkspaceGuard, MARKETING_ROLES } from '../brands/brand-workspace.guard.js';
 import {
   InfluencerGroupsService,
   createGroupSchema,
@@ -34,21 +34,21 @@ export class BrandInfluencerGroupsController {
     }),
   })
   @Get()
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   list(@Req() req: any, @Query(new ZodPipe(pageQuerySchema)) query: { page: number; pageSize: number }) {
     return this.groups.list(req.brand.brandId, query.page, query.pageSize);
   }
 
   @ZodApi({ summary: 'Save a group, optionally with its first members', body: createGroupSchema, response: groupDetailSchema })
   @Post()
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   create(@Req() req: any, @Body(new ZodPipe(createGroupSchema)) body: { name: string; influencerIds?: string[] }) {
     return this.groups.create(req.brand.brandId, req.user?.id ?? null, body);
   }
 
   @ZodApi({ summary: 'One group and its members', query: pageQuerySchema, response: groupDetailSchema })
   @Get(':id')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   detail(
     @Req() req: any,
     @Param('id', ParseUUIDPipe) id: string,
@@ -79,7 +79,7 @@ export class BrandInfluencerGroupsController {
 
   @ZodApi({ summary: 'Rename a group', body: renameGroupSchema, response: groupSummarySchema })
   @Patch(':id')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   rename(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(renameGroupSchema)) body: { name: string }) {
     return this.groups.rename(req.brand.brandId, id, body.name);
   }
@@ -91,7 +91,7 @@ export class BrandInfluencerGroupsController {
     response: z.object({ added: z.number().int(), alreadyIn: z.number().int() }),
   })
   @Post(':id/members')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   addMembers(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(groupMembersSchema)) body: { influencerIds: string[] }) {
     return this.groups.addMembers(req.brand.brandId, id, body.influencerIds);
   }
@@ -103,14 +103,14 @@ export class BrandInfluencerGroupsController {
     response: z.object({ removed: z.number().int() }),
   })
   @Post(':id/members/remove')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   removeMembers(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(groupMembersSchema)) body: { influencerIds: string[] }) {
     return this.groups.removeMembers(req.brand.brandId, id, body.influencerIds);
   }
 
   @ZodApi({ summary: 'Delete a group. Invitations already sent from it are untouched.', response: z.object({ deleted: z.boolean() }) })
   @Delete(':id')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...MARKETING_ROLES)
   remove(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     return this.groups.remove(req.brand.brandId, id);
   }

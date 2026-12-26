@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
-import { BrandRoles, BrandWorkspaceGuard } from '../brands/brand-workspace.guard.js';
+import { BrandRoles, BrandWorkspaceGuard, FINANCE_ROLES } from '../brands/brand-workspace.guard.js';
 import { PaymentsService, reviewSchema, submitReceiptSchema } from './payments.service.js';
 import { CampaignsService } from './campaigns.service.js';
 import type { CampaignStatusValue } from './state.js';
@@ -203,7 +203,7 @@ export class BrandPaymentSummariesController {
     }),
   })
   @Get('billing-summary')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...FINANCE_ROLES)
   billingSummary(@Req() req: any) {
     return this.payments.billingSummary(req.brand);
   }
@@ -214,7 +214,7 @@ export class BrandPaymentSummariesController {
     response: z.object({ items: z.array(paymentSummarySchema), missing: z.array(z.string().uuid()) }),
   })
   @Get('campaign-payment-summaries')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...FINANCE_ROLES)
   summaries(@Req() req: any, @Query(new ZodPipe(paymentSummariesQuery)) query: z.infer<typeof paymentSummariesQuery>) {
     return this.payments.summaries(query.ids, req.brand);
   }
@@ -231,7 +231,7 @@ export class BrandPaymentsController {
 
   @ZodApi({ summary: 'What this campaign costs and where to transfer it', response: paymentSummarySchema })
   @Get(':id/payment')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...FINANCE_ROLES)
   summary(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     return this.payments.summary(id, req.brand);
   }
@@ -244,14 +244,14 @@ export class BrandPaymentsController {
     response: paymentRowSchema.partial(),
   })
   @Post(':id/payment/from-balance')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...FINANCE_ROLES)
   payFromBalance(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     return this.payments.payFromBalance(id, req.brand, req.user.id);
   }
 
   @ZodApi({ summary: 'Submit a bank transfer receipt', body: submitReceiptSchema, response: paymentRowSchema.partial() })
   @Post(':id/payment')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...FINANCE_ROLES)
   submit(
     @Req() req: any,
     @Param('id', ParseUUIDPipe) id: string,
@@ -262,14 +262,14 @@ export class BrandPaymentsController {
 
   @ZodApi({ summary: 'What a top-up for the participants added late would cost, and the top-up already filed', response: topupQuoteSchema })
   @Get(':id/topup')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...FINANCE_ROLES)
   topupQuote(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     return this.payments.topupQuote(id, req.brand);
   }
 
   @ZodApi({ summary: 'Submit a transfer receipt for the participants added late', body: submitReceiptSchema, response: paymentRowSchema.partial() })
   @Post(':id/topup')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...FINANCE_ROLES)
   submitTopup(
     @Req() req: any,
     @Param('id', ParseUUIDPipe) id: string,
@@ -293,7 +293,7 @@ export class BrandPaymentsController {
     response: paymentRowSchema.partial(),
   })
   @Post(':id/topup/from-balance')
-  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @BrandRoles(...FINANCE_ROLES)
   submitTopupFromBalance(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     return this.payments.submitTopup(id, req.brand, req.user.id, { source: 'BALANCE' });
   }

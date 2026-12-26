@@ -5,6 +5,18 @@ import type { BrandContext, Role } from '../../common/auth.types.js';
 import { DB, schema, type Db } from '../../db/db.js';
 
 export const ROLES_KEY = 'roles';
+
+/**
+ * The two role sets the newer roles were added to, route by route.
+ *
+ * Written as named sets rather than as repeated decorator lists so a reader can see the shape of each role
+ * in one place: marketing is the campaign and content side, finance is the money side, and a route belongs
+ * to one of them unless it genuinely serves both. ORG_OWNER and BRAND_MANAGER stay on both, which is what
+ * they had before these roles existed - nothing was taken away from them here.
+ */
+export const MARKETING_ROLES: Role[] = ['ORG_OWNER', 'BRAND_MANAGER', 'MARKETING_MANAGER'];
+export const FINANCE_ROLES: Role[] = ['ORG_OWNER', 'BRAND_MANAGER', 'FINANCE_MANAGER'];
+export const MARKETING_AND_FINANCE_ROLES: Role[] = ['ORG_OWNER', 'BRAND_MANAGER', 'MARKETING_MANAGER', 'FINANCE_MANAGER'];
 /** Restrict a brand-scoped route to the listed roles. Without it, any member role passes except BRANCH_STAFF. */
 export const BrandRoles = (...roles: Role[]) => SetMetadata(ROLES_KEY, roles);
 export const BRANCH_STAFF_OK = 'branchStaffOk';
