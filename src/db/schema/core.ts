@@ -169,6 +169,10 @@ export const brands = pgTable('brands', {
   industry: text('industry'),
   // The brand's public handle, without the @: what the design shows in the meta line.
   socialHandle: text('social_handle'),
+  // When the brand left the workspace. Nothing is deleted: archiving sets this and the brand stops being
+  // offered, refused, and read - while every campaign, invitation, settlement and wallet row behind it stays
+  // exactly where it is. A hard delete would cascade a brand's whole history away and orphan the money.
+  archivedAt: timestamp('archived_at', { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [index('brands_org_idx').on(t.organizationId)]);
