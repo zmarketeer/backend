@@ -71,6 +71,9 @@ export const createBranchSchema = z.object({
   phone: z.string().trim().max(40).nullable().optional(),
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),
+  // The place in words, independent of the pin: a branch can be named before it is mapped, and a label
+  // with no coordinates is still what a person calls the place.
+  placeLabel: z.string().trim().max(120).nullable().optional(),
 });
 export const updateBranchSchema = createBranchSchema.partial().extend({
   // Closing a branch keeps its history; deleting it does not. Only a branch

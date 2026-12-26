@@ -855,6 +855,13 @@
       "when": 1797861000000,
       "tag": "0125_organization_profile",
       "breakpoints": true
+    },
+    {
+      "idx": 122,
+      "version": "7",
+      "when": 1797864600000,
+      "tag": "0126_branch_place_label",
+      "breakpoints": true
     }
   ]
 }

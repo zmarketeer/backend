@@ -16391,6 +16391,12 @@
               "null"
             ]
           },
+          "placeLabel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "currency": {
             "type": "string",
             "minLength": 3,
@@ -16430,6 +16436,7 @@
           "address",
           "latitude",
           "longitude",
+          "placeLabel",
           "currency",
           "isDefault",
           "isActive",
@@ -16521,6 +16528,12 @@
                     "null"
                   ]
                 },
+                "placeLabel": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "currency": {
                   "type": "string",
                   "minLength": 3,
@@ -16560,6 +16573,7 @@
                 "address",
                 "latitude",
                 "longitude",
+                "placeLabel",
                 "currency",
                 "isDefault",
                 "isActive",
@@ -16634,6 +16648,17 @@
             "type": "number",
             "minimum": -180,
             "maximum": 180
+          },
+          "placeLabel": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -16689,6 +16714,12 @@
               "null"
             ]
           },
+          "placeLabel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "currency": {
             "type": "string",
             "minLength": 3,
@@ -16713,6 +16744,7 @@
           "address",
           "latitude",
           "longitude",
+          "placeLabel",
           "currency",
           "isDefault",
           "isActive",
@@ -16759,6 +16791,17 @@
             "type": "number",
             "minimum": -180,
             "maximum": 180
+          },
+          "placeLabel": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "isActive": {
             "type": "boolean"
@@ -16813,6 +16856,12 @@
               "null"
             ]
           },
+          "placeLabel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "currency": {
             "type": "string",
             "minLength": 3,
@@ -16837,6 +16886,7 @@
           "address",
           "latitude",
           "longitude",
+          "placeLabel",
           "currency",
           "isDefault",
           "isActive",
