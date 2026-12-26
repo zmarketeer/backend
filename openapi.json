@@ -3778,6 +3778,74 @@
         "summary": "Delete a group. Invitations already sent from it are untouched."
       }
     },
+    "/v1/brand/influencer-groups/{id}/campaigns": {
+      "get": {
+        "operationId": "BrandInfluencerGroupsController_campaigns",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "X-Brand-Id",
+            "in": "header",
+            "description": "Optional restatement of the brand the session is signed in to; the token decides",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandInfluencerGroupsController_campaigns_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "brand"
+        ],
+        "summary": "The campaigns this group has been part of, newest first"
+      }
+    },
     "/v1/brand/influencer-groups/{id}/members": {
       "post": {
         "operationId": "BrandInfluencerGroupsController_addMembers",
@@ -19699,6 +19767,16 @@
           "updatedAt": {
             "type": "string"
           },
+          "campaignsJoined": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "campaignsRunning": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "members": {
             "type": "array",
             "items": {
@@ -19823,6 +19901,8 @@
           "name",
           "memberCount",
           "updatedAt",
+          "campaignsJoined",
+          "campaignsRunning",
           "members",
           "total",
           "page",
@@ -19871,6 +19951,16 @@
           "updatedAt": {
             "type": "string"
           },
+          "campaignsJoined": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "campaignsRunning": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "members": {
             "type": "array",
             "items": {
@@ -19995,7 +20085,103 @@
           "name",
           "memberCount",
           "updatedAt",
+          "campaignsJoined",
+          "campaignsRunning",
           "members",
+          "total",
+          "page",
+          "pageSize"
+        ],
+        "additionalProperties": false
+      },
+      "BrandInfluencerGroupsController_campaigns_Query": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "default": 1,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "pageSize": {
+            "default": 25,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "page",
+          "pageSize"
+        ],
+        "additionalProperties": false
+      },
+      "BrandInfluencerGroupsController_campaigns_Response": {
+        "type": "object",
+        "properties": {
+          "campaigns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "campaignId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "startsOn": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "endsOn": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "invited": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "campaignId",
+                "name",
+                "status",
+                "startsOn",
+                "endsOn",
+                "invited"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "page": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "campaigns",
           "total",
           "page",
           "pageSize"
