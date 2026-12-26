@@ -56,6 +56,11 @@ COPY package.json ./
 COPY drizzle ./drizzle
 USER node
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+# Three failed probes at 30s apart is a container marked unhealthy after ~90 seconds, and an unhealthy
+# container is one the proxy stops routing to - a public 503 while the process itself is perfectly alive.
+# That is what happened on 2026-12-26 at 03:39Z: no restart, no crash, no OOM, and two and a half minutes of
+# Cloudflare 503. Ten retries at 60s turns a stall of that length into nothing, and a container that is truly
+# gone still leaves the rotation within ten minutes.
+HEALTHCHECK --interval=60s --timeout=5s --start-period=20s --retries=10 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "dist/main.api.js"]
