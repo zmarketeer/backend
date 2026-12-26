@@ -6,6 +6,7 @@ import { DB, schema, type Db } from '../../db/db.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { operatingDayAgo, zonedVisitSlot } from '../../common/local-day.js';
 import { DAY_NAMES, deriveVisitWindows } from './visit-windows.js';
+import { brandOfKey } from '../storage/storage.service.js';
 
 export const DEFAULT_BRANCH_NAME = 'الفرع الافتراضي';
 
@@ -90,8 +91,23 @@ export class BrandsService {
     return this.settings.get('industries');
   }
 
-  /** The brand's own record: sector from the fixed list, and its public handle. */
-  async updateProfile(ctx: BrandContext, input: { industry?: string; socialHandle?: string | null }) {
+  /**
+   * The brand's own record and the organisation's identity behind it.
+   *
+   * Two tables, because the sector and the handle are the brand's and the country, the registry number
+   * and the logo are the organisation's: a brand is one shopfront under a company, and two brands of one
+   * company share a registry number rather than each keeping a copy that can drift.
+   */
+  async updateProfile(
+    ctx: BrandContext,
+    input: {
+      industry?: string;
+      socialHandle?: string | null;
+      countryCode?: string | null;
+      registryNumber?: string | null;
+      logoKey?: string | null;
+    },
+  ) {
     const list = await this.settings.get('industries');
     // The column holds a code. A caller that sends the Arabic label instead is understood and
     // stored as its code, so a screen reading a label back can never write one into the column.
@@ -102,6 +118,32 @@ export class BrandsService {
     if (input.industry !== undefined && !industry) {
       throw new BadRequestException('Unknown industry');
     }
+    const [brand] = await this.db
+      .select({ id: schema.brands.id, organizationId: schema.brands.organizationId })
+      .from(schema.brands)
+      .where(eq(schema.brands.id, ctx.brandId));
+    if (!brand) throw new NotFoundException('Brand not found');
+
+    // A country is one the platform knows. Storing a code nobody lists would put a country on the
+    // organisation that no screen and no tax lookup can resolve.
+    const countryCode = input.countryCode === undefined ? undefined : (input.countryCode?.trim().toUpperCase() || null);
+    if (countryCode) {
+      const [country] = await this.db
+        .select({ code: schema.countries.code })
+        .from(schema.countries)
+        .where(eq(schema.countries.code, countryCode));
+      if (!country) throw new BadRequestException('Unknown country');
+    }
+
+    // A logo is this brand's own object. The prefix check is the whole rule: an upload mints
+    // `brands/<brandId>/<area>/<object>`, so a key from another brand is refused rather than stored
+    // and rendered later under a link this brand should not hold.
+    const logoKey = input.logoKey === undefined ? undefined : (input.logoKey?.trim() || null);
+    if (logoKey) {
+      const owner = brandOfKey(logoKey);
+      if (owner !== brand.id.toLowerCase()) throw new BadRequestException('That file does not belong to this brand');
+    }
+
     const [updated] = await this.db
       .update(schema.brands)
       .set({
@@ -113,7 +155,39 @@ export class BrandsService {
       .where(eq(schema.brands.id, ctx.brandId))
       .returning();
     if (!updated) throw new NotFoundException('Brand not found');
-    return { ...updated, industryLabelAr: list.find((row) => row.code === updated.industry)?.labelAr ?? null };
+
+    const orgPatch = {
+      ...(countryCode !== undefined ? { countryCode } : {}),
+      ...(input.registryNumber !== undefined ? { registryNumber: input.registryNumber?.trim() || null } : {}),
+      ...(logoKey !== undefined ? { logoKey } : {}),
+    };
+    const [org] =
+      Object.keys(orgPatch).length > 0
+        ? await this.db
+            .update(schema.organizations)
+            .set(orgPatch)
+            .where(eq(schema.organizations.id, brand.organizationId))
+            .returning({
+              countryCode: schema.organizations.countryCode,
+              registryNumber: schema.organizations.registryNumber,
+              logoKey: schema.organizations.logoKey,
+            })
+        : await this.db
+            .select({
+              countryCode: schema.organizations.countryCode,
+              registryNumber: schema.organizations.registryNumber,
+              logoKey: schema.organizations.logoKey,
+            })
+            .from(schema.organizations)
+            .where(eq(schema.organizations.id, brand.organizationId));
+
+    return {
+      ...updated,
+      industryLabelAr: list.find((row) => row.code === updated.industry)?.labelAr ?? null,
+      organizationCountryCode: org?.countryCode ?? null,
+      organizationRegistryNumber: org?.registryNumber ?? null,
+      logoKey: org?.logoKey ?? null,
+    };
   }
 
   /** Creates a brand plus its default branch. Currency comes from the (campaign-enabled) country. */
@@ -486,6 +560,11 @@ export class BrandsService {
         memberId: schema.brandMembers.id,
         organizationId: schema.organizations.id,
         organizationName: schema.organizations.name,
+        // The organisation's own identity, which the portal's organisation tab prints. Null is the honest
+        // answer for a company nobody has asked yet, and the screen says so rather than drawing an empty box.
+        organizationCountryCode: schema.organizations.countryCode,
+        organizationRegistryNumber: schema.organizations.registryNumber,
+        logoKey: schema.organizations.logoKey,
       })
       .from(schema.brandMembers)
       .innerJoin(schema.brands, eq(schema.brands.id, schema.brandMembers.brandId))
@@ -520,6 +599,9 @@ export class BrandsService {
           role: row.role,
           organizationId: row.organizationId,
           organizationName: row.organizationName,
+          organizationCountryCode: row.organizationCountryCode,
+          organizationRegistryNumber: row.organizationRegistryNumber,
+          logoKey: row.logoKey,
           industryLabelAr: industries.find((i) => i.code === row.industry)?.labelAr ?? null,
           ...(assigned ? { branches: assigned } : {}),
           branchCount: assigned ? assigned.length : branches.length,

@@ -42,11 +42,19 @@ export async function uploadCeilings(settings: SettingsService): Promise<{ uploa
   return { uploadBytes: maxUploadMb * MB, chatBytes: chatAttachmentMaxMb * MB };
 }
 
+/**
+ * The two things a brand may upload: the files behind a coverage, and its own logo.
+ *
+ * The area is part of the key so an operator looking at the bucket can tell a receipt from a logo, and it
+ * is a closed list rather than a free string because the key is what the download check reads back.
+ */
+export type BrandUploadArea = 'coverage' | 'logo';
+export const BRAND_UPLOAD_AREAS: BrandUploadArea[] = ['coverage', 'logo'];
+
 /** The largest file the routes will even accept, whatever the setting says: the schema's own ceiling. */
 export const UPLOAD_BODY_CEILING_BYTES = MAX_UPLOAD_MB_CEILING * MB;
 
-/** The conversation a key belongs to: every chat key is `conversations/<conversationId>/<object>`. */
-/** What a coverage upload may be: the media a post is made of, and nothing else. */
+/** The conversation a key belongs to: every chat key is `conversations/<conversationId>/<object>`. *//** What a coverage upload may be: the media a post is made of, and nothing else. */
 export const COVERAGE_ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/quicktime'];
 
 const KEY_CONVERSATION = /^conversations\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\//i;
@@ -213,7 +221,7 @@ export class StorageService {
    * The size ceiling is the API's own now that the bytes pass through it, and it is checked before
    * the write rather than after.
    */
-  async putForBrand(brandId: string, input: { fileName: string; contentType: string; bytes: Buffer }, kind: 'private' | 'public' = 'private') {
+  async putForBrand(brandId: string, input: { fileName: string; contentType: string; bytes: Buffer }, kind: 'private' | 'public' = 'private', area: BrandUploadArea = 'coverage') {
     if (!ALLOWED.includes(input.contentType)) throw new BadRequestException(`Unsupported content type: ${input.contentType}`);
     if (!input.bytes.length) throw new BadRequestException('The file is empty');
     const { uploadBytes } = await uploadCeilings(this.settings);
@@ -223,7 +231,7 @@ export class StorageService {
       throw new PayloadTooLargeException(`Uploads are limited to ${Math.round(uploadBytes / MB)} MB`);
     }
     const safeName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
-    const key = `brands/${brandId.toLowerCase()}/coverage/${Date.now()}-${Math.random().toString(36).slice(2, 10)}-${safeName}`;
+    const key = `brands/${brandId.toLowerCase()}/${area}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}-${safeName}`;
     await this.writeObject(this.storeFor(kind), key, input.contentType, input.bytes);
     // No public URL: the object is private, so the only way to read it is a signed link the API hands
     // out per request after checking who is asking. A caller that wants to render it asks for that.

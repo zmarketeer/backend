@@ -418,6 +418,18 @@
         "operationId": "StorageController_putObject",
         "parameters": [
           {
+            "name": "area",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "coverage",
+                "logo"
+              ]
+            }
+          },
+          {
             "name": "X-Brand-Id",
             "in": "header",
             "description": "Optional restatement of the brand the session is signed in to; the token decides",
@@ -14038,6 +14050,19 @@
         ],
         "additionalProperties": false
       },
+      "StorageController_putObject_Query": {
+        "type": "object",
+        "properties": {
+          "area": {
+            "type": "string",
+            "enum": [
+              "coverage",
+              "logo"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "StorageController_putObject_Response": {
         "type": "object",
         "properties": {
@@ -17022,6 +17047,40 @@
                 "type": "null"
               }
             ]
+          },
+          "countryCode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "registryNumber": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "logoKey": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -17051,13 +17110,34 @@
               "string",
               "null"
             ]
+          },
+          "organizationCountryCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "organizationRegistryNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "logoKey": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "id",
           "industry",
           "industryLabelAr",
-          "socialHandle"
+          "socialHandle",
+          "organizationCountryCode",
+          "organizationRegistryNumber",
+          "logoKey"
         ],
         "additionalProperties": {}
       },
@@ -17436,6 +17516,30 @@
           "organizationName": {
             "type": "string"
           },
+          "organizationCountryCode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "organizationRegistryNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "logoKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "role": {
             "type": "string",
             "enum": [
@@ -17499,6 +17603,9 @@
           "industry",
           "organizationId",
           "organizationName",
+          "organizationCountryCode",
+          "organizationRegistryNumber",
+          "logoKey",
           "role",
           "currencies",
           "branchCount",

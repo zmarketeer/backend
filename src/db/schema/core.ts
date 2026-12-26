@@ -137,6 +137,13 @@ export const organizations = pgTable('organizations', {
   taxNumber: text('tax_number'),
   countryCode: varchar('country_code', { length: 2 }),
   city: text('city'),
+  // The commercial registry number, which the portal's organisation tab prints next to the country. Null
+  // is the honest answer for an organisation nobody has asked: the screen says it has not been given rather
+  // than drawing an empty box as a value.
+  registryNumber: text('registry_number'),
+  // The organisation's logo, held as the storage key the upload door returned and never as a URL: the object
+  // is private, so a screen asks for a signed link per request and the row never carries one that expires.
+  logoKey: text('logo_key'),
   createdAt: createdAt(),
 });
 
