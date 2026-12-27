@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createSeededTestApp, dayFrom, headers, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { BrandsService } from '../src/modules/brands/brands.service.js';
+import { CampaignsService } from '../src/modules/campaigns/campaigns.service.js';
 
 /**
  * A branch-scoped read must not return the brand.
@@ -84,4 +85,95 @@ describe('a branch-scoped read', () => {
     expect(emptyStats.participatingInfluencers).toBeNull();
   });
 
+});
+
+describe('a campaign that runs in more than one branch', () => {
+  const service = () => ctx.app.get(CampaignsService);
+  const scoped = () => ({ brandId: seed.brandId, role: 'BRANCH_STAFF' as const, branchIds: [seed.branchIds[0]] });
+  const wide = () => ({ brandId: seed.brandId, role: 'ORG_OWNER' as const, branchIds: [seed.branchIds[0], secondBranchId] });
+
+  it('appears to a branch reader, labelled with how many branches it runs in', async () => {
+    const created = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(headers(seed.ownerToken, seed.brandId))
+      .send({
+        name: `حملة مشتركة ${Math.random().toString(36).slice(2, 6)}`,
+        startsOn: dayFrom(1),
+        endsOn: dayFrom(21),
+        compensation: 'CASH',
+        budget: 5_000,
+        paymentModel: 'CAMPAIGN_TOTAL',
+        landingUrl: 'https://example.com/landing',
+        branchIds: [seed.branchIds[0], secondBranchId],
+      });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const id = created.body.id as string;
+
+    const detail = await service().detail(scoped() as never, id);
+    // She sees it, because she has work in it - and the row says it is shared rather than pretending to be hers alone.
+    expect(detail.branchCount).toBe(2);
+    expect(detail.figuresScopedToBranches).toBe(true);
+
+    const owner = await service().detail(wide() as never, id);
+    expect(owner.branchCount).toBe(2);
+    expect(owner.figuresScopedToBranches).toBe(false);
+  });
+
+  it('does not appear to a branch reader when it does not touch her branch', async () => {
+    const [third] = await ctx.db
+      .insert(schema.branches)
+      .values({ brandId: seed.brandId, name: 'فرع تالت', countryCode: 'EG', city: 'الجيزة', currency: 'EGP', isDefault: false })
+      .returning({ id: schema.branches.id });
+    const created = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(headers(seed.ownerToken, seed.brandId))
+      .send({
+        name: `حملة بعيدة ${Math.random().toString(36).slice(2, 6)}`,
+        startsOn: dayFrom(1),
+        endsOn: dayFrom(21),
+        compensation: 'CASH',
+        budget: 6_000,
+        paymentModel: 'CAMPAIGN_TOTAL',
+        landingUrl: 'https://example.com/landing',
+        branchIds: [third.id],
+      });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+
+    const mine = await service().list(scoped() as never);
+    expect((mine as { id: string }[]).some((row) => row.id === created.body.id)).toBe(false);
+    const all = await service().list(wide() as never);
+    expect((all as { id: string }[]).some((row) => row.id === created.body.id)).toBe(true);
+  });
+
+  it('gives her her branch invitations, not the campaign participants', async () => {
+    const created = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(headers(seed.ownerToken, seed.brandId))
+      .send({
+        name: `حملة الدعوات ${Math.random().toString(36).slice(2, 6)}`,
+        startsOn: dayFrom(1),
+        endsOn: dayFrom(21),
+        compensation: 'CASH',
+        budget: 9_000,
+        paymentModel: 'CAMPAIGN_TOTAL',
+        landingUrl: 'https://example.com/landing',
+        branchIds: [seed.branchIds[0], secondBranchId],
+      });
+    expect(created.status).toBe(201);
+    const id = created.body.id as string;
+    // One influencer cannot be invited to the same campaign twice, so the second branch gets a second person.
+    const [other] = await ctx.db
+      .insert(schema.influencers)
+      .values({ displayName: `مؤثرة تانية ${Math.random().toString(36).slice(2, 6)}`, countryCode: 'EG', city: 'القاهرة', isVisible: true, approvalStatus: 'APPROVED' })
+      .returning({ id: schema.influencers.id });
+    await ctx.db.insert(schema.invitations).values([
+      { campaignId: id, influencerId: seed.influencerProfileId, branchId: seed.branchIds[0], status: 'PENDING', offerSource: 'NONE', expiresAt: new Date(Date.now() + 86_400_000) },
+      { campaignId: id, influencerId: other.id, branchId: secondBranchId, status: 'PENDING', offerSource: 'NONE', expiresAt: new Date(Date.now() + 86_400_000) },
+    ]);
+
+    const hers = await service().detail(scoped() as never, id);
+    const all = await service().detail(wide() as never, id);
+    expect(hers.invitations).toHaveLength(1);
+    expect(all.invitations).toHaveLength(2);
+  });
 });

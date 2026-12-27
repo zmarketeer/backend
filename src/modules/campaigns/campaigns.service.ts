@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, getTableColumns, ilike, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, getTableColumns, ilike, inArray, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { COUNTRY_TIMEZONE, endOfDayOn, startOfDayOn, startOfTodayOn, todayInOperatingZone } from '../../common/local-day.js';
@@ -475,9 +475,14 @@ export class CampaignsService {
    * in the same query rather than asked for campaign by campaign from the screen.
    */
   async list(ctx: BrandContext, status?: CampaignStatusValue) {
-    const where = status
-      ? and(eq(schema.campaigns.brandId, ctx.brandId), eq(schema.campaigns.status, status))
-      : eq(schema.campaigns.brandId, ctx.brandId);
+    // Visibility follows the branch scope: a campaign that touches her branch is one she has work in, so it appears;
+    // one that does not touch it is not hers to see at all.
+    const scope = this.branchScope(ctx);
+    const where = and(
+      eq(schema.campaigns.brandId, ctx.brandId),
+      ...(status ? [eq(schema.campaigns.status, status)] : []),
+      ...(scope ? [scope] : []),
+    );
     const rows = await this.db
       .select(campaignListColumns)
       .from(schema.campaigns)
@@ -499,6 +504,8 @@ export class CampaignsService {
   async search(ctx: BrandContext, input: z.infer<typeof campaignSearchSchema>) {
     const pageSize = input.pageSize ?? (await this.settings.get('lists')).pageSize;
     const parts = [eq(schema.campaigns.brandId, ctx.brandId)];
+    const scope = this.branchScope(ctx);
+    if (scope) parts.push(scope);
     if (input.status) parts.push(eq(schema.campaigns.status, input.status));
     if (input.q) parts.push(ilike(schema.campaigns.name, `%${input.q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`));
     if (input.type) {
@@ -538,12 +545,37 @@ export class CampaignsService {
     return this.settlements.forCampaign(campaignId);
   }
 
+  /**
+   * The branch scope as a predicate on a campaign, or null when the caller is brand-wide.
+   *
+   * Visibility, not attribution: a campaign touching her branch appears in her list, and one that does not touch it
+   * does not. What the row then says about numbers is the detail read's job, and it is scoped separately - a campaign
+   * in three branches must not report the campaign's totals to one of them.
+   */
+  private branchScope(ctx: BrandContext) {
+    if (ctx.role !== 'BRANCH_STAFF' || ctx.branchIds.length === 0) return null;
+    return exists(
+      this.db
+        .select({ one: sql`1` })
+        .from(schema.campaignBranches)
+        .where(
+          and(
+            eq(schema.campaignBranches.campaignId, schema.campaigns.id),
+            inArray(schema.campaignBranches.branchId, ctx.branchIds),
+          ),
+        ),
+    );
+  }
+
   async detail(ctx: BrandContext, id: string) {
     const [campaign] = await this.db
       .select()
       .from(schema.campaigns)
       .where(and(eq(schema.campaigns.id, id), eq(schema.campaigns.brandId, ctx.brandId)));
     if (!campaign) throw new NotFoundException('Campaign not found');
+    // Her branch's rows only. A campaign running in three branches has three sets of participants, offers and
+    // coverages, and the campaign's totals belong to whoever owns the whole campaign.
+    const scopedToBranches = ctx.role === 'BRANCH_STAFF' && ctx.branchIds.length > 0;
     const invitations = await this.db
       .select({
         id: schema.invitations.id,
@@ -572,7 +604,12 @@ export class CampaignsService {
       .from(schema.invitations)
       .innerJoin(schema.influencers, eq(schema.influencers.id, schema.invitations.influencerId))
       .leftJoin(schema.branches, eq(schema.branches.id, schema.invitations.branchId))
-      .where(eq(schema.invitations.campaignId, id));
+      .where(
+        and(
+          eq(schema.invitations.campaignId, id),
+          ...(scopedToBranches ? [inArray(schema.invitations.branchId, ctx.branchIds)] : []),
+        ),
+      );
     const branches = await this.db
       .select({ id: schema.campaignBranches.branchId })
       .from(schema.campaignBranches)
@@ -639,6 +676,11 @@ export class CampaignsService {
       // The same derived code the list carries, from the same function, so a card and its detail cannot disagree.
       code: campaignCode(campaign.id),
       branchIds: branches.map((row) => row.id),
+      // How many branches it runs in, so a shared campaign cannot read as a single-branch one.
+      branchCount: branches.length,
+      // True when this payload is one branch's part of the campaign: the invitations are hers and so are the figures
+      // summed from them. The screen says it in words; the server says which of the two it is.
+      figuresScopedToBranches: scopedToBranches,
       branchSlots: slots,
       invitations: withLate(invitations, (await this.settings.get('visits')).noShowGraceHours).map((invitation) => ({
         ...invitation,

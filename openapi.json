@@ -32038,6 +32038,14 @@
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             }
           },
+          "branchCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "figuresScopedToBranches": {
+            "type": "boolean"
+          },
           "invitations": {
             "type": "array",
             "items": {
@@ -32278,6 +32286,8 @@
           "createdAt",
           "updatedAt",
           "branchIds",
+          "branchCount",
+          "figuresScopedToBranches",
           "invitations"
         ],
         "additionalProperties": false
@@ -49373,7 +49383,16 @@
               "type": "string",
               "enum": [
                 "conversations.read",
-                "conversations.write"
+                "conversations.write",
+                "dashboard.view",
+                "campaigns.view",
+                "campaigns.manage",
+                "branches.view",
+                "branches.manage",
+                "checkin.record",
+                "team.manage",
+                "billing.view",
+                "billing.manage"
               ]
             }
           }
