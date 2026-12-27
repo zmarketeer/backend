@@ -15,8 +15,6 @@ import { BrandsService } from '../src/modules/brands/brands.service.js';
 let ctx: TestCtx;
 let seed: Awaited<ReturnType<typeof createSeededTestApp>>['seed'];
 let secondBranchId: string;
-let inBranchId: string;
-let otherBranchId: string;
 
 beforeAll(async () => {
   ({ ctx, seed } = await createSeededTestApp());
@@ -44,15 +42,14 @@ beforeAll(async () => {
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     return created.body.id as string;
   };
-  inBranchId = await make(`حملة الفرع ${Math.random().toString(36).slice(2, 6)}`, seed.branchIds[0], 11_000);
-  otherBranchId = await make(`حملة الفرع التاني ${Math.random().toString(36).slice(2, 6)}`, secondBranchId, 77_000);
+  await make(`حملة الفرع ${Math.random().toString(36).slice(2, 6)}`, seed.branchIds[0], 11_000);
+  await make(`حملة الفرع التاني ${Math.random().toString(36).slice(2, 6)}`, secondBranchId, 77_000);
 }, 240_000);
 
 afterAll(async () => {
   await ctx.close();
 });
 
-const asOwner = () => headers(seed.ownerToken, seed.brandId);
 
 describe('a branch-scoped read', () => {
   /** The service itself, because today the routes refuse a staff member: the scope has to be proved where it lives. */
