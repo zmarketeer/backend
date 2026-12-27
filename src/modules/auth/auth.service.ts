@@ -45,6 +45,37 @@ export type InfluencerSignupInput = z.infer<typeof influencerSignupSchema>;
 
 export const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1) });
 
+/**
+ * How long a reset link lives: one hour.
+ *
+ * The platform's rule, not a deployment's preference. The console setting is read for the number the page shows
+ * and can shorten this, never lengthen it, so a value typed into a settings form cannot reopen a link that the
+ * product promises to close. Every check below uses this ceiling as well as the expiry stored on the row, which
+ * is what makes a link issued under an older, longer setting die on the new clock rather than keeping its old life.
+ */
+export const RESET_LINK_MINUTES = 60;
+
+/** The window a link actually gets: the rule, or a shorter value an operator chose. */
+export function resetLinkMinutes(setting: number): number {
+  return Math.max(1, Math.min(setting, RESET_LINK_MINUTES));
+}
+
+/**
+ * Whether a link is dead, by the clock.
+ *
+ * Two expiries, and the earlier one wins: the one written on the row when it was issued, and the rule's ceiling
+ * counted from the row's own creation. A row issued while the setting allowed a day therefore expires at its
+ * hour, without a migration having to rewrite rows that are already in people's inboxes.
+ */
+export function resetLinkExpired(
+  row: { createdAt: Date; expiresAt: Date },
+  now: Date = new Date(),
+): boolean {
+  const byRow = row.expiresAt.getTime();
+  const byRule = row.createdAt.getTime() + RESET_LINK_MINUTES * 60 * 1000;
+  return Math.min(byRow, byRule) <= now.getTime();
+}
+
 export const forgotPasswordSchema = z.object({ email: z.string().email() });
 export const resetPasswordSchema = z.object({ token: z.string().min(20), newPassword: z.string().min(8) });
 /**
@@ -54,8 +85,9 @@ export const resetPasswordSchema = z.object({ token: z.string().min(20), newPass
  */
 export const resetCheckSchema = z.object({
   status: z.enum(['valid', 'expired', 'used', 'unknown']),
-  // Bounded the way the setting is: an unbounded integer renders as 9007199254740991 in the document.
-  resetMinutes: z.number().int().min(1).max(1440),
+  // Bounded by the rule, not by a setting: an unbounded integer renders as 9007199254740991 in the document, and
+  // a figure above the hour would be a page promising a link that the server has already closed.
+  resetMinutes: z.number().int().min(1).max(RESET_LINK_MINUTES),
 });
 
 
@@ -66,7 +98,7 @@ export const resetCheckSchema = z.object({
  */
 export const resetAcceptedSchema = z.object({
   status: z.literal('accepted'),
-  resetMinutes: z.number().int().min(1).max(1440),
+  resetMinutes: z.number().int().min(1).max(RESET_LINK_MINUTES),
 });
 /**
  * A finished reset hands back a session. Someone who just proved control of the mailbox and chose a
@@ -425,10 +457,11 @@ export class AuthService {
       .select()
       .from(schema.users)
       .where(sql`lower(${schema.users.email}) = lower(${email})`);
-    if (!user || !user.isActive) return { resetMinutes: (await this.settings.get('auth')).passwordResetMinutes };
-    // Read at the moment the link is minted, not at boot: a value changed in the console has to apply
-    // to the next link, and the sentence in the mail is built from the same number the expiry uses.
-    const { passwordResetMinutes } = await this.settings.get('auth');
+    // Read at the moment the link is minted, not at boot: a value changed in the console has to apply to the
+    // next link, and the sentence in the mail is built from the same number the expiry uses. The rule caps it,
+    // so what the mail promises and what the row enforces are the same figure.
+    const passwordResetMinutes = resetLinkMinutes((await this.settings.get('auth')).passwordResetMinutes);
+    if (!user || !user.isActive) return { resetMinutes: passwordResetMinutes };
     const raw = randomToken(32);
     await this.db.insert(schema.passwordResetTokens).values({
       userId: user.id,
@@ -455,16 +488,19 @@ export class AuthService {
    */
   async checkResetToken(token: string) {
     const [row] = await this.db
-      .select({ usedAt: schema.passwordResetTokens.usedAt, expiresAt: schema.passwordResetTokens.expiresAt })
+      .select({
+        usedAt: schema.passwordResetTokens.usedAt,
+        expiresAt: schema.passwordResetTokens.expiresAt,
+        createdAt: schema.passwordResetTokens.createdAt,
+      })
       .from(schema.passwordResetTokens)
       .where(eq(schema.passwordResetTokens.tokenHash, sha256(token)));
     // The figure travels with every verdict, including a dead link: the screen that says the link is
     // gone is the one that also has to say how long a link lives.
-    const { passwordResetMinutes } = await this.settings.get('auth');
-    const resetMinutes = passwordResetMinutes;
+    const resetMinutes = resetLinkMinutes((await this.settings.get('auth')).passwordResetMinutes);
     if (!row) return { status: 'unknown' as const, resetMinutes };
     if (row.usedAt) return { status: 'used' as const, resetMinutes };
-    if (row.expiresAt.getTime() <= Date.now()) return { status: 'expired' as const, resetMinutes };
+    if (resetLinkExpired(row)) return { status: 'expired' as const, resetMinutes };
     return { status: 'valid' as const, resetMinutes };
   }
 
@@ -486,7 +522,8 @@ export class AuthService {
         .select()
         .from(schema.passwordResetTokens)
         .where(eq(schema.passwordResetTokens.tokenHash, sha256(token)));
-      if (!row || row.usedAt || row.expiresAt.getTime() <= Date.now()) throw invalid;
+      // The same two expiries as the read above, so a link cannot be refused by one path and accepted by the other.
+      if (!row || row.usedAt || resetLinkExpired(row)) throw invalid;
       const spent = await tx
         .update(schema.passwordResetTokens)
         .set({ usedAt: new Date() })

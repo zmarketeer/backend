@@ -239,22 +239,29 @@ describe('reset link check', () => {
     await request(ctx.http()).post('/v1/auth/forgot-password').send({ email: 'owner2@zmarketeer.com' });
     const token = tokenFrom(mail.sent[0]!.text);
 
+    // An earlier test in this file stores 30 to prove the figure travels with the setting. Put the rule back, so
+    // this one is about the hour rather than about that value.
+    await ctx.db
+      .update(schema.platformSettings)
+      .set({ value: { passwordResetMinutes: 60 } })
+      .where(eq(schema.platformSettings.key, 'auth'));
+
     const before = await request(ctx.http()).get('/v1/auth/reset-password/check').query({ token });
     expect(before.status).toBe(200);
     // The verdict carries the figure the screen explains itself with, so the page never states a
-    // duration of its own: 30 is the schema's default for an untouched platform.
-    expect(before.body).toEqual({ status: 'valid', resetMinutes: 30 });
+    // duration of its own: 60 is the rule for a reset link, and the schema's default for an untouched platform.
+    expect(before.body).toEqual({ status: 'valid', resetMinutes: 60 });
 
     const reset = await request(ctx.http()).post('/v1/auth/reset-password').send({ token, newPassword: 'after-check-1' });
     expect(reset.status).toBe(200);
 
     const used = await request(ctx.http()).get('/v1/auth/reset-password/check').query({ token });
     expect(used.status).toBe(410);
-    expect(used.body).toEqual({ status: 'used', resetMinutes: 30 });
+    expect(used.body).toEqual({ status: 'used', resetMinutes: 60 });
 
     const unknown = await request(ctx.http()).get('/v1/auth/reset-password/check').query({ token: 'c'.repeat(64) });
     expect(unknown.status).toBe(410);
-    expect(unknown.body).toEqual({ status: 'unknown', resetMinutes: 30 });
+    expect(unknown.body).toEqual({ status: 'unknown', resetMinutes: 60 });
 
     const stale = 'expired-token-000000000000000000000000000000000000000000000000';
     await ctx.db.insert(schema.passwordResetTokens).values({
@@ -264,7 +271,7 @@ describe('reset link check', () => {
     });
     const expired = await request(ctx.http()).get('/v1/auth/reset-password/check').query({ token: stale });
     expect(expired.status).toBe(410);
-    expect(expired.body).toEqual({ status: 'expired', resetMinutes: 30 });
+    expect(expired.body).toEqual({ status: 'expired', resetMinutes: 60 });
 
     await ctx.db.update(schema.users).set({ passwordHash: originalHash }).where(eq(schema.users.id, owner!.id));
   });
