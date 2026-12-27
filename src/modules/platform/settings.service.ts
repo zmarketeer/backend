@@ -144,7 +144,9 @@ export const settingsSchemas = {
   // How long a password-reset link lives, in minutes. A password sitting in a mailbox: shorter is
   // safer, longer is friendlier, and which one the platform wants is a policy call rather than a
   // constant in the file. The mail, the link's expiry and the sentence on two screens all read it.
-  auth: z.object({ passwordResetMinutes: z.number().int().min(5).max(1440) }),
+  // The reset link's life. Capped at the hour the product promises: the auth service reads this for the number the
+  // page shows and refuses to go past the cap, so a value saved here can shorten a link and never lengthen it.
+  auth: z.object({ passwordResetMinutes: z.number().int().min(5).max(60) }),
   // Self-serve wallet top-ups. Two numbers the platform owns and neither of them is settled yet, so both are
   // settings with a recommended default behind them rather than constants: the floor under one top-up, and how
   // long a submitted top-up may sit before the console marks it stale. Stale is a flag, not a state - money that
@@ -258,7 +260,7 @@ export const DEFAULT_SETTINGS = {
   influencers: { verificationCooldownDays: 7 },
   team: { inviteTtlDays: 7 },
   chat: { messageMaxLength: 2000 },
-  auth: { passwordResetMinutes: 30 },
+  auth: { passwordResetMinutes: 60 },
   // Recommended defaults, not decisions: the floor is EGP 1,000 and a submitted top-up is flagged stale after 48
   // hours, both the admin's to change from settings without a deploy.
   walletTopup: { minimumAmount: 1000, staleAfterHours: 48 },
