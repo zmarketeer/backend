@@ -278,9 +278,11 @@ export class RealtimeController {
   @ZodApi({ summary: 'A Centrifugo connection token for the channels this caller may read', response: realtimeTokenSchema })
   @Get('token')
   async token(@Req() req: any) {
-    const viewer = viewerOf(req);
-    const channels = await this.chat.channelsFor(viewer);
-    const token = await this.chat.tokenFor(viewer, channels);
-    return { token, url: this.chat.websocketUrl, channels, enabled: Boolean(token) };
+    // The host comes from the request, not a second configured value: a browser that reached this route at
+    // api.oktomart.com is told to open its socket at api.oktomart.com, which the API forwards.
+    return this.chat.realtimeDoor(viewerOf(req), {
+      proto: req.headers['x-forwarded-proto'],
+      host: req.headers['x-forwarded-host'] ?? req.headers.host,
+    });
   }
 }
