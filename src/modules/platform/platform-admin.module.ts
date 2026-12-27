@@ -19,6 +19,7 @@ import { AdminTaxonomiesController } from './admin-taxonomies.controller.js';
 import { AdminSettlementsService } from './admin-settlements.service.js';
 import { AdminService } from './admin.service.js';
 import { TaxonomyUsageService } from './taxonomy-usage.service.js';
+import { WorkerQueuesService } from './worker-queues.service.js';
 
 @Module({
   imports: [SocialModule],
@@ -44,6 +45,7 @@ import { TaxonomyUsageService } from './taxonomy-usage.service.js';
     ScrapingAccountsService,
     ScrapingPoolsAdminService,
     ScrapingWorkersService,
+    WorkerQueuesService,
   ],
   exports: [AdminService],
 })

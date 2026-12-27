@@ -9,6 +9,7 @@ import { schema } from '../../db/db.js';
 import { journalRowSchema, toJournalRow } from '../notifications/journal.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { AdminOpsService } from './admin-ops.service.js';
+import { WorkerQueuesService } from './worker-queues.service.js';
 import { NotificationPreferencesService } from '../notifications/notification-preferences.service.js';
 import { pageQuerySchema } from './admin.service.js';
 
@@ -51,19 +52,74 @@ const moneyReportSchema = z.object({
   ),
 });
 
+const queueCountsSchema = z.object({
+  waiting: z.number().int(),
+  active: z.number().int(),
+  delayed: z.number().int(),
+  completed: z.number().int(),
+  failed: z.number().int(),
+  paused: z.boolean(),
+});
+
 const workersSchema = z.object({
   items: z.array(
     z.object({
       id: z.string(),
       queue: z.string(),
       everyMs: z.number().int(),
-      state: z.enum(['SCHEDULED']),
+      state: z.enum(['SCHEDULED', 'PAUSED']),
       conditionalOn: z.string().nullable(),
       lastRunAt: z.string().nullable(),
       lastRunSource: z.enum(['AUDIT_INVITATION_EXPIRED', 'METRIC_SNAPSHOTS', 'NOT_RECORDED']),
+      /**
+       * What the queue holds, or null when it could not be read.
+       *
+       * Null rather than zeros, and `countsSource` says why: a row of zeros is a reading that says the queue is
+       * empty, and a card drawn from one would claim a fact nobody established.
+       */
+      counts: queueCountsSchema.nullable(),
+      /**
+       * The share of the last `window` finished runs that succeeded. One population, named: the window is the
+       * runs Redis retains, not a capped numerator over an uncapped denominator.
+       */
+      successRate: z
+        .object({
+          completed: z.number().int(),
+          failed: z.number().int(),
+          rate: z.number().nullable(),
+          window: z.number().int(),
+        })
+        .nullable(),
+      countsSource: z.enum(['QUEUE', 'UNREADABLE']),
     }),
   ),
 });
+
+const workerRunsQuery = z.object({ limit: z.coerce.number().int().min(1).max(50).default(10) });
+
+const workerRunsSchema = z.object({
+  worker: z.string(),
+  /** Null when the queue could not be read - an empty list would say "this worker has not run", which is a claim. */
+  runs: z
+    .array(
+      z.object({
+        jobId: z.string(),
+        status: z.enum(['COMPLETED', 'FAILED']),
+        startedAt: z.string().nullable(),
+        finishedAt: z.string().nullable(),
+        durationMs: z.number().int().nullable(),
+        summary: z.unknown(),
+        failure: z.string().nullable(),
+        attempts: z.number().int(),
+      }),
+    )
+    .nullable(),
+  runsSource: z.enum(['QUEUE', 'UNREADABLE']),
+  /** Named in the answer so a screen says it rather than drawing an empty block as if the worker were silent. */
+  logsNotStored: z.string(),
+});
+
+const workerPauseSchema = z.object({ paused: z.boolean() });
 
 const staffActiveSchema = z.object({ isActive: z.boolean() });
 
@@ -162,6 +218,7 @@ export class AdminOpsController {
     private readonly ops: AdminOpsService,
     private readonly notifications: NotificationsService,
     private readonly notificationPreferencesService: NotificationPreferencesService,
+    private readonly queues: WorkerQueuesService,
   ) {}
 
   @ZodApi({
@@ -206,8 +263,66 @@ export class AdminOpsController {
     response: workersSchema,
   })
   @Get('workers')
-  workers() {
-    return this.ops.workers();
+  async workers() {
+    const plan = await this.ops.workers();
+    const items = await Promise.all(
+      plan.items.map(async (worker) => {
+        const [counts, successRate] = await Promise.all([this.queues.counts(worker.queue), this.queues.recentRate(worker.queue)]);
+        return {
+          ...worker,
+          // The plan says SCHEDULED because that is what the worker process registers on boot. A queue an admin
+          // paused is the one thing the queue itself can tell us that the plan cannot, so it wins when it says so.
+          state: counts?.paused ? ('PAUSED' as const) : worker.state,
+          counts,
+          successRate,
+          countsSource: counts ? ('QUEUE' as const) : ('UNREADABLE' as const),
+        };
+      }),
+    );
+    return { items };
+  }
+
+  @ZodApi({
+    summary: "One worker's recent runs, with the summary each handler returned and why a failed one failed",
+    query: workerRunsQuery,
+    response: workerRunsSchema,
+  })
+  @Get('workers/:id/runs')
+  async workerRuns(@Param('id') id: string, @Query(new ZodPipe(workerRunsQuery)) query: z.infer<typeof workerRunsQuery>) {
+    const runs = await this.queues.runs(id, query.limit);
+    return {
+      worker: id,
+      runs,
+      runsSource: runs ? ('QUEUE' as const) : ('UNREADABLE' as const),
+      // Said here, in the answer, because the alternative is a screen that draws an empty log block and lets a
+      // reader conclude the worker has been silent. The truth is that stdout goes to the drain and this process
+      // cannot read it back; what the queue records is the run and its summary, which is what `runs` carries.
+      logsNotStored:
+        'سجلّ العملية نفسه يذهب إلى مصفاة السجلات ولا يمكن قراءته من هنا. ما تحمله هذه القائمة هو ما سجّله الطابور: وقت كل تشغيل، ومدّته، وملخّص ما فعله، وسبب الفشل إن فشل.',
+    };
+  }
+
+  @ZodApi({
+    summary: 'Pause or resume one queue, refusing when the queue cannot be reached',
+    body: workerPauseSchema,
+    response: z.object({ id: z.string(), paused: z.boolean(), state: z.enum(['SCHEDULED', 'PAUSED']) }),
+  })
+  @Patch('workers/:id')
+  async pauseWorker(@Req() req: any, @Param('id') id: string, @Body(new ZodPipe(workerPauseSchema)) body: z.infer<typeof workerPauseSchema>) {
+    const result = await this.queues.setPaused(id, body.paused);
+    this.queues.note(body.paused ? 'WORKER_PAUSED' : 'WORKER_RESUMED', id, req.user?.id ?? null);
+    return { id, paused: result.paused, state: result.paused ? ('PAUSED' as const) : ('SCHEDULED' as const) };
+  }
+
+  @ZodApi({
+    summary: 'Ask one worker to run now: one job on its queue, which its consumer picks up',
+    response: z.object({ id: z.string(), jobId: z.string(), queuedAt: z.string() }),
+  })
+  @Post('workers/:id/run')
+  async runWorker(@Req() req: any, @Param('id') id: string) {
+    const { jobId } = await this.queues.runNow(id);
+    this.queues.note('WORKER_RUN_REQUESTED', id, req.user?.id ?? null);
+    return { id, jobId, queuedAt: new Date().toISOString() };
   }
 
   @ZodApi({

@@ -425,7 +425,8 @@
               "type": "string",
               "enum": [
                 "coverage",
-                "logo"
+                "logo",
+                "receipt"
               ]
             }
           },
@@ -12094,6 +12095,138 @@
         "summary": "The workers this deployment schedules, with what the platform actually records about each"
       }
     },
+    "/v1/admin/workers/{id}/runs": {
+      "get": {
+        "operationId": "AdminOpsController_workerRuns",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "default": 10,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOpsController_workerRuns_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "One worker's recent runs, with the summary each handler returned and why a failed one failed"
+      }
+    },
+    "/v1/admin/workers/{id}": {
+      "patch": {
+        "operationId": "AdminOpsController_pauseWorker",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOpsController_pauseWorker_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Pause or resume one queue, refusing when the queue cannot be reached",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminOpsController_pauseWorker_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/workers/{id}/run": {
+      "post": {
+        "operationId": "AdminOpsController_runWorker",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOpsController_runWorker_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Ask one worker to run now: one job on its queue, which its consumer picks up"
+      }
+    },
     "/v1/admin/reports/summary": {
       "get": {
         "operationId": "AdminOpsController_reportsSummary",
@@ -14485,7 +14618,8 @@
             "type": "string",
             "enum": [
               "coverage",
-              "logo"
+              "logo",
+              "receipt"
             ]
           }
         },
@@ -47881,7 +48015,8 @@
                 "state": {
                   "type": "string",
                   "enum": [
-                    "SCHEDULED"
+                    "SCHEDULED",
+                    "PAUSED"
                   ]
                 },
                 "conditionalOn": {
@@ -47903,6 +48038,102 @@
                     "METRIC_SNAPSHOTS",
                     "NOT_RECORDED"
                   ]
+                },
+                "counts": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "waiting": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "active": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "delayed": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "completed": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "failed": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "paused": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "waiting",
+                        "active",
+                        "delayed",
+                        "completed",
+                        "failed",
+                        "paused"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "successRate": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "completed": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "failed": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "rate": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "window": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "completed",
+                        "failed",
+                        "rate",
+                        "window"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "countsSource": {
+                  "type": "string",
+                  "enum": [
+                    "QUEUE",
+                    "UNREADABLE"
+                  ]
                 }
               },
               "required": [
@@ -47912,7 +48143,10 @@
                 "state",
                 "conditionalOn",
                 "lastRunAt",
-                "lastRunSource"
+                "lastRunSource",
+                "counts",
+                "successRate",
+                "countsSource"
               ],
               "additionalProperties": false
             }
@@ -47920,6 +48154,174 @@
         },
         "required": [
           "items"
+        ],
+        "additionalProperties": false
+      },
+      "AdminOpsController_workerRuns_Query": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "default": 10,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "required": [
+          "limit"
+        ],
+        "additionalProperties": false
+      },
+      "AdminOpsController_workerRuns_Response": {
+        "type": "object",
+        "properties": {
+          "worker": {
+            "type": "string"
+          },
+          "runs": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "jobId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "COMPLETED",
+                        "FAILED"
+                      ]
+                    },
+                    "startedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "finishedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "durationMs": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "summary": {},
+                    "failure": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "attempts": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "jobId",
+                    "status",
+                    "startedAt",
+                    "finishedAt",
+                    "durationMs",
+                    "summary",
+                    "failure",
+                    "attempts"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runsSource": {
+            "type": "string",
+            "enum": [
+              "QUEUE",
+              "UNREADABLE"
+            ]
+          },
+          "logsNotStored": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "worker",
+          "runs",
+          "runsSource",
+          "logsNotStored"
+        ],
+        "additionalProperties": false
+      },
+      "AdminOpsController_pauseWorker_Body": {
+        "type": "object",
+        "properties": {
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paused"
+        ],
+        "additionalProperties": false
+      },
+      "AdminOpsController_pauseWorker_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "SCHEDULED",
+              "PAUSED"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "paused",
+          "state"
+        ],
+        "additionalProperties": false
+      },
+      "AdminOpsController_runWorker_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "jobId": {
+            "type": "string"
+          },
+          "queuedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "jobId",
+          "queuedAt"
         ],
         "additionalProperties": false
       },

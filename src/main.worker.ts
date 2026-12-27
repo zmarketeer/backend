@@ -156,7 +156,14 @@ async function main() {
   const workers = await startQueues(plan, (name, run) => new Worker(name, run, { connection }), async (name, jobId, every) => {
     const queue = new Queue(name, { connection });
     try {
-      await queue.upsertJobScheduler(jobId, { every }, { name, opts: { removeOnComplete: 100 } });
+      await queue.upsertJobScheduler(jobId, { every }, {
+      name,
+      // Both finished sets are bounded. removeOnComplete was set and removeOnFail was not, so a queue that failed
+      // for a week grew its failed set in Redis without limit - the kind of growth that ends with a full disk - and
+      // the success rate divided a capped completed count by an uncapped failed one. The same number for both keeps
+      // the window the rate reads equal to what Redis actually retains.
+      opts: { removeOnComplete: 100, removeOnFail: 100 },
+    });
     } finally {
       await queue.close();
     }

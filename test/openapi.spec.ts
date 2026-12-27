@@ -35,6 +35,9 @@ const BODYLESS_POSTS = new Set([
   // The test notification addresses the caller and nobody else: there is no recipient to send, because the
   // account making the call is the account whose devices it reaches. A body here would be a second way to say
   // who the target is, and the two could disagree.
+  // Asking a worker to run now names it in the path and the call is the whole request: the queue is the one in the
+  // path, and there is nothing else to send.
+  'post /v1/admin/workers/{id}/run',
   'post /v1/notifications/test',
   // A verification asks the provider about the key already stored: there is nothing for the caller to send,
   // and accepting a secret here would be a second way to write one without the write path's checks.
@@ -193,6 +196,8 @@ describe('openapi document', () => {
       // The withdrawal queue is read one state at a time: the requests waiting on a decision are the
       // screen, and the decided ones are its history.
       'get /v1/admin/withdrawals': ['status'],
+      // One worker's recent runs: the block shows the last few, and the caller says how many.
+      'get /v1/admin/workers/{id}/runs': ['limit'],
       'get /v1/admin/verification-requests': ['status', 'page', 'pageSize'],
       // The discovery rail refills its city select when the country changes.
       // Saved groups: the list is paged, and a group's members are read a page at a time.
