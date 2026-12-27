@@ -82,7 +82,19 @@ export class ChatRealtimeService {
         headers: { 'Content-Type': 'application/json', 'X-API-Key': this.config.CENTRIFUGO_API_KEY },
         body: JSON.stringify({ channel, data }),
       });
-      if (!response.ok) this.logger.warn(`CENTRIFUGO_PUBLISH_FAILED ${channel} :: HTTP ${response.status}`);
+      if (!response.ok) {
+        this.logger.warn(`CENTRIFUGO_PUBLISH_FAILED ${channel} :: HTTP ${response.status}`);
+        return;
+      }
+      // A 200 is not a delivery. Centrifugo answers API-level failures with `200 OK` and an `error` in the body - its
+      // own docs say the server API "does not return its errors as transport-level errors" - so a publish that was
+      // rejected has been indistinguishable from one that was delivered since this was written. Read the body and
+      // say so. Log only: a publish that throws here would turn a quiet degradation into a broken chat, and the
+      // message is already committed by the time this runs.
+      const answer = (await response.json().catch(() => null)) as { error?: { code?: number; message?: string } } | null;
+      if (answer?.error) {
+        this.logger.warn(`CENTRIFUGO_PUBLISH_REJECTED ${channel} :: ${answer.error.code ?? 'no code'} ${answer.error.message ?? 'no message'}`);
+      }
     } catch (error) {
       this.logger.warn(`CENTRIFUGO_PUBLISH_FAILED ${channel} :: ${(error as Error).message}`);
     }
