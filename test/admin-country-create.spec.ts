@@ -86,6 +86,91 @@ describe('adding a country', () => {
     expect(rows).toHaveLength(0);
   });
 
+  it('takes the six fields the console screen draws, and says what the scraping priority means', async () => {
+    const code = await freeCode();
+    const res = await create({
+      code,
+      nameAr: 'سلطنة',
+      nameEn: 'Sultanate',
+      currency: 'EGP',
+      dialCode: '+968',
+      timezone: 'Asia/Muscat',
+      scrapingPriority: 'HIGH',
+      launchState: 'PILOT',
+      operationalNotes: 'ترخيص إعلاني مطلوب قبل أول حملة',
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(res.body).toMatchObject({
+      dialCode: '+968',
+      timezone: 'Asia/Muscat',
+      scrapingPriority: 'HIGH',
+      // The screen prints the cadence beside the choice, so the number comes from the row, not from the screen.
+      scrapingIntervalHours: 6,
+      launchState: 'PILOT',
+      operationalNotes: 'ترخيص إعلاني مطلوب قبل أول حملة',
+    });
+    // A pilot runs: the boolean every reader gates on follows the third state instead of contradicting it.
+    expect(res.body.campaignsEnabled).toBe(true);
+  });
+
+  it('leaves a country nobody configured reading as unset, not as live', async () => {
+    const code = await freeCode();
+    const res = await create({ code, nameAr: 'بلد', nameEn: 'Land', currency: 'EGP' });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(res.body).toMatchObject({
+      dialCode: null,
+      timezone: null,
+      operationalNotes: null,
+      scrapingPriority: 'MEDIUM',
+      scrapingIntervalHours: 24,
+      launchState: 'DRAFT',
+      campaignsEnabled: false,
+    });
+  });
+
+  it('refuses a dial code that is not a plus and up to four digits', async () => {
+    const code = await freeCode();
+    for (const dialCode of ['968', '+96801', '+', '+9a8']) {
+      const res = await create({ code, nameAr: 'بلد', nameEn: 'Land', currency: 'EGP', dialCode });
+      expect(res.status, `${dialCode} -> ${JSON.stringify(res.body)}`).toBe(400);
+    }
+    const rows = await ctx.db.select().from(schema.countries).where(eq(schema.countries.code, code));
+    expect(rows).toHaveLength(0);
+  });
+
+  it('refuses a timezone the runtime does not know, and accepts any zone it does', async () => {
+    const code = await freeCode();
+    const bad = await create({ code, nameAr: 'بلد', nameEn: 'Land', currency: 'EGP', timezone: 'Mars/Olympus' });
+    expect(bad.status).toBe(400);
+    // Not one of the frame's seven: the route asks whether the zone is real, not whether the screen drew it.
+    const good = await create({ code, nameAr: 'بلد', nameEn: 'Land', currency: 'EGP', timezone: 'America/Bogota' });
+    expect(good.status, JSON.stringify(good.body)).toBe(201);
+    expect(good.body.timezone).toBe('America/Bogota');
+  });
+
+  it('writes the country and its platform set in the one call the screen makes', async () => {
+    const code = await freeCode();
+    const res = await create({ code, nameAr: 'بلد', nameEn: 'Land', currency: 'EGP', platforms: ['INSTAGRAM', 'TIKTOK'] });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    const matrix = await request(ctx.http()).get('/v1/admin/matrix').set(admin());
+    expect(matrix.status).toBe(200);
+    const entry = (matrix.body.countries as { code: string; platforms: string[] }[]).find((c) => c.code === code);
+    expect(entry?.platforms).toEqual(['INSTAGRAM', 'TIKTOK']);
+  });
+
+  it('keeps a pilot a pilot when only the activation state is sent, and derives the boolean from it', async () => {
+    const code = await freeCode();
+    const created = await create({ code, nameAr: 'بلد', nameEn: 'Land', currency: 'EGP', launchState: 'PILOT' });
+    expect(created.status).toBe(201);
+    const draft = await request(ctx.http()).patch(`/v1/admin/countries/${code}`).set(admin()).send({ launchState: 'DRAFT' });
+    expect(draft.status, JSON.stringify(draft.body)).toBe(200);
+    expect(draft.body).toMatchObject({ launchState: 'DRAFT', campaignsEnabled: false });
+    // The old control still works, and cannot leave the two columns disagreeing.
+    const on = await request(ctx.http()).patch(`/v1/admin/countries/${code}`).set(admin()).send({ campaignsEnabled: true });
+    expect(on.status, JSON.stringify(on.body)).toBe(200);
+    expect(on.body).toMatchObject({ campaignsEnabled: true, launchState: 'ACTIVE' });
+  });
+
   it('refuses a currency the platform does not price in', async () => {
     const code = await freeCode();
     const res = await create({ code, nameAr: 'بلد', nameEn: 'Land', currency: 'XYZ' });

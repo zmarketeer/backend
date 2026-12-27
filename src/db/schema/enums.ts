@@ -193,3 +193,14 @@ export const cmsBadgeVariant = pgEnum('cms_badge_variant', ['PRIMARY', 'TINTED',
 // "the money went back" are different facts, and a request that was withdrawn is not a request that was
 // refused - the brand is still trading.
 export const brandClosureStatus = pgEnum('brand_closure_status', ['PENDING', 'REVIEWED', 'RETURNED', 'WITHDRAWN']);
+
+// How often the platform's scrapers should refresh a country's public profiles. The console's add-country screen
+// draws three choices with the cadence beside them (عالية = every 6 hours, متوسطة = daily, منخفضة = weekly), so the
+// three are stored rather than a free-text interval: a number typed per country is a number nobody can compare.
+export const countryScrapingPriority = pgEnum('country_scraping_priority', ['HIGH', 'MEDIUM', 'LOW']);
+
+// Where a country is in its launch, as the console draws it: ACTIVE is a live market, PILOT is a trial that runs
+// but is not announced, DRAFT is a market set up ahead of time and hidden from clients. Three states because
+// "running in a trial" is neither of the two a boolean can say, and a country half-configured must not read as
+// live. `campaigns_enabled` stays the gate every reader uses and is derived from this, so the two cannot disagree.
+export const countryLaunchState = pgEnum('country_launch_state', ['ACTIVE', 'PILOT', 'DRAFT']);
