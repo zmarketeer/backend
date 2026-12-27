@@ -101,5 +101,9 @@ describe('graceful shutdown', () => {
         resolve();
       });
     });
-  }, 90000);
+    // Must stay above START_TIMEOUT_MS: with the test capped below the start guard, a loaded runner
+    // reports a bare "Test timed out" and the guard's message - what the child was doing when it never
+    // listened - is unreachable. On 27 December this shard spent 197s on the file and died at exactly
+    // 90000ms inside startApi(), which reads as a broken shutdown and was a slow boot.
+  }, 240_000);
 });
