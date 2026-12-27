@@ -5,6 +5,7 @@ import type { WhatsAppIncomingMessage, WhatsAppMessagesService } from './whatsap
 import type { WhatsAppOutboxService } from './whatsapp-outbox.service.js';
 import { DbAuthState } from './whatsapp-auth-state.js';
 import { OTP_KEY_PREFIX, REDACTED_OTP_BODY } from './whatsapp-redaction.js';
+import { serviceName, writeLine } from '../../common/json-logger.js';
 
 /**
  * The one process that holds the WhatsApp link.
@@ -146,8 +147,25 @@ export type WhatsAppSocketDeps = {
   log?: (event: string, detail?: Record<string, unknown>) => void;
 };
 
-const defaultLog = (event: string, detail: Record<string, unknown> = {}) =>
-  console.log(JSON.stringify({ event, at: new Date().toISOString(), ...detail }));
+/**
+ * The socket's own log lines, as the worker's.
+ *
+ * The socket writes them itself rather than through Nest, so this is the one place that has to name the service
+ * by hand - and it names it the same as every other line the worker writes, so a dropped socket groups with the
+ * process that dropped it.
+ *
+ * One field is reduced on the way out: the paired number. A log store keeps a line far longer than a session, and
+ * the console already shows the full number to the people who are allowed to see it, so the line carries the last
+ * four digits and enough shape to recognise the line it means.
+ */
+const defaultLog = (event: string, detail: Record<string, unknown> = {}) => {
+  const safe = { ...detail };
+  if (typeof safe.phoneNumber === 'string') {
+    const digits = safe.phoneNumber.replace(/[^0-9]/g, '');
+    safe.phoneNumber = digits.length > 4 ? `\u2022\u2022\u2022\u2022${digits.slice(-4)}` : '\u2022\u2022\u2022\u2022';
+  }
+  writeLine(serviceName('zmarketeer-worker'), 'INFO', event, safe);
+};
 
 /**
  * The socket, its lock, and its timers.

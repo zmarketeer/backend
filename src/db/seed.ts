@@ -1,3 +1,4 @@
+import { writeLine } from '../common/json-logger.js';
 import '../env.js';
 import { loadDatabaseConfig } from '../config.js';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -12,10 +13,10 @@ async function main() {
   // the tables it knows about, so meaning it has to be said out loud.
   const result = await seedDemo(drizzle(pool, { schema }) as never, { force: process.argv.includes('--force') });
   await pool.end();
-  console.log('seed complete', JSON.stringify(result));
+  writeLine('zmarketeer-seed', 'INFO', 'seed complete', { result });
 }
 
 main().catch((err) => {
-  console.error(err);
+  writeLine('zmarketeer-seed', 'ERROR', err instanceof Error ? (err.stack ?? err.message) : String(err));
   process.exit(1);
 });

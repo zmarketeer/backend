@@ -1,3 +1,4 @@
+import { writeLine } from '../common/json-logger.js';
 import '../env.js';
 import { loadDatabaseConfig } from '../config.js';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -35,7 +36,7 @@ async function main() {
       await new Promise((resolve) => setTimeout(resolve, 2_000));
     }
     await migrate(drizzle(pool), { migrationsFolder: './drizzle' });
-    console.log('migrations applied');
+    writeLine('zmarketeer-migrate', 'INFO', 'migrations applied');
   } finally {
     if (held) {
       await client.query('select pg_advisory_unlock($1)', [MIGRATION_LOCK_KEY]).catch(() => undefined);
@@ -46,6 +47,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(err);
+  writeLine('zmarketeer-migrate', 'ERROR', err instanceof Error ? (err.stack ?? err.message) : String(err));
   process.exit(1);
 });

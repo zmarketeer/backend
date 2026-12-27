@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
+import { serviceName, writeLine } from './common/json-logger.js';
 import type { Server } from 'node:http';
 
 /**
@@ -11,7 +12,10 @@ import type { Server } from 'node:http';
  * front keeps a pool of keep-alive sockets open, close() waits for those too, and waiting on them
  * spends the whole stop timeout and gets the process killed before the real requests finish.
  */
-export function enableGracefulShutdown(app: INestApplication, log: (line: string) => void = console.log) {
+export function enableGracefulShutdown(
+  app: INestApplication,
+  log: (line: string) => void = (line) => writeLine(serviceName('zmarketeer-api'), 'INFO', line),
+) {
   app.enableShutdownHooks();
   const server = app.getHttpServer() as Server & { closeIdleConnections?: () => void };
   const dropIdle = () => server.closeIdleConnections?.();

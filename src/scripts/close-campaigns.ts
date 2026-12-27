@@ -1,3 +1,4 @@
+import { writeLine } from '../common/json-logger.js';
 /**
  * Closes the campaigns whose end date has passed, so their release does not wait for a person.
  *
@@ -23,7 +24,12 @@ async function main() {
   try {
     const campaigns = app.get(CampaignsService);
     const result = await campaigns.closeDueCampaigns();
-    console.log(JSON.stringify({ at: new Date().toISOString(), closed: result.closed.length, ids: result.closed, failed: result.failed }));
+    writeLine('zmarketeer-close-campaigns', 'INFO', 'campaigns closed', {
+      at: new Date().toISOString(),
+      closed: result.closed.length,
+      ids: result.closed,
+      failed: result.failed,
+    });
     if (result.failed.length) process.exitCode = 1;
   } finally {
     await app.close();
@@ -31,6 +37,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(error);
+  writeLine('zmarketeer-close-campaigns', 'ERROR', error instanceof Error ? (error.stack ?? error.message) : String(error));
   process.exit(1);
 });
