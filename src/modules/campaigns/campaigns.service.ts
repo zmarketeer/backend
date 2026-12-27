@@ -5,6 +5,7 @@ import type { BrandContext } from '../../common/auth.types.js';
 import { COUNTRY_TIMEZONE, endOfDayOn, startOfDayOn, startOfTodayOn, todayInOperatingZone } from '../../common/local-day.js';
 import { withLate } from './lateness.js';
 import { tierForBands } from '../influencers/tier.js';
+import { campaignCode } from './code.js';
 import { missingBeforeSubmit } from './campaign-readiness.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { campaignCompensation, campaignContentLanguage, campaignPaymentModel, campaignStatus, campaignTypeKey } from '../../db/schema/enums.js';
@@ -473,17 +474,20 @@ export class CampaignsService {
    * Both counts live on the invitation rows, and the card shows them as one ratio, so they are counted
    * in the same query rather than asked for campaign by campaign from the screen.
    */
-  list(ctx: BrandContext, status?: CampaignStatusValue) {
+  async list(ctx: BrandContext, status?: CampaignStatusValue) {
     const where = status
       ? and(eq(schema.campaigns.brandId, ctx.brandId), eq(schema.campaigns.status, status))
       : eq(schema.campaigns.brandId, ctx.brandId);
-    return this.db
+    const rows = await this.db
       .select(campaignListColumns)
       .from(schema.campaigns)
       .leftJoin(schema.invitations, eq(schema.invitations.campaignId, schema.campaigns.id))
       .where(where)
       .groupBy(schema.campaigns.id)
       .orderBy(desc(schema.campaigns.createdAt));
+    // The code is derived, not stored, so it is added where the rows are read rather than written to a column. The
+    // array route is what the pickers and the billing summary use, so it carries the code too.
+    return rows.map((row) => ({ ...row, code: campaignCode(row.id) }));
   }
 
   /**
@@ -515,7 +519,8 @@ export class CampaignsService {
         .offset((input.page - 1) * pageSize),
       this.db.select({ count: sql<number>`count(*)::int` }).from(schema.campaigns).where(where),
     ]);
-    return { items, total: count, limit: pageSize, page: input.page };
+    // The code is derived here rather than stored: one function, one answer, and no column to backfill.
+    return { items: items.map((row) => ({ ...row, code: campaignCode(row.id) })), total: count, limit: pageSize, page: input.page };
   }
 
   /**
@@ -631,6 +636,8 @@ export class CampaignsService {
       .orderBy(schema.campaignBranchSlots.branchId, schema.campaignBranchSlots.weekday, schema.campaignBranchSlots.startsAt);
     return {
       ...campaign,
+      // The same derived code the list carries, from the same function, so a card and its detail cannot disagree.
+      code: campaignCode(campaign.id),
       branchIds: branches.map((row) => row.id),
       branchSlots: slots,
       invitations: withLate(invitations, (await this.settings.get('visits')).noShowGraceHours).map((invitation) => ({
@@ -858,7 +865,10 @@ export class CampaignsService {
     // needs, rather than a state-machine message about a move it was entitled to make.
     if (to === 'COLLECTING_RESPONSES') await this.assertReadyToSubmit(campaign);
     assertCampaignTransition(campaign.status, to);
-    if (to === 'ACTIVE') await this.assertStartNotPassed(campaign);
+    // A resume is not a launch. PAUSED is reachable only from ACTIVE, so a campaign in that state has already begun;
+    // holding it to the start-day check would make pausing a one-way door, which the console's own confirm dialog
+    // says it is. Every first transition to ACTIVE still meets the check exactly as before.
+    if (to === 'ACTIVE' && campaign.status !== 'PAUSED') await this.assertStartNotPassed(campaign);
     const organizationId = await this.organizationOf(ctx.brandId);
     // One transaction: closing a campaign and what goes back to the brand are one fact, so a failed
     // release rolls the close back instead of leaving a closed campaign with money unaccounted for.
@@ -1229,7 +1239,10 @@ export class CampaignsService {
     if (!(campaign.status === 'DRAFT' && to === 'ACTIVE')) assertCampaignTransition(campaign.status, to);
     // The platform's override reaches ACTIVE from a draft, so the start-day check belongs here too:
     // an override that lands a campaign past its own start is the same dead end by a different door.
-    if (to === 'ACTIVE') await this.assertStartNotPassed(campaign);
+    // A resume is not a launch. PAUSED is reachable only from ACTIVE, so a campaign in that state has already begun;
+    // holding it to the start-day check would make pausing a one-way door, which the console's own confirm dialog
+    // says it is. Every first transition to ACTIVE still meets the check exactly as before.
+    if (to === 'ACTIVE' && campaign.status !== 'PAUSED') await this.assertStartNotPassed(campaign);
     // One transaction, because going live is three facts that must not disagree: the status, the visit
     // windows any branch was missing, and the invitations the queue has been holding. A branch that
     // prints visit hours it cannot turn into a window refuses the whole move rather than leaving a

@@ -104,6 +104,17 @@ describe('finance', () => {
     expect((await request(ctx.http()).get(`/v1/brand/campaigns/${campaignId}/payment`).set(asFinance())).status).toBe(200);
   });
 
+  it('is refused committed budget per currency, and that is a decision rather than an accident', async () => {
+    // This route carried two `@BrandRoles` decorators, and only the handler's own value is ever read, so the
+    // FINANCE_ROLES on top of it was dead metadata that named a set the route does not accept. Collapsed to the one
+    // that runs, and pinned here so that giving finance the read becomes a visible change rather than a decorator
+    // someone drops back in and believes.
+    const res = await request(ctx.http()).get('/v1/brand/budget-by-currency').set(asFinance());
+    expect(res.status).toBe(403);
+    // The owner still reads it, so the refusal above is about the role and not about the route being broken.
+    expect((await request(ctx.http()).get('/v1/brand/budget-by-currency').set(headers(seed.ownerToken, seed.brandId))).status).toBe(200);
+  });
+
   it('can approve a price as well, because it owns the money', async () => {
     const approve = await request(ctx.http())
       .post(`/v1/brand/campaigns/${campaignId}/invitations/00000000-0000-4000-8000-000000000000/approve-price`)

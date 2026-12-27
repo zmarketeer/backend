@@ -30750,6 +30750,9 @@
           "status": {
             "type": "string"
           },
+          "code": {
+            "type": "string"
+          },
           "decisionReason": {
             "type": [
               "string",
@@ -30876,6 +30879,7 @@
           "budget",
           "currency",
           "status",
+          "code",
           "decisionReason",
           "startsOn",
           "endsOn",
@@ -30993,6 +30997,9 @@
                   "maxLength": 3
                 },
                 "status": {
+                  "type": "string"
+                },
+                "code": {
                   "type": "string"
                 },
                 "decisionReason": {
@@ -31121,6 +31128,7 @@
                 "budget",
                 "currency",
                 "status",
+                "code",
                 "decisionReason",
                 "startsOn",
                 "endsOn",
@@ -31703,6 +31711,9 @@
           "status": {
             "type": "string"
           },
+          "code": {
+            "type": "string"
+          },
           "decisionReason": {
             "type": [
               "string",
@@ -31829,6 +31840,7 @@
           "budget",
           "currency",
           "status",
+          "code",
           "decisionReason",
           "startsOn",
           "endsOn",
@@ -31899,6 +31911,9 @@
             "maxLength": 3
           },
           "status": {
+            "type": "string"
+          },
+          "code": {
             "type": "string"
           },
           "decisionReason": {
@@ -32243,6 +32258,7 @@
           "budget",
           "currency",
           "status",
+          "code",
           "decisionReason",
           "startsOn",
           "endsOn",
@@ -32869,6 +32885,9 @@
           "status": {
             "type": "string"
           },
+          "code": {
+            "type": "string"
+          },
           "decisionReason": {
             "type": [
               "string",
@@ -32995,6 +33014,7 @@
           "budget",
           "currency",
           "status",
+          "code",
           "decisionReason",
           "startsOn",
           "endsOn",
@@ -33102,6 +33122,9 @@
           "status": {
             "type": "string"
           },
+          "code": {
+            "type": "string"
+          },
           "decisionReason": {
             "type": [
               "string",
@@ -33228,6 +33251,7 @@
           "budget",
           "currency",
           "status",
+          "code",
           "decisionReason",
           "startsOn",
           "endsOn",

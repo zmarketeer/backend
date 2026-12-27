@@ -241,7 +241,12 @@ export class BrandsController {
     response: { schema: z.object({ currency: z.string().length(3), totalBudget: z.number(), spent: z.number() }), isArray: true },
   })
   @Get('budget-by-currency')
-  @BrandRoles(...FINANCE_ROLES)
+  // One decorator, because only one is ever read: `getAllAndOverride` takes the handler's value, so a second
+  // `@BrandRoles` above this line would be dead metadata that names a role set the route does not accept. It said
+  // FINANCE_ROLES here until now, which read as "finance can call this" and was false - a reader trusting it would
+  // wire a finance-only screen to a route that answers 403. This is the set that actually runs. Whether finance
+  // should also read committed budget is a product decision, not a decorator: when it is made, the answer goes in
+  // this one line.
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
   budget(@Req() req: any) {
     return this.brands.budgetByCurrency(req.brand);
