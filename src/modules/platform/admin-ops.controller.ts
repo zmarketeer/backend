@@ -78,9 +78,17 @@ const workersSchema = z.object({
        * empty, and a card drawn from one would claim a fact nobody established.
        */
       counts: queueCountsSchema.nullable(),
-      /** Completed over finished runs, or null when nothing has finished yet - a percentage over no runs is invented. */
+      /**
+       * The share of the last `window` finished runs that succeeded. One population, named: the window is the
+       * runs Redis retains, not a capped numerator over an uncapped denominator.
+       */
       successRate: z
-        .object({ completed: z.number().int(), failed: z.number().int(), rate: z.number().nullable() })
+        .object({
+          completed: z.number().int(),
+          failed: z.number().int(),
+          rate: z.number().nullable(),
+          window: z.number().int(),
+        })
         .nullable(),
       countsSource: z.enum(['QUEUE', 'UNREADABLE']),
     }),
@@ -259,15 +267,15 @@ export class AdminOpsController {
     const plan = await this.ops.workers();
     const items = await Promise.all(
       plan.items.map(async (worker) => {
-        const read = await this.queues.counts(worker.queue);
+        const [counts, successRate] = await Promise.all([this.queues.counts(worker.queue), this.queues.recentRate(worker.queue)]);
         return {
           ...worker,
           // The plan says SCHEDULED because that is what the worker process registers on boot. A queue an admin
           // paused is the one thing the queue itself can tell us that the plan cannot, so it wins when it says so.
-          state: read.counts?.paused ? ('PAUSED' as const) : worker.state,
-          counts: read.counts,
-          successRate: read.successRate,
-          countsSource: read.counts ? ('QUEUE' as const) : ('UNREADABLE' as const),
+          state: counts?.paused ? ('PAUSED' as const) : worker.state,
+          counts,
+          successRate,
+          countsSource: counts ? ('QUEUE' as const) : ('UNREADABLE' as const),
         };
       }),
     );

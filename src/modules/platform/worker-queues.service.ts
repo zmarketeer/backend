@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
 import { loadConfig } from '../../config.js';
@@ -144,6 +144,15 @@ function toRun(job: { id?: string; processedOn?: number; finishedOn?: number; re
   };
 }
 
+/**
+ * How many finished runs the success rate is computed over.
+ *
+ * The same number the schedule retains completed jobs for, so the window is the population Redis actually holds
+ * rather than a slice of it: a rate over fifty runs out of a hundred retained would be a number about a sample
+ * nobody chose.
+ */
+export const RATE_WINDOW = 100;
+
 /** The token a spec overrides to prove the shape without a Redis, which the test environment does not run. */
 export const WORKER_QUEUE_CLIENT = 'WORKER_QUEUE_CLIENT';
 
@@ -174,20 +183,45 @@ export class WorkerQueuesService {
    * draws «لا تُقرأ» rather than a row of zeros - a zero is a reading, and pretending to have read it is the
    * thing this card was written to stop.
    */
-  async counts(name: string): Promise<{ counts: QueueCounts | null; successRate: { completed: number; failed: number; rate: number | null } | null }> {
+  async counts(name: string): Promise<QueueCounts | null> {
     try {
-      const counts = await this.client.counts(name);
-      const finished = counts.completed + counts.failed;
-      return {
-        counts,
-        // Null rather than 100 or 0 when nothing has finished: nobody has answered yet, and a percentage over
-        // no runs is a number invented from nothing.
-        successRate: { completed: counts.completed, failed: counts.failed, rate: finished === 0 ? null : counts.completed / finished },
-      };
+      return await this.client.counts(name);
     } catch (error) {
       this.log.warn(`queue ${name} could not be read: ${error instanceof Error ? error.message : String(error)}`);
-      return { counts: null, successRate: null };
+      return null;
     }
+  }
+
+  /**
+   * The share of the last few finished runs that succeeded, over ONE population.
+   *
+   * The counts cannot answer this. The schedule keeps the last hundred completed jobs and (until this change)
+   * every failed one forever, so `completed / (completed + failed)` is a capped numerator over an uncapped
+   * denominator: a queue that failed for a week and then succeeded a hundred and fifty times reports a hundred
+   * over a hundred and forty, and it can never climb back to its real recent rate. A rate that cannot recover
+   * from a bad week is worse than no rate, because a person reads it instead of looking at the queue.
+   *
+   * So the rate is computed from the same window it names: the most recent finished runs, successes and
+   * failures merged and ordered by when they finished, and `window` says how many that was. Null when nothing
+   * has finished - a percentage over no runs is a number invented from nothing.
+   */
+  async recentRate(name: string): Promise<{ completed: number; failed: number; rate: number | null; window: number } | null> {
+    let runs: WorkerRun[] | null;
+    try {
+      runs = await this.client.runs(name, RATE_WINDOW);
+    } catch (error) {
+      this.log.warn(`the rate for ${name} could not be read: ${error instanceof Error ? error.message : String(error)}`);
+      return null;
+    }
+    if (!runs) return null;
+    const completed = runs.filter((run) => run.status === 'COMPLETED').length;
+    const failed = runs.length - completed;
+    return {
+      completed,
+      failed,
+      rate: runs.length === 0 ? null : completed / runs.length,
+      window: runs.length,
+    };
   }
 
   /**
@@ -224,8 +258,18 @@ export class WorkerQueuesService {
     this.log.log({ event: action, worker, actorUserId });
   }
 
+  /**
+   * Ask one queue to run now - and refuse when the queue is paused.
+   *
+   * BullMQ accepts an add on a paused queue and leaves the job waiting until something resumes it, so without
+   * this check the route answers 200 with a job id and nothing runs: the caller believes the sweep happened. The
+   * pause route already refuses to report success when it could not reach the queue; a run that will not run is
+   * the same lie in the other direction, so it is a refusal and nothing is enqueued.
+   */
   async runNow(id: string): Promise<{ jobId: string }> {
     this.assertKnown(id);
+    const counts = await this.mutate(() => this.client.counts(id), 'workers.run_refused');
+    if (counts.paused) throw new ConflictException('workers.paused');
     const jobId = await this.mutate(() => this.client.enqueue(id), 'workers.run_refused');
     return { jobId };
   }

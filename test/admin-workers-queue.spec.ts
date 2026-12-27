@@ -1,16 +1,23 @@
-import { NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { ConflictException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp, seededContext, type TestCtx } from './helpers.js';
 import { WORKER_SCHEDULES } from '../src/worker/queue-plan.js';
-import { WorkerQueuesService, type QueueCounts, type WorkerQueueClient, type WorkerRun } from '../src/modules/platform/worker-queues.service.js';
+import {
+  RATE_WINDOW,
+  WorkerQueuesService,
+  type QueueCounts,
+  type WorkerQueueClient,
+  type WorkerRun,
+} from '../src/modules/platform/worker-queues.service.js';
 
 /**
  * What the workers screen reads about the queues themselves.
  *
  * The registry (which queues this deployment starts) comes from `WORKER_SCHEDULES` and is proved in
  * admin-workers-read.spec.ts. This file proves the other half: the counts, the success rate, the recent runs, and
- * the two actions - and, above all, that a queue nobody could read is reported as unread rather than as empty.
+ * the two actions - and, above all, that a queue nobody could read is reported as unread rather than as empty,
+ * and that neither button reports a success it cannot deliver.
  *
  * The queue client is replaced here because the test environment runs no Redis. The fake is also the only way to
  * prove the arithmetic: a real queue would have to be filled first, and a test that fills one proves the fill.
@@ -36,6 +43,12 @@ const run = (over: Partial<WorkerRun> = {}): WorkerRun => ({
   attempts: 1,
   ...over,
 });
+
+/** `n` runs of one status, each with its own id, so a window can be built to a size. */
+const many = (n: number, status: WorkerRun['status'], from = 0): WorkerRun[] =>
+  Array.from({ length: n }, (_, i) =>
+    run({ jobId: String(from + i), status, failure: status === 'FAILED' ? 'boom' : null, summary: status === 'COMPLETED' ? { read: 1 } : null }),
+  );
 
 class FakeClient implements WorkerQueueClient {
   readonly calls: string[] = [];
@@ -68,36 +81,49 @@ class FakeClient implements WorkerQueueClient {
 }
 
 describe('the queue read behind the workers screen', () => {
-  it('reports what the queue holds and the share of finished runs that succeeded', async () => {
+  it('reports what the queue holds', async () => {
     const client = new FakeClient();
     client.countsResult = counts({ waiting: 2, active: 1, delayed: 3, completed: 9, failed: 3 });
-    const service = new WorkerQueuesService(client);
-    const read = await service.counts('profile-sync');
-    expect(read.counts).toEqual(counts({ waiting: 2, active: 1, delayed: 3, completed: 9, failed: 3 }));
-    expect(read.successRate).toEqual({ completed: 9, failed: 3, rate: 0.75 });
-  });
-
-  it('leaves the success rate null when nothing has finished, rather than calling it 0% or 100%', async () => {
-    const service = new WorkerQueuesService(new FakeClient());
-    const read = await service.counts('profile-sync');
-    expect(read.counts?.completed).toBe(0);
-    expect(read.successRate).toEqual({ completed: 0, failed: 0, rate: null });
+    const read = await new WorkerQueuesService(client).counts('profile-sync');
+    expect(read).toEqual(counts({ waiting: 2, active: 1, delayed: 3, completed: 9, failed: 3 }));
   });
 
   it('says a queue could not be read instead of answering with zeros', async () => {
     const client = new FakeClient();
     client.countsResult = new Error('connect ECONNREFUSED');
-    const service = new WorkerQueuesService(client);
-    const read = await service.counts('profile-sync');
-    expect(read.counts).toBeNull();
-    expect(read.successRate).toBeNull();
+    expect(await new WorkerQueuesService(client).counts('profile-sync')).toBeNull();
   });
 
   it('keeps the pause flag the queue reports, because it is the one fact the plan cannot know', async () => {
     const client = new FakeClient();
     client.countsResult = counts({ paused: true });
-    const read = await new WorkerQueuesService(client).counts('profile-sync');
-    expect(read.counts?.paused).toBe(true);
+    expect((await new WorkerQueuesService(client).counts('profile-sync'))?.paused).toBe(true);
+  });
+
+  it('computes the success rate over the window it names, not over two differently capped counts', async () => {
+    const client = new FakeClient();
+    // The window Redis retains: 45 successes and 5 failures, newest first.
+    client.runsResult = [...many(45, 'COMPLETED'), ...many(5, 'FAILED', 45)];
+    const read = await new WorkerQueuesService(client).recentRate('profile-sync');
+    expect(read).toEqual({ completed: 45, failed: 5, rate: 0.9, window: 50 });
+    expect(client.calls).toContain(`runs:profile-sync:${RATE_WINDOW}`);
+  });
+
+  it('recovers from a bad week: failures older than the retained window do not move the rate', async () => {
+    const client = new FakeClient();
+    // A week of failures left 40 failed jobs in Redis; the last hundred finished runs are all successes. The
+    // counts-based arithmetic would have said 100/140 forever; the window says what actually happened since.
+    client.countsResult = counts({ completed: 100, failed: 40 });
+    client.runsResult = many(100, 'COMPLETED');
+    const service = new WorkerQueuesService(client);
+    expect((await service.counts('profile-sync'))?.failed).toBe(40);
+    expect(await service.recentRate('profile-sync')).toEqual({ completed: 100, failed: 0, rate: 1, window: 100 });
+  });
+
+  it('leaves the rate null when nothing has finished, rather than calling it 0% or 100%', async () => {
+    const client = new FakeClient();
+    client.runsResult = [];
+    expect(await new WorkerQueuesService(client).recentRate('profile-sync')).toEqual({ completed: 0, failed: 0, rate: null, window: 0 });
   });
 
   it('returns a queue’s recent runs as the queue recorded them, and null when it could not be read', async () => {
@@ -121,12 +147,27 @@ describe('the queue read behind the workers screen', () => {
     expect(client.calls).toEqual([]);
   });
 
-  it('pauses and runs the named queue, and refuses loudly when the queue cannot be reached', async () => {
+  it('refuses to run a paused queue instead of enqueuing a job nothing will pick up', async () => {
+    const client = new FakeClient();
+    client.countsResult = counts({ paused: true });
+    const service = new WorkerQueuesService(client);
+    // BullMQ would accept the add and leave the job waiting, and the caller would believe the sweep had run.
+    await expect(service.runNow('profile-sync')).rejects.toBeInstanceOf(ConflictException);
+    expect(client.calls).not.toContain('enqueue:profile-sync');
+  });
+
+  it('enqueues exactly one job on a queue that is not paused', async () => {
+    const client = new FakeClient();
+    const service = new WorkerQueuesService(client);
+    await expect(service.runNow('profile-sync')).resolves.toEqual({ jobId: '42' });
+    expect(client.calls.filter((call) => call === 'enqueue:profile-sync')).toHaveLength(1);
+  });
+
+  it('pauses and resumes the named queue, and refuses loudly when the queue cannot be reached', async () => {
     const client = new FakeClient();
     const service = new WorkerQueuesService(client);
     await expect(service.setPaused('profile-sync', true)).resolves.toEqual({ paused: true });
-    await expect(service.runNow('profile-sync')).resolves.toEqual({ jobId: '42' });
-    expect(client.calls).toEqual(['paused:profile-sync:true', 'enqueue:profile-sync']);
+    expect(client.calls).toEqual(['paused:profile-sync:true']);
 
     client.failMutations = true;
     await expect(service.setPaused('profile-sync', false)).rejects.toBeInstanceOf(ServiceUnavailableException);
