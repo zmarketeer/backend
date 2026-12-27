@@ -11,6 +11,36 @@ import { brandOfKey } from '../storage/storage.service.js';
 export const DEFAULT_BRANCH_NAME = 'الفرع الافتراضي';
 
 /**
+ * The branch scope a read must honour, as one predicate.
+ *
+ * `BrandContext.branchIds` is already resolved by the guard: brand-wide roles carry every branch, and a branch staff
+ * member carries hers alone. A read that filters on `brand_id` and stops there is therefore correct only while every
+ * role that reaches it happens to be brand-wide - which is true today and stops being true the moment a scoped grant
+ * exists. Then a branch staff member would see the whole brand's numbers under a branch label, which is worse than
+ * the 403 she gets now.
+ *
+ * Two shapes, because two facts live at two levels: a campaign belongs to branches through `campaign_branches`, and
+ * an invitation belongs to one branch directly. Returns null when the caller is brand-wide, so a brand-wide read
+ * keeps exactly the query it had.
+ */
+function campaignScopeOf(ctx: BrandContext) {
+  if (ctx.role !== 'BRANCH_STAFF' || ctx.branchIds.length === 0) return null;
+  return sql`exists (select 1 from campaign_branches cb where cb.campaign_id = ${schema.campaigns.id} and cb.branch_id in (${sql.join(
+    ctx.branchIds.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  )}))`;
+}
+
+/** The same scope for a raw statement that aliases `campaigns` as `c`. */
+function campaignScopeSql(ctx: BrandContext, alias: string) {
+  if (ctx.role !== 'BRANCH_STAFF' || ctx.branchIds.length === 0) return sql`true`;
+  return sql`exists (select 1 from campaign_branches cb where cb.campaign_id = ${sql.raw(alias)}.id and cb.branch_id in (${sql.join(
+    ctx.branchIds.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  )}))`;
+}
+
+/**
  * The execution states whose visit holds a place in a window. bookVisit counts exactly these, so an
  * edit to capacity has to count them too or the two disagree about how full a day is.
  */
@@ -694,17 +724,17 @@ export class BrandsService {
     const from = operatingDayAgo(15);
     const result = await this.db.execute(sql`
       select
-        (select count(*)::int from campaigns c where c.brand_id = ${ctx.brandId}::uuid) as campaigns,
+        (select count(*)::int from campaigns c where c.brand_id = ${ctx.brandId}::uuid and ${campaignScopeSql(ctx, 'c')}) as campaigns,
         (select count(distinct i.influencer_id)::int
            from invitations i join campaigns c on c.id = i.campaign_id
-          where c.brand_id = ${ctx.brandId}::uuid) as participants,
+          where c.brand_id = ${ctx.brandId}::uuid and ${campaignScopeSql(ctx, 'c')}) as participants,
         (select avg((ms.avg_likes + ms.avg_comments)::numeric / nullif(ms.followers, 0))
            from metric_snapshots ms
            join influencer_accounts ia on ia.id = ms.account_id
           where ms.day >= ${from}::date
             and ia.influencer_id in (
               select i.influencer_id from invitations i join campaigns c on c.id = i.campaign_id
-               where c.brand_id = ${ctx.brandId}::uuid
+               where c.brand_id = ${ctx.brandId}::uuid and ${campaignScopeSql(ctx, 'c')}
             )
         ) as engagement,
         (select case
@@ -718,7 +748,7 @@ export class BrandsService {
           where ms.day >= ${from}::date
             and ia.influencer_id in (
               select i.influencer_id from invitations i join campaigns c on c.id = i.campaign_id
-               where c.brand_id = ${ctx.brandId}::uuid
+               where c.brand_id = ${ctx.brandId}::uuid and ${campaignScopeSql(ctx, 'c')}
             )
         ) as engagement_source
     `);
@@ -746,7 +776,14 @@ export class BrandsService {
    * a single total would need an exchange rate nobody supplied.
    */
   async budgetByCurrency(ctx: BrandContext) {
-    const rows = await this.db.select({ currency: schema.campaigns.currency, budget: schema.campaigns.budget }).from(schema.campaigns).where(eq(schema.campaigns.brandId, ctx.brandId));
+    // Scoped like every other brand read. A campaign that spans two branches counts its whole budget in a
+    // branch-scoped read: the budget belongs to the campaign, and splitting it between branches would be an
+    // allocation nobody made.
+    const scope = campaignScopeOf(ctx);
+    const rows = await this.db
+      .select({ currency: schema.campaigns.currency, budget: schema.campaigns.budget })
+      .from(schema.campaigns)
+      .where(and(eq(schema.campaigns.brandId, ctx.brandId), ...(scope ? [scope] : [])));
     const totals = new Map<string, number>();
     for (const r of rows) totals.set(r.currency, (totals.get(r.currency) ?? 0) + (r.budget ?? 0));
 
@@ -754,7 +791,7 @@ export class BrandsService {
       .select({ currency: schema.campaignPayments.currency, amount: schema.campaignPayments.amount })
       .from(schema.campaignPayments)
       .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.campaignPayments.campaignId))
-      .where(and(eq(schema.campaigns.brandId, ctx.brandId), eq(schema.campaignPayments.status, 'APPROVED')));
+      .where(and(eq(schema.campaigns.brandId, ctx.brandId), eq(schema.campaignPayments.status, 'APPROVED'), ...(scope ? [scope] : [])));
     const spent = new Map<string, number>();
     for (const r of paid) spent.set(r.currency, (spent.get(r.currency) ?? 0) + r.amount);
 

@@ -104,6 +104,10 @@ const invitationSchema = z.object({
 
 const campaignDetailSchema = campaignSchema.extend({
   branchIds: z.array(z.string().uuid()),
+  /** How many branches the campaign runs in, so a shared campaign cannot read as a single-branch one. */
+  branchCount: z.number().int(),
+  /** True when the payload is one branch's part of the campaign rather than the whole of it. */
+  figuresScopedToBranches: z.boolean(),
   // myRating is this brand's own score for that influencer on this campaign, null until it rates.
   invitations: z.array(
     invitationSchema.extend({
