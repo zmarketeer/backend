@@ -100,6 +100,16 @@ export const topupTermsSchema = z.object({
   minimumAmount: z.number().int(),
   staleAfterHours: z.number().int(),
   bank: z.object({ bankName: z.string(), accountName: z.string(), iban: z.string() }),
+  /**
+   * The InstaPay address a brand transfers to, or null when nobody has set one.
+   *
+   * Null is not "no address": it is "this method is not available yet", and a panel that draws a destination block
+   * for it would be promising a transfer nobody can complete. Same for an empty `wallets` list.
+   */
+  instapay: z.string().nullable(),
+  wallets: z.array(z.object({ provider: z.string(), number: z.string() })),
+  /** The methods a brand can actually complete today: the ones with a destination behind them. */
+  availableMethods: z.array(z.enum(['BANK_TRANSFER', 'INSTAPAY', 'DIGITAL_WALLET'])),
 });
 
 @Injectable()
@@ -117,10 +127,19 @@ export class WalletTopupsService {
   /** The floor, the window, and where to send the money - so the screen states them before anything is typed. */
   async terms(): Promise<z.infer<typeof topupTermsSchema>> {
     const [limits, billing] = await Promise.all([this.limits, this.settings.get('billing')]);
+    const bank = { bankName: billing.bank.bankName, accountName: billing.bank.accountName, iban: billing.bank.iban };
     return {
       minimumAmount: limits.minimumAmount,
       staleAfterHours: limits.staleAfterHours,
-      bank: { bankName: billing.bank.bankName, accountName: billing.bank.accountName, iban: billing.bank.iban },
+      bank,
+      instapay: billing.instapay.trim() ? billing.instapay.trim() : null,
+      wallets: billing.wallets,
+      // The panel asks which methods it may draw, rather than inferring it from three fields and getting one wrong.
+      availableMethods: [
+        ...(bank.iban.trim() ? (['BANK_TRANSFER'] as const) : []),
+        ...(billing.instapay.trim() ? (['INSTAPAY'] as const) : []),
+        ...(billing.wallets.length > 0 ? (['DIGITAL_WALLET'] as const) : []),
+      ],
     };
   }
 
@@ -159,6 +178,23 @@ export class WalletTopupsService {
         message: `أقل مبلغ للشحن ${limits.minimumAmount} ${input.currency}`,
         minimumAmount: limits.minimumAmount,
         currency: input.currency,
+      });
+    }
+    // A method with no destination is a method nobody can complete: it would take a receipt for money the brand was
+    // never told where to send. Refused here rather than hidden in the panel, because a screen is not the only
+    // caller and the rule belongs where the row is written.
+    const terms = await this.terms();
+    if (!terms.availableMethods.includes(input.method)) {
+      throw new ConflictException({
+        code: 'TOPUP_METHOD_UNAVAILABLE',
+        message:
+          input.method === 'INSTAPAY'
+            ? 'التحويل عبر إنستاباي مش متاح لحد ما تُضاف بيانات الاستلام'
+            : input.method === 'DIGITAL_WALLET'
+              ? 'التحويل عبر محفظة إلكترونية مش متاح لحد ما تُضاف أرقام المحافظ'
+              : 'التحويل البنكي مش متاح لحد ما تُضاف بيانات الحساب',
+        method: input.method,
+        availableMethods: terms.availableMethods,
       });
     }
     if (!this.keyBelongsToBrand(brandId, input.receiptKey)) {

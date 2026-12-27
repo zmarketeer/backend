@@ -293,8 +293,12 @@ export class PaymentsService {
   private async shapeSummary(
     campaign: Awaited<ReturnType<PaymentsService['campaign']>>,
     latest: typeof schema.campaignPayments.$inferSelect | undefined,
-    // Only the bank block is read here; the type says so rather than dragging the whole settings shape in.
-    billing: { bank: { bankName: string; accountName: string; iban: string } },
+    // Only the destination blocks are read here; the type says so rather than dragging the whole settings shape in.
+    billing: {
+      bank: { bankName: string; accountName: string; iban: string };
+      instapay: string;
+      wallets: { provider: string; number: string }[];
+    },
   ) {
     // Two different questions live behind one endpoint, and the answer says which one it is.
     //
@@ -355,6 +359,18 @@ export class PaymentsService {
         status: campaign.status,
       }),
       bank: bankConfigured ? billing.bank : null,
+      // The other two destinations, beside the bank one, because the panel offers four methods and can only draw a
+      // block for the ones that have somewhere to send to. Null and an empty list mean "not available yet", and
+      // `methodsAvailable` says it once so a screen does not have to infer it from three fields.
+      instapay: billing.instapay.trim() ? billing.instapay.trim() : null,
+      wallets: billing.wallets,
+      methodsAvailable: [
+        ...(bankConfigured ? (['BANK_TRANSFER'] as const) : []),
+        ...(billing.instapay.trim() ? (['INSTAPAY'] as const) : []),
+        ...(billing.wallets.length > 0 ? (['DIGITAL_WALLET'] as const) : []),
+        // The brand's own balance needs no destination: it is money already on the platform.
+        'WALLET_BALANCE' as const,
+      ],
       payment: latest
         ? {
             id: latest.id,

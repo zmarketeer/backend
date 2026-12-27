@@ -98,9 +98,30 @@ export const settingsSchemas = {
     .array(z.object({ code: z.string().regex(/^[A-Z][A-Z0-9_]*$/), labelAr: z.string().min(1) }))
     .min(1)
     .refine((rows) => new Set(rows.map((r) => r.code)).size === rows.length, 'Duplicate industry code'),
+  /**
+   * Where a brand sends money, per method.
+   *
+   * `bank` was the only destination the platform ever held, which meant the pay panel could offer four methods and
+   * tell a brand where to send for exactly one of them. `instapay` and `wallets` are the other two that need a
+   * receiving account; the fourth method is the brand's own wallet balance and needs none.
+   *
+   * All three start empty and stay empty until the admin fills them in the console: a placeholder IBAN or a made-up
+   * wallet number on a live payment screen is worse than an empty field, and these are the platform's own receiving
+   * details. Empty is the state that means "this method is not available yet", and both the top-up route and the
+   * payment summary say so rather than drawing a destination block with nothing in it.
+   *
+   * NOT to be confused with `withdrawals.instapayAddress` and `withdrawals.walletPhone`. Those are an influencer's
+   * payout destinations - where the platform sends money to her - and reusing them here would point a brand's
+   * transfer instructions at the platform's own payout account. Different direction, different owner, different
+   * column.
+   */
   billing: z.object({
     feeRateBp: z.number().int().min(0).max(10_000).nullable(),
     bank: z.object({ bankName: z.string(), accountName: z.string(), iban: z.string() }),
+    instapay: z.string().default(''),
+    wallets: z
+      .array(z.object({ provider: z.enum(['VODAFONE_CASH', 'ORANGE_CASH', 'ETISALAT_CASH', 'WE_PAY', 'BANK_WALLET']), number: z.string().min(1) }))
+      .default([]),
   }),
   // How long a brand's invitation stays valid by default, in hours. The brand may shorten it per
   // invitation down to an hour; this is the number the panel starts at, and the one an invitation gets
@@ -227,7 +248,7 @@ export const DEFAULT_SETTINGS = {
   },
   // Ten percent, the rate the reference shows, so a drawer has a working value out of the box. The
   // admin owns it from there; the bank fields start empty and must be filled before a brand can pay.
-  billing: { feeRateBp: 1000, bank: { bankName: '', accountName: '', iban: '' } },
+  billing: { feeRateBp: 1000, bank: { bankName: '', accountName: '', iban: '' }, instapay: '', wallets: [] },
   invitations: { defaultValidityHours: 48 },
   // The figure Ahmed suggested at 01:18 on 11 December, and the admin's to change: a withdrawal below
   // it is refused by the API in a sentence that names the current number.

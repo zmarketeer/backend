@@ -37,6 +37,15 @@ const paymentSummarySchema = z.object({
   // that has already paid, and false on one that is paused or finished.
   payable: z.boolean(),
   bank: bankSchema,
+  /** The InstaPay address to send to, or null when nobody has set one: that method is not available yet. */
+  instapay: z.string().nullable(),
+  /** The platform's wallet numbers, empty when none are set. */
+  wallets: z.array(z.object({ provider: z.string(), number: z.string() })),
+  /**
+   * The methods this panel may draw, derived once here: a method with no destination is one a brand cannot complete,
+   * so it is named by its absence rather than drawn as an empty block.
+   */
+  methodsAvailable: z.array(z.enum(['BANK_TRANSFER', 'INSTAPAY', 'DIGITAL_WALLET', 'WALLET_BALANCE'])),
   payment: z
     .object({
       id: z.string().uuid(),
