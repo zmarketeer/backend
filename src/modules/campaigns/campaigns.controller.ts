@@ -35,6 +35,8 @@ const campaignSchema = z.object({
   budget: z.number(),
   currency: z.string().length(3),
   status: z.string(),
+  /** The short code the console prints: «CMP-» and eight characters of the id. Derived, never stored. */
+  code: z.string(),
   /** Why the platform sent it back, when it did: the reviewer's note, null once approved. */
   decisionReason: z.string().nullable(),
   startsOn: z.string(),
