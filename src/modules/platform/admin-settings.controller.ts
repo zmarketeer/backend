@@ -64,6 +64,10 @@ const settingsSchema = z.object({
   billing: z.unknown(),
   invitations: z.unknown(),
   wallet: z.unknown(),
+  // The floor and the staleness window for self-serve top-ups. Named here because the console reads this
+  // response as the list of settings there are: a key the service returns but the document omits is a screen
+  // nobody builds.
+  walletTopup: z.unknown(),
   auth: z.unknown(),
   uploads: z.unknown(),
   storage: z.unknown(),

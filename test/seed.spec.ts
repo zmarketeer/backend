@@ -52,7 +52,7 @@ describe('demo seed', () => {
     const settings = await ctx.db.select().from(schema.platformSettings);
     // The seeded set is the schema's own key list: a new setting is seeded with its default, and this
     // expectation is what fails when one is added and the seed forgets it.
-    expect(settings.map((s) => s.key).sort()).toEqual(['auth', 'billing', 'chat', 'discovery', 'features', 'followerBands', 'industries', 'influencers', 'invitations', 'lists', 'matrix', 'notifications', 'otp', 'storage', 'taxonomies', 'team', 'tiers', 'uploads', 'urls', 'visits', 'wallet']);
+    expect(settings.map((s) => s.key).sort()).toEqual(['auth', 'billing', 'chat', 'discovery', 'features', 'followerBands', 'industries', 'influencers', 'invitations', 'lists', 'matrix', 'notifications', 'otp', 'storage', 'taxonomies', 'team', 'tiers', 'uploads', 'urls', 'visits', 'wallet', 'walletTopup']);
     expect(settings.find((s) => s.key === 'features')?.value).toMatchObject({ chat: false, supportTicketSystem: false });
 
     // Variety: both countries, both genders, several categories, mixed verification and licensing.

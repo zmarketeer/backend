@@ -3,7 +3,7 @@ import {
   boolean, check, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { brandPaymentMethod, auditActorKind, auditScope, brandLedgerKind, brandMemberEventAction, collaborationType, licenseCategory, paymentFundingSource, campaignCompensation, campaignContentLanguage, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus, whatsappMessageDirection, whatsappOutboxStatus, brandClosureStatus } from './enums.js';
+import { brandPaymentMethod, auditActorKind, auditScope, brandLedgerKind, brandMemberEventAction, collaborationType, licenseCategory, paymentFundingSource, campaignCompensation, campaignContentLanguage, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus, whatsappMessageDirection, whatsappOutboxStatus, brandClosureStatus, walletTopupMethod, walletTopupStatus } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -1264,6 +1264,10 @@ export const brandLedgerEntries = pgTable('brand_ledger_entries', {
   amount: integer('amount').notNull(),
   campaignId: uuid('campaign_id').references(() => campaigns.id, { onDelete: 'cascade' }),
   paymentId: uuid('payment_id').references(() => campaignPayments.id, { onDelete: 'set null' }),
+  // The self-serve top-up this money arrived through. A transfer that paid for a campaign points at its payment;
+  // a transfer that filled the wallet points here instead, and a partial unique index makes it one row per top-up,
+  // so an admin pressing confirm twice cannot credit twice.
+  topupId: uuid('topup_id'),
   settlementId: uuid('settlement_id').references(() => settlements.id, { onDelete: 'set null' }),
   // Why it moved, in the words the brand reads on the wallet screen.
   reason: text('reason').notNull(),
@@ -1277,6 +1281,58 @@ export const brandLedgerEntries = pgTable('brand_ledger_entries', {
 }, (t) => [
   index('brand_ledger_brand_idx').on(t.brandId),
   index('brand_ledger_campaign_idx').on(t.campaignId),
+  index('brand_ledger_topup_idx').on(t.topupId),
+]);
+
+/**
+ * A brand filling its own wallet: money it sent the platform, with the receipt that proves it.
+ *
+ * The row is the intent and the proof in one, because the brand uploads the receipt as it submits - there is no
+ * separate "reference issued, waiting for a transfer" state to go stale. Nothing about the wallet changes while
+ * the row is SUBMITTED: the single TRANSFER_IN ledger entry is written at CONFIRMED and only then, and a
+ * CANCELLED row writes nothing at all, so a refusal needs no reversing entry and the balance can never show money
+ * the platform has not checked.
+ *
+ * `reference` is the platform's own handle for the transfer: unique, printed to the brand, and what an admin
+ * matches against a statement. `statementReference` is the bank's side, typed by whoever confirmed it.
+ */
+export const walletTopups = pgTable('wallet_topups', {
+  id: id(),
+  brandId: uuid('brand_id').notNull().references(() => brands.id, { onDelete: 'cascade' }),
+  // What the brand says it sent, in minor units, like every other money column here.
+  amount: integer('amount').notNull(),
+  currency: varchar('currency', { length: 3 }).notNull(),
+  method: walletTopupMethod('method').notNull(),
+  // The platform's handle for this top-up. Unique across the table: two rows cannot share one reference, which is
+  // the first of the guards against crediting the same money twice.
+  reference: varchar('reference', { length: 24 }).notNull(),
+  // Where the money came from, when the rail needs it. A bank transfer leaves all three null, as a campaign
+  // receipt does.
+  instapayAddress: text('instapay_address'),
+  walletProvider: walletProvider('wallet_provider'),
+  walletPhone: text('wallet_phone'),
+  // The uploaded receipt, in the brand's own prefix. Required at submission: a top-up nobody can look at is a
+  // number somebody typed.
+  receiptKey: text('receipt_key').notNull(),
+  status: walletTopupStatus('status').notNull().default('SUBMITTED'),
+  submittedByUserId: uuid('submitted_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }).notNull().defaultNow(),
+  decidedByUserId: uuid('decided_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  // The bank's own reference for the transfer, as the person who read the statement typed it. Null on a
+  // cancellation, which has no transfer behind it.
+  statementReference: text('statement_reference'),
+  // Why it was refused, in the words the brand reads on its own row. Required on a cancellation: a brand whose
+  // transfer is refused and told nothing sees money it sent disappear, which reads as theft rather than process.
+  cancelReason: text('cancel_reason'),
+  // The ledger row this top-up became. One, written in the confirming transaction, never edited.
+  ledgerEntryId: uuid('ledger_entry_id'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex('wallet_topups_reference_uq').on(t.reference),
+  index('wallet_topups_brand_idx').on(t.brandId),
+  index('wallet_topups_status_idx').on(t.status),
 ]);
 
 // What goes back to the brand when its campaign closes: the budget that was never committed, plus the

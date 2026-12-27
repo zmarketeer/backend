@@ -150,6 +150,16 @@ export const brandLedgerKind = pgEnum('brand_ledger_kind', ['TRANSFER_IN', 'SPEN
 // receipt to check.
 export const paymentFundingSource = pgEnum('payment_funding_source', ['TRANSFER', 'BALANCE', 'INSTAPAY', 'DIGITAL_WALLET']);
 
+// A self-serve top-up's life. SUBMITTED is the brand having sent the money and shown the receipt - nothing has
+// reached the wallet. CONFIRMED is the platform having checked it, which is the moment the single TRANSFER_IN row
+// is written. CANCELLED is the platform refusing it: no ledger row at all, so nothing has to be reversed.
+// There is no EXPIRED state on purpose: money that really arrived does not become unreal because a clock passed,
+// so lateness is shown as a flag on the row and a person still decides.
+export const walletTopupStatus = pgEnum('wallet_topup_status', ['SUBMITTED', 'CONFIRMED', 'CANCELLED']);
+// Where the brand says it sent the money. The same three rails the campaign receipts already accept, named
+// separately so a top-up never has to pretend to be a campaign payment to say where its money went.
+export const walletTopupMethod = pgEnum('wallet_topup_method', ['BANK_TRANSFER', 'INSTAPAY', 'DIGITAL_WALLET']);
+
 // The kinds of cooperation a profile says she prefers. Codes, not free text, so a filter can use them later.
 export const collaborationType = pgEnum('collaboration_type', ['PAID_CAMPAIGNS', 'FIELD_VISITS', 'PRODUCT_SHIPPING', 'VOUCHERS']);
 // The licence categories the frames name, in their own words: a trusted-licence individual (category A), an
