@@ -50,6 +50,18 @@ const listQuery = pageQuerySchema.extend({
   approvalStatus: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional(),
   contentProfile: z.string().optional(),
   platform: z.string().optional(),
+  /** The tier name the row carries. The list of names is the `tiers` setting, which the screen already reads. */
+  tier: z.string().max(60).optional(),
+  /**
+   * A country code, either case. Unlike the country route - where a lower-case code would store a second key for
+   * one country - a filter writes nothing: the caller is asking which rows match, and answering "none" to `eg`
+   * when Egypt is full of influencers is a wrong answer to the question that was asked.
+   */
+  countryCode: z
+    .string()
+    .regex(/^[A-Za-z]{2}$/, 'A country code is two letters')
+    .transform((code) => code.toUpperCase())
+    .optional(),
 });
 
 @ApiTags('admin')
