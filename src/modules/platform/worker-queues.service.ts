@@ -66,14 +66,23 @@ class BullQueueClient implements WorkerQueueClient {
       maxRetriesPerRequest: 1,
       connectTimeout: 2000,
       lazyConnect: true,
-      enableOfflineQueue: false,
+      // One attempt, then give up: the caller turns the failure into "could not be read", and a retry loop would
+      // both delay that answer and fill the log with the same refusal.
+      retryStrategy: () => null,
     });
+    // ioredis emits 'error' on a refused connection, and an EventEmitter with no listener on that event throws.
+    // The failure is already handled by the caller's catch; this listener exists so the report of it is that catch
+    // rather than an unhandled emitter.
+    connection.on('error', () => undefined);
     const queue = new Queue(name, { connection });
     try {
       return await work(queue);
     } finally {
-      await queue.close().catch(() => undefined);
-      connection.disconnect();
+      // Closing a connection that never opened is what makes the library print its own "Connection is closed"
+      // stack on every unread queue. A connection that did open is closed through the queue so BullMQ drops its
+      // listeners; one that did not is simply disconnected.
+      if (connection.status === 'ready') await queue.close().catch(() => undefined);
+      else connection.disconnect();
     }
   }
 
