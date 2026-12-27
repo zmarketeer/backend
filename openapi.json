@@ -19127,6 +19127,47 @@
               "COMPLETED_CAMPAIGNS",
               "NEWEST"
             ]
+          },
+          "platformFilters": {
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "platform": {
+                  "type": "string",
+                  "enum": [
+                    "INSTAGRAM",
+                    "TIKTOK",
+                    "SNAPCHAT",
+                    "YOUTUBE",
+                    "X",
+                    "FACEBOOK"
+                  ]
+                },
+                "minFollowers": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "maxFollowers": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "formats": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              "required": [
+                "platform"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -19379,6 +19420,47 @@
           },
           "filter": {
             "$ref": "#/components/schemas/__schema0"
+          },
+          "platformFilters": {
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "platform": {
+                  "type": "string",
+                  "enum": [
+                    "INSTAGRAM",
+                    "TIKTOK",
+                    "SNAPCHAT",
+                    "YOUTUBE",
+                    "X",
+                    "FACEBOOK"
+                  ]
+                },
+                "minFollowers": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "maxFollowers": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "formats": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              "required": [
+                "platform"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "additionalProperties": false

@@ -9,7 +9,7 @@ import { DB, schema, type Db } from '../../db/db.js';
 import { CategoriesService } from '../platform/categories.service.js';
 import { bandsForPlatform, SettingsService } from '../platform/settings.service.js';
 import { DISCOVERY_SORTS } from '../platform/settings-shapes.js';
-import { compileFilter, filterNodeSchema, PLATFORMS, selectedPlatforms, withoutPlatform } from './filters.js';
+import { compileFilter, compilePlatformFilters, filterNodeSchema, platformFilterSchema, PLATFORMS, selectedPlatforms, withoutPlatform } from './filters.js';
 import { licenceOfKey, photoOfKey, StorageService } from '../storage/storage.service.js';
 import { tierForBands } from './tier.js';
 import { linearForecast } from './forecast.js';
@@ -24,14 +24,24 @@ export const searchSchema = z.object({
   page: z.number().int().min(1).default(1),
   pageSize: z.number().int().min(1).max(100).default(20),
   sort: z.enum(DISCOVERY_SORTS).default('RECOMMENDED'),
+  /**
+   * Per-platform brackets, one entry per platform the brand is filtering inside. Additive to the filter tree
+   * rather than part of it: the tree is a boolean expression over one row, and these are about the accounts on
+   * that row, so folding them in would have meant a new node type for something the frame draws as a list.
+   */
+  platformFilters: z.array(platformFilterSchema).max(PLATFORMS.length).optional(),
 });
 export type SearchInput = z.infer<typeof searchSchema>;
 
 /** The rail asks with the same filter and the same name search as the list it narrows, and nothing else. */
-export const facetsSchema = searchSchema.pick({ q: true, filter: true });
+export const facetsSchema = searchSchema.pick({ q: true, filter: true, platformFilters: true });
 export type FacetsInput = z.infer<typeof facetsSchema>;
 
 const OUTER_ID = sql.raw('influencers.id');
+
+/** The influencer has a verified account on this platform: the rail's own condition, as a predicate. */
+const platformAccountExists = (platform: string) =>
+  sql`exists (select 1 from influencer_accounts a where a.influencer_id = ${OUTER_ID} and a.status = 'VERIFIED' and a.platform::text = ${platform})`;
 
 /**
  * The gate every advertiser-facing read passes. A profile an influencer created herself is PENDING
@@ -396,7 +406,8 @@ export class InfluencersService {
     const visible = discoverable;
     const predicate = input.filter ? compileFilter(input.filter, { brandId: ctx.brandId }) : undefined;
     const named = input.q ? namedSearch(input.q) : undefined;
-    const conditions = [visible, predicate, named].filter((part): part is NonNullable<typeof part> => part !== undefined);
+    const brackets = compilePlatformFilters(input.platformFilters);
+    const conditions = [visible, predicate, named, brackets].filter((part): part is NonNullable<typeof part> => part !== undefined);
     const where = conditions.length === 1 ? conditions[0] : and(...conditions);
 
     const [rows, [{ count }]] = await Promise.all([
@@ -456,27 +467,45 @@ export class InfluencersService {
     const facetFilter = input.filter ? withoutPlatform(input.filter) : undefined;
     const platformFilterApplied = facetFilter !== undefined && input.filter !== undefined && facetFilter === input.filter;
 
-    const whereFor = (filter: FacetsInput['filter']) => {
+    const whereFor = (filter: FacetsInput['filter'], exceptPlatform?: string) => {
       const predicate = filter ? compileFilter(filter, { brandId: ctx.brandId }) : undefined;
-      const conditions = [visible, predicate, named].filter((part): part is NonNullable<typeof part> => part !== undefined);
+      // The counted platform's own bracket is lifted, like the platform field itself: the number answers "how
+      // many if I chose this one", and applying the bracket of the platform being chosen would answer a
+      // different question than the rail asks.
+      const brackets = compilePlatformFilters(input.platformFilters, exceptPlatform);
+      const conditions = [visible, predicate, named, brackets].filter((part): part is NonNullable<typeof part> => part !== undefined);
       return conditions.length === 1 ? conditions[0] : and(...conditions);
     };
 
+    // With per-platform brackets the counts cannot come from one grouped query any more: each platform's number
+    // lifts its own bracket and applies the others, so each is a different predicate. Without brackets the one
+    // grouped read stays, because six queries where one will do is a cost with nothing bought.
+    const hasBrackets = (input.platformFilters?.length ?? 0) > 0;
     const [counts, [{ total }]] = await Promise.all([
-      this.db
-        .select({
-          platform: schema.influencerAccounts.platform,
-          // People, not accounts: a person with two Instagram channels is counted once on the rail, the same
-          // way she is one card in the list the rail narrows.
-          count: sql<number>`count(distinct ${schema.influencers.id})::int`,
-        })
-        .from(schema.influencers)
-        .innerJoin(
-          schema.influencerAccounts,
-          and(eq(schema.influencerAccounts.influencerId, schema.influencers.id), eq(schema.influencerAccounts.status, 'VERIFIED')),
-        )
-        .where(whereFor(facetFilter))
-        .groupBy(schema.influencerAccounts.platform),
+      hasBrackets
+        ? Promise.all(
+            PLATFORMS.map(async (platform) => {
+              const [row] = await this.db
+                .select({ count: sql<number>`count(*)::int` })
+                .from(schema.influencers)
+                .where(and(whereFor(facetFilter, platform), platformAccountExists(platform)));
+              return { platform, count: row?.count ?? 0 };
+            }),
+          )
+        : this.db
+            .select({
+              platform: schema.influencerAccounts.platform,
+              // People, not accounts: a person with two Instagram channels is counted once on the rail, the same
+              // way she is one card in the list the rail narrows.
+              count: sql<number>`count(distinct ${schema.influencers.id})::int`,
+            })
+            .from(schema.influencers)
+            .innerJoin(
+              schema.influencerAccounts,
+              and(eq(schema.influencerAccounts.influencerId, schema.influencers.id), eq(schema.influencerAccounts.status, 'VERIFIED')),
+            )
+            .where(whereFor(facetFilter))
+            .groupBy(schema.influencerAccounts.platform),
       // The total is the list's total: the count under the filter exactly as the caller sent it, so the rail's
       // headline and the list below it cannot disagree. Only the per-platform numbers lift the platform out.
       this.db.select({ total: sql<number>`count(*)::int` }).from(schema.influencers).where(whereFor(input.filter)),
