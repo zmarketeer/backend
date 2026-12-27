@@ -15,6 +15,16 @@
 services:
   api:
     image: ghcr.io/zmarketeer/backend:${IMAGE_TAG:-latest}
+    # A fixed name, because the nightly backup is a Coolify scheduled task and a task targets a container by
+    # name. Coolify's resolver (app/Jobs/ScheduledTaskJob.php) accepts a container when the resource has exactly
+    # one of them, when the name equals the task's `container`, or when the name starts with
+    # `<container>-<resource uuid>`. This stack has two containers, so only the name rules can match, and without
+    # this line docker names the api container per deployment (observed: api-zmarketeer-backend-20261227T004152),
+    # which matches neither. The task is set to `api`, so the name here is what makes it resolvable again.
+    #
+    # The cost, stated: a container name cannot be held by two containers, so a deploy replaces this one rather
+    # than starting a second beside it. That is the restart this stack already takes on every deploy.
+    container_name: api
     # Migrate, then serve, in one container. The migration runs from this image, so the schema and the code
     # that reads it always belong to the same build. The migration runner takes a Postgres advisory lock, so
     # whichever of api and worker starts first applies the schema and the other waits for it: there is no
