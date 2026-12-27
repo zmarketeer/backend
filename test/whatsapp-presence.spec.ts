@@ -25,7 +25,15 @@ describe('the WhatsApp socket presence', () => {
     expect(whatsappConnectOptions(auth).printQRInTerminal).toBe(false);
   });
 
-  it('sets only the three options the worker relies on, so nothing else is inherited by accident', () => {
-    expect(Object.keys(whatsappConnectOptions(auth)).sort()).toEqual(['auth', 'markOnlineOnConnect', 'printQRInTerminal']);
+  it('sets only the four options the worker relies on, so nothing else is inherited by accident', () => {
+    // `logger` is one of them on purpose: the library's own default writes the paired number into the same
+    // stdout the drain ships, so leaving it unset is the leak, not the safe choice.
+    expect(Object.keys(whatsappConnectOptions(auth)).sort()).toEqual(['auth', 'logger', 'markOnlineOnConnect', 'printQRInTerminal']);
+  });
+
+  it('hands the library a logger of ours, so its lines go through the redaction', () => {
+    const { logger } = whatsappConnectOptions(auth);
+    expect(typeof logger?.child).toBe('function');
+    expect(logger.level).toBe('info');
   });
 });
