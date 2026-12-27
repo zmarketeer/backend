@@ -1843,6 +1843,28 @@ export const pushDeliveries = pgTable('push_deliveries', {
 ]);
 
 /**
+ * One email the notification matrix sent, or decided not to send.
+ *
+ * The matrix's third channel. The journal writes a row and push writes a delivery row per device; email had no
+ * record because nothing sent it, and a switch that is on with no sender is a promise the platform does not keep.
+ * A SKIPPED row is kept rather than dropped: "we decided not to" and "we never tried" are different facts, and the
+ * difference is the whole value of the record.
+ */
+export const notificationEmails = pgTable('notification_emails', {
+  id: id(),
+  notificationId: uuid('notification_id').references(() => notifications.id, { onDelete: 'set null' }),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  toAddress: text('to_address').notNull(),
+  status: text('status').notNull(),
+  errorCode: text('error_code'),
+  errorMessage: text('error_message'),
+  createdAt: createdAt(),
+}, (t) => [
+  index('notification_emails_notification_idx').on(t.notificationId),
+  index('notification_emails_user_idx').on(t.userId, t.createdAt),
+]);
+
+/**
  * The record, not the stream. Every row is written for one audience: BRAND rows are read by the
  * organization named on the row, PLATFORM rows only by the platform, and a platform-only action (a
  * settings change, a decision) carries no organization at all. The notification journal is a different
