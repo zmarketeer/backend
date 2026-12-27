@@ -47316,6 +47316,45 @@
           "campaignsEnabled": {
             "type": "boolean"
           },
+          "dialCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scrapingPriority": {
+            "type": "string",
+            "enum": [
+              "HIGH",
+              "MEDIUM",
+              "LOW"
+            ]
+          },
+          "scrapingIntervalHours": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "launchState": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "PILOT",
+              "DRAFT"
+            ]
+          },
+          "operationalNotes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "taxRateBp": {
             "anyOf": [
               {
@@ -47388,6 +47427,12 @@
           "nameEn",
           "currency",
           "campaignsEnabled",
+          "dialCode",
+          "timezone",
+          "scrapingPriority",
+          "scrapingIntervalHours",
+          "launchState",
+          "operationalNotes",
           "taxRateBp",
           "vatEnabled",
           "feeRateBp",
@@ -47457,10 +47502,73 @@
               }
             ]
           },
+          "dialCode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\+[0-9]{1,4}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scrapingPriority": {
+            "type": "string",
+            "enum": [
+              "HIGH",
+              "MEDIUM",
+              "LOW"
+            ]
+          },
+          "launchState": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "PILOT",
+              "DRAFT"
+            ]
+          },
+          "operationalNotes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "code": {
             "type": "string",
             "pattern": "^[A-Z]{2}$",
             "description": "ISO 3166-1 alpha-2, uppercase. Immutable after creation."
+          },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "INSTAGRAM",
+                "TIKTOK",
+                "SNAPCHAT",
+                "YOUTUBE",
+                "X",
+                "FACEBOOK"
+              ]
+            }
           }
         },
         "required": [
@@ -47492,6 +47600,45 @@
           },
           "campaignsEnabled": {
             "type": "boolean"
+          },
+          "dialCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scrapingPriority": {
+            "type": "string",
+            "enum": [
+              "HIGH",
+              "MEDIUM",
+              "LOW"
+            ]
+          },
+          "scrapingIntervalHours": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "launchState": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "PILOT",
+              "DRAFT"
+            ]
+          },
+          "operationalNotes": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "taxRateBp": {
             "anyOf": [
@@ -47565,6 +47712,12 @@
           "nameEn",
           "currency",
           "campaignsEnabled",
+          "dialCode",
+          "timezone",
+          "scrapingPriority",
+          "scrapingIntervalHours",
+          "launchState",
+          "operationalNotes",
           "taxRateBp",
           "vatEnabled",
           "feeRateBp",
@@ -47632,6 +47785,55 @@
                 "type": "null"
               }
             ]
+          },
+          "dialCode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\+[0-9]{1,4}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scrapingPriority": {
+            "type": "string",
+            "enum": [
+              "HIGH",
+              "MEDIUM",
+              "LOW"
+            ]
+          },
+          "launchState": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "PILOT",
+              "DRAFT"
+            ]
+          },
+          "operationalNotes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -47657,6 +47859,45 @@
           },
           "campaignsEnabled": {
             "type": "boolean"
+          },
+          "dialCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scrapingPriority": {
+            "type": "string",
+            "enum": [
+              "HIGH",
+              "MEDIUM",
+              "LOW"
+            ]
+          },
+          "scrapingIntervalHours": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "launchState": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "PILOT",
+              "DRAFT"
+            ]
+          },
+          "operationalNotes": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "taxRateBp": {
             "anyOf": [
@@ -47730,6 +47971,12 @@
           "nameEn",
           "currency",
           "campaignsEnabled",
+          "dialCode",
+          "timezone",
+          "scrapingPriority",
+          "scrapingIntervalHours",
+          "launchState",
+          "operationalNotes",
           "taxRateBp",
           "vatEnabled",
           "feeRateBp",

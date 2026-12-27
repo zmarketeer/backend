@@ -5,11 +5,31 @@ import { ZodApi } from '../../common/openapi.js';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { ZodPipe } from '../../common/zod.js';
 import { resolveRates } from '../campaigns/rates.js';
-import { CountriesService } from '../countries/countries.service.js';
+import { countryLaunchState, countryScrapingPriority } from '../../db/schema/enums.js';
+import { CountriesService, SCRAPING_PRIORITY_HOURS } from '../countries/countries.service.js';
 import { AdminOpsService } from './admin-ops.service.js';
 import { IntegrationsService } from './integrations.service.js';
-import { matrixSchema, taxonomySchema } from './settings-shapes.js';
+import { PLATFORMS, matrixSchema, taxonomySchema } from './settings-shapes.js';
 import { SettingsService } from './settings.service.js';
+
+/**
+ * A real IANA zone, checked against the platform's own list rather than a copy of the console's seven.
+ *
+ * The frame offers seven zones because those are the markets it was drawn for. A route limited to them would
+ * refuse the eighth market without anyone deciding that, so this asks the runtime whether the name is a zone it
+ * knows - the same answer every scheduler on the box would give.
+ */
+const ianaTimeZone = z
+  .string()
+  .min(1)
+  .refine((zone) => {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: zone });
+      return true;
+    } catch {
+      return false;
+    }
+  }, 'Not an IANA timezone name');
 
 const countryPatch = z.object({
   campaignsEnabled: z.boolean().optional(),
@@ -20,6 +40,20 @@ const countryPatch = z.object({
   vatEnabled: z.boolean().optional(),
   feeRateBp: z.number().int().min(0).max(10000).nullable().optional(),
   giftFeeAmount: z.number().int().min(0).nullable().optional(),
+  /** The dialling prefix as a person writes it, plus sign included. Null clears it. */
+  dialCode: z
+    .string()
+    .regex(/^\+[0-9]{1,4}$/, 'A dial code is a plus and up to four digits, e.g. +968')
+    .nullable()
+    .optional(),
+  /** The zone a campaign scheduled here starts from. Null clears it; it is never filled in from the server. */
+  timezone: ianaTimeZone.nullable().optional(),
+  /** HIGH is every six hours, MEDIUM daily, LOW weekly - the cadence the screen prints beside each choice. */
+  scrapingPriority: z.enum(countryScrapingPriority.enumValues).optional(),
+  /** ACTIVE, PILOT or DRAFT. Written together with `campaignsEnabled`, which is derived from it. */
+  launchState: z.enum(countryLaunchState.enumValues).optional(),
+  /** What a person needs to know before running a campaign here. Null clears it. */
+  operationalNotes: z.string().max(4000).nullable().optional(),
 });
 
 /**
@@ -37,6 +71,13 @@ const countryCreate = countryPatch.extend({
   nameAr: z.string().min(1),
   nameEn: z.string().min(1),
   currency: z.string().length(3).describe('Must be a currency the platform already prices in'),
+  /**
+   * The platforms this country runs on, written into the matrix in the same call.
+   *
+   * The screen creates the country and its platform set in one action. Omitted means what the route did before:
+   * the country exists and the operator sets its platforms from the matrix afterwards.
+   */
+  platforms: z.array(z.enum(PLATFORMS)).optional(),
 });
 
 const countryRow = z.object({
@@ -45,6 +86,13 @@ const countryRow = z.object({
   nameEn: z.string(),
   currency: z.string().length(3),
   campaignsEnabled: z.boolean(),
+  dialCode: z.string().nullable(),
+  timezone: z.string().nullable(),
+  scrapingPriority: z.enum(countryScrapingPriority.enumValues),
+  /** The cadence that priority means, in hours, so no screen keeps its own copy of the mapping. */
+  scrapingIntervalHours: z.number().int(),
+  launchState: z.enum(countryLaunchState.enumValues),
+  operationalNotes: z.string().nullable(),
   taxRateBp: z.number().int().nullable(),
   vatEnabled: z.boolean(),
   feeRateBp: z.number().int().nullable(),
@@ -181,7 +229,16 @@ export class AdminSettingsController {
    * same `effectiveFeeRateBp` and `feeRateSource` the list will show it under a second later - the matrix
    * cannot name a rate for one row and not for the next.
    */
-  private async withRates<T extends { code: string; feeRateBp: number | null; taxRateBp: number | null; vatEnabled: boolean; giftFeeAmount: number | null }>(rows: T[]) {
+  private async withRates<
+    T extends {
+      code: string;
+      feeRateBp: number | null;
+      taxRateBp: number | null;
+      vatEnabled: boolean;
+      giftFeeAmount: number | null;
+      scrapingPriority: 'HIGH' | 'MEDIUM' | 'LOW';
+    },
+  >(rows: T[]) {
     const billing = await this.settings.get('billing');
     return rows.map((row) => {
       const rates = resolveRates(
@@ -190,6 +247,7 @@ export class AdminSettingsController {
       );
       return {
         ...row,
+        scrapingIntervalHours: SCRAPING_PRIORITY_HOURS[row.scrapingPriority],
         effectiveFeeRateBp: rates.feeRateBp,
         feeRateSource: rates.feeRateSource,
         feeRateWarning:
@@ -218,7 +276,15 @@ export class AdminSettingsController {
         currencies: priced,
       });
     }
-    const row = await this.ops.createCountry({ ...body, currency: body.currency.toUpperCase() });
+    const { platforms, ...country } = body;
+    const row = await this.ops.createCountry({ ...country, currency: body.currency.toUpperCase() });
+    // The country and its platform set in one action, because the screen asks for both at once. The matrix is
+    // the one place platforms per country live; a second table would be a second answer to the same question.
+    if (platforms) {
+      const matrix = await this.settings.get('matrix');
+      const others = matrix.countries.filter((c) => c.code.toUpperCase() !== row.code);
+      await this.settings.set('matrix', { countries: [...others, { code: row.code, platforms }] });
+    }
     const [decorated] = await this.withRates([row]);
     return decorated;
   }

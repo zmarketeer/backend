@@ -10,6 +10,22 @@ import { WORKER_SCHEDULES } from '../../worker/queue-plan.js';
 
 const rows = <T>(result: unknown): T[] => (((result as { rows?: T[] }).rows ?? result) as T[]);
 
+/**
+ * One activation decision, written to both columns.
+ *
+ * The console's screen draws three states (live, pilot, draft) and the platform gates every reader on a boolean,
+ * so a write names both: DRAFT is off, ACTIVE and PILOT are on. A caller that still speaks only the boolean -
+ * anything written before the screen grew its third choice - gets ACTIVE or DRAFT, because the boolean cannot say
+ * PILOT; the screen sends `launchState` and keeps a pilot a pilot.
+ *
+ * Done here rather than in the route so no second caller can set one column and leave the other contradicting it.
+ */
+function withLaunch<T extends { campaignsEnabled?: boolean; launchState?: 'ACTIVE' | 'PILOT' | 'DRAFT' }>(body: T): T {
+  if (body.launchState) return { ...body, campaignsEnabled: body.launchState !== 'DRAFT' };
+  if (body.campaignsEnabled !== undefined) return { ...body, launchState: body.campaignsEnabled ? 'ACTIVE' : 'DRAFT' };
+  return body;
+}
+
 @Injectable()
 export class AdminOpsService {
   constructor(@Inject(DB) private readonly db: Db) {}
@@ -401,11 +417,12 @@ export class AdminOpsService {
     if (existing) {
       throw new ConflictException({ code: 'COUNTRY_EXISTS', message: `${body.code} already exists`, countryCode: body.code });
     }
-    const [row] = await this.db.insert(schema.countries).values(body).returning();
+    const [row] = await this.db.insert(schema.countries).values(withLaunch(body)).returning();
     return row;
   }
 
   async updateCountry(code: string, body: Partial<typeof schema.countries.$inferInsert>) {
+    body = withLaunch(body);
     if (Object.keys(body).length === 0) throw new BadRequestException('Nothing to update');
     const [row] = await this.db
       .update(schema.countries)

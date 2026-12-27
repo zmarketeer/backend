@@ -3,7 +3,7 @@ import {
   boolean, check, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { brandPaymentMethod, auditActorKind, auditScope, brandLedgerKind, brandMemberEventAction, collaborationType, licenseCategory, paymentFundingSource, campaignCompensation, campaignContentLanguage, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus, whatsappMessageDirection, whatsappOutboxStatus, brandClosureStatus, walletTopupMethod, walletTopupStatus } from './enums.js';
+import { brandPaymentMethod, auditActorKind, auditScope, brandLedgerKind, brandMemberEventAction, collaborationType, licenseCategory, paymentFundingSource, campaignCompensation, campaignContentLanguage, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus, whatsappMessageDirection, whatsappOutboxStatus, brandClosureStatus, walletTopupMethod, walletTopupStatus, countryScrapingPriority, countryLaunchState } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -30,6 +30,22 @@ export const countries = pgTable('countries', {
   // than charging zero - the same rule as the fee percentage having no default.
   giftFeeAmount: integer('gift_fee_amount'),
   vatEnabled: boolean('vat_enabled').notNull().default(false),
+  // The country's international dialling prefix, as a person writes it: +968, +20, +966. Stored with the plus
+  // because that is what a number built from it needs, and nullable because nobody has set it for every market
+  // yet - an empty string would say the country has no prefix, which is not a fact about any country.
+  dialCode: varchar('dial_code', { length: 5 }),
+  // The default timezone a campaign scheduled in this country starts from, as an IANA name. Nullable: a market
+  // whose timezone nobody set must read as unset rather than inherit the server's clock and look configured.
+  timezone: text('timezone'),
+  // How often the scrapers refresh this country's profiles. MEDIUM (daily) is the cadence the sweep already runs
+  // at, so a country created without an opinion keeps the behaviour it had rather than silently speeding up.
+  scrapingPriority: countryScrapingPriority('scraping_priority').notNull().default('MEDIUM'),
+  // ACTIVE, PILOT or DRAFT. `campaignsEnabled` is derived from this on every write, so the console's three
+  // choices and the gate the rest of the platform reads can never say different things.
+  launchState: countryLaunchState('launch_state').notNull().default('DRAFT'),
+  // Operational and legal notes kept with the country: what a person needs to know before running a campaign
+  // there. Free text, nullable, and never rendered to clients.
+  operationalNotes: text('operational_notes'),
 });
 
 export const users = pgTable('users', {
