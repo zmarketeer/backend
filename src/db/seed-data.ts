@@ -70,18 +70,26 @@ const CATEGORIES = ['FASHION', 'BEAUTY', 'FOOD', 'TRAVEL', 'TECH', 'FITNESS', 'P
 const CONTENT_PROFILES = ['LIFESTYLE', 'REVIEWS', 'TUTORIALS', 'VLOG', 'COMEDY', 'PHOTOGRAPHY', 'UNBOXING', 'RECIPES'] as const;
 
 /**
- * The shapes an account on this platform plausibly publishes, from the same vocabulary the campaign wizard uses
- * (POST, STORY, REEL, VIDEO). Per platform because the rail asks per platform: a Story on Instagram is ordinary
- * and a Story on YouTube is not a thing the product records.
+ * The shapes an account on this platform plausibly publishes, per platform.
+ *
+ * Only the three shapes discovery offers - ستوري, منشورات, ريلز, which is STORY, POST and REEL. `VIDEO` is a
+ * legitimate campaign deliverable and stays in that vocabulary, but it is not a discovery chip: a demo account
+ * whose only shape is VIDEO is a row no chip can reach, and demo data exists to make the screen legible. YouTube
+ * is the case where that bites - a channel's real shape is VIDEO - so it carries a chip-reachable shape here, and
+ * the mismatch between the campaign vocabulary (four) and the discovery chips (three) stays a product question
+ * rather than something this file settles.
  */
 const FORMATS_BY_PLATFORM: Record<(typeof PLATFORMS)[number], readonly string[]> = {
   INSTAGRAM: ['POST', 'STORY', 'REEL'],
-  TIKTOK: ['VIDEO', 'POST'],
-  SNAPCHAT: ['STORY', 'VIDEO'],
-  YOUTUBE: ['VIDEO'],
-  X: ['POST', 'VIDEO'],
-  FACEBOOK: ['POST', 'STORY', 'VIDEO'],
+  TIKTOK: ['REEL', 'POST'],
+  SNAPCHAT: ['STORY', 'POST'],
+  YOUTUBE: ['REEL', 'POST'],
+  X: ['POST'],
+  FACEBOOK: ['POST', 'STORY'],
 };
+
+/** The shapes discovery draws a chip for. A seeded account must carry at least one of these and nothing else. */
+export const DISCOVERY_FORMATS = ['POST', 'STORY', 'REEL'] as const;
 
 /** One to three of that platform's shapes, never an empty list. */
 function pickFormats(rnd: () => number, platform: string): string[] {
