@@ -4,7 +4,7 @@ import type { WhatsAppSessionService } from './whatsapp-session.service.js';
 import type { WhatsAppIncomingMessage, WhatsAppMessagesService } from './whatsapp-messages.service.js';
 import type { WhatsAppOutboxService } from './whatsapp-outbox.service.js';
 import { DbAuthState } from './whatsapp-auth-state.js';
-import { OTP_KEY_PREFIX, REDACTED_OTP_BODY } from './whatsapp-redaction.js';
+import { OTP_KEY_PREFIX, REDACTED_OTP_BODY, redactLogDetail } from './whatsapp-redaction.js';
 import { serviceName, writeLine } from '../../common/json-logger.js';
 
 /**
@@ -154,18 +154,13 @@ export type WhatsAppSocketDeps = {
  * by hand - and it names it the same as every other line the worker writes, so a dropped socket groups with the
  * process that dropped it.
  *
- * One field is reduced on the way out: the paired number. A log store keeps a line far longer than a session, and
- * the console already shows the full number to the people who are allowed to see it, so the line carries the last
- * four digits and enough shape to recognise the line it means.
+ * Two identifiers are reduced on the way out, and both are the person on the other end: the number itself, and the
+ * jid - which on WhatsApp is usually the number again (`201000000000@s.whatsapp.net`), so masking one and logging
+ * the other would be cosmetic. What stays is the last four digits, enough to tell two lines apart and to match a
+ * conversation to the complaint in front of an operator. A group jid or a LID is left whole: it is not a number.
  */
-const defaultLog = (event: string, detail: Record<string, unknown> = {}) => {
-  const safe = { ...detail };
-  if (typeof safe.phoneNumber === 'string') {
-    const digits = safe.phoneNumber.replace(/[^0-9]/g, '');
-    safe.phoneNumber = digits.length > 4 ? `\u2022\u2022\u2022\u2022${digits.slice(-4)}` : '\u2022\u2022\u2022\u2022';
-  }
-  writeLine(serviceName('zmarketeer-worker'), 'INFO', event, safe);
-};
+const defaultLog = (event: string, detail: Record<string, unknown> = {}) =>
+  writeLine(serviceName('zmarketeer-worker'), 'INFO', event, redactLogDetail(detail));
 
 /**
  * The socket, its lock, and its timers.

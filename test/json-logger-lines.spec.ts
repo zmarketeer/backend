@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { serviceName, writeLine } from '../src/common/json-logger.js';
+import { redactLogDetail } from '../src/modules/whatsapp/whatsapp-redaction.js';
 
 /**
  * Every line this platform writes carries the service that wrote it.
@@ -62,6 +63,29 @@ describe('the JSON line every non-Nest writer emits', () => {
       if (before === undefined) delete process.env.LOG_SERVICE_NAME;
       else process.env.LOG_SERVICE_NAME = before;
     }
+  });
+
+  it('reduces the person on the other end of a WhatsApp line, in the number AND in the jid beside it', () => {
+    // The jid is the number again in the common form, so masking the phone field alone would be cosmetic.
+    const redacted = redactLogDetail({
+      phoneNumber: '201000001234',
+      lineNumber: '+201000005678',
+      conversationJid: '201000001234@s.whatsapp.net',
+      senderJid: '201000009999:12@s.whatsapp.net',
+      remoteJid: '120363000000000000@g.us',
+      rows: 3,
+    });
+    expect(redacted).toEqual({
+      phoneNumber: '••••1234',
+      lineNumber: '••••5678',
+      conversationJid: '••••1234@s.whatsapp.net',
+      // The device suffix is kept: two devices of one number are two lines in the log, and the tail still tells
+      // them apart without naming the person.
+      senderJid: '••••9999:12@s.whatsapp.net',
+      // Not phone-shaped, so it is already not a number and masking it would destroy the identifier.
+      remoteJid: '120363000000000000@g.us',
+      rows: 3,
+    });
   });
 
   it('leaves no console write in src, because a console line is a line with no service name', () => {
