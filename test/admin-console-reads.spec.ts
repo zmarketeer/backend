@@ -197,6 +197,105 @@ const categoriesOn = async (): Promise<{ code: string; usageCount: number }[]> =
   return res.body.items;
 };
 
+/**
+
+ * The influencer directory asked by country and by tier.
+ *
+ * The console's «إدارة المؤثرين» screen draws five filters and the route served three of them, so the two an
+ * organization actually works with - الفئة and الدولة - had no way in. Both fields are on the row already; what
+ * was missing was the query. Filtering after the fetch is not the same answer: a paged read that keeps one row
+ * and reports the page's count says "65 in Egypt" while having looked at ten people.
+ */
+
+const adminHeaders = () => ({ Authorization: `Bearer ${seed.adminToken}` });
+const dbRows = <T,>(result: unknown): T[] => (((result as { rows?: T[] }).rows ?? result) as T[]);
+
+describe('the influencer list filtered by country and tier', () => {
+  /** A country that has influencers in it, and how many, read from the database rather than assumed from the seed. */
+  const aCountry = async () => {
+    const found = dbRows<{ code: string; n: number }>(await ctx.db.execute(sql`
+      select country_code as code, count(*)::int as n from influencers group by country_code order by count(*) desc limit 1`));
+    return { code: found[0].code, n: Number(found[0].n) };
+  };
+
+  it('filters by country in the query, so the total is the count that matches and not the page it saw', async () => {
+    const { code, n } = await aCountry();
+    const res = await request(ctx.http()).get(`/v1/admin/influencers?countryCode=${code}&pageSize=1`).set(adminHeaders());
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    // One row on the page and the whole country in the total: a filter applied after the fetch would answer 1.
+    expect(res.body.items).toHaveLength(1);
+    expect(res.body.total).toBe(n);
+    expect(res.body.items.every((row: { countryCode: string }) => row.countryCode === code)).toBe(true);
+  });
+
+  it('takes the country code in either case, because a filter writes nothing', async () => {
+    const { code, n } = await aCountry();
+    const lower = await request(ctx.http()).get(`/v1/admin/influencers?countryCode=${code.toLowerCase()}`).set(adminHeaders());
+    expect(lower.status, JSON.stringify(lower.body)).toBe(200);
+    expect(lower.body.total).toBe(n);
+  });
+
+  it('filters by the الفئة the row shows, which is computed and not the stored column', async () => {
+    // The expectation is the unfiltered read's own rows: the property under test is that filtering by a band
+    // returns exactly the people whose row carries that band, whatever the band arithmetic says.
+    const all = await request(ctx.http()).get('/v1/admin/influencers?pageSize=50').set(adminHeaders());
+    expect(all.status, JSON.stringify(all.body)).toBe(200);
+    const rows = all.body.items as { id: string; tier: string | null; countryCode: string }[];
+    const band = rows.find((row) => row.tier !== null)?.tier;
+    expect(band, 'the seeded profiles have no band to filter by').toBeTruthy();
+    const expected = rows.filter((row) => row.tier === band);
+
+    const filtered = await request(ctx.http())
+      .get(`/v1/admin/influencers?tier=${encodeURIComponent(band as string)}&pageSize=50`)
+      .set(adminHeaders());
+    expect(filtered.status, JSON.stringify(filtered.body)).toBe(200);
+    expect(filtered.body.total).toBe(expected.length);
+    expect((filtered.body.items as { id: string }[]).map((row) => row.id).sort()).toEqual(expected.map((row) => row.id).sort());
+
+    // The stored column is not the answer: setting it to something no band is called must not move the filter.
+    const target = rows[0];
+    await ctx.db.update(schema.influencers).set({ tier: 'NOT_A_BAND' }).where(eq(schema.influencers.id, target.id));
+    const again = await request(ctx.http())
+      .get(`/v1/admin/influencers?tier=${encodeURIComponent(band as string)}&pageSize=50`)
+      .set(adminHeaders());
+    expect(again.body.total).toBe(expected.length);
+    const nothing = await request(ctx.http()).get('/v1/admin/influencers?tier=NOT_A_BAND').set(adminHeaders());
+    expect(nothing.body.total).toBe(0);
+  });
+
+  it('joins the band with the country instead of either-or', async () => {
+    const all = await request(ctx.http()).get('/v1/admin/influencers?pageSize=50').set(adminHeaders());
+    const rows = all.body.items as { tier: string | null; countryCode: string }[];
+    const band = rows.find((row) => row.tier !== null)?.tier as string;
+    const country = rows.find((row) => row.tier === band)?.countryCode as string;
+    const both = await request(ctx.http())
+      .get(`/v1/admin/influencers?tier=${encodeURIComponent(band)}&countryCode=${country}&pageSize=50`)
+      .set(adminHeaders());
+    expect(both.status, JSON.stringify(both.body)).toBe(200);
+    expect(both.body.total).toBe(rows.filter((row) => row.tier === band && row.countryCode === country).length);
+    expect(both.body.items.every((row: { tier: string; countryCode: string }) => row.tier === band && row.countryCode === country)).toBe(true);
+    // The same band asked about from a country nobody in it carries is nobody.
+    const elsewhere = await request(ctx.http())
+      .get(`/v1/admin/influencers?tier=${encodeURIComponent(band)}&countryCode=ZZ`)
+      .set(adminHeaders());
+    expect(elsewhere.body.total).toBe(0);
+  });
+
+  it('answers zero for a country nobody is in, rather than the whole directory', async () => {
+    const res = await request(ctx.http()).get('/v1/admin/influencers?countryCode=ZZ').set(adminHeaders());
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.total).toBe(0);
+    expect(res.body.items).toHaveLength(0);
+  });
+
+  it('leaves the unfiltered list exactly as it was', async () => {
+    const all = await request(ctx.http()).get('/v1/admin/influencers').set(adminHeaders());
+    const expected = dbRows<{ n: number }>(await ctx.db.execute(sql`select count(*)::int as n from influencers`));
+    expect(all.status).toBe(200);
+    expect(all.body.total).toBe(Number(expected[0].n));
+  });
+});
+
 describe('the category usage count', () => {
   it('counts the profiles carrying each code, and reads zero for a code nobody carries', async () => {
     const items = await categoriesOn();
