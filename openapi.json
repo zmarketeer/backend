@@ -48601,6 +48601,32 @@
               "type": "string"
             }
           },
+          "channelsWired": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "channel": {
+                  "type": "string"
+                },
+                "wired": {
+                  "type": "boolean"
+                },
+                "note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "channel",
+                "wired",
+                "note"
+              ],
+              "additionalProperties": false
+            }
+          },
           "preferences": {
             "type": "array",
             "items": {
@@ -48640,6 +48666,7 @@
         "required": [
           "events",
           "channels",
+          "channelsWired",
           "preferences"
         ],
         "additionalProperties": false

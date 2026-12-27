@@ -629,7 +629,7 @@ export class InvitationsService {
       staged.push(...(await this.notifications.stage(tx, await priceApprovedRows(tx, invitationId))));
       return row;
     });
-    await this.notifications.push(staged);
+    await this.notifications.deliver(staged);
     await recordAudit(this.db, {
       scope: 'BRAND',
       organizationId: await this.organizationOf(ctx.brandId),

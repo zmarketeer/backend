@@ -883,6 +883,13 @@
       "when": 1797967600000,
       "tag": "0129_wallet_topups",
       "breakpoints": true
+    },
+    {
+      "idx": 130,
+      "version": "7",
+      "when": 1798000000000,
+      "tag": "0130_notification_emails",
+      "breakpoints": true
     }
   ]
 }

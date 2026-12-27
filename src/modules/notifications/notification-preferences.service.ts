@@ -129,4 +129,30 @@ export class NotificationPreferencesService {
       channels: [...NOTIFICATION_CHANNELS],
     };
   }
+
+  /**
+   * Which channels this deployment can actually deliver on.
+   *
+   * A switch can be on with nothing behind it, and that is invisible in the preferences themselves: a column with
+   * no sender and a column whose every send failed both read as "no rows" to anyone looking at the record. So the
+   * read says which channels are wired, and why a channel is not - a configuration fact, stated as one, rather
+   * than a fake attempt written into the delivery table to make absence mean something.
+   *
+   * `journal` is always true: the row is the channel and it is written in the same transaction as the event.
+   */
+  channelsWired(input: { push: boolean; email: boolean }): { channel: NotificationChannel; wired: boolean; note: string | null }[] {
+    return [
+      { channel: 'journal', wired: true, note: null },
+      {
+        channel: 'push',
+        wired: input.push,
+        note: input.push ? null : 'لم يُضبط مزوّد إشعارات على السيرفر، فلا تصل التنبيهات إلى الأجهزة.',
+      },
+      {
+        channel: 'email',
+        wired: input.email,
+        note: input.email ? null : 'لم يُضبط بريد على السيرفر، فلا يرسل عمود البريد أي رسالة مهما كان مفتوحًا.',
+      },
+    ];
+  }
 }

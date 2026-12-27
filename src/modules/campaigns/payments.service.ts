@@ -670,7 +670,7 @@ export class PaymentsService {
       });
       return { id: updated.id, status: updated.status, reviewedBy: adminUserId, decisionReason: updated.decisionReason };
     });
-    await this.notifications.push(staged);
+    await this.notifications.deliver(staged);
     return reviewed;
   }
 
@@ -972,7 +972,7 @@ export class PaymentsService {
       staged.push(...released.staged);
       return { ...payment, derivedVisitWindows: released.derivedVisitWindows, balanceAfter: available - cost.totalDue! };
     });
-    await this.notifications.push(staged);
+    await this.notifications.deliver(staged);
     return paid;
   }
 
@@ -1087,7 +1087,7 @@ export class PaymentsService {
     // Committed, so the invitations can be pushed; the review row itself is written outside a
     // transaction and pushes itself. `push` never throws by design; the emit below is the one that reads
     // before it writes, so it is the one that needs the guard.
-    await this.notifications.push(staged);
+    await this.notifications.deliver(staged);
     await this.emitNotificationBestEffort('PAYMENT_NOTIFICATION_FAILED', paymentId, () =>
       paymentReviewedRows(this.db, paymentId, decision, note ?? null),
     );

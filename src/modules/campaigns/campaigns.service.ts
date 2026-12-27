@@ -853,7 +853,7 @@ export class CampaignsService {
     });
     // After the commit, never inside it: the invitation and its journal row are visible now, so the
     // delivery row has a notification to reference, and a submit that rolled back never rings a phone.
-    await this.notifications.push(staged);
+    await this.notifications.deliver(staged);
     // WORK.md item 25: the brand's followers at the two ends of the campaign, which is what the console's growth
     // block is the difference between. Outside the transaction because it is a provider read, and it never throws:
     // a social read must not undo a status change that has already committed.
@@ -1218,7 +1218,7 @@ export class CampaignsService {
     });
     // The invitations are committed, so their pushes go out now; the status row below is written
     // outside a transaction and pushes itself.
-    await this.notifications.push(staged);
+    await this.notifications.deliver(staged);
     await this.notifications.emit(this.db, await campaignStatusChangedRows(this.db, id, to));
     // The windows publish derived come back with the campaign, so the brand sees the capacity it
     // created rather than meeting it later as a booking limit.

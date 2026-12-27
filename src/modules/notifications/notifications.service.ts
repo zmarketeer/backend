@@ -4,6 +4,7 @@ import { DB, schema, type Db } from '../../db/db.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { PushService } from '../push/push.service.js';
 import { NotificationPreferencesService } from './notification-preferences.service.js';
+import { MailService } from '../../mail/mail.service.js';
 
 export type NotificationRow = typeof schema.notifications.$inferInsert;
 /** A journal row that is written, with the id push needs to record its delivery against. */
@@ -57,6 +58,9 @@ export class NotificationsService {
     @Optional() @Inject(NotificationPreferencesService) private readonly preferences?: NotificationPreferencesService,
     // Optional for the same reason push is: the worker builds this by hand and only writes rows.
     @Optional() @Inject(SettingsService) private readonly settings?: SettingsService,
+    // Optional for the same reason: a deployment with no mail relay has no email channel, and the matrix's email
+    // column then answers with its stored value and sends nothing.
+    @Optional() @Inject(MailService) private readonly mail?: MailService,
   ) {}
 
   /**
@@ -144,11 +148,93 @@ export class NotificationsService {
   }
 
   /**
-   * Write and push in one call, for callers that are not inside a transaction. Inside one, stage and
-   * push after the commit instead: see `stage`.
+   * The email leg of the matrix, for the rows whose event has it switched on.
+   *
+   * The same rule as push, read at dispatch rather than carried from staging, and for the same reason: the switch
+   * may have been turned off in between. Two differences from push, both because email is not a device:
+   *
+   * - The address is the person's own, read here rather than carried on the row, so a changed address is used
+   *   rather than the one that was current when the event happened.
+   * - Every attempt is recorded, including the ones that never left: no address, a relay that refused, and a
+   *   switch that is off. `notification_emails` keeps the three apart, because "we decided not to" and "we never
+   *   tried" are different facts and a person reading the record needs the difference.
+   *
+   * Never throws. An email that failed is a row, not a failed decline.
+   */
+  async email(staged: StagedPush[]) {
+    if (staged.length === 0) return;
+    if (!this.mail) return;
+    const rows = staged.map((item) => item.row).filter((row) => Boolean(row?.userId));
+    if (rows.length === 0) return;
+    const codes = [...new Set(rows.map((row) => row.eventCode).filter((code): code is string => Boolean(code)))];
+    const answers = this.preferences ? await this.preferences.enabledFor(codes, 'email') : new Map<string, boolean>();
+    const people = await this.db
+      .select({ id: schema.users.id, email: schema.users.email })
+      .from(schema.users)
+      .where(inArray(schema.users.id, [...new Set(rows.map((row) => row.userId))]));
+    const byId = new Map(people.map((person) => [person.id, person.email]));
+    const records: { notificationId: string | null; userId: string; toAddress: string; status: string; errorCode: string | null; errorMessage: string | null }[] = [];
+    for (const item of staged) {
+      const row = item.row;
+      if (!row?.userId) continue;
+      const address = byId.get(row.userId) ?? '';
+      // A row that cannot name its event is NOT sent on email: push sends it because a missing mapping must not
+      // become a silent outage on a phone, but email is the channel with no defaults on, so an unnamed event here
+      // is a gap in the catalogue rather than an alert somebody is waiting for.
+      const enabled = Boolean(row.eventCode) && answers.get(row.eventCode!) === true;
+      if (!enabled) {
+        records.push({
+          notificationId: item.notificationId ?? null,
+          userId: row.userId,
+          toAddress: address,
+          status: 'SKIPPED',
+          errorCode: 'PREFERENCE_OFF',
+          errorMessage: `email is off for ${row.eventCode ?? 'an event with no code'}`,
+        });
+        continue;
+      }
+      if (!address) {
+        records.push({
+          notificationId: item.notificationId ?? null,
+          userId: row.userId,
+          toAddress: '',
+          status: 'SKIPPED',
+          errorCode: 'NO_ADDRESS',
+          errorMessage: 'this account has no email address',
+        });
+        continue;
+      }
+      const sent = await this.mail.send({ to: address, subject: row.title, text: row.body });
+      records.push({
+        notificationId: item.notificationId ?? null,
+        userId: row.userId,
+        toAddress: address,
+        status: sent ? 'SENT' : 'FAILED',
+        errorCode: sent ? null : 'RELAY_REFUSED',
+        errorMessage: sent ? null : 'the relay refused or the connection failed; the reason is in the mail log',
+      });
+    }
+    if (records.length === 0) return;
+    await this.db.insert(schema.notificationEmails).values(records as never);
+  }
+
+  /**
+   * Both legs of the matrix, in one call.
+   *
+   * The name says what it does rather than "push", because a caller that only pushed would silently leave the
+   * email column unhonoured - which is the defect the matrix was built to close.
+   */
+  async deliver(staged: StagedPush[]) {
+    await this.push(staged);
+    await this.email(staged);
+  }
+
+  /**
+   * Write, push and email in one call, for callers that are not inside a transaction. Inside one, stage and
+   * deliver after the commit instead: see `stage`.
    */
   async emit(exec: Executor, rows: NotificationRow[]) {
-    await this.push(await this.stage(exec, rows));
+    await this.deliver(await this.stage(exec, rows));
   }
 
   /**
