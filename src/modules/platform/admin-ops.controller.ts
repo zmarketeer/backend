@@ -88,6 +88,8 @@ const workersSchema = z.object({
           failed: z.number().int(),
           rate: z.number().nullable(),
           window: z.number().int(),
+          /** The retention cap the window is computed over: window == cap means the population was cut, not exhausted. */
+          cap: z.number().int(),
         })
         .nullable(),
       countsSource: z.enum(['QUEUE', 'UNREADABLE']),
