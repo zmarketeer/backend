@@ -1,4 +1,19 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  CanActivate,
+  Controller,
+  ExecutionContext,
+  ForbiddenException,
+  Get,
+  Injectable,
+  Logger,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
@@ -269,20 +284,64 @@ export class InfluencerChatController {
  * from the threads they can actually read, so it is the same rule as every route above rather than a
  * second one that could drift from them.
  */
+/**
+ * Who may open the socket.
+ *
+ * The door serves two kinds of viewer: a brand working inside a brand, and an influencer or the platform, who
+ * have no brand at all. An unconditional brand guard would fix the brand and refuse the influencer - the
+ * opposite of the bug, and worse, because it would look fixed. So the brand roles go through the same guard every
+ * brand route uses, and the brandless roles are left to resolve their own channels. A caller that is neither is
+ * still refused.
+ */
+@Injectable()
+export class RealtimeViewerGuard implements CanActivate {
+  constructor(private readonly brand: BrandWorkspaceGuard) {}
+
+  async canActivate(ctx: ExecutionContext): Promise<boolean> {
+    const req = ctx.switchToHttp().getRequest();
+    const user = req.user as { id: string; role: string } | undefined;
+    if (!user) throw new ForbiddenException();
+    if (user.role === 'INFLUENCER' || user.role === 'PLATFORM_ADMIN') return true;
+    return this.brand.canActivate(ctx);
+  }
+}
+
 @ApiTags('chat')
 @ApiBearerAuth()
+@UseGuards(RealtimeViewerGuard)
 @Controller('v1/realtime')
 export class RealtimeController {
+  private readonly logger = new Logger('realtime-door');
+  /** A deployment that cannot offer a socket says so once per reason, not once per request. */
+  private readonly reportedOff = new Set<string>();
+
   constructor(private readonly chat: ChatService) {}
 
   @ZodApi({ summary: 'A Centrifugo connection token for the channels this caller may read', response: realtimeTokenSchema })
   @Get('token')
   async token(@Req() req: any) {
-    // The host comes from the request, not a second configured value: a browser that reached this route at
-    // api.oktomart.com is told to open its socket at api.oktomart.com, which the API forwards.
-    return this.chat.realtimeDoor(viewerOf(req), {
-      proto: req.headers['x-forwarded-proto'],
-      host: req.headers['x-forwarded-host'] ?? req.headers.host,
-    });
+    const viewer = viewerOf(req);
+    try {
+      // The host comes from the request, not a second configured value: a browser that reached this route at
+      // api.oktomart.com is told to open its socket at api.oktomart.com, which the API forwards.
+      const door = await this.chat.realtimeDoor(viewer, {
+        proto: req.headers['x-forwarded-proto'],
+        host: req.headers['x-forwarded-host'] ?? req.headers.host,
+      });
+      if (!door.enabled && door.reason && !this.reportedOff.has(door.reason)) {
+        this.reportedOff.add(door.reason);
+        this.logger.warn(`REALTIME_TOKEN_OFF :: ${door.reason}`);
+      }
+      return door;
+    } catch (error) {
+      // A refused socket is invisible to the person by design: the surface falls back to HTTP reads, which is the
+      // right behaviour and also why a dead socket looks exactly like a working one. It has to be visible here or
+      // it is visible nowhere.
+      const status = (error as { getStatus?: () => number }).getStatus?.() ?? 500;
+      this.logger.warn(
+        `REALTIME_TOKEN_REFUSED :: ${status} ${(error as Error).message} user=${viewer.userId} role=${viewer.role}`,
+      );
+      throw error;
+    }
   }
 }
