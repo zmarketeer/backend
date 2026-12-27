@@ -1,6 +1,7 @@
 import { Logger, Injectable } from '@nestjs/common';
 import { createHmac } from 'node:crypto';
 import { loadConfig } from '../../config.js';
+import { publicSocketUrl, socketUpgradeTarget } from './realtime-socket.js';
 
 /**
  * The realtime half of chat, over the Centrifugo instance the platform already runs.
@@ -58,9 +59,22 @@ export class ChatRealtimeService {
     return Boolean(this.config.CENTRIFUGO_API_URL && this.config.CENTRIFUGO_API_KEY);
   }
 
-  /** Where a client opens its socket. Null when the deployment names no public host for it. */
+  /** The public host a deployment names explicitly. Empty means "the host the request arrived on". */
   get websocketUrl(): string | null {
     return this.config.CENTRIFUGO_WS_URL || null;
+  }
+
+  /** Where the API forwards the upgrade inside the compose network. Null when no server URL is configured. */
+  get socketTarget(): { host: string; port: number } | null {
+    return socketUpgradeTarget(this.config.CENTRIFUGO_API_URL);
+  }
+
+  /**
+   * The socket URL this caller should open: the configured one, or this deployment's own host, which is what
+   * lets a socket exist without a second domain.
+   */
+  publicUrl(headers: { proto?: string; host?: string }): string | null {
+    return publicSocketUrl({ env: this.config.CENTRIFUGO_WS_URL, proto: headers.proto, host: headers.host });
   }
 
   /** Null when no token secret is configured: the surfaces then read over HTTP alone. */

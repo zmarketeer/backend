@@ -27041,13 +27041,29 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "NO_TOKEN_SECRET",
+                  "NO_SOCKET_URL",
+                  "NO_UPSTREAM"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "token",
           "url",
           "channels",
-          "enabled"
+          "enabled",
+          "reason"
         ],
         "additionalProperties": false
       },

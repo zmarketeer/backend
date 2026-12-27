@@ -8,6 +8,7 @@ import { NotificationsService, type Executor } from '../notifications/notificati
 import { CHAT_MESSAGE_CEILING, SettingsService } from '../platform/settings.service.js';
 import { CHAT_ALLOWED, StorageService, mimeFromName, uploadCeilings, UPLOAD_BODY_CEILING_BYTES } from '../storage/storage.service.js';
 import { ChatRealtimeService, conversationChannel, userChannel } from './chat.realtime.js';
+import { realtimeTokenView } from './realtime-socket.js';
 
 /**
  * Chat, as one model for all three relationships.
@@ -167,7 +168,10 @@ export const realtimeTokenSchema = z.object({
   token: z.string().nullable(),
   url: z.string().nullable(),
   channels: z.array(z.string()),
+  /** True only when the socket can actually be opened: a token, a URL a client can dial, and somewhere to forward it. */
   enabled: z.boolean(),
+  /** Why it cannot be opened, when `enabled` is false. Null when the socket is live. */
+  reason: z.enum(['NO_TOKEN_SECRET', 'NO_SOCKET_URL', 'NO_UPSTREAM']).nullable(),
 });
 
 /** What a sender asks to upload: a name, a type from the allowlist, and the size it claims. */
@@ -325,9 +329,31 @@ export class ChatService {
     };
   }
 
-  /** Where a surface opens its socket. Null when the deployment names no public host for it. */
-  get websocketUrl(): string | null {
-    return this.realtime.websocketUrl;
+  /** Where a surface opens its socket for this request. Null when the deployment cannot offer one. */
+  publicSocketUrl(headers: { proto?: string; host?: string }): string | null {
+    return this.realtime.publicUrl(headers);
+  }
+
+  /** Where the API forwards the upgrade. Null when no Centrifugo server URL is configured. */
+  get socketTarget(): { host: string; port: number } | null {
+    return this.realtime.socketTarget;
+  }
+
+  /**
+   * The socket door, in one place: the token, the URL to open, and an honest answer when it cannot be opened.
+   *
+   * All three are decided together because the door used to answer `enabled: true` with `url: null` beside it -
+   * a socket no client could open, advertised to every surface.
+   */
+  async realtimeDoor(
+    viewer: ChatViewer,
+    headers: { proto?: string; host?: string },
+  ): Promise<{ token: string | null; url: string | null; channels: string[]; enabled: boolean; reason: string | null }> {
+    const channels = await this.channelsFor(viewer);
+    const token = this.tokenFor(viewer, channels);
+    const url = this.publicSocketUrl(headers);
+    const { enabled, reason } = realtimeTokenView({ token, url, target: this.socketTarget });
+    return { token, url, channels, enabled, reason };
   }
 
   /** A connection token for these channels, or null when no token secret is configured. */
