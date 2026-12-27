@@ -58,7 +58,7 @@ async function once() {
       const body = await response.json().catch(() => null);
       commit = typeof body?.commit === 'string' ? body.commit : null;
     }
-  } catch (error) {
+  } catch {
     // A refused connection is part of the window, not a reason to stop: the proxy has no backend.
     status = -1;
     commit = null;
