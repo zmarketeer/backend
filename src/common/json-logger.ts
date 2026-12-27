@@ -42,13 +42,14 @@ export class JsonLogger implements LoggerService {
   }
 
   /** The line itself. Public so a spec can read what would be written without capturing stdout. */
-  line(level: string, message: unknown, context?: string, stack?: string): Record<string, unknown> {
+  line(level: string, message: unknown, context?: string, stack?: string, detail?: Record<string, unknown>): Record<string, unknown> {
     return {
       'service.name': this.service,
       'host.name': hostname(),
       'log.level': level,
       timestamp: new Date().toISOString(),
       ...(context ? { 'log.logger': context } : {}),
+      ...(detail ?? {}),
       message: typeof message === 'string' ? message : safeJson(message),
       ...(stack ? { 'error.stack': stack } : {}),
     };
@@ -64,9 +65,26 @@ export class JsonLogger implements LoggerService {
  * The service's own name, from `LOG_SERVICE_NAME` when the deployment sets one and from the binary otherwise.
  * Two containers run the same image, so the name has to say which one spoke.
  */
-export function serviceName(fallback: 'zmarketeer-api' | 'zmarketeer-worker'): string {
+export function serviceName(fallback: string): string {
   const configured = process.env.LOG_SERVICE_NAME?.trim();
   return configured && configured.length > 0 ? configured : fallback;
+}
+
+/**
+ * One JSON line from code that is not a Nest logger: the WhatsApp socket, a shutdown hook, a script.
+ *
+ * Everything the api and the worker log through Nest already carries `service.name`; these few programs and
+ * callbacks write to stdout themselves, and until now their lines were JSON without a name - which is exactly the
+ * case the drain could not attribute. The keys are the same dotted ones, so a line from the socket groups with the
+ * rest of the worker's output instead of looking like a third service.
+ *
+ * The service name is the caller's decision, and it must be the process's own: `serviceName('zmarketeer-worker')`
+ * inside the worker, `serviceName('zmarketeer-api')` inside the api. A standalone program - a migration, a seed, a
+ * script - names itself, because there is no process for it to belong to and `host.name` already says which
+ * container ran it.
+ */
+export function writeLine(service: string, level: string, message: string, detail: Record<string, unknown> = {}): void {
+  process.stdout.write(`${JSON.stringify(new JsonLogger(service).line(level, message, undefined, undefined, detail))}\n`);
 }
 
 function safeJson(value: unknown): string {

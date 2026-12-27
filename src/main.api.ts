@@ -1,4 +1,5 @@
 import './env.js';
+import { Logger } from '@nestjs/common';
 import 'reflect-metadata';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
@@ -16,6 +17,8 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(err);
+  // The app's own logger when there is one; a line from a process that failed before Nest existed still has to
+  // carry the service name, so the fallback writes the same JSON shape rather than a bare stack on stdout.
+  new Logger('api').error(err instanceof Error ? (err.stack ?? err.message) : String(err));
   process.exit(1);
 });

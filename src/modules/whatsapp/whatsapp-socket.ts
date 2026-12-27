@@ -4,7 +4,8 @@ import type { WhatsAppSessionService } from './whatsapp-session.service.js';
 import type { WhatsAppIncomingMessage, WhatsAppMessagesService } from './whatsapp-messages.service.js';
 import type { WhatsAppOutboxService } from './whatsapp-outbox.service.js';
 import { DbAuthState } from './whatsapp-auth-state.js';
-import { OTP_KEY_PREFIX, REDACTED_OTP_BODY } from './whatsapp-redaction.js';
+import { OTP_KEY_PREFIX, REDACTED_OTP_BODY, redactLogDetail } from './whatsapp-redaction.js';
+import { serviceName, writeLine } from '../../common/json-logger.js';
 
 /**
  * The one process that holds the WhatsApp link.
@@ -146,8 +147,20 @@ export type WhatsAppSocketDeps = {
   log?: (event: string, detail?: Record<string, unknown>) => void;
 };
 
+/**
+ * The socket's own log lines, as the worker's.
+ *
+ * The socket writes them itself rather than through Nest, so this is the one place that has to name the service
+ * by hand - and it names it the same as every other line the worker writes, so a dropped socket groups with the
+ * process that dropped it.
+ *
+ * Two identifiers are reduced on the way out, and both are the person on the other end: the number itself, and the
+ * jid - which on WhatsApp is usually the number again (`201000000000@s.whatsapp.net`), so masking one and logging
+ * the other would be cosmetic. What stays is the last four digits, enough to tell two lines apart and to match a
+ * conversation to the complaint in front of an operator. A group jid or a LID is left whole: it is not a number.
+ */
 const defaultLog = (event: string, detail: Record<string, unknown> = {}) =>
-  console.log(JSON.stringify({ event, at: new Date().toISOString(), ...detail }));
+  writeLine(serviceName('zmarketeer-worker'), 'INFO', event, redactLogDetail(detail));
 
 /**
  * The socket, its lock, and its timers.

@@ -4,6 +4,7 @@ import { openWith, sealWith } from '../../common/crypto.js';
 import { decodeAuthValue, encodeAuthValue } from './whatsapp-auth-codec.js';
 import { loadConfig } from '../../config.js';
 import { DB, schema, type Db } from '../../db/db.js';
+import { serviceName, writeLine } from '../../common/json-logger.js';
 
 /**
  * The state a console may show, and the rule that decides it.
@@ -248,7 +249,7 @@ export class WhatsAppSessionService {
         updatedAt: now,
       })
       .where(eq(schema.whatsappSession.id, row.id));
-    if (reason) console.log(JSON.stringify({ event: 'whatsapp.link_cleared', at: now.toISOString(), reason }));
+    if (reason) writeLine(serviceName('zmarketeer-worker'), 'INFO', 'whatsapp.link_cleared', { at: now.toISOString(), reason });
   }
 
   /** The link completed: the credentials, the number and the moment, all from the socket. */

@@ -174,7 +174,7 @@ async function main() {
   // second replica that starts with the same flag simply stands down instead of fighting for the account.
   const whatsapp = whatsappSocketEnabled() ? await startWhatsAppSocket(cfg.DATABASE_URL, db) : null;
 
-  console.log(`worker started: ${workers.length} queues${whatsapp ? ', whatsapp socket owned' : ''}`);
+  new Logger('worker').log(`worker started: ${workers.length} queues${whatsapp ? ', whatsapp socket owned' : ''}`);
   const stop = async () => {
     // The socket goes first: it has a lock to give back and a link to close politely before the process
     // exits, and a connection dropped mid-close is what leaves the console showing a link that is gone.
@@ -188,6 +188,8 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(err);
+  // Through the logger rather than console: the worker's logger is already the JSON one by the time this can fire,
+  // so a fatal line carries the same service name as the rest and groups with the process that died.
+  new Logger('worker').error(err instanceof Error ? (err.stack ?? err.message) : String(err));
   process.exit(1);
 });

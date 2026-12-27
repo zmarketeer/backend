@@ -5,6 +5,7 @@ import { type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 import { presignUrl } from '../modules/storage/presign.js';
+import { writeLine } from '../common/json-logger.js';
 
 /**
  * The nightly backup's rules, kept apart from the program that runs it.
@@ -73,7 +74,7 @@ export const COMPARED_TABLES = [
 
 /** One JSON line per event, so a scheduler's log is readable and a person can see which step failed. */
 export const log = (event: string, detail: Record<string, unknown> = {}) =>
-  console.log(JSON.stringify({ event, at: new Date().toISOString(), ...detail }));
+  writeLine('zmarketeer-backup', 'INFO', event, { at: new Date().toISOString(), ...detail });
 
 /** Enough of a child process to read its output and wait for its exit, so a test can stand in for pg_dump. */
 export type DumpChild = {

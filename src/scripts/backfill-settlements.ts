@@ -1,3 +1,4 @@
+import { writeLine } from '../common/json-logger.js';
 /**
  * One-off backfill: the settlement rows for agreements that completed before the accrual shipped.
  *
@@ -39,7 +40,7 @@ type Written = { invitationId: string; settlementId: string; amount: number; cur
 
 async function main() {
   if (dryRun === write) {
-    console.error('Pass exactly one of --dry-run or --write');
+    writeLine('zmarketeer-backfill', 'ERROR', 'Pass exactly one of --dry-run or --write');
     process.exit(2);
   }
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -111,23 +112,16 @@ async function main() {
   const totalsByCurrency: Record<string, number> = {};
   for (const row of written) totalsByCurrency[row.currency] = (totalsByCurrency[row.currency] ?? 0) + row.amount;
 
-  console.log(
-    JSON.stringify(
-      {
-        mode: dryRun ? 'dry-run' : 'write',
-        candidates: candidates.length,
-        written: written.length,
-        totalsByCurrency,
-        skipped,
-      },
-      null,
-      2,
-    ),
-  );
+  writeLine('zmarketeer-backfill', 'INFO', dryRun ? 'backfill dry-run complete' : 'backfill write complete', {
+    candidates: candidates.length,
+    written: written.length,
+    totalsByCurrency,
+    skipped,
+  });
   await pool.end();
 }
 
 main().catch((error) => {
-  console.error(error);
+  writeLine('zmarketeer-backfill', 'ERROR', error instanceof Error ? (error.stack ?? error.message) : String(error));
   process.exit(1);
 });

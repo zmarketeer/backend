@@ -1,3 +1,4 @@
+import { serviceName, writeLine } from '../common/json-logger.js';
 /**
  * A migration's own account of what it changed, sent to the process log.
  *
@@ -26,7 +27,10 @@ export const NOTICE_PREFIX = 'migration notice:';
  * A notice with no message is dropped rather than printed as an empty line: the value of this log is that a line
  * in it is a fact, and a blank one would be noise a reader has to decide about.
  */
-export function watchMigrationNotices(connection: NoticeEmitter, log: (line: string) => void = console.log): void {
+export function watchMigrationNotices(
+  connection: NoticeEmitter,
+  log: (line: string) => void = (line) => writeLine(serviceName('zmarketeer-api'), 'INFO', line),
+): void {
   if (watching.has(connection)) return;
   watching.add(connection);
   connection.on('notice', (notice) => {
