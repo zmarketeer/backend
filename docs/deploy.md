@@ -489,7 +489,10 @@ The limits of that evidence matter if it is going to be fixed:
   own health endpoint during three no-op deploys. It measured the container, not the edge, which is why it and
   the 503 do not contradict each other.
 - Sizing the window honestly needs a probe from outside the server against the public hostname at about 2 second
-  intervals across a deploy. Nobody has run that yet.
+  intervals across a deploy. `scripts/deploy-window-probe.mjs` is that probe: it polls `/health` every two seconds,
+  keeps every sample, and prints the last moment the old commit answered, the first moment the new one did, and the
+  statuses in between. It has to be started before the merge and left running, because the window starts before
+  anyone can react to it.
 
 What is worth doing, in order:
 
@@ -549,6 +552,16 @@ Three backend deploys of the same application on the same runner, 2026-12-10, in
 | `29cc5b4` | migrate in each container's entrypoint | Coolify's record for deployment `2fjwi1cefy4gpq0mdd0gio8z`: `deploy_started_at` 05:20:13Z, `finished_at` 05:20:49Z, **36s**, and the run's own gate confirmed the container was replaced |
 
 End to end from the webhook, `29cc5b4` still took 84s, because Coolify spends the first ~48s queueing and pulling the image before it touches a container. That part is not the compose file's, and no entrypoint change can shorten it. What the change removed is the stretch where the old api was already gone and nothing was listening: that stretch used to be the length of the migration, and it is now the length of one container replacement.
+
+**How to measure the next one.** Start the probe before the merge, not after:
+
+```bash
+node scripts/deploy-window-probe.mjs --expect <full 40-char merge sha> --timeout 1200
+```
+
+It reads only the public endpoint, so it measures what a browser sees rather than what the container sees. The
+number it prints is the one to put in the table above, and the one to quote when the window is being weighed
+against the work of removing it.
 
 ### Moving the api to a Docker Image application (prepared, not applied)
 
