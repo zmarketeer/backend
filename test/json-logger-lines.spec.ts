@@ -75,6 +75,8 @@ describe('the JSON line every non-Nest writer emits', () => {
       remoteJid: '120363000000000000@g.us',
       // The library's own field for the paired number, which it prints in full on linking.
       myPN: '201000001234:59@s.whatsapp.net',
+      // The same number again, nested: found by reading the live container output rather than by reading our code.
+      node: { username: '201000001234', passive: true },
       rows: 3,
     });
     expect(redacted).toEqual({
@@ -88,6 +90,8 @@ describe('the JSON line every non-Nest writer emits', () => {
       remoteJid: '120363000000000000@g.us',
       // The library's own field for the paired number, printed in full by its logger until this reduction.
       myPN: '••••1234:59@s.whatsapp.net',
+      // And the same number nested under the account object, which is how the library logs its handshake.
+      node: { username: '••••1234', passive: true },
       rows: 3,
     });
   });
