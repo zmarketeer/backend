@@ -146,12 +146,12 @@ export class NotificationPreferencesService {
       {
         channel: 'push',
         wired: input.push,
-        note: input.push ? null : 'مفيش مزوّد إشعارات مضبوط على السيرفر، فالتنبيهات مش بتوصل على الأجهزة.',
+        note: input.push ? null : 'لم يُضبط مزوّد إشعارات على السيرفر، فلا تصل التنبيهات إلى الأجهزة.',
       },
       {
         channel: 'email',
         wired: input.email,
-        note: input.email ? null : 'مفيش بريد مضبوط على السيرفر، فعمود البريد مش بيبعت أي رسالة مهما كان مفتوح.',
+        note: input.email ? null : 'لم يُضبط بريد على السيرفر، فلا يرسل عمود البريد أي رسالة مهما كان مفتوحًا.',
       },
     ];
   }
