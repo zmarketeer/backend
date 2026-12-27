@@ -3,7 +3,7 @@ import { createTestDb, type TestDb } from './db-fixtures.js';
 import { seedDemo } from '../src/db/seed-data.js';
 import { schema } from '../src/db/db.js';
 import { asHHMM, zonedVisitSlot } from '../src/common/local-day.js';
-import { FIRST_NAMES_FEMALE, FIRST_NAMES_MALE, seedPassword } from '../src/db/seed-data.js';
+import { DISCOVERY_FORMATS, FIRST_NAMES_FEMALE, FIRST_NAMES_MALE, seedPassword } from '../src/db/seed-data.js';
 
 let ctx: TestDb;
 let seedResult: Awaited<ReturnType<typeof seedDemo>>;
@@ -77,6 +77,21 @@ describe('demo seed', () => {
       .where(eq(schema.metricSnapshots.accountId, account.id));
     expect(history[0].count).toBe(15);
   }, 120000);
+
+  it('gives every account shapes the discovery chips can reach, and never only VIDEO', async () => {
+    // The rail filters content type inside a platform, and it draws three chips: ستوري, منشورات, ريلز. A demo
+    // account carrying only VIDEO is a row in the list that no chip can reach - it is there, it just cannot be
+    // found - so the seed speaks the chip vocabulary and nothing else.
+    const accounts = await ctx.db.select({ id: schema.influencerAccounts.id, formats: schema.influencerAccounts.formats }).from(schema.influencerAccounts);
+    expect(accounts.length).toBeGreaterThan(0);
+    for (const account of accounts) {
+      expect(account.formats.length, `account ${account.id} has no shape`).toBeGreaterThan(0);
+      for (const format of account.formats) expect(DISCOVERY_FORMATS as readonly string[]).toContain(format);
+    }
+    // And the three shapes are all present somewhere, so no chip is empty on a fresh database.
+    const seen = new Set(accounts.flatMap((account) => account.formats));
+    for (const format of DISCOVERY_FORMATS) expect(seen.has(format), `no seeded account publishes ${format}`).toBe(true);
+  });
 
   it('is repeatable without duplicating data', async () => {
     const before = await ctx.db.select({ count: sql<number>`count(*)::int` }).from(schema.influencers);

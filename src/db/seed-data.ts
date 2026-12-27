@@ -68,6 +68,35 @@ export const FIRST_NAMES_FEMALE = ['منى', 'سلمى', 'نور', 'هنا', 'د
 const LAST_NAMES = ['زيدان', 'حسن', 'إبراهيم', 'السيد', 'فهمي', 'مصطفى', 'كمال', 'عادل', 'فاروق', 'شريف', 'القحطاني', 'الحربي', 'العتيبي', 'ناصر', 'صبري'];
 const CATEGORIES = ['FASHION', 'BEAUTY', 'FOOD', 'TRAVEL', 'TECH', 'FITNESS', 'PARENTING', 'AUTOMOTIVE', 'HOME', 'ENTERTAINMENT'] as const;
 const CONTENT_PROFILES = ['LIFESTYLE', 'REVIEWS', 'TUTORIALS', 'VLOG', 'COMEDY', 'PHOTOGRAPHY', 'UNBOXING', 'RECIPES'] as const;
+
+/**
+ * The shapes an account on this platform plausibly publishes, per platform.
+ *
+ * Only the three shapes discovery offers - ستوري, منشورات, ريلز, which is STORY, POST and REEL. `VIDEO` is a
+ * legitimate campaign deliverable and stays in that vocabulary, but it is not a discovery chip: a demo account
+ * whose only shape is VIDEO is a row no chip can reach, and demo data exists to make the screen legible. YouTube
+ * is the case where that bites - a channel's real shape is VIDEO - so it carries a chip-reachable shape here, and
+ * the mismatch between the campaign vocabulary (four) and the discovery chips (three) stays a product question
+ * rather than something this file settles.
+ */
+const FORMATS_BY_PLATFORM: Record<(typeof PLATFORMS)[number], readonly string[]> = {
+  INSTAGRAM: ['POST', 'STORY', 'REEL'],
+  TIKTOK: ['REEL', 'POST'],
+  SNAPCHAT: ['STORY', 'POST'],
+  YOUTUBE: ['REEL', 'POST'],
+  X: ['POST'],
+  FACEBOOK: ['POST', 'STORY'],
+};
+
+/** The shapes discovery draws a chip for. A seeded account must carry at least one of these and nothing else. */
+export const DISCOVERY_FORMATS = ['POST', 'STORY', 'REEL'] as const;
+
+/** One to three of that platform's shapes, never an empty list. */
+function pickFormats(rnd: () => number, platform: string): string[] {
+  const shapes = FORMATS_BY_PLATFORM[platform as (typeof PLATFORMS)[number]] ?? ['POST'];
+  const count = Math.min(shapes.length, 1 + Math.floor(rnd() * 3));
+  return [...new Set(Array.from({ length: count }, () => pick(rnd, shapes)))];
+}
 const PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
 // City names are place names a person reads on screen, so they are Arabic.
 // Brand, person, platform and currency names stay Latin, as they would in a real account.
@@ -499,7 +528,14 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     influencers.push(...inserted);
   }
 
-  const accountValues: { influencerId: string; platform: string; handle: string; followers: number; engagementRate: number }[] = [];
+  const accountValues: {
+    influencerId: string;
+    platform: string;
+    handle: string;
+    followers: number;
+    engagementRate: number;
+    formats: string[];
+  }[] = [];
   for (const [index, influencer] of influencers.entries()) {
     const platformCount = between(rnd, 1, 3);
     const platforms = [...new Set(Array.from({ length: platformCount }, () => pick(rnd, PLATFORMS)))];
@@ -511,6 +547,10 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
         handle: `creator_${index + 1}_${platform.toLowerCase()}`,
         followers,
         engagementRate: Number((0.4 + rnd() * 8.6).toFixed(2)),
+        // What this account publishes, per platform, because the discovery rail filters content type *inside* a
+        // platform and an empty list makes every chip return nobody. Left empty the panel reads as a filter that
+        // filters everything out, which looks broken while behaving exactly as written.
+        formats: pickFormats(rnd, platform),
       });
     }
   }
@@ -800,6 +840,15 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
           },
         ];
       });
+    // The console moderates the PENDING queue, and the queue route defaults to that status. So the demo has to hold
+    // one whatever the rolls said: a demo whose moderation queue is empty is a screen with nothing on it, and four
+    // admin tests that assert on that screen's shape go red for a reason nobody can see from the test.
+    if (coverageRows.length > 0 && !coverageRows.some((row) => row.status === 'PENDING')) {
+      const first = coverageRows.find((row) => row.status !== 'REVISION_REQUESTED') ?? coverageRows[0];
+      first.status = 'PENDING' as never;
+      first.reviewedAt = null;
+      first.feedback = null;
+    }
     if (coverageRows.length) await db.insert(schema.coverages).values(coverageRows);
 
     // Every row the seed writes says DEMO, because it is one: a demo campaign's history, invented with a trend so

@@ -298,6 +298,59 @@ export function withoutPlatform(node: FilterNode): FilterNode | undefined {
 }
 
 /** Compiles the filter AST into one SQL predicate. Unknown combinations are rejected upstream by the schema. */
+/**
+ * One platform's own bracket: a follower range and a content type, inside that platform.
+ *
+ * The frame filters inside a platform, so a brand looking for TikTok creators in one bracket and Instagram
+ * creators in another is one question, not two. Both halves of the answer live on the account row - the
+ * followers and the `formats` list ("the shapes this account publishes", per account rather than per person) -
+ * so one entry is one EXISTS over the same row and nothing has to be added to the schema.
+ */
+export const platformFilterSchema = z
+  .object({
+    platform: z.enum(PLATFORMS),
+    minFollowers: z.number().int().min(0).optional(),
+    maxFollowers: z.number().int().min(0).optional(),
+    /** The shapes this account publishes, matched against its own list. Omitted means any shape. */
+    formats: z.array(z.string().min(1)).optional(),
+  })
+  .refine(
+    (entry) => entry.minFollowers === undefined || entry.maxFollowers === undefined || entry.maxFollowers >= entry.minFollowers,
+    'maxFollowers must not be below minFollowers',
+  );
+
+export type PlatformFilter = z.infer<typeof platformFilterSchema>;
+
+/**
+ * The per-platform brackets as one predicate, or nothing when none were asked for.
+ *
+ * Entries are joined with AND, not OR: a brand that names TikTok and Instagram is asking for creators who are
+ * in the TikTok bracket *and* in the Instagram bracket, which is what "she has both channels and each fits what
+ * I want there" means. An OR would return everyone who fits either, and the list would be twice the size of the
+ * brief.
+ *
+ * `except` lifts one platform out, which is what the rail's per-platform counts need: the count for a platform
+ * answers "how many if I chose this one", so its own bracket is the thing being chosen rather than applied.
+ */
+export function compilePlatformFilters(filters: readonly PlatformFilter[] | undefined, except?: string): SQL | undefined {
+  const entries = (filters ?? []).filter((entry) => entry.platform !== except);
+  if (entries.length === 0) return undefined;
+  const parts = entries.map((entry) => {
+    const conditions: SQL[] = [
+      sql`a.influencer_id = ${OUTER_ID}`,
+      sql`a.status = 'VERIFIED'`,
+      sql`a.platform::text = ${entry.platform}`,
+    ];
+    if (entry.minFollowers !== undefined) conditions.push(sql`a.followers >= ${entry.minFollowers}`);
+    if (entry.maxFollowers !== undefined) conditions.push(sql`a.followers <= ${entry.maxFollowers}`);
+    if (entry.formats && entry.formats.length > 0) {
+      conditions.push(sql`a.formats ?| array[${sql.join(entry.formats.map((f) => sql`${f}`), sql`, `)}]::text[]`);
+    }
+    return sql`exists (select 1 from influencer_accounts a where ${sql.join(conditions, sql` and `)})`;
+  });
+  return sql`(${sql.join(parts, sql` and `)})`;
+}
+
 export function compileFilter(node: FilterNode, ctx: FilterContext): SQL {
   switch (node.type) {
     case 'and':
