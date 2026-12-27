@@ -68,6 +68,27 @@ export const FIRST_NAMES_FEMALE = ['منى', 'سلمى', 'نور', 'هنا', 'د
 const LAST_NAMES = ['زيدان', 'حسن', 'إبراهيم', 'السيد', 'فهمي', 'مصطفى', 'كمال', 'عادل', 'فاروق', 'شريف', 'القحطاني', 'الحربي', 'العتيبي', 'ناصر', 'صبري'];
 const CATEGORIES = ['FASHION', 'BEAUTY', 'FOOD', 'TRAVEL', 'TECH', 'FITNESS', 'PARENTING', 'AUTOMOTIVE', 'HOME', 'ENTERTAINMENT'] as const;
 const CONTENT_PROFILES = ['LIFESTYLE', 'REVIEWS', 'TUTORIALS', 'VLOG', 'COMEDY', 'PHOTOGRAPHY', 'UNBOXING', 'RECIPES'] as const;
+
+/**
+ * The shapes an account on this platform plausibly publishes, from the same vocabulary the campaign wizard uses
+ * (POST, STORY, REEL, VIDEO). Per platform because the rail asks per platform: a Story on Instagram is ordinary
+ * and a Story on YouTube is not a thing the product records.
+ */
+const FORMATS_BY_PLATFORM: Record<(typeof PLATFORMS)[number], readonly string[]> = {
+  INSTAGRAM: ['POST', 'STORY', 'REEL'],
+  TIKTOK: ['VIDEO', 'POST'],
+  SNAPCHAT: ['STORY', 'VIDEO'],
+  YOUTUBE: ['VIDEO'],
+  X: ['POST', 'VIDEO'],
+  FACEBOOK: ['POST', 'STORY', 'VIDEO'],
+};
+
+/** One to three of that platform's shapes, never an empty list. */
+function pickFormats(rnd: () => number, platform: string): string[] {
+  const shapes = FORMATS_BY_PLATFORM[platform as (typeof PLATFORMS)[number]] ?? ['POST'];
+  const count = Math.min(shapes.length, 1 + Math.floor(rnd() * 3));
+  return [...new Set(Array.from({ length: count }, () => pick(rnd, shapes)))];
+}
 const PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
 // City names are place names a person reads on screen, so they are Arabic.
 // Brand, person, platform and currency names stay Latin, as they would in a real account.
@@ -499,7 +520,14 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     influencers.push(...inserted);
   }
 
-  const accountValues: { influencerId: string; platform: string; handle: string; followers: number; engagementRate: number }[] = [];
+  const accountValues: {
+    influencerId: string;
+    platform: string;
+    handle: string;
+    followers: number;
+    engagementRate: number;
+    formats: string[];
+  }[] = [];
   for (const [index, influencer] of influencers.entries()) {
     const platformCount = between(rnd, 1, 3);
     const platforms = [...new Set(Array.from({ length: platformCount }, () => pick(rnd, PLATFORMS)))];
@@ -511,6 +539,10 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
         handle: `creator_${index + 1}_${platform.toLowerCase()}`,
         followers,
         engagementRate: Number((0.4 + rnd() * 8.6).toFixed(2)),
+        // What this account publishes, per platform, because the discovery rail filters content type *inside* a
+        // platform and an empty list makes every chip return nobody. Left empty the panel reads as a filter that
+        // filters everything out, which looks broken while behaving exactly as written.
+        formats: pickFormats(rnd, platform),
       });
     }
   }
