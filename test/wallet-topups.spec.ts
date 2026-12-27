@@ -35,9 +35,43 @@ const submit = (body: Record<string, unknown> = {}) =>
     .set(brand())
     .send({ amount: 250000, currency: 'EGP', method: 'BANK_TRANSFER', receiptKey: receiptKey(), ...body });
 
+/**
+ * Where the platform's money lands, filled in the way the console fills it.
+ *
+ * The destinations start empty on a fresh database, and a method with no destination is refused - so a case about
+ * submitting a transfer has to set the account it would transfer to first. That is the same order a real deployment
+ * goes through, which is why it is here rather than in a fixture.
+ */
+const setDestinations = (billing: { instapay?: string; wallets?: { provider: string; number: string }[] }) =>
+  ctx.db
+    .insert(schema.platformSettings)
+    .values({
+      key: 'billing',
+      value: {
+        feeRateBp: 1000,
+        bank: { bankName: 'بنك مصر', accountName: 'ZMarketeer', iban: 'EG380019000500000000263180002' },
+        instapay: '',
+        wallets: [],
+        ...billing,
+      } as never,
+    })
+    .onConflictDoUpdate({
+      target: schema.platformSettings.key,
+      set: {
+        value: {
+          feeRateBp: 1000,
+          bank: { bankName: 'بنك مصر', accountName: 'ZMarketeer', iban: 'EG380019000500000000263180002' },
+          instapay: '',
+          wallets: [],
+          ...billing,
+        } as never,
+      },
+    });
+
 beforeAll(async () => {
   ctx = await createTestApp();
   seed = await seededContext(ctx, 4);
+  await setDestinations({});
 }, 180_000);
 
 afterAll(async () => {
@@ -51,6 +85,58 @@ describe('a brand filling its own wallet', () => {
     expect(res.body.minimumAmount).toBe(1000);
     expect(res.body.staleAfterHours).toBe(48);
     expect(res.body.bank).toMatchObject({ bankName: expect.any(String), accountName: expect.any(String), iban: expect.any(String) });
+    // Only the bank has a destination on a fresh database, so the panel is told exactly that.
+    expect(res.body.instapay).toBeNull();
+    expect(res.body.wallets).toEqual([]);
+    expect(res.body.availableMethods).toEqual(['BANK_TRANSFER']);
+    // The picker's ceiling, from the same setting the upload route enforces, so a brand knows the limit before
+    // choosing a file rather than from a refusal at the last step of paying.
+    expect(res.body.maxUploadMb).toBe(25);
+  });
+
+  it('moves the stated upload ceiling with the setting it is read from', async () => {
+    await ctx.db
+      .insert(schema.platformSettings)
+      .values({ key: 'uploads', value: { maxUploadMb: 7, chatAttachmentMaxMb: 50 } as never })
+      .onConflictDoUpdate({
+        target: schema.platformSettings.key,
+        set: { value: { maxUploadMb: 7, chatAttachmentMaxMb: 50 } as never },
+      });
+    const res = await request(ctx.http()).get('/v1/brand/wallet/topups/terms').set(brand());
+    expect(res.body.maxUploadMb).toBe(7);
+    await ctx.db
+      .insert(schema.platformSettings)
+      .values({ key: 'uploads', value: { maxUploadMb: 25, chatAttachmentMaxMb: 50 } as never })
+      .onConflictDoUpdate({
+        target: schema.platformSettings.key,
+        set: { value: { maxUploadMb: 25, chatAttachmentMaxMb: 50 } as never },
+      });
+  });
+
+  it('refuses a method with no destination rather than taking a receipt for money it never said where to send', async () => {
+    const instapay = await submit({ method: 'INSTAPAY', instapayAddress: 'brand@instapay' });
+    expect(instapay.status, JSON.stringify(instapay.body)).toBe(409);
+    expect(instapay.body.code).toBe('TOPUP_METHOD_UNAVAILABLE');
+    expect(instapay.body.availableMethods).toEqual(['BANK_TRANSFER']);
+
+    const wallet = await submit({ method: 'DIGITAL_WALLET', walletProvider: 'VODAFONE_CASH', walletPhone: '01000000000' });
+    expect(wallet.status).toBe(409);
+    expect(wallet.body.code).toBe('TOPUP_METHOD_UNAVAILABLE');
+  });
+
+  it('takes the method once its destination exists, and says so on the terms', async () => {
+    await setDestinations({ instapay: 'zmarketeer@instapay', wallets: [{ provider: 'VODAFONE_CASH', number: '01012345678' }] });
+    const terms = await request(ctx.http()).get('/v1/brand/wallet/topups/terms').set(brand());
+    expect(terms.body.instapay).toBe('zmarketeer@instapay');
+    expect(terms.body.wallets).toEqual([{ provider: 'VODAFONE_CASH', number: '01012345678' }]);
+    expect(terms.body.availableMethods).toEqual(['BANK_TRANSFER', 'INSTAPAY', 'DIGITAL_WALLET']);
+
+    const instapay = await submit({ method: 'INSTAPAY', instapayAddress: 'brand@instapay' });
+    expect(instapay.status, JSON.stringify(instapay.body)).toBe(201);
+    expect(instapay.body.method).toBe('INSTAPAY');
+
+    const wallet = await submit({ method: 'DIGITAL_WALLET', walletProvider: 'VODAFONE_CASH', walletPhone: '01000000000' });
+    expect(wallet.status, JSON.stringify(wallet.body)).toBe(201);
   });
 
   it('refuses an amount under the floor, and says what the floor is', async () => {

@@ -30011,12 +30011,57 @@
               "iban"
             ],
             "additionalProperties": false
+          },
+          "instapay": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "wallets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string"
+                },
+                "number": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "provider",
+                "number"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "availableMethods": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "BANK_TRANSFER",
+                "INSTAPAY",
+                "DIGITAL_WALLET"
+              ]
+            }
+          },
+          "maxUploadMb": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
           "minimumAmount",
           "staleAfterHours",
-          "bank"
+          "bank",
+          "instapay",
+          "wallets",
+          "availableMethods",
+          "maxUploadMb"
         ],
         "additionalProperties": false
       },
@@ -32150,6 +32195,12 @@
                       "type": "null"
                     }
                   ]
+                },
+                "tier": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -32174,7 +32225,8 @@
                 "updatedAt",
                 "influencerName",
                 "late",
-                "myRating"
+                "myRating",
+                "tier"
               ],
               "additionalProperties": false
             }
@@ -34355,6 +34407,43 @@
               }
             ]
           },
+          "instapay": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "wallets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string"
+                },
+                "number": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "provider",
+                "number"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "methodsAvailable": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "BANK_TRANSFER",
+                "INSTAPAY",
+                "DIGITAL_WALLET",
+                "WALLET_BALANCE"
+              ]
+            }
+          },
           "payment": {
             "anyOf": [
               {
@@ -34523,6 +34612,9 @@
           "totalDue",
           "payable",
           "bank",
+          "instapay",
+          "wallets",
+          "methodsAvailable",
           "payment"
         ],
         "additionalProperties": false
@@ -35794,6 +35886,43 @@
                     }
                   ]
                 },
+                "instapay": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "wallets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "provider": {
+                        "type": "string"
+                      },
+                      "number": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "provider",
+                      "number"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "methodsAvailable": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "BANK_TRANSFER",
+                      "INSTAPAY",
+                      "DIGITAL_WALLET",
+                      "WALLET_BALANCE"
+                    ]
+                  }
+                },
                 "payment": {
                   "anyOf": [
                     {
@@ -35962,6 +36091,9 @@
                 "totalDue",
                 "payable",
                 "bank",
+                "instapay",
+                "wallets",
+                "methodsAvailable",
                 "payment"
               ],
               "additionalProperties": false

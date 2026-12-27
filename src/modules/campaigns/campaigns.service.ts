@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { COUNTRY_TIMEZONE, endOfDayOn, startOfDayOn, startOfTodayOn, todayInOperatingZone } from '../../common/local-day.js';
 import { withLate } from './lateness.js';
+import { tierForBands } from '../influencers/tier.js';
 import { missingBeforeSubmit } from './campaign-readiness.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { campaignCompensation, campaignContentLanguage, campaignPaymentModel, campaignStatus, campaignTypeKey } from '../../db/schema/enums.js';
@@ -582,6 +583,42 @@ export class CampaignsService {
       .from(schema.influencerRatings)
       .where(and(eq(schema.influencerRatings.campaignId, id), eq(schema.influencerRatings.brandId, ctx.brandId)));
     const byInfluencer = new Map(ratings.map((row) => [row.influencerId, { score: row.score, comment: row.comment }]));
+    // الفئة, computed rather than read off the row: the stored column is hand-set and obsolete, and the offers
+    // table sits one click from the discovery tile that led to it. Both compute the band from the follower bands
+    // and the same numbers - her largest verified channel and her best engagement - so the two screens cannot
+    // call the same person two different tiers (#513).
+    const [tierBands, bandRows] = await Promise.all([
+      this.settings.get('tiers'),
+      invitations.length === 0
+        ? Promise.resolve([])
+        : this.db
+            .select({
+              influencerId: schema.influencerAccounts.influencerId,
+              followers: sql<number>`max(${schema.influencerAccounts.followers})::int`,
+              // Null when no verified channel carries an engagement reading: an absence, which the band treats as
+              // no engagement rather than a perfect one.
+              engagementRate: sql<number | null>`max(${schema.influencerAccounts.engagementRate})`,
+            })
+            .from(schema.influencerAccounts)
+            .where(
+              and(
+                inArray(
+                  schema.influencerAccounts.influencerId,
+                  [...new Set(invitations.map((row) => row.influencerId))],
+                ),
+                // The same accounts an advertiser-facing read sees anywhere else: a typed handle nobody verified
+                // cannot lift somebody into a tier.
+                eq(schema.influencerAccounts.status, 'VERIFIED'),
+              ),
+            )
+            .groupBy(schema.influencerAccounts.influencerId),
+    ]);
+    const bandByInfluencer = new Map(
+      bandRows.map((row) => [
+        row.influencerId,
+        tierForBands(tierBands, { followers: row.followers, engagementRate: row.engagementRate }),
+      ]),
+    );
     const slots = await this.db
       .select({
         branchId: schema.campaignBranchSlots.branchId,
@@ -596,7 +633,13 @@ export class CampaignsService {
       ...campaign,
       branchIds: branches.map((row) => row.id),
       branchSlots: slots,
-      invitations: withLate(invitations, (await this.settings.get('visits')).noShowGraceHours).map((invitation) => ({ ...invitation, myRating: byInfluencer.get(invitation.influencerId) ?? null })),
+      invitations: withLate(invitations, (await this.settings.get('visits')).noShowGraceHours).map((invitation) => ({
+        ...invitation,
+        myRating: byInfluencer.get(invitation.influencerId) ?? null,
+        // A profile with no verified channel is not untiered: the platform still calls her something, and discovery
+        // calls her the floor band. The same reading here keeps the two screens agreeing.
+        tier: bandByInfluencer.get(invitation.influencerId) ?? tierForBands(tierBands, { followers: 0, engagementRate: null }),
+      })),
     };
   }
 

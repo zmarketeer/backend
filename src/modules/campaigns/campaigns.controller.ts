@@ -109,6 +109,9 @@ const campaignDetailSchema = campaignSchema.extend({
       // A booked visit whose day ended with nothing submitted. A reading, not a state.
       late: z.boolean(),
       myRating: z.object({ score: z.number().int(), comment: z.string().nullable() }).nullable(),
+      // الفئة as the discovery tile computes it, so the offers table prints the band the brand already saw on the
+      // card rather than a hand-set label that can disagree with it. Null only when the platform has no bands.
+      tier: z.string().nullable(),
     }),
   ),
 });
