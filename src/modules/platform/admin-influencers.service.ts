@@ -54,6 +54,8 @@ export class AdminInfluencersService {
       approvalStatus?: string;
       contentProfile?: string;
       platform?: string;
+      tier?: string;
+      countryCode?: string;
     },
   ) {
     const { page, pageSize } = query;
@@ -63,6 +65,25 @@ export class AdminInfluencersService {
     const approval = APPROVAL_STATUSES.includes(query.approvalStatus as never) ? query.approvalStatus : null;
     const profile = query.contentProfile === undefined ? null : JSON.stringify([query.contentProfile]);
     const platform = query.platform ?? null;
+    const tier = query.tier?.trim() ? query.tier.trim() : null;
+    // الفئة is computed at read time from the bands, not read from `influencers.tier`: that column was hand-set
+    // and the tier function says so in as many words, so filtering it would answer with a label the screen never
+    // shows. The predicate below is the same rule `tierForBands` applies - the highest band whose follower and
+    // engagement floors are both met, and the least demanding band for a profile that meets none - so a filtered
+    // count and the number of rows carrying that الفئة on screen are the same number.
+    const bandsJson = JSON.stringify(await this.settings.get('tiers'));
+    const bandSet = sql`jsonb_to_recordset(${bandsJson}::jsonb) as bd(name text, "minFollowers" numeric, "minEngagementRate" numeric)`;
+    const verifiedFollowers = sql`(select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = i.id and a.status = 'VERIFIED')`;
+    const verifiedEngagement = sql`(select max(a.engagement_rate) from influencer_accounts a where a.influencer_id = i.id and a.status = 'VERIFIED')`;
+    const derivedTier = sql`coalesce(
+            (select bd.name from ${bandSet}
+               where ${verifiedFollowers} >= bd."minFollowers" and coalesce(${verifiedEngagement}, 0) >= bd."minEngagementRate"
+               order by bd."minFollowers" desc, bd."minEngagementRate" desc limit 1),
+            (select bd.name from ${bandSet} order by bd."minFollowers" asc, bd."minEngagementRate" asc limit 1))`;
+    // The filter upper-cases at the route, so this is the stored form. Null means nobody asked, which is not the
+    // same as asking for a country with no rows - the count has to say zero for the second and everything for the
+    // first.
+    const country = query.countryCode ?? null;
 
     const where = sql`where (${q}::text is null or i.display_name ilike ${q})
           and (${license}::text is null or i.license_status = ${license}::license_status)
@@ -70,7 +91,9 @@ export class AdminInfluencersService {
           and (${approval}::text is null or i.approval_status = ${approval}::influencer_approval_status)
           and (${profile}::jsonb is null or i.content_profile @> ${profile}::jsonb)
           and (${platform}::text is null or exists (
-            select 1 from influencer_accounts a where a.influencer_id = i.id and a.platform::text = ${platform}::text))`;
+            select 1 from influencer_accounts a where a.influencer_id = i.id and a.platform::text = ${platform}::text))
+          and (${tier}::text is null or ${derivedTier} = ${tier}::text)
+          and (${country}::text is null or i.country_code = ${country}::text)`;
 
     const result = rows<Record<string, unknown>>(
       await this.db.execute(sql`

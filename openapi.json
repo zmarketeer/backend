@@ -10823,6 +10823,21 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "tier",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 60
+            }
+          },
+          {
+            "name": "countryCode",
+            "in": "query",
+            "required": false,
+            "schema": {}
           }
         ],
         "responses": {
@@ -43054,7 +43069,12 @@
           },
           "platform": {
             "type": "string"
-          }
+          },
+          "tier": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "countryCode": {}
         },
         "required": [
           "page",

@@ -161,7 +161,9 @@ describe('openapi document', () => {
       'get /v1/notifications': ['category', 'from', 'to', 'search', 'unread', 'page', 'pageSize'],
       // The console's notification centre: the same journal, paged, with the period the screen offers.
       'get /v1/admin/notifications': ['page', 'pageSize', 'from', 'to', 'search', 'unread', 'category', 'categories'],
-      'get /v1/admin/influencers': ['page', 'pageSize', 'q', 'licenseStatus', 'isVerified', 'approvalStatus', 'contentProfile', 'platform'],
+      // The directory narrows by country and by الفئة as well: the console's screen draws five filters and the
+      // route served three, so the two an organization actually works with had no way in.
+      'get /v1/admin/influencers': ['page', 'pageSize', 'q', 'licenseStatus', 'isVerified', 'approvalStatus', 'contentProfile', 'platform', 'tier', 'countryCode'],
       'get /v1/brand/campaigns': ['status'],
       'get /v1/brand/branches/search': ['page', 'pageSize', 'q'],
       'get /v1/brand/team/roster': ['page', 'pageSize', 'status'],
