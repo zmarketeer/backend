@@ -4,6 +4,8 @@
  * create it either.
  */
 export type CoverageStatus = 'APPROVED' | 'PENDING' | 'REVISION_REQUESTED' | 'REJECTED';
+/** The same set as a value, for the schemas that have to enumerate it rather than name it. */
+export const COVERAGE_STATUSES = ['APPROVED', 'PENDING', 'REVISION_REQUESTED', 'REJECTED'] as const;
 // The same set the campaign_status enum carries: a campaign that is still waiting for approval is
 // not closed, so it leaves coverages undecided like any running campaign does.
 export type CampaignStatus =
