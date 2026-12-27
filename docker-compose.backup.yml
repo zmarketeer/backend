@@ -1,0 +1,52 @@
+# The backup target: one container, no work, kept alive only so a Coolify scheduled task has somewhere to run
+# the nightly dump.
+#
+# Why it is a separate resource rather than a third service in docker-compose.prod.yml:
+#
+# Coolify's scheduled-task resolver (app/Jobs/ScheduledTaskJob.php, v4.x) accepts a container when any of these
+# is true - the resource has exactly ONE container; the container's name EQUALS the task's `container`; or the
+# name STARTS WITH `<container>-<resource uuid>`. `app/Models/ScheduledTask.php` has exactly one target field,
+# `container`, so a name is all a task can point at.
+#
+# The main stack has two containers (api, worker), so the single-container rule can never apply there, and its
+# container names carry a per-deployment timestamp (observed: api-zmarketeer-backend-20261227T004152), which
+# matches neither name rule. That is why the 27 December run failed twice with "No valid container was found".
+# This resource has one container, so a task attached here matches it by that first rule and depends on no name
+# at all - including its own.
+#
+# The cost, stated: one idle container. A sleep loop costs no measurable CPU and a few MB of memory.
+services:
+  backup:
+    image: ghcr.io/zmarketeer/backend:${IMAGE_TAG:-latest}
+    # Nothing to serve and nothing to schedule inside the container: the Coolify task is the schedule, and it
+    # execs the dump into this container. A loop rather than `sleep infinity` so a stop request is answered.
+    command: ['sh', '-c', 'while true; do sleep 3600; done']
+    # The same variables the api carries, because the dump is the api image's own program: it loads the app
+    # config, which refuses to start without these. Nothing here serves traffic, so PORT and the service URLs
+    # are not set.
+    environment:
+      NODE_ENV: ${NODE_ENV:?set NODE_ENV}
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      WHATSAPP_CREDENTIAL_KEY: ${WHATSAPP_CREDENTIAL_KEY:?set WHATSAPP_CREDENTIAL_KEY}
+      # The bucket the dump goes to. Deliberately not S3_BUCKET: that one is served by a public domain, and a
+      # dump written there would be a public dump.
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:?set BACKUP_S3_BUCKET}
+      S3_ENDPOINT: ${S3_ENDPOINT:?set S3_ENDPOINT}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+    restart: unless-stopped
+    networks: [ shared ]
+    # The image's healthcheck fetches /health on port 3000. Nothing listens here, and the container's job is to
+    # exist; a failing healthcheck would mark the whole resource unhealthy and restart a container that is fine.
+    healthcheck:
+      disable: true
+
+networks:
+  shared:
+    # The same Coolify destination network the api and worker join, so the dump can reach infra-postgres by name.
+    name: zmarketeer-network
+    external: true
