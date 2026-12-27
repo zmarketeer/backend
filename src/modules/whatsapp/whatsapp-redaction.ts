@@ -38,7 +38,7 @@ export function redactLogDetail(detail: Record<string, unknown> = {}): Record<st
     const value = out[key];
     if (typeof value === 'string') out[key] = tail(value.replace(/[^0-9]/g, ''));
   }
-  for (const key of ['conversationJid', 'senderJid', 'remoteJid'] as const) {
+  for (const key of ['conversationJid', 'senderJid', 'remoteJid', 'myPN'] as const) {
     const value = out[key];
     if (typeof value !== 'string') continue;
     const match = PHONE_JID.exec(value);

@@ -40,6 +40,8 @@ export type WhatsAppConnectOptions = {
   auth: AuthenticationState;
   printQRInTerminal: false;
   markOnlineOnConnect: false;
+  /** The library's own log lines go through `baileysLogger`, so the paired number in them is reduced like ours. */
+  logger: ReturnType<typeof baileysLogger>;
 };
 
 /**
@@ -55,8 +57,37 @@ export type WhatsAppConnectOptions = {
  * not the connection itself: messages still arrive, and `send()` below reads `this.socket` and the paired
  * credentials, never the presence flag.
  */
+/**
+ * The library's own log lines, through ours.
+ *
+ * Baileys logs for itself, and on linking it prints the paired number in full - `myPN` - into the same stdout the
+ * drain ships. That is the number this platform's customers reach, and a log store keeps it far longer than the
+ * session. Its lines are worth keeping (a socket that drops says why in them), so they go through the same
+ * `writeLine` and the same reduction as ours instead of being silenced: the number keeps its last four digits and
+ * everything else about the line survives.
+ */
+export function baileysLogger(): any {
+  const at = (level: string) => (first: unknown, second?: string) => {
+    const detail = first && typeof first === 'object' ? redactLogDetail(first as Record<string, unknown>) : {};
+    const message = second ?? (typeof first === 'string' ? first : 'whatsapp');
+    writeLine(serviceName('zmarketeer-worker'), level, message, { class: 'baileys', ...detail });
+  };
+  const logger: any = {
+    level: 'info',
+    trace: at('DEBUG'),
+    debug: at('DEBUG'),
+    info: at('INFO'),
+    warn: at('WARN'),
+    error: at('ERROR'),
+    fatal: at('ERROR'),
+  };
+  // The library asks for child loggers; one object is enough because every line ends up in the same place.
+  logger.child = () => logger;
+  return logger;
+}
+
 export function whatsappConnectOptions(auth: AuthenticationState): WhatsAppConnectOptions {
-  return { auth, printQRInTerminal: false, markOnlineOnConnect: false };
+  return { auth, printQRInTerminal: false, markOnlineOnConnect: false, logger: baileysLogger() };
 }
 
 /** The advisory lock a socket owner holds. Any stable number works; it only has to be ours alone. */
