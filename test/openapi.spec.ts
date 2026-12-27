@@ -196,6 +196,8 @@ describe('openapi document', () => {
       // The withdrawal queue is read one state at a time: the requests waiting on a decision are the
       // screen, and the decided ones are its history.
       'get /v1/admin/withdrawals': ['status'],
+      // One worker's recent runs: the block shows the last few, and the caller says how many.
+      'get /v1/admin/workers/{id}/runs': ['limit'],
       'get /v1/admin/verification-requests': ['status', 'page', 'pageSize'],
       // The discovery rail refills its city select when the country changes.
       // Saved groups: the list is paged, and a group's members are read a page at a time.
