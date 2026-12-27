@@ -7,6 +7,8 @@ import { chatMessageRows } from '../notifications/emitters.js';
 import { NotificationsService, type Executor } from '../notifications/notifications.service.js';
 import { CHAT_MESSAGE_CEILING, SettingsService } from '../platform/settings.service.js';
 import { CHAT_ALLOWED, StorageService, mimeFromName, uploadCeilings, UPLOAD_BODY_CEILING_BYTES } from '../storage/storage.service.js';
+import { COVERAGE_STATUSES } from '../../common/coverage-status.js';
+import { tierForBands } from '../influencers/tier.js';
 import { ChatRealtimeService, conversationChannel, userChannel } from './chat.realtime.js';
 import { realtimeTokenView } from './realtime-socket.js';
 
@@ -132,7 +134,20 @@ export const conversationRowSchema = z.object({
   // an admin watching a brand-to-influencer thread needs both. One shape answers all three, so no
   // surface has to know which side it is on to read a row.
   participants: z.object({
-    influencer: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
+    influencer: z
+      .object({
+        id: z.string().uuid(),
+        name: z.string(),
+        /**
+         * Her band, computed from her own readings exactly the way discovery computes it. The stored
+         * `influencers.tier` column is obsolete: it was hand-set, and a thread header that read it would put a
+         * different tier in front of the same person than the card she was found on.
+         */
+        tier: z.string().nullable(),
+        /** The platform's badge. `false` is an answer, not a missing one, so it is a boolean and not nullable. */
+        verified: z.boolean(),
+      })
+      .nullable(),
     brand: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
   }),
   lastMessage: z
@@ -151,6 +166,13 @@ export const conversationRowSchema = z.object({
    * relationship and its subject changes as the two sides talk.
    */
   campaign: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
+  /**
+   * The coverage this thread is currently about, when the most recent reference named one: the id and the status
+   * the header's chip draws. Resolved on the server because the client would otherwise hold a ref it cannot read
+   * without a second round trip per row, and because "the thread's coverage" has to mean the same thing the
+   * campaign strip already means - the most recent reference, not a guess at the subject.
+   */
+  coverage: z.object({ id: z.string().uuid(), status: z.enum(COVERAGE_STATUSES) }).nullable(),
   lastMessageAt: z.coerce.date().nullable(),
   unreadCount: z.number().int(),
   createdAt: z.coerce.date(),
@@ -828,7 +850,10 @@ export class ChatService {
    * anything, resolved to a campaign. A campaign names itself; an invitation and a coverage name the
    * campaign they hang off.
    */
-  private async campaignsOf(conversationIds: string[]) {
+  private async subjectsOf(conversationIds: string[]): Promise<{
+    campaign: Map<string, { id: string; name: string }>;
+    coverage: Map<string, { id: string; status: (typeof COVERAGE_STATUSES)[number] }>;
+  }> {
     const refs = await this.db
       .select({ conversationId: schema.messages.conversationId, kind: schema.messages.refKind, id: schema.messages.refId })
       .from(schema.messages)
@@ -847,7 +872,8 @@ export class ChatService {
       if (ref.kind && ref.id && !latest.has(ref.conversationId)) latest.set(ref.conversationId, { kind: ref.kind, id: ref.id });
     }
     const out = new Map<string, { id: string; name: string }>();
-    if (latest.size === 0) return out;
+    const coverage = new Map<string, { id: string; status: (typeof COVERAGE_STATUSES)[number] }>();
+    if (latest.size === 0) return { campaign: out, coverage };
 
     const campaignOf = new Map<string, string>();
     const invitationIds: string[] = [];
@@ -870,19 +896,21 @@ export class ChatService {
     }
     if (coverageIds.length) {
       const rows = await this.db
-        .select({ id: schema.coverages.id, campaignId: schema.invitations.campaignId })
+        .select({ id: schema.coverages.id, status: schema.coverages.status, campaignId: schema.invitations.campaignId })
         .from(schema.coverages)
         .innerJoin(schema.invitations, eq(schema.invitations.id, schema.coverages.invitationId))
         .where(inArray(schema.coverages.id, coverageIds));
-      const byId = new Map(rows.map((row) => [row.id, row.campaignId]));
+      const byId = new Map(rows.map((row) => [row.id, row]));
       for (const [conversationId, ref] of latest) {
-        const campaignId = byId.get(ref.id);
-        if (ref.kind === 'COVERAGE' && campaignId) campaignOf.set(conversationId, campaignId);
+        const row = byId.get(ref.id);
+        if (ref.kind !== 'COVERAGE' || !row) continue;
+        campaignOf.set(conversationId, row.campaignId);
+        coverage.set(conversationId, { id: row.id, status: row.status });
       }
     }
 
     const ids = [...new Set(campaignOf.values())];
-    if (ids.length === 0) return out;
+    if (ids.length === 0) return { campaign: out, coverage };
     const campaigns = await this.db
       .select({ id: schema.campaigns.id, name: schema.campaigns.name })
       .from(schema.campaigns)
@@ -891,6 +919,36 @@ export class ChatService {
     for (const [conversationId, campaignId] of campaignOf) {
       const campaign = named.get(campaignId);
       if (campaign) out.set(conversationId, { id: campaign.id, name: campaign.name });
+    }
+    return { campaign: out, coverage };
+  }
+
+  /**
+   * Her band and the platform's badge, for one page of threads.
+   *
+   * The readings are the verified accounts' largest follower count and their best engagement, which is what the
+   * discovery card shows and what the bands are written against; one grouped subquery per page, not one per row.
+   */
+  private async influencerFacts(ids: string[]) {
+    const out = new Map<string, { tier: string | null; verified: boolean }>();
+    if (ids.length === 0) return out;
+    const bands = await this.settings.get('tiers');
+    const rows = await this.db
+      .select({
+        id: schema.influencers.id,
+        verified: schema.influencers.isVerified,
+        followers: sql<number>`(select coalesce(max(a.followers), 0) from ${schema.influencerAccounts} a where a.influencer_id = ${schema.influencers.id} and a.status = 'VERIFIED')`,
+        engagementRate: sql<
+          number | null
+        >`(select max(a.engagement_rate) from ${schema.influencerAccounts} a where a.influencer_id = ${schema.influencers.id} and a.status = 'VERIFIED')`,
+      })
+      .from(schema.influencers)
+      .where(inArray(schema.influencers.id, ids));
+    for (const row of rows) {
+      out.set(row.id, {
+        tier: tierForBands(bands, { followers: row.followers, engagementRate: row.engagementRate }),
+        verified: row.verified,
+      });
     }
     return out;
   }
@@ -980,7 +1038,10 @@ export class ChatService {
       )
       .groupBy(schema.messages.conversationId);
     const unreadBy = new Map(unread.map((row) => [row.conversationId, row.count]));
-    const campaigns = await this.campaignsOf(ids);
+    const subjects = await this.subjectsOf(ids);
+    const facts = await this.influencerFacts([
+      ...new Set(rows.map((row) => row.influencerId).filter((id): id is string => Boolean(id))),
+    ]);
 
     return rows.map((row) => {
       const last = preview.get(row.id);
@@ -988,7 +1049,15 @@ export class ChatService {
         id: row.id,
         kind: row.kind,
         participants: {
-          influencer: row.influencerId && row.influencerName ? { id: row.influencerId, name: row.influencerName } : null,
+          influencer:
+            row.influencerId && row.influencerName
+              ? {
+                  id: row.influencerId,
+                  name: row.influencerName,
+                  tier: facts.get(row.influencerId)?.tier ?? null,
+                  verified: facts.get(row.influencerId)?.verified ?? false,
+                }
+              : null,
           brand: row.brandId && row.brandName ? { id: row.brandId, name: row.brandName } : null,
         },
         lastMessage: last
@@ -1000,7 +1069,8 @@ export class ChatService {
               createdAt: last.createdAt,
             }
           : null,
-        campaign: campaigns.get(row.id) ?? null,
+        campaign: subjects.campaign.get(row.id) ?? null,
+        coverage: subjects.coverage.get(row.id) ?? null,
         lastMessageAt: row.lastMessageAt,
         unreadCount: unreadBy.get(row.id) ?? 0,
         createdAt: row.createdAt,

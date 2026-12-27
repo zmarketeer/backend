@@ -24107,11 +24107,22 @@
                             },
                             "name": {
                               "type": "string"
+                            },
+                            "tier": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "verified": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
-                            "name"
+                            "name",
+                            "tier",
+                            "verified"
                           ],
                           "additionalProperties": false
                         },
@@ -24215,6 +24226,37 @@
                     }
                   ]
                 },
+                "coverage": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "APPROVED",
+                            "PENDING",
+                            "REVISION_REQUESTED",
+                            "REJECTED"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "status"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "lastMessageAt": {
                   "anyOf": [
                     {},
@@ -24236,6 +24278,7 @@
                 "participants",
                 "lastMessage",
                 "campaign",
+                "coverage",
                 "lastMessageAt",
                 "unreadCount",
                 "createdAt"
@@ -24298,11 +24341,22 @@
                       },
                       "name": {
                         "type": "string"
+                      },
+                      "tier": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "verified": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
                       "id",
-                      "name"
+                      "name",
+                      "tier",
+                      "verified"
                     ],
                     "additionalProperties": false
                   },
@@ -24406,6 +24460,37 @@
               }
             ]
           },
+          "coverage": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "APPROVED",
+                      "PENDING",
+                      "REVISION_REQUESTED",
+                      "REJECTED"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "status"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "lastMessageAt": {
             "anyOf": [
               {},
@@ -24427,6 +24512,7 @@
           "participants",
           "lastMessage",
           "campaign",
+          "coverage",
           "lastMessageAt",
           "unreadCount",
           "createdAt"
@@ -24464,11 +24550,22 @@
                       },
                       "name": {
                         "type": "string"
+                      },
+                      "tier": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "verified": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
                       "id",
-                      "name"
+                      "name",
+                      "tier",
+                      "verified"
                     ],
                     "additionalProperties": false
                   },
@@ -24572,6 +24669,37 @@
               }
             ]
           },
+          "coverage": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "APPROVED",
+                      "PENDING",
+                      "REVISION_REQUESTED",
+                      "REJECTED"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "status"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "lastMessageAt": {
             "anyOf": [
               {},
@@ -24593,6 +24721,7 @@
           "participants",
           "lastMessage",
           "campaign",
+          "coverage",
           "lastMessageAt",
           "unreadCount",
           "createdAt"
@@ -25160,11 +25289,22 @@
                             },
                             "name": {
                               "type": "string"
+                            },
+                            "tier": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "verified": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
-                            "name"
+                            "name",
+                            "tier",
+                            "verified"
                           ],
                           "additionalProperties": false
                         },
@@ -25268,6 +25408,37 @@
                     }
                   ]
                 },
+                "coverage": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "APPROVED",
+                            "PENDING",
+                            "REVISION_REQUESTED",
+                            "REJECTED"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "status"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "lastMessageAt": {
                   "anyOf": [
                     {},
@@ -25289,6 +25460,7 @@
                 "participants",
                 "lastMessage",
                 "campaign",
+                "coverage",
                 "lastMessageAt",
                 "unreadCount",
                 "createdAt"
@@ -25351,11 +25523,22 @@
                       },
                       "name": {
                         "type": "string"
+                      },
+                      "tier": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "verified": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
                       "id",
-                      "name"
+                      "name",
+                      "tier",
+                      "verified"
                     ],
                     "additionalProperties": false
                   },
@@ -25459,6 +25642,37 @@
               }
             ]
           },
+          "coverage": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "APPROVED",
+                      "PENDING",
+                      "REVISION_REQUESTED",
+                      "REJECTED"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "status"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "lastMessageAt": {
             "anyOf": [
               {},
@@ -25480,6 +25694,7 @@
           "participants",
           "lastMessage",
           "campaign",
+          "coverage",
           "lastMessageAt",
           "unreadCount",
           "createdAt"
@@ -25517,11 +25732,22 @@
                       },
                       "name": {
                         "type": "string"
+                      },
+                      "tier": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "verified": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
                       "id",
-                      "name"
+                      "name",
+                      "tier",
+                      "verified"
                     ],
                     "additionalProperties": false
                   },
@@ -25625,6 +25851,37 @@
               }
             ]
           },
+          "coverage": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "APPROVED",
+                      "PENDING",
+                      "REVISION_REQUESTED",
+                      "REJECTED"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "status"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "lastMessageAt": {
             "anyOf": [
               {},
@@ -25646,6 +25903,7 @@
           "participants",
           "lastMessage",
           "campaign",
+          "coverage",
           "lastMessageAt",
           "unreadCount",
           "createdAt"
@@ -26213,11 +26471,22 @@
                             },
                             "name": {
                               "type": "string"
+                            },
+                            "tier": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "verified": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
-                            "name"
+                            "name",
+                            "tier",
+                            "verified"
                           ],
                           "additionalProperties": false
                         },
@@ -26321,6 +26590,37 @@
                     }
                   ]
                 },
+                "coverage": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "APPROVED",
+                            "PENDING",
+                            "REVISION_REQUESTED",
+                            "REJECTED"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "status"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "lastMessageAt": {
                   "anyOf": [
                     {},
@@ -26342,6 +26642,7 @@
                 "participants",
                 "lastMessage",
                 "campaign",
+                "coverage",
                 "lastMessageAt",
                 "unreadCount",
                 "createdAt"
@@ -26404,11 +26705,22 @@
                       },
                       "name": {
                         "type": "string"
+                      },
+                      "tier": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "verified": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
                       "id",
-                      "name"
+                      "name",
+                      "tier",
+                      "verified"
                     ],
                     "additionalProperties": false
                   },
@@ -26512,6 +26824,37 @@
               }
             ]
           },
+          "coverage": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "APPROVED",
+                      "PENDING",
+                      "REVISION_REQUESTED",
+                      "REJECTED"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "status"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "lastMessageAt": {
             "anyOf": [
               {},
@@ -26533,6 +26876,7 @@
           "participants",
           "lastMessage",
           "campaign",
+          "coverage",
           "lastMessageAt",
           "unreadCount",
           "createdAt"
