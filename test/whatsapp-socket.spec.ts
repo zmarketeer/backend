@@ -345,3 +345,29 @@ describe('the WhatsApp socket', () => {
     expect(WHATSAPP_SOCKET_LOCK_KEY).toBe(812_301_001);
   });
 });
+
+
+describe('the library’s own log lines', () => {
+  it('goes through our logger with the paired number reduced, rather than printing it in full', async () => {
+    const { baileysLogger, whatsappConnectOptions } = await import('../src/modules/whatsapp/whatsapp-socket.js');
+    const lines: string[] = [];
+    const spy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: any) => {
+      lines.push(String(chunk));
+      return true;
+    });
+    try {
+      // The shape the library logs on linking: the number in `myPN`, in the device form.
+      baileysLogger().info({ class: 'baileys', myPN: '201000001234:59@s.whatsapp.net', myLID: '14744740225046:59@lid' }, 'Own LID session created successfully');
+    } finally {
+      spy.mockRestore();
+    }
+    const line = JSON.parse(lines[0]!);
+    expect(line['service.name']).toMatch(/-worker$/);
+    expect(line.message).toBe('Own LID session created successfully');
+    expect(line.myPN).toBe('••••1234:59@s.whatsapp.net');
+    // A LID is not a number, so it stays: it is the identifier that tells two sessions apart.
+    expect(line.myLID).toBe('14744740225046:59@lid');
+    // And the socket opens with that logger rather than the library's own.
+    expect(whatsappConnectOptions({} as any).logger).toBeTruthy();
+  });
+});

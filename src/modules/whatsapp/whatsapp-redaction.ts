@@ -38,7 +38,15 @@ export function redactLogDetail(detail: Record<string, unknown> = {}): Record<st
     const value = out[key];
     if (typeof value === 'string') out[key] = tail(value.replace(/[^0-9]/g, ''));
   }
-  for (const key of ['conversationJid', 'senderJid', 'remoteJid'] as const) {
+  // The library also nests the account under `node`: { node: { username: '201000001234', ... } }. Reading the live
+  // container output is what found it - the same number, in a different field, on a line written by code we do not
+  // own. A reduction that only walks the top level would have missed it.
+  const node = out.node;
+  if (node && typeof node === 'object' && typeof (node as Record<string, unknown>).username === 'string') {
+    const username = (node as Record<string, unknown>).username as string;
+    if (/^\d{6,}$/.test(username)) out.node = { ...(node as Record<string, unknown>), username: tail(username) };
+  }
+  for (const key of ['conversationJid', 'senderJid', 'remoteJid', 'myPN'] as const) {
     const value = out[key];
     if (typeof value !== 'string') continue;
     const match = PHONE_JID.exec(value);
