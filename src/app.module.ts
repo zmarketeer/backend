@@ -4,6 +4,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { AdminRouteAssertion } from './common/admin-route-assertion.js';
 import { BuildIdentityMiddleware } from './common/build.middleware.js';
 import { RequestContextMiddleware } from './common/request-context.middleware.js';
+import { RequestLogMiddleware } from './common/request-log.middleware.js';
 import { RolesGuard } from './common/roles.guard.js';
 import { loadConfig } from './config.js';
 import { DB, type Db } from './db/db.js';
@@ -31,7 +32,7 @@ export class AppModule {
   configure(consumer: { apply: (...middleware: any[]) => { forRoutes: (path: string) => void } }) {
     // The request context first: everything after it may write an audit row, and the row records the
     // address the request came from.
-    consumer.apply(RequestContextMiddleware, BuildIdentityMiddleware).forRoutes('*');
+    consumer.apply(RequestContextMiddleware, BuildIdentityMiddleware, RequestLogMiddleware).forRoutes('*');
   }
 
   static forRoot(db: Db): DynamicModule {
@@ -52,6 +53,7 @@ export class AppModule {
       ],
       providers: [
         BuildIdentityMiddleware,
+        RequestLogMiddleware,
         { provide: APP_GUARD, useClass: JwtAuthGuard },
         { provide: APP_GUARD, useClass: RolesGuard },
         // Boot-time check: every controller under v1/admin names PLATFORM_ADMIN, or the process refuses to start.
