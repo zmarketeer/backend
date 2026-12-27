@@ -30047,6 +30047,11 @@
                 "DIGITAL_WALLET"
               ]
             }
+          },
+          "maxUploadMb": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -30055,7 +30060,8 @@
           "bank",
           "instapay",
           "wallets",
-          "availableMethods"
+          "availableMethods",
+          "maxUploadMb"
         ],
         "additionalProperties": false
       },
@@ -32189,6 +32195,12 @@
                       "type": "null"
                     }
                   ]
+                },
+                "tier": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -32213,7 +32225,8 @@
                 "updatedAt",
                 "influencerName",
                 "late",
-                "myRating"
+                "myRating",
+                "tier"
               ],
               "additionalProperties": false
             }

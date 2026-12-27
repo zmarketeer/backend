@@ -110,6 +110,13 @@ export const topupTermsSchema = z.object({
   wallets: z.array(z.object({ provider: z.string(), number: z.string() })),
   /** The methods a brand can actually complete today: the ones with a destination behind them. */
   availableMethods: z.array(z.enum(['BANK_TRANSFER', 'INSTAPAY', 'DIGITAL_WALLET'])),
+  /**
+   * The largest receipt file the picker should accept, in megabytes.
+   *
+   * The same number the upload route enforces, read from the same setting, so a brand learns the limit before
+   * choosing a file rather than from a refusal at the last step of paying.
+   */
+  maxUploadMb: z.number().int(),
 });
 
 @Injectable()
@@ -126,7 +133,7 @@ export class WalletTopupsService {
 
   /** The floor, the window, and where to send the money - so the screen states them before anything is typed. */
   async terms(): Promise<z.infer<typeof topupTermsSchema>> {
-    const [limits, billing] = await Promise.all([this.limits, this.settings.get('billing')]);
+    const [limits, billing, uploads] = await Promise.all([this.limits, this.settings.get('billing'), this.settings.get('uploads')]);
     const bank = { bankName: billing.bank.bankName, accountName: billing.bank.accountName, iban: billing.bank.iban };
     return {
       minimumAmount: limits.minimumAmount,
@@ -134,6 +141,7 @@ export class WalletTopupsService {
       bank,
       instapay: billing.instapay.trim() ? billing.instapay.trim() : null,
       wallets: billing.wallets,
+      maxUploadMb: uploads.maxUploadMb,
       // The panel asks which methods it may draw, rather than inferring it from three fields and getting one wrong.
       availableMethods: [
         ...(bank.iban.trim() ? (['BANK_TRANSFER'] as const) : []),

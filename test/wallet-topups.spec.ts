@@ -89,6 +89,28 @@ describe('a brand filling its own wallet', () => {
     expect(res.body.instapay).toBeNull();
     expect(res.body.wallets).toEqual([]);
     expect(res.body.availableMethods).toEqual(['BANK_TRANSFER']);
+    // The picker's ceiling, from the same setting the upload route enforces, so a brand knows the limit before
+    // choosing a file rather than from a refusal at the last step of paying.
+    expect(res.body.maxUploadMb).toBe(25);
+  });
+
+  it('moves the stated upload ceiling with the setting it is read from', async () => {
+    await ctx.db
+      .insert(schema.platformSettings)
+      .values({ key: 'uploads', value: { maxUploadMb: 7, chatAttachmentMaxMb: 50 } as never })
+      .onConflictDoUpdate({
+        target: schema.platformSettings.key,
+        set: { value: { maxUploadMb: 7, chatAttachmentMaxMb: 50 } as never },
+      });
+    const res = await request(ctx.http()).get('/v1/brand/wallet/topups/terms').set(brand());
+    expect(res.body.maxUploadMb).toBe(7);
+    await ctx.db
+      .insert(schema.platformSettings)
+      .values({ key: 'uploads', value: { maxUploadMb: 25, chatAttachmentMaxMb: 50 } as never })
+      .onConflictDoUpdate({
+        target: schema.platformSettings.key,
+        set: { value: { maxUploadMb: 25, chatAttachmentMaxMb: 50 } as never },
+      });
   });
 
   it('refuses a method with no destination rather than taking a receipt for money it never said where to send', async () => {
