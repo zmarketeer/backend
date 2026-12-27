@@ -48113,13 +48113,19 @@
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
+                        },
+                        "cap": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
                         }
                       },
                       "required": [
                         "completed",
                         "failed",
                         "rate",
-                        "window"
+                        "window",
+                        "cap"
                       ],
                       "additionalProperties": false
                     },

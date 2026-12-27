@@ -205,7 +205,7 @@ export class WorkerQueuesService {
    * failures merged and ordered by when they finished, and `window` says how many that was. Null when nothing
    * has finished - a percentage over no runs is a number invented from nothing.
    */
-  async recentRate(name: string): Promise<{ completed: number; failed: number; rate: number | null; window: number } | null> {
+  async recentRate(name: string): Promise<{ completed: number; failed: number; rate: number | null; window: number; cap: number } | null> {
     let runs: WorkerRun[] | null;
     try {
       runs = await this.client.runs(name, RATE_WINDOW);
@@ -221,6 +221,10 @@ export class WorkerQueuesService {
       failed,
       rate: runs.length === 0 ? null : completed / runs.length,
       window: runs.length,
+      // The cap the window is computed over, so a screen can tell a queue with nineteen runs from a queue whose
+      // population stopped at the retention limit: "the last 19" and "the last 100, which is the cap" are two
+      // different sentences, and only the number beside the window makes them distinguishable.
+      cap: RATE_WINDOW,
     };
   }
 

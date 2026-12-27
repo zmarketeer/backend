@@ -105,7 +105,7 @@ describe('the queue read behind the workers screen', () => {
     // The window Redis retains: 45 successes and 5 failures, newest first.
     client.runsResult = [...many(45, 'COMPLETED'), ...many(5, 'FAILED', 45)];
     const read = await new WorkerQueuesService(client).recentRate('profile-sync');
-    expect(read).toEqual({ completed: 45, failed: 5, rate: 0.9, window: 50 });
+    expect(read).toEqual({ completed: 45, failed: 5, rate: 0.9, window: 50, cap: RATE_WINDOW });
     expect(client.calls).toContain(`runs:profile-sync:${RATE_WINDOW}`);
   });
 
@@ -117,13 +117,13 @@ describe('the queue read behind the workers screen', () => {
     client.runsResult = many(100, 'COMPLETED');
     const service = new WorkerQueuesService(client);
     expect((await service.counts('profile-sync'))?.failed).toBe(40);
-    expect(await service.recentRate('profile-sync')).toEqual({ completed: 100, failed: 0, rate: 1, window: 100 });
+    expect(await service.recentRate('profile-sync')).toEqual({ completed: 100, failed: 0, rate: 1, window: 100, cap: RATE_WINDOW });
   });
 
   it('leaves the rate null when nothing has finished, rather than calling it 0% or 100%', async () => {
     const client = new FakeClient();
     client.runsResult = [];
-    expect(await new WorkerQueuesService(client).recentRate('profile-sync')).toEqual({ completed: 0, failed: 0, rate: null, window: 0 });
+    expect(await new WorkerQueuesService(client).recentRate('profile-sync')).toEqual({ completed: 0, failed: 0, rate: null, window: 0, cap: RATE_WINDOW });
   });
 
   it('returns a queue’s recent runs as the queue recorded them, and null when it could not be read', async () => {
