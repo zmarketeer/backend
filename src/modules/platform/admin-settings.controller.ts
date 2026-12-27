@@ -1,4 +1,4 @@
-import { Body, ConflictException, Controller, Get, Param, Patch, Post, Put, UseGuards } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, HttpCode, Param, Patch, Post, Put, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
@@ -196,6 +196,26 @@ export class AdminSettingsController {
   @Get('settings')
   all() {
     return this.settings.all();
+  }
+
+  /**
+   * What a set of proposed bands would move, before anyone saves it.
+   *
+   * A sibling of the settings PUT rather than a `dryRun` flag on it: a flag on a write route is one typo away from
+   * a write, and this route can only ever read. It takes the same shape the `followerBands` setting stores and
+   * answers the same `{platform, threshold, profiles}` list the settings read carries.
+   */
+  @ZodApi({
+    summary: 'How many profiles a proposed set of follower bands would move, without saving it',
+    body: z.record(z.string(), z.array(z.object({ name: z.string().min(1), labelAr: z.string().min(1), minFollowers: z.number().int().min(0), maxFollowers: z.number().int().min(1).nullable(), sortOrder: z.number().int().min(0) }))),
+    response: z.object({
+      followerBandBoundaryMoves: z.array(z.object({ platform: z.string(), threshold: z.number().int(), profiles: z.number().int() })),
+    }),
+  })
+  @Post('settings/followerBands/preview')
+  @HttpCode(200)
+  previewFollowerBands(@Body() body: unknown) {
+    return this.settings.previewFollowerBands(body);
   }
 
   @ZodApi({ summary: 'Replace one platform setting', body: z.record(z.string(), z.unknown()), response: settingsSchema })

@@ -384,6 +384,21 @@ export class SettingsService {
     return moves;
   }
 
+  /**
+   * What a set of proposed bands would move, without storing them.
+   *
+   * The tier screen has to say how many profiles a threshold change would move before a person saves it, and the
+   * number it needs is the one `all()` already returns beside the stored bands - computed against the bands the
+   * person is about to save instead of the ones on disk. Nothing is written: the schema check is the same one the
+   * write path uses, so a preview cannot accept bands the save would refuse, and a save cannot be refused after a
+   * preview said it was fine.
+   */
+  async previewFollowerBands(proposed: unknown) {
+    const parsed = settingsSchemas.followerBands.safeParse(proposed);
+    if (!parsed.success) throw new BadRequestException({ message: 'Invalid follower bands', issues: parsed.error.issues });
+    return { followerBandBoundaryMoves: await this.boundaryMoves(parsed.data as Record<string, FollowerBand[]>) };
+  }
+
   async set(key: string, value: unknown) {
     if (!(key in settingsSchemas)) throw new BadRequestException(`Unknown setting: ${key}`);
     const schemaFor = settingsSchemas[key as SettingKey];
