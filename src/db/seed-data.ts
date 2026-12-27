@@ -840,6 +840,15 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
           },
         ];
       });
+    // The console moderates the PENDING queue, and the queue route defaults to that status. So the demo has to hold
+    // one whatever the rolls said: a demo whose moderation queue is empty is a screen with nothing on it, and four
+    // admin tests that assert on that screen's shape go red for a reason nobody can see from the test.
+    if (coverageRows.length > 0 && !coverageRows.some((row) => row.status === 'PENDING')) {
+      const first = coverageRows.find((row) => row.status !== 'REVISION_REQUESTED') ?? coverageRows[0];
+      first.status = 'PENDING' as never;
+      first.reviewedAt = null;
+      first.feedback = null;
+    }
     if (coverageRows.length) await db.insert(schema.coverages).values(coverageRows);
 
     // Every row the seed writes says DEMO, because it is one: a demo campaign's history, invented with a trend so
