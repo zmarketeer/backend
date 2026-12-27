@@ -129,6 +129,18 @@ describe('the email channel', () => {
     expect(records).toHaveLength(0);
   });
 
+  it('says which channels are wired, so an empty email record is not read as a working channel', async () => {
+    // The distinction the whole service keeps: absence of rows is not evidence of success. A channel with no relay
+    // must say so where a person looks, without a fake attempt written into the delivery table.
+    const wired = preferences.channelsWired({ push: false, email: false });
+    expect(wired).toEqual([
+      { channel: 'journal', wired: true, note: null },
+      { channel: 'push', wired: false, note: expect.stringContaining('إشعارات') },
+      { channel: 'email', wired: false, note: expect.stringContaining('بريد') },
+    ]);
+    expect(preferences.channelsWired({ push: true, email: true }).every((entry) => entry.wired && entry.note === null)).toBe(true);
+  });
+
   it('honours the switch through the whole path, not only the leg called by name', async () => {
     const { service: mail, sent } = fakeMail(true);
     const notifications = new NotificationsService(ctx.db as any, undefined, preferences, undefined, mail);

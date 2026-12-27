@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Inject, Optional, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
@@ -10,6 +10,9 @@ import { journalRowSchema, toJournalRow } from '../notifications/journal.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { AdminOpsService } from './admin-ops.service.js';
 import { WorkerQueuesService } from './worker-queues.service.js';
+import { PushService } from '../push/push.service.js';
+import { MailService } from '../../mail/mail.service.js';
+import { loadConfig } from '../../config.js';
 import { NotificationPreferencesService } from '../notifications/notification-preferences.service.js';
 import { pageQuerySchema } from './admin.service.js';
 
@@ -219,6 +222,8 @@ export class AdminOpsController {
     private readonly notifications: NotificationsService,
     private readonly notificationPreferencesService: NotificationPreferencesService,
     private readonly queues: WorkerQueuesService,
+    @Optional() @Inject(PushService) private readonly push?: PushService,
+    @Optional() @Inject(MailService) private readonly mail?: MailService,
   ) {}
 
   @ZodApi({
@@ -399,6 +404,15 @@ export class AdminOpsController {
     response: z.object({
       events: z.array(z.object({ code: z.string(), category: z.string(), labelAr: z.string(), declaredOnly: z.boolean() })),
       channels: z.array(z.string()),
+      /**
+       * Which channels this deployment can deliver on, and why not when it cannot.
+       *
+       * The switch and the sender are different facts: a column can be on with nothing behind it, and the
+       * preferences alone cannot say so.
+       */
+      channelsWired: z.array(
+        z.object({ channel: z.string(), wired: z.boolean(), note: z.string().nullable() }),
+      ),
       preferences: z.array(
         z.object({ eventCode: z.string(), channel: z.string(), enabled: z.boolean(), isDefault: z.boolean(), labelAr: z.string(), declaredOnly: z.boolean() }),
       ),
@@ -406,7 +420,18 @@ export class AdminOpsController {
   })
   @Get('notification-preferences')
   async notificationPreferences() {
-    return { ...this.notificationPreferencesService.catalogue(), preferences: await this.notificationPreferencesService.all() };
+    // Which columns of the matrix this deployment can actually deliver on. A switch with nothing behind it is
+    // invisible in the preferences themselves, so the read says it - the same rule as an unreadable queue being
+    // reported as unread rather than as zero.
+    const wired = this.notificationPreferencesService.channelsWired({
+      push: this.push?.enabled === true,
+      email: Boolean(this.mail && loadConfig().SMTP_FROM),
+    });
+    return {
+      ...this.notificationPreferencesService.catalogue(),
+      channelsWired: wired,
+      preferences: await this.notificationPreferencesService.all(),
+    };
   }
 
   @ZodApi({
