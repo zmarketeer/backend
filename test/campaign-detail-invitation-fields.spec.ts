@@ -20,6 +20,10 @@ import { buildDocument } from '../src/bootstrap.js';
 let ctx: TestCtx;
 let seed: Awaited<ReturnType<typeof seededContext>>;
 const brand = () => headers(seed.ownerToken, seed.brandId);
+const platform = () => headers(seed.adminToken, seed.brandId);
+/** A campaign can only be invited to once the platform has moved it to collecting responses. */
+const collectAsPlatform = (id: string) =>
+  request(ctx.http()).post(`/v1/admin/campaigns/${id}/status`).set(platform()).send({ status: 'COLLECTING_RESPONSES' });
 
 beforeAll(async () => {
   ctx = await createTestApp();
@@ -71,12 +75,13 @@ describe('the campaign detail invitation item', () => {
         budget: 50_000,
         branchIds: [seed.branchIds[0]],
       });
-    expect(created.status).toBe(201);
+    expect(created.status, `fixture: campaign create ${JSON.stringify(created.body)}`).toBe(201);
+    expect((await collectAsPlatform(created.body.id)).status).toBe(201);
     const invited = await request(ctx.http())
       .post(`/v1/brand/campaigns/${created.body.id}/invitations`)
       .set(brand())
       .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0] });
-    expect(invited.status).toBe(201);
+    expect(invited.status, `fixture: invite ${JSON.stringify(invited.body)}`).toBe(201);
 
     const detail = await request(ctx.http()).get(`/v1/brand/campaigns/${created.body.id}`).set(brand());
     expect(detail.status).toBe(200);
@@ -118,12 +123,13 @@ describe('the campaign detail invitation item', () => {
         budget: 50_000,
         branchIds: [seed.branchIds[0]],
       });
-    expect(created.status).toBe(201);
+    expect(created.status, `fixture: campaign create ${JSON.stringify(created.body)}`).toBe(201);
+    expect((await collectAsPlatform(created.body.id)).status).toBe(201);
     const invited = await request(ctx.http())
       .post(`/v1/brand/campaigns/${created.body.id}/invitations`)
       .set(brand())
       .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0] });
-    expect(invited.status).toBe(201);
+    expect(invited.status, `fixture: invite ${JSON.stringify(invited.body)}`).toBe(201);
     expect(invited.body.invitations.length).toBeGreaterThan(0);
     for (const row of invited.body.invitations as Record<string, unknown>[]) {
       for (const field of ['qrToken', 'trackingCode', 'couponCode']) {
