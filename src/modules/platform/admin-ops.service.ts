@@ -4,7 +4,7 @@ import { withInstants } from '../../common/instant.js';
 import { hashPassword } from '../../common/password.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { startOfMonthInOperatingZone, startOfNextMonthInOperatingZone } from '../../common/local-day.js';
-import { ALL_PERMISSIONS, type Permission } from '../../common/permissions.js';
+import { ALL_PERMISSIONS, defaultPermissionsFor, type Permission } from '../../common/permissions.js';
 import { recordAudit } from './audit.service.js';
 import { WORKER_SCHEDULES } from '../../worker/queue-plan.js';
 
@@ -270,6 +270,9 @@ export class AdminOpsService {
         fullName: body.fullName.trim(),
         role: body.role,
         isActive: body.isActive,
+        // What this role may do from its first minute. Branch staff start with the branch-scoped codes; every
+        // other role starts with none, which is what it started with before.
+        permissions: defaultPermissionsFor(body.role),
         passwordHash: await hashPassword(crypto.randomUUID() + crypto.randomUUID()),
       })
       .returning();

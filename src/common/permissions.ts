@@ -78,3 +78,25 @@ export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 
 /** Every permission that exists, for a screen that lists them and a test that refuses an invented one. */
 export const ALL_PERMISSIONS: Permission[] = Object.values(PERMISSIONS);
+
+/**
+ * What a branch-staff account may do on the day it is created.
+ *
+ * Measured on the live portal: a branch-staff account held `[]`, so she kept a two-entry rail and every screen
+ * behind it answered 403. The four codes a branch needs are exactly the BRANCH-scoped ones, so the list is derived
+ * from `PERMISSION_SCOPE` rather than typed out: a permission added later with BRANCH scope reaches branch staff
+ * when it is added, and a BRAND-scoped one never does. A code that a branch must not have cannot slip in by being
+ * appended to a list somebody forgot to read.
+ */
+export const BRANCH_STAFF_PERMISSIONS: Permission[] = ALL_PERMISSIONS.filter((code) => PERMISSION_SCOPE[code] === 'BRANCH');
+
+/**
+ * The permissions an account of this role starts with, and only this role.
+ *
+ * A role is which side of the platform somebody is on; a permission is what they may reach inside it. Every other
+ * role starts with none, exactly as before - a change here is a change to what a new account can do, so it is one
+ * function with one branch and a test that pins both halves.
+ */
+export function defaultPermissionsFor(role: string): Permission[] {
+  return role === 'BRANCH_STAFF' ? [...BRANCH_STAFF_PERMISSIONS] : [];
+}

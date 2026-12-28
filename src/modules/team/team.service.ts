@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { BrandContext, Role } from '../../common/auth.types.js';
 import { randomToken, sha256 } from '../../common/crypto.js';
 import { hashPassword } from '../../common/password.js';
+import { defaultPermissionsFor } from '../../common/permissions.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { AuthService } from '../auth/auth.service.js';
 import { recordAudit } from '../platform/audit.service.js';
@@ -373,6 +374,9 @@ export class TeamService {
             passwordHash: await hashPassword(input.password),
             fullName: input.fullName,
             role: invite.role,
+            // A branch-staff account invited from the team screen starts with the branch-scoped codes, the same
+            // way one created by an admin does. An existing account keeps whatever it already holds.
+            permissions: defaultPermissionsFor(invite.role),
           })
           .returning();
         id = created.id;
