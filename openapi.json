@@ -20376,6 +20376,16 @@
                   "minimum": -9007199254740991,
                   "maximum": 9007199254740991
                 },
+                "campaignsJoined": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "campaignsRunning": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
                 "updatedAt": {
                   "type": "string"
                 }
@@ -20384,6 +20394,8 @@
                 "id",
                 "name",
                 "memberCount",
+                "campaignsJoined",
+                "campaignsRunning",
                 "updatedAt"
               ],
               "additionalProperties": false
@@ -20479,9 +20491,6 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
-          "updatedAt": {
-            "type": "string"
-          },
           "campaignsJoined": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -20491,6 +20500,9 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "updatedAt": {
+            "type": "string"
           },
           "members": {
             "type": "array",
@@ -20622,9 +20634,9 @@
           "id",
           "name",
           "memberCount",
-          "updatedAt",
           "campaignsJoined",
           "campaignsRunning",
+          "updatedAt",
           "members",
           "total",
           "page",
@@ -20670,9 +20682,6 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
-          "updatedAt": {
-            "type": "string"
-          },
           "campaignsJoined": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -20682,6 +20691,9 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "updatedAt": {
+            "type": "string"
           },
           "members": {
             "type": "array",
@@ -20813,9 +20825,9 @@
           "id",
           "name",
           "memberCount",
-          "updatedAt",
           "campaignsJoined",
           "campaignsRunning",
+          "updatedAt",
           "members",
           "total",
           "page",
@@ -20947,6 +20959,16 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "campaignsJoined": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "campaignsRunning": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "updatedAt": {
             "type": "string"
           }
@@ -20955,6 +20977,8 @@
           "id",
           "name",
           "memberCount",
+          "campaignsJoined",
+          "campaignsRunning",
           "updatedAt"
         ],
         "additionalProperties": false

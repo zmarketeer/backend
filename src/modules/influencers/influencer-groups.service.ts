@@ -29,6 +29,12 @@ export const groupSummarySchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
   memberCount: z.number().int(),
+  // The frame's two chips on the list are drawn from these, so the list has to carry them: a screen that asked the
+  // detail route per row to get one number made twenty-five requests on a page of twenty-five. Same definitions as
+  // the detail route - a campaign belongs to a group when at least one current member was invited to it, and
+  // running is ACTIVE and nothing else.
+  campaignsJoined: z.number().int(),
+  campaignsRunning: z.number().int(),
   updatedAt: z.string(),
 });
 
@@ -137,7 +143,15 @@ export class InfluencerGroupsService {
           .groupBy(schema.influencerGroupMembers.groupId)
       : [];
     const byGroup = new Map(counts.map((row) => [row.groupId, row.count]));
-    const groups = rows.map((row) => ({ ...row, memberCount: byGroup.get(row.id) ?? 0 }));
+    const campaignFigures = await this.campaignCountsFor(rows.map((row) => row.id));
+    const groups = rows.map((row) => ({
+      ...row,
+      memberCount: byGroup.get(row.id) ?? 0,
+      // Zero for a group nobody has invited yet: an absence of campaigns is a zero, and a null here would read as
+      // "not counted".
+      campaignsJoined: campaignFigures.get(row.id)?.joined ?? 0,
+      campaignsRunning: campaignFigures.get(row.id)?.running ?? 0,
+    }));
     return { groups, total: total.count, page, pageSize, summary: await this.summary(brandId) };
   }
 
@@ -220,6 +234,31 @@ export class InfluencerGroupsService {
     }
   }
 
+  /**
+   * The campaign figures for many groups at once, so a page of twenty-five is one query rather than twenty-five.
+   *
+   * One definition for both routes: the list and the detail call this, so a chip and the tab behind it cannot
+   * disagree about the same group. `joined` counts distinct campaigns, not invitations, and `running` counts the
+   * ACTIVE ones - PAUSED is not running and COMPLETED is over.
+   */
+  private async campaignCountsFor(groupIds: string[]) {
+    const result = new Map<string, { joined: number; running: number }>();
+    if (groupIds.length === 0) return result;
+    const rows = await this.db
+      .select({
+        groupId: schema.influencerGroupMembers.groupId,
+        joined: sql<number>`count(distinct ${schema.campaigns.id})::int`,
+        running: sql<number>`count(distinct case when ${schema.campaigns.status} = 'ACTIVE' then ${schema.campaigns.id} end)::int`,
+      })
+      .from(schema.influencerGroupMembers)
+      .innerJoin(schema.invitations, eq(schema.invitations.influencerId, schema.influencerGroupMembers.influencerId))
+      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
+      .where(inArray(schema.influencerGroupMembers.groupId, groupIds))
+      .groupBy(schema.influencerGroupMembers.groupId);
+    for (const row of rows) result.set(row.groupId, { joined: row.joined, running: row.running });
+    return result;
+  }
+
   private async memberCount(groupId: string) {
     const [row] = await this.db
       .select({ count: sql<number>`count(*)::int` })
@@ -254,12 +293,24 @@ export class InfluencerGroupsService {
       },
     });
     const page = await this.members(group.id, 1, 100);
-    return { id: group.id, name: group.name, memberCount: page.total, updatedAt: group.updatedAt, ...page };
+    return {
+      id: group.id,
+      name: group.name,
+      memberCount: page.total,
+      // A group that was just created has been part of nothing: zero, stated, not omitted.
+      campaignsJoined: 0,
+      campaignsRunning: 0,
+      updatedAt: group.updatedAt,
+      ...page,
+    };
   }
 
   async detail(brandId: string, id: string, page: number, pageSize: number) {
     const group = await this.owned(brandId, id);
-    const [members, campaigns] = await Promise.all([this.members(group.id, page, pageSize), this.campaignCounts(group.id)]);
+    const [members, campaigns] = await Promise.all([
+      this.members(group.id, page, pageSize),
+      this.campaignCountsFor([group.id]).then((map) => map.get(group.id) ?? { joined: 0, running: 0 }),
+    ]);
     return {
       id: group.id,
       name: group.name,
@@ -318,24 +369,6 @@ export class InfluencerGroupsService {
     };
   }
 
-  /**
-   * How many campaigns the group has been part of, and how many are running.
-   *
-   * Running is ACTIVE and nothing else: PAUSED is a campaign that is not running, and COMPLETED is one
-   * that is over. Counting a paused campaign as running would tell a brand its group is at work when
-   * nobody is being invited anywhere.
-   */
-  private async campaignCounts(groupId: string) {
-    const rows = await this.db
-      .select({ status: schema.campaigns.status })
-      .from(schema.influencerGroupMembers)
-      .innerJoin(schema.invitations, eq(schema.invitations.influencerId, schema.influencerGroupMembers.influencerId))
-      .innerJoin(schema.campaigns, eq(schema.campaigns.id, schema.invitations.campaignId))
-      .where(eq(schema.influencerGroupMembers.groupId, groupId))
-      .groupBy(schema.campaigns.id, schema.campaigns.status);
-    return { joined: rows.length, running: rows.filter((row) => row.status === 'ACTIVE').length };
-  }
-
   async rename(brandId: string, id: string, name: string) {
     const group = await this.owned(brandId, id);
     const key = this.nameKey(name);
@@ -353,7 +386,15 @@ export class InfluencerGroupsService {
       from: { name: group.name },
       to: { name: updated.name },
     });
-    return { id: updated.id, name: updated.name, memberCount: await this.memberCount(updated.id), updatedAt: updated.updatedAt };
+    const figures = (await this.campaignCountsFor([updated.id])).get(updated.id) ?? { joined: 0, running: 0 };
+    return {
+      id: updated.id,
+      name: updated.name,
+      memberCount: await this.memberCount(updated.id),
+      campaignsJoined: figures.joined,
+      campaignsRunning: figures.running,
+      updatedAt: updated.updatedAt,
+    };
   }
 
   async addMembers(brandId: string, id: string, influencerIds: string[]) {
