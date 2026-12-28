@@ -89,7 +89,7 @@ describe('archiving a brand named by id', () => {
   it('archives the card that was pressed, not the brand the session happens to be on', async () => {
     const { first, second, token } = await ownerOfTwoBrands('علامة أولى', 'علامة ثانية');
     // The session is on the first brand; the person pressed archive on the second card.
-    const res = await request(ctx.http()).delete(`/v1/brand/${second.id}`).set(headers(token, first.id));
+    const res = await request(ctx.http()).delete(`/v1/brand/brands/${second.id}`).set(headers(token, first.id));
     expect(res.status).toBe(200);
     expect(res.body.id).toBe(second.id);
 
@@ -106,7 +106,7 @@ describe('archiving a brand named by id', () => {
     // has to come from the target brand's own membership row.
     const [user] = await ctx.db.select({ id: schema.brandMembers.userId }).from(schema.brandMembers).where(eq(schema.brandMembers.brandId, first.id)).limit(1);
     await ctx.db.update(schema.brandMembers).set({ role: 'BRAND_MANAGER' }).where(eq(schema.brandMembers.brandId, second.id));
-    const res = await request(ctx.http()).delete(`/v1/brand/${second.id}`).set(headers(token, first.id));
+    const res = await request(ctx.http()).delete(`/v1/brand/brands/${second.id}`).set(headers(token, first.id));
     expect(res.status).toBe(403);
     const [row] = await ctx.db.select().from(schema.brands).where(eq(schema.brands.id, second.id));
     expect(row.archivedAt).toBeNull();
@@ -116,7 +116,7 @@ describe('archiving a brand named by id', () => {
   it('answers 404 for a brand the caller is not a member of, so an id cannot be confirmed by trying it', async () => {
     const [otherOrg] = await ctx.db.insert(schema.organizations).values({ name: 'منظمة تانية', ownerUserId: (await ctx.db.select({ id: schema.users.id }).from(schema.users).limit(1))[0].id }).returning();
     const [foreign] = await ctx.db.insert(schema.brands).values({ organizationId: otherOrg.id, name: 'علامة غريبة' }).returning();
-    const res = await request(ctx.http()).delete(`/v1/brand/${foreign.id}`).set(headers(seed.ownerToken, seed.brandId));
+    const res = await request(ctx.http()).delete(`/v1/brand/brands/${foreign.id}`).set(headers(seed.ownerToken, seed.brandId));
     expect(res.status).toBe(404);
     const [row] = await ctx.db.select().from(schema.brands).where(eq(schema.brands.id, foreign.id));
     expect(row.archivedAt).toBeNull();

@@ -2348,7 +2348,7 @@
         "summary": "The fixed sector list, code and Arabic label"
       }
     },
-    "/v1/brand/{id}": {
+    "/v1/brand/brands/{id}": {
       "delete": {
         "operationId": "BrandsController_archiveById",
         "parameters": [
