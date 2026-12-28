@@ -43,6 +43,16 @@ describe('migrating before serving', () => {
     expect(service('worker')).not.toContain('depends_on');
   });
 
+  it('says where the migration actually runs on a deployment, which is not in this file', () => {
+    // The command below is the backstop. What removes a migration from the deploy window is a setting that lives in
+    // Coolify, outside this repository, so nothing here would notice if the doc and the setting drifted apart.
+    const docs = readFileSync(join(process.cwd(), 'docs/deploy.md'), 'utf8');
+    expect(docs).toContain('pre_deployment_command` is `node dist/db/migrate.js');
+    expect(docs).toContain('`pre_deployment_command_container` is `api`');
+    expect(compose).toContain('pre-deployment command');
+    expect(compose).toContain('the backstop, not the mechanism');
+  });
+
   it('keeps the lock key stable, because two images have to agree on it', () => {
     // A deploy replaces the containers one at a time. If a new image changed the key, its migration would take
     // a different lock from the container still running the previous image, and the two could migrate at once.

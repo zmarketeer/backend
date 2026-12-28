@@ -20,6 +20,13 @@ services:
     # whichever of api and worker starts first applies the schema and the other waits for it: there is no
     # dependency edge to express, and no ordering to get wrong. A migration that fails exits non-zero, so the
     # container restarts loudly instead of serving against a schema it does not match.
+    #
+    # On the Coolify deployment this is the backstop, not the mechanism: the application's pre-deployment command
+    # runs `node dist/db/migrate.js` from this image before the containers are replaced, while the previous api is
+    # still serving, so a migration's cost is not part of the window where the proxy has no backend. By the time
+    # this container starts there is nothing left to apply, which is 0.07s of work. Keeping it means a deploy that
+    # somehow runs without the pre-deployment step applies the schema itself rather than serving against one it
+    # does not match. See docs/deploy.md, Migrations.
     command: [ 'sh', '-c', 'node dist/db/migrate.js && exec node dist/main.api.js' ]
     environment: &appenv
       NODE_ENV: ${NODE_ENV:?set NODE_ENV}
