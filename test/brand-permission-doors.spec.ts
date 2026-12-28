@@ -50,6 +50,39 @@ afterAll(async () => {
   await ctx.close();
 });
 
+describe('a route that names her by role, and the siblings of a screen she owns', () => {
+  it('lets a branch staff member reach a route that names BRANCH_STAFF in its own role list, with no code at all', async () => {
+    // Her branch card loads the opening hours. The route named her by role and the guard did not read it, so the
+    // card read «تعذر تحميل المواعيد» while the route said it accepted her.
+    const token = (await staffToken(withoutCodes)).accessToken;
+    const hours = await request(ctx.http()).get(`/v1/brand/branches/${branchId}/working-hours`).set(bearer(token));
+    expect(hours.status, JSON.stringify(hours.body)).toBe(200);
+  });
+
+  it('does not open an unscoped brand route to her just because it names no roles', async () => {
+    // The door above is "the route names her". A route with no role list at all names nobody, and must stay shut.
+    const token = (await staffToken(withoutCodes)).accessToken;
+    const budget = await request(ctx.http()).get('/v1/brand/budget-by-currency').set(bearer(token));
+    expect(budget.status).toBe(403);
+  });
+
+  it('lets her page the campaign grid, because the search route carries the door the list carries', async () => {
+    const token = (await staffToken(withCodes)).accessToken;
+    const search = await request(ctx.http()).get('/v1/brand/campaigns/search?page=1').set(bearer(token));
+    expect(search.status, JSON.stringify(search.body)).toBe(200);
+
+    // The same route without the code stays shut: the door is the code, not the role list.
+    const shut = await request(ctx.http()).get('/v1/brand/campaigns/search?page=1').set(bearer((await staffToken(withoutCodes)).accessToken));
+    expect(shut.status).toBe(403);
+  });
+
+  it('lets a grant of billing.view open the budget read without a brand-level role', async () => {
+    const granted = await makeStaff('doors-billing@zmarketeer.com', [PERMISSIONS.BILLING_VIEW]);
+    const res = await request(ctx.http()).get('/v1/brand/budget-by-currency').set(bearer((await staffToken(granted)).accessToken));
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+  });
+});
+
 describe('the doors a permission code opens', () => {
   it('lets a branch staff member holding the four codes reach the four routes they name', async () => {
     const token = (await staffToken(withCodes)).accessToken;

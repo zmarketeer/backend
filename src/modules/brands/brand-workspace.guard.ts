@@ -162,8 +162,16 @@ export class BrandWorkspaceGuard implements CanActivate {
     // codes used to be enforced in the WhatsApp module alone while the brand routes read roles and nothing else.
     const byPermission = needed.some((code) => held.includes(code));
     const byRole = !allowed || allowed.includes(member.role);
+    // A route may name BRANCH_STAFF in its own role list, and that is a door like any other. The branch-staff path
+    // used to consult only `@AllowBranchStaff` or a code, so a route that granted her by role still answered
+    // «Branch staff can only use check-in» - which is what `GET /v1/brand/branches/:id/working-hours` did, on a
+    // card she owns, and why her branch card read «تعذر تحميل المواعيد».
+    //
+    // Not `byRole`: that is true for every route with no role list at all, and reading it here would open every
+    // unscoped brand route to branch staff. The door is the route naming her, nothing less.
+    const namedForBranchStaff = allowed?.includes('BRANCH_STAFF') ?? false;
     if (member.role === 'BRANCH_STAFF') {
-      if (!staffOk && !byPermission) throw new ForbiddenException('Branch staff can only use check-in');
+      if (!staffOk && !byPermission && !namedForBranchStaff) throw new ForbiddenException('Branch staff can only use check-in');
     } else if (!byRole && !byPermission) {
       throw new ForbiddenException('Insufficient role');
     }
