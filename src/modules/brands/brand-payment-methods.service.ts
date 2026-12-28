@@ -169,6 +169,9 @@ export class BrandPaymentMethodsService {
     return {
       id: row.id,
       method: row.method,
+      // The wallet's own code, so two rows that mask to the same shape can still be told apart. Null on the
+      // rails that have no provider, and the store's vocabulary rather than a second one made for the screen.
+      walletProvider: row.walletProvider,
       label: row.label,
       display: maskedBrandDestination(row),
       isDefault: row.isDefault,
