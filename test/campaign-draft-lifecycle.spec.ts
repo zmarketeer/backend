@@ -28,7 +28,7 @@ const create = (body: Record<string, unknown>) => request(ctx.http()).post('/v1/
 const patch = (id: string, body: Record<string, unknown>) =>
   request(ctx.http()).patch(`/v1/brand/campaigns/${id}`).set(brand()).send(body);
 const submit = (id: string) =>
-  request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'COLLECTING_RESPONSES' });
+  request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], status: 'COLLECTING_RESPONSES' });
 
 const facts = (overrides: Partial<ReadinessFacts> = {}): ReadinessFacts => ({
   name: 'حملة',

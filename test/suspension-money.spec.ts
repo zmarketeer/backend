@@ -125,7 +125,7 @@ describe('a suspended invitee does not block the campaign', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(headers(seed.ownerToken, seed.brandId))
-      .send({ name: 'Suspended invitee campaign', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'Suspended invitee campaign', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
     expect(created.status).toBe(201);
     await ctx.db.update(schema.campaigns).set({ status: 'COLLECTING_RESPONSES' }).where(eq(schema.campaigns.id, created.body.id));
 

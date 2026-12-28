@@ -45,7 +45,7 @@ async function collectingCampaign(paymentModel: 'PER_INFLUENCER' | 'CAMPAIGN_TOT
   const created = await request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
-    .send({
+    .send({deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], 
       name: `offer-source-${Math.random().toString(36).slice(2, 8)}`,
       startsOn: dayFrom(1),
       endsOn: dayFrom(21),
@@ -71,7 +71,7 @@ async function giftCampaign() {
   const created = await request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
-    .send({
+    .send({deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], 
       name: `offer-source-gift-${Math.random().toString(36).slice(2, 8)}`,
       startsOn: dayFrom(1),
       endsOn: dayFrom(21),
@@ -148,7 +148,7 @@ describe('the offer records where its number came from', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({
+      .send({deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], 
         name: `offer-source-queue-${Math.random().toString(36).slice(2, 8)}`,
         startsOn: dayFrom(1),
         endsOn: dayFrom(21),

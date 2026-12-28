@@ -57,7 +57,7 @@ beforeEach(async () => {
 const base = { startsOn: dayFrom(1), endsOn: dayFrom(20), landingUrl: 'https://example.com/voucher' };
 
 async function create(body: Record<string, unknown>) {
-  const res = await request(ctx.http()).post('/v1/brand/campaigns').set(brand()).send({ ...base, branchIds: [branchId], ...body });
+  const res = await request(ctx.http()).post('/v1/brand/campaigns').set(brand()).send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], ...base, branchIds: [branchId], ...body });
   return res;
 }
 

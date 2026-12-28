@@ -39,7 +39,7 @@ async function campaignWithOnePostType() {
   const created = await request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
-    .send({
+    .send({deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], 
       name: `rate-${Math.random().toString(36).slice(2, 8)}`,
       startsOn: dayFrom(1),
       endsOn: dayFrom(21),

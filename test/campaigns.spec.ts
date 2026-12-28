@@ -38,14 +38,14 @@ const createCampaign = (overrides: Record<string, unknown> = {}) =>
   request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
-    .send({ name: 'Test campaign', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing', ...overrides });
+    .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'Test campaign', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing', ...overrides });
 
 describe('campaigns', () => {
   it('refuses a campaign that would mix currencies', async () => {
     const res = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(headers(seed.glowOwnerToken, seed.mixedCurrencyBrandId))
-      .send({ name: 'Mixed', startsOn: dayFrom(1), endsOn: dayFrom(21), branchIds: seed.mixedCurrencyBranchIds });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'Mixed', startsOn: dayFrom(1), endsOn: dayFrom(21), branchIds: seed.mixedCurrencyBranchIds });
     expect(res.status).toBe(400);
     expect(JSON.stringify(res.body)).toContain('currencies');
   });
@@ -936,7 +936,7 @@ describe('invitation, check-in and coverage flow', () => {
     const fresh = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'حملة بلا قراءة', startsOn: '2026-12-20', endsOn: '2026-12-27', budget: 10000, landingUrl: 'https://example.com/x', types: ['BRANCH_VISIT'] });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'حملة بلا قراءة', startsOn: '2026-12-20', endsOn: '2026-12-27', budget: 10000, landingUrl: 'https://example.com/x', types: ['BRANCH_VISIT'] });
     expect(fresh.status).toBe(201);
 
     const report = await request(ctx.http()).get(`/v1/brand/campaigns/${fresh.body.id}/report`).set(brand());
@@ -1042,7 +1042,7 @@ describe('campaign country rule', () => {
       const res = await request(ctx.http())
         .post('/v1/brand/campaigns')
         .set(brand())
-        .send({ name: 'Two countries', startsOn: dayFrom(1), endsOn: dayFrom(21), branchIds: [seed.branchIds[0], foreign.id] });
+        .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'Two countries', startsOn: dayFrom(1), endsOn: dayFrom(21), branchIds: [seed.branchIds[0], foreign.id] });
       expect(res.status).toBe(400);
       expect(JSON.stringify(res.body)).toContain('country');
     } finally {
@@ -1629,7 +1629,7 @@ describe('an influencer id that cannot be invited', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'حملة معرّف غلط', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'حملة معرّف غلط', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
     expect(created.status).toBe(201);
     const ghost = 'fdfd5f03-5eef-409f-881b-f303ed9cb93a';
     const res = await request(ctx.http())
@@ -1645,7 +1645,7 @@ describe('an influencer id that cannot be invited', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'حملة معرّف مخفي', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'حملة معرّف مخفي', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
     expect(created.status).toBe(201);
     // Hidden on purpose: the seed has no hidden influencer, and this test is about the answer a hidden
     // one gets rather than about how it got that way.
@@ -1671,7 +1671,7 @@ describe('an influencer who works in another country', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'حملة بلد تاني', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'حملة بلد تاني', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
     expect(created.status).toBe(201);
     // Someone who works in another country: the seed is Egyptian, so she is moved for this test.
     const [abroad] = await ctx.db
@@ -1695,7 +1695,7 @@ describe('an influencer who works in another country', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'حملة بلا بلد', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'حملة بلا بلد', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
     expect(created.status).toBe(201);
     const [person] = await ctx.db
       .select({ id: schema.influencers.id })

@@ -38,7 +38,7 @@ async function campaignWithInvitation(name: string, influencerId: string) {
   const created = await request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
-    .send({ name, startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 40000, branchIds: [seed.branchIds[0]] });
+    .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name, startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 40000, branchIds: [seed.branchIds[0]] });
   expect(created.status).toBe(201);
   const activated = await request(ctx.http())
     .post(`/v1/admin/campaigns/${created.body.id}/status`)
@@ -78,7 +78,7 @@ describe('advertiser rating', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'No invitation', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 10000, branchIds: [seed.branchIds[0]] });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'No invitation', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 10000, branchIds: [seed.branchIds[0]] });
     const res = await rate(subject(), 4, created.body.id);
     expect(res.status).toBe(400);
     expect(JSON.stringify(res.body)).toContain('not invited');

@@ -30,7 +30,7 @@ beforeAll(async () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(headers(seed.ownerToken, seed.brandId))
-      .send({
+      .send({deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], 
         name,
         startsOn: dayFrom(1),
         endsOn: dayFrom(21),
@@ -96,7 +96,7 @@ describe('a campaign that runs in more than one branch', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(headers(seed.ownerToken, seed.brandId))
-      .send({
+      .send({deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], 
         name: `حملة مشتركة ${Math.random().toString(36).slice(2, 6)}`,
         startsOn: dayFrom(1),
         endsOn: dayFrom(21),
@@ -127,7 +127,7 @@ describe('a campaign that runs in more than one branch', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(headers(seed.ownerToken, seed.brandId))
-      .send({
+      .send({deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], 
         name: `حملة بعيدة ${Math.random().toString(36).slice(2, 6)}`,
         startsOn: dayFrom(1),
         endsOn: dayFrom(21),
@@ -149,7 +149,7 @@ describe('a campaign that runs in more than one branch', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(headers(seed.ownerToken, seed.brandId))
-      .send({
+      .send({deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], 
         name: `حملة الدعوات ${Math.random().toString(36).slice(2, 6)}`,
         startsOn: dayFrom(1),
         endsOn: dayFrom(21),

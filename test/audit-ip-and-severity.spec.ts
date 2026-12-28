@@ -39,7 +39,7 @@ describe('the address a row was written from', () => {
       .post('/v1/brand/campaigns')
       .set(headers(seed.ownerToken, seed.brandId))
       .set('cf-connecting-ip', '203.0.113.9')
-      .send({ name: 'من عنوان', startsOn: '2026-12-21', endsOn: '2026-12-30', budget: 1000, landingUrl: 'https://example.com/a' });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'من عنوان', startsOn: '2026-12-21', endsOn: '2026-12-30', budget: 1000, landingUrl: 'https://example.com/a' });
     expect(created.status, JSON.stringify(created.body)).toBe(201);
 
     const rows = await auditRows('CAMPAIGN_CREATED');
@@ -55,7 +55,7 @@ describe('the address a row was written from', () => {
       .post('/v1/brand/campaigns')
       .set(headers(seed.ownerToken, seed.brandId))
       .set('x-forwarded-for', '198.51.100.7, 10.0.0.1')
-      .send({ name: 'من وكيل', startsOn: '2026-12-21', endsOn: '2026-12-30', budget: 1000, landingUrl: 'https://example.com/b' });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'من وكيل', startsOn: '2026-12-21', endsOn: '2026-12-30', budget: 1000, landingUrl: 'https://example.com/b' });
     expect(created.status).toBe(201);
 
     const rows = await auditRows('CAMPAIGN_CREATED');

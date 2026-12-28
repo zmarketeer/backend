@@ -33,7 +33,7 @@ async function collectingCampaign(name: string) {
   const created = await request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
-    .send({
+    .send({deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], 
       name,
       startsOn: dayFrom(1),
       endsOn: dayFrom(21),
@@ -131,7 +131,7 @@ describe('an invitation that carries no amount', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({
+      .send({deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], 
         name: 'حملة هدايا بسعر',
         startsOn: dayFrom(1),
         endsOn: dayFrom(21),
@@ -156,7 +156,7 @@ describe('an invitation that carries no amount', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({
+      .send({deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], 
         name: 'حملة هدايا بلا مبلغ',
         startsOn: dayFrom(1),
         endsOn: dayFrom(21),

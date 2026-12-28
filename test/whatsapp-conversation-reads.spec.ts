@@ -78,7 +78,7 @@ describe('a campaign’s conversations', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(headers(seed.ownerToken, seed.brandId))
-      .send({ name: `wa-${Math.random().toString(36).slice(2, 8)}`, startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50_000, landingUrl: 'https://example.com/wa', branchIds: [seed.branchIds[0]] });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: `wa-${Math.random().toString(36).slice(2, 8)}`, startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50_000, landingUrl: 'https://example.com/wa', branchIds: [seed.branchIds[0]] });
     expect(created.status, String(created.text).slice(0, 300)).toBe(201);
     const campaignId = created.body.id as string;
     const moved = await request(ctx.http()).post(`/v1/brand/campaigns/${campaignId}/status`).set(headers(seed.ownerToken, seed.brandId)).send({ status: 'COLLECTING_RESPONSES' });

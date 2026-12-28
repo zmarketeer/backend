@@ -51,7 +51,7 @@ async function campaign() {
   const created = await request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
-    .send({
+    .send({deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], 
       name: `حملة الفئة ${Math.random().toString(36).slice(2, 6)}`,
       startsOn: dayFrom(1),
       endsOn: dayFrom(21),
