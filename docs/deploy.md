@@ -500,15 +500,30 @@ What is worth doing, in order:
    wrong-image failure, which is the one with lasting consequences.
 2. Accept the 503 window and control when it lands: batch merges and deploy once per batch, not while somebody is
    showing the product. Compose cannot replace a single api service gradually, and Coolify's zero-downtime option
-   does not apply to a compose resource.
+   does not apply to a compose resource. The migration is no longer part of that window (see Migrations below), so
+   what is left is the container swap itself.
 3. If the window has to disappear, the options are a maintenance page at the edge, or a second api container
    behind the router with a drain step. Both are changes to the compose stack and the proxy, not settings.
 
 ## Migrations
 
-Every container migrates before it serves. `docker-compose.prod.yml` gives both `api` and `worker` the command
-`node dist/db/migrate.js && exec node dist/main.<role>.js`, and `src/db/migrate.ts` takes a Postgres advisory
-lock (`MIGRATION_LOCK_KEY`) before it applies anything. Whichever container starts first applies the schema; the
+The schema is applied by Coolify's **pre-deployment command**, before the containers are replaced. On the
+application (`jee36xmjcp5hh7f6woreovzc`) `pre_deployment_command` is `node dist/db/migrate.js` and
+`pre_deployment_command_container` is `api`, so the migration runs from the image being deployed while the
+previous api is still answering. Whatever the migration costs is therefore not part of the stretch where the
+proxy has no backend. Decided on 2026-12-28 rather than left as an open question; the record is on the deploy
+window card and in the commit that added this section.
+
+That ordering is only safe because of the rule below - a migration only adds - so the code that is still serving
+reads a schema that is a superset of the one it was written for. A migration that drops or renames something
+would break the api that is still up, which is why those are refused by `test/migration-safety.spec.ts`.
+
+The containers also migrate before they serve: `docker-compose.prod.yml` gives both `api` and `worker` the
+command `node dist/db/migrate.js && exec node dist/main.<role>.js`. That is now the backstop rather than the
+mechanism. If a deploy ever runs without the pre-deployment step, the container applies the schema itself instead
+of serving against one it does not match, and with nothing left to apply it costs what an empty migration costs:
+0.07s, measured on the 2026-12-28 18:24Z deploy from the container's own log. `src/db/migrate.ts` takes a
+Postgres advisory lock (`MIGRATION_LOCK_KEY`) before it applies anything. Whichever container starts first applies the schema; the
 other waits for the lock and then finds nothing to do. There is no separate `migrate` service and no `depends_on`
 between the containers, so nothing has to be ordered by hand.
 
