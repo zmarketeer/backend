@@ -32,10 +32,14 @@ const paymentSummarySchema = z.object({
   vatRateBp: z.number().int().nullable(),
   vatAmount: z.number().int().nullable(),
   totalDue: z.number().int().nullable(),
-  // Whether a receipt can be submitted right now: a total exists, the transfer account is configured, the
-  // campaign is in a state `submit()` accepts, and no receipt has been submitted yet. False on a campaign
-  // that has already paid, and false on one that is paused or finished.
+  // Whether a receipt can be submitted right now: a total exists, the method the receipt names has a
+  // destination configured, the campaign is in a state `submit()` accepts, and no receipt has been submitted
+  // yet. False on a campaign that has already paid, and false on one that is paused or finished.
   payable: z.boolean(),
+  // Whether the campaign can be paid out of the brand's own balance instead. It answers to the bill alone -
+  // the balance is money already on the platform and needs no bank account, no InstaPay address and no wallet
+  // number - so a funded brand is never blocked from spending it by an empty console field.
+  payableByBalance: z.boolean(),
   bank: bankSchema,
   /** The InstaPay address to send to, or null when nobody has set one: that method is not available yet. */
   instapay: z.string().nullable(),

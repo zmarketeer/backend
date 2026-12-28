@@ -34862,6 +34862,9 @@
           "payable": {
             "type": "boolean"
           },
+          "payableByBalance": {
+            "type": "boolean"
+          },
           "bank": {
             "anyOf": [
               {
@@ -35093,6 +35096,7 @@
           "vatAmount",
           "totalDue",
           "payable",
+          "payableByBalance",
           "bank",
           "instapay",
           "wallets",

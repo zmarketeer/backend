@@ -389,6 +389,76 @@ describe('reviewing a receipt', () => {
     expect(wallet.instapayAddress).toBeNull();
   });
 
+  it('takes each method on its own destination, not on the bank account every method used to need', async () => {
+    // The console can hold an InstaPay address and a wallet number while the bank block is empty. That is a
+    // platform that can receive money, and it used to answer every receipt with "the transfer account is not
+    // configured yet", because the bank account was treated as the only destination.
+    await billing().set('billing', {
+      feeRateBp: 1000,
+      bank: { bankName: '', accountName: '', iban: '' },
+      instapay: 'zmarketeer@instapay',
+      wallets: [{ provider: 'VODAFONE_CASH', number: '01002458890' }],
+    });
+
+    const campaign = await awaitingPayment('Only InstaPay and a wallet');
+    const summary = await request(ctx.http()).get(`/v1/brand/campaigns/${campaign}/payment`).set(brand());
+    expect(summary.status).toBe(200);
+    expect(summary.body.bank).toBeNull();
+    expect(summary.body.instapay).toBe('zmarketeer@instapay');
+    expect(summary.body.wallets).toEqual([{ provider: 'VODAFONE_CASH', number: '01002458890' }]);
+    expect(summary.body.methodsAvailable).toEqual(['INSTAPAY', 'DIGITAL_WALLET', 'WALLET_BALANCE']);
+    // Payable means a receipt can be submitted, and one can: the destination exists for the method she picks.
+    expect(summary.body.payable).toBe(true);
+    expect(summary.body.payableByBalance).toBe(true);
+
+    // The bank transfer is the one method still refused, and it is refused for its own reason rather than
+    // on behalf of the other two.
+    const transfer = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${campaign}/payment`)
+      .set(brand())
+      .send({ receiptKey: 'receipts/no-bank.pdf', method: 'TRANSFER' });
+    expect(transfer.status).toBe(400);
+    expect(transfer.body.code).toBe('PAYMENT_DESTINATION_NOT_CONFIGURED');
+
+    const instapay = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${campaign}/payment`)
+      .set(brand())
+      .send({ receiptKey: 'receipts/instapay-only.pdf', method: 'INSTAPAY', instapayAddress: 'brand@instapay' });
+    expect(instapay.status).toBe(201);
+    const [row] = await ctx.db.select().from(schema.campaignPayments).where(eq(schema.campaignPayments.campaignId, campaign));
+    expect(row.fundingSource).toBe('INSTAPAY');
+    expect(row.instapayAddress).toBe('brand@instapay');
+  });
+
+  it('keeps the balance payable when no destination is configured, and says so instead of offering a form', async () => {
+    // Every destination empty: the receipt form cannot be offered, but the wallet balance is money the brand
+    // already holds on the platform, and an empty console field must not lock it.
+    const campaign = await awaitingPayment('No destinations at all');
+    const summary = await request(ctx.http()).get(`/v1/brand/campaigns/${campaign}/payment`).set(brand());
+    expect(summary.body.methodsAvailable).toEqual(['WALLET_BALANCE']);
+    expect(summary.body.payable).toBe(false);
+    expect(summary.body.payableByBalance).toBe(true);
+
+    // The one method the API refuses with nothing configured is the bank transfer, because a transfer has to be
+    // addressed to an account the platform publishes. An InstaPay or wallet receipt carries its own sender fact
+    // and is the brand's claim about money already sent, so it stays fileable - the screen is what withholds the
+    // form, and `payable` above is that answer.
+    const transfer = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${campaign}/payment`)
+      .set(brand())
+      .send({ receiptKey: 'receipts/no-destination.pdf', method: 'TRANSFER' });
+    expect(transfer.status).toBe(400);
+    expect(transfer.body.code).toBe('PAYMENT_DESTINATION_NOT_CONFIGURED');
+
+    // A draft is not payable by any method, balance included: the balance answer obeys the same bill rule.
+    const draft = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(brand())
+      .send({ name: 'Draft nothing due', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+    const draftSummary = await request(ctx.http()).get(`/v1/brand/campaigns/${draft.body.id}/payment`).set(brand());
+    expect(draftSummary.body.payableByBalance).toBe(false);
+  });
+
   it('takes a receipt for a campaign an operator forced live, and still refuses one with no bill', async () => {
     await billing().set('billing', { feeRateBp: 1000, bank: { ...BANK } });
 

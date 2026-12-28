@@ -112,8 +112,8 @@ export interface PaymentAmounts {
 export const UNPAYABLE_STATES = ['DRAFT'] as const;
 
 /**
- * What makes a bill payable: a bill above zero, a bank to transfer to, no receipt already standing, and a
- * campaign that has been submitted.
+ * Whether the bill is still open: a bill above zero, no receipt already standing, and a campaign that has
+ * been submitted.
  *
  * Beyond the draft exclusion above, status is deliberately not part of it. A campaign that has finished,
  * or been canceled, can still owe money - a partial bill on a canceled campaign is money the brand still
@@ -123,19 +123,44 @@ export const UNPAYABLE_STATES = ['DRAFT'] as const;
  * A bill of zero is not a bill: nothing is owed, so there is nothing to submit, and the screen stays
  * quiet without pretending money is outstanding.
  */
-export function billIsPayable(input: {
-  totalDue: number | null;
-  bankConfigured: boolean;
-  standingReceipt: boolean;
-  status: string;
-}): boolean {
+export function billIsOpen(input: { totalDue: number | null; standingReceipt: boolean; status: string }): boolean {
   return (
     input.totalDue !== null &&
     input.totalDue > 0 &&
-    input.bankConfigured &&
     !input.standingReceipt &&
     !(UNPAYABLE_STATES as readonly string[]).includes(input.status)
   );
+}
+
+/**
+ * What makes an open bill payable by a transfer receipt: somewhere to send it.
+ *
+ * One destination is enough, and it is the method's own. This rule used to demand the bank account for
+ * every method, so a brand that had an InstaPay address and a wallet number but no IBAN could not pay at
+ * all - one destination treated as the only destination, which is the same defect as a settings save that
+ * writes one field over the others. The bank account is one of the three, not the gate on all of them.
+ */
+export function billIsPayable(input: {
+  totalDue: number | null;
+  hasReceiptDestination: boolean;
+  standingReceipt: boolean;
+  status: string;
+}): boolean {
+  return billIsOpen(input) && input.hasReceiptDestination;
+}
+
+/** The destination a method needs, read from the one billing settings row the console writes. */
+export type ReceiptBilling = {
+  bank: { bankName: string; accountName: string; iban: string };
+  instapay: string;
+  wallets: { provider: string; number: string }[];
+};
+
+/** Whether the platform can receive a receipt by this method: the fact that method needs is configured. */
+export function receiptDestinationConfigured(billing: ReceiptBilling, method: 'TRANSFER' | 'INSTAPAY' | 'DIGITAL_WALLET'): boolean {
+  if (method === 'TRANSFER') return Boolean(billing.bank.bankName && billing.bank.accountName && billing.bank.iban);
+  if (method === 'INSTAPAY') return billing.instapay.trim().length > 0;
+  return billing.wallets.length > 0;
 }
 
 /**
@@ -295,11 +320,7 @@ export class PaymentsService {
     campaign: Awaited<ReturnType<PaymentsService['campaign']>>,
     latest: typeof schema.campaignPayments.$inferSelect | undefined,
     // Only the destination blocks are read here; the type says so rather than dragging the whole settings shape in.
-    billing: {
-      bank: { bankName: string; accountName: string; iban: string };
-      instapay: string;
-      wallets: { provider: string; number: string }[];
-    },
+    billing: ReceiptBilling,
   ) {
     // Two different questions live behind one endpoint, and the answer says which one it is.
     //
@@ -329,7 +350,15 @@ export class PaymentsService {
           vatAmount: latest.vatAmount,
           totalDue: latest.amount,
         };
-    const bankConfigured = Boolean(billing.bank.bankName && billing.bank.accountName && billing.bank.iban);
+    const bankConfigured = receiptDestinationConfigured(billing, 'TRANSFER');
+    // One destination of the three is enough to pay by receipt, and each method is judged by its own: the
+    // list below is what the screen draws, and this flag is whether the receipt form can be offered at all.
+    const hasReceiptDestination =
+      bankConfigured || receiptDestinationConfigured(billing, 'INSTAPAY') || receiptDestinationConfigured(billing, 'DIGITAL_WALLET');
+    // The balance is the fourth way to pay and it needs no destination at all: it is money already on the
+    // platform. It answers to the bill alone, so a brand with a funded wallet can spend it whatever the
+    // console has filled in for the other three.
+    const open = billIsOpen({ totalDue: priced.totalDue, standingReceipt: !reopen, status: campaign.status });
     return {
       campaignId: campaign.id,
       state: campaign.status as CampaignStatusValue,
@@ -355,10 +384,13 @@ export class PaymentsService {
       // that offers the form and an endpoint that answers 409 cannot happen.
       payable: billIsPayable({
         totalDue: priced.totalDue,
-        bankConfigured,
+        hasReceiptDestination,
         standingReceipt: !reopen,
         status: campaign.status,
       }),
+      // The balance has its own answer, so a screen never has to read `payable` as "anything can be paid":
+      // paying from the wallet is open whenever the bill is, and its own shortfall is refused at the press.
+      payableByBalance: open,
       bank: bankConfigured ? billing.bank : null,
       // The other two destinations, beside the bank one, because the panel offers four methods and can only draw a
       // block for the ones that have somewhere to send to. Null and an empty list mean "not available yet", and
@@ -484,7 +516,19 @@ export class PaymentsService {
     // One computation, the same one the brand's summary shows: the fee and VAT come from the country this
     // campaign's branches name, with the global rate only as the fallback.
     const billing = await this.settings.get('billing');
-    if (!billing.bank.iban) throw new BadRequestException('The transfer account is not configured yet');
+    // Only the bank transfer needs a destination the platform publishes, because a transfer has to be addressed to
+    // an account. An InstaPay or wallet receipt is the brand's claim about money she already sent, and the fact
+    // that makes it findable is the one the schema above already demands: the address or the wallet it came from.
+    // The platform's own InstaPay address and wallet numbers decide whether a screen offers those methods
+    // (`methodsAvailable`), not whether a claim about a transfer already made can be filed - a receipt filed
+    // while the console field was empty is still a real transfer the admin has to be able to match.
+    if (body.method === 'TRANSFER' && !receiptDestinationConfigured(billing, 'TRANSFER')) {
+      throw new BadRequestException({
+        code: 'PAYMENT_DESTINATION_NOT_CONFIGURED',
+        message: 'The transfer account is not configured yet',
+        method: body.method,
+      });
+    }
     // The cost is the agreed prices of the invitations, not the brief's budget: the brand pays for what
     // its influencers agreed to. The three figures are stored with the row, so the brand and the admin
     // read the same breakdown and a later change to the fee rate cannot rewrite what was charged.
