@@ -601,6 +601,9 @@ export class CampaignsService {
         // guess it rightly refused to make. Every invitation carries it, agreed or not: which ones are agreed is
         // the screen's own filter, and the field is a fact about the row rather than a verdict on it.
         createdAt: schema.invitations.createdAt,
+        // The row's own campaign. It was in the response schema and not in this select, so the document promised a
+        // field the payload never carried; the screen groups by campaign when it reads a row out of this list.
+        campaignId: schema.invitations.campaignId,
         branchId: schema.invitations.branchId,
         // The branch's country decides which day the visit belonged to, so lateness is read in
         // the branch's own timezone rather than the server's.

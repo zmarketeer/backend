@@ -110,9 +110,36 @@ const campaignDetailSchema = campaignSchema.extend({
   /** True when the payload is one branch's part of the campaign rather than the whole of it. */
   figuresScopedToBranches: z.boolean(),
   // myRating is this brand's own score for that influencer on this campaign, null until it rates.
+  /**
+   * The invitation rows this route actually returns, named one by one rather than extended from `invitationSchema`.
+   *
+   * `invitationSchema` is the whole row, and it is right for the routes that answer one invitation from a select of
+   * the whole row. This list is built from a narrower select, so extending it advertised six fields the payload
+   * never carried: `qrToken` (which must never reach a brand at all - it is a check-in credential, and a brand
+   * holding one can check somebody in or pass it on), `checkedInAt`, `trackingCode`, `couponCode`, `expiresAt` and
+   * `updatedAt`. A generated client believed in six values that were always `undefined`.
+   *
+   * Each of the six is removed rather than added to the payload, because no screen asks for it today. The two that
+   * are nearest to being wanted are named so the next person does not have to re-derive them: `checkedInAt` is the
+   * field a campaign page reads once it shows check-in state, and the invite-expiry line the portal draws today
+   * comes from the campaign's own deadline, not from a per-invitation `expiresAt`.
+   */
   invitations: z.array(
-    invitationSchema.extend({
+    z.object({
+      id: z.string().uuid(),
+      campaignId: z.string().uuid(),
+      influencerId: z.string().uuid(),
       influencerName: z.string(),
+      branchId: z.string().uuid().nullable(),
+      status: z.string(),
+      executionStatus: z.string(),
+      offerNet: z.number().int().nullable(),
+      offerSource: z.enum(['REQUEST', 'POSTED_RATE', 'PROFILE_RATE', 'CAMPAIGN_AMOUNT', 'NONE']).nullable(),
+      proposedNet: z.number().int().nullable(),
+      proposedAt: z.coerce.date().nullable(),
+      priceApprovedAt: z.coerce.date().nullable(),
+      visitAt: z.coerce.date().nullable(),
+      createdAt: z.coerce.date(),
       // A booked visit whose day ended with nothing submitted. A reading, not a state.
       late: z.boolean(),
       myRating: z.object({ score: z.number().int(), comment: z.string().nullable() }).nullable(),
