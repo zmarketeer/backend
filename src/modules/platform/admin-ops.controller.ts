@@ -5,6 +5,7 @@ import { ZodApi } from '../../common/openapi.js';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { ZodPipe } from '../../common/zod.js';
 import { ALL_PERMISSIONS, type Permission } from '../../common/permissions.js';
+import { PASSWORD_MIN_LENGTH } from '../../common/password.js';
 import { schema } from '../../db/db.js';
 import { journalRowSchema, toJournalRow } from '../notifications/journal.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -127,6 +128,15 @@ const workerRunsSchema = z.object({
 const workerPauseSchema = z.object({ paused: z.boolean() });
 
 const staffActiveSchema = z.object({ isActive: z.boolean() });
+
+/**
+ * A password set for a staff account from the console.
+ *
+ * The account is created with a password nobody holds, so the console needs a way to give a new hire one; the
+ * reset flow was the only route and it needs an email this platform has no approved path to send. The floor is
+ * the same one signup and the reset link use, imported rather than typed again.
+ */
+const staffPasswordSchema = z.object({ password: z.string().min(PASSWORD_MIN_LENGTH) });
 
 /**
  * A staff account as the console creates it: who they are, what they may do, and whether they are active.
@@ -399,6 +409,20 @@ export class AdminOpsController {
     @Body(new ZodPipe(staffActiveSchema)) body: z.infer<typeof staffActiveSchema>,
   ) {
     return body.isActive ? this.ops.restoreStaff(id, req.user.id) : this.ops.suspendStaff(id, req.user.id);
+  }
+
+  @ZodApi({
+    summary: "Set a staff member's password, ending every session that account already had",
+    body: staffPasswordSchema,
+    response: z.object({ id: z.string().uuid(), passwordSetAt: z.coerce.date() }),
+  })
+  @Patch('staff/:id/password')
+  setStaffPassword(
+    @Req() req: any,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(staffPasswordSchema)) body: z.infer<typeof staffPasswordSchema>,
+  ) {
+    return this.ops.setStaffPassword(id, body.password, req.user.id);
   }
 
   @ZodApi({

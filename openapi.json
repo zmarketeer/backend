@@ -12487,6 +12487,53 @@
         }
       }
     },
+    "/v1/admin/staff/{id}/password": {
+      "patch": {
+        "operationId": "AdminOpsController_setStaffPassword",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOpsController_setStaffPassword_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ],
+        "summary": "Set a staff member's password, ending every session that account already had",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminOpsController_setStaffPassword_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/notification-preferences": {
       "get": {
         "operationId": "AdminOpsController_notificationPreferences",
@@ -49632,6 +49679,35 @@
         "required": [
           "id",
           "isActive"
+        ],
+        "additionalProperties": false
+      },
+      "AdminOpsController_setStaffPassword_Body": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "minLength": 8
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "additionalProperties": false
+      },
+      "AdminOpsController_setStaffPassword_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "passwordSetAt": {}
+        },
+        "required": [
+          "id",
+          "passwordSetAt"
         ],
         "additionalProperties": false
       },

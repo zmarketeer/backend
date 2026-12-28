@@ -3,6 +3,13 @@ import { promisify } from 'node:util';
 
 const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
 
+/**
+ * The floor every password on this platform clears, wherever it is set: signup, the reset link, and the console
+ * that sets one for a staff account. It is a number here rather than a literal in each schema because a screen
+ * that accepts a weaker password than the signup form makes the floor a suggestion.
+ */
+export const PASSWORD_MIN_LENGTH = 8;
+
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
   const key = await scrypt(password, salt, 64);
