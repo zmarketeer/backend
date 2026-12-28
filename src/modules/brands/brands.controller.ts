@@ -60,6 +60,9 @@ const myBrandSchema = z.object({
   // a screen asks `/v1/brand/uploads/download?key=` for a link it can render.
   organizationCountryCode: z.string().length(2).nullable(),
   organizationRegistryNumber: z.string().nullable(),
+  // The organisation's tax registration number, as the console's organisation page prints it. Null means nobody
+  // has given it, which the billing block says in words rather than drawing an empty field as a value.
+  organizationTaxNumber: z.string().nullable(),
   logoKey: z.string().nullable(),
   role: z.enum(['ORG_OWNER', 'BRAND_MANAGER', 'BRANCH_STAFF', 'INFLUENCER', 'PLATFORM_ADMIN']),
   currencies: z.array(z.string().length(3)),
@@ -166,6 +169,7 @@ export class BrandsController {
         socialHandle: z.string().nullable(),
         organizationCountryCode: z.string().nullable(),
         organizationRegistryNumber: z.string().nullable(),
+        organizationTaxNumber: z.string().nullable(),
         logoKey: z.string().nullable(),
       })
       .passthrough(),

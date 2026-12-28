@@ -82,6 +82,22 @@ describe('the organisation fields on the brand profile', () => {
     expect(row.organizationRegistryNumber).toBe('123456');
   });
 
+  it('serves the organisation tax number the console sets, and null when nobody has set one', async () => {
+    // Read-only on this route: the console's organisation page is where it is written, and the brand's own
+    // screen only prints it. A field the billing block needs that the portal had no source for at all.
+    await ctx.db.update(schema.organizations).set({ taxNumber: null }).where(eq(schema.organizations.id, (await organization()).id));
+    const before = await request(ctx.http()).get('/v1/me/brands').set({ Authorization: `Bearer ${seed.ownerToken}` });
+    expect(before.body.find((b: any) => b.id === seed.brandId).organizationTaxNumber).toBeNull();
+
+    await ctx.db.update(schema.organizations).set({ taxNumber: '512-345-678' }).where(eq(schema.organizations.id, (await organization()).id));
+    const after = await request(ctx.http()).get('/v1/me/brands').set({ Authorization: `Bearer ${seed.ownerToken}` });
+    expect(after.body.find((b: any) => b.id === seed.brandId).organizationTaxNumber).toBe('512-345-678');
+
+    // And the profile patch hands it back too, so a screen that saves the block does not lose the field it did not send.
+    const patched = await patch({ registryNumber: '123456' });
+    expect(patched.body.organizationTaxNumber).toBe('512-345-678');
+  });
+
   it('refuses a country the platform does not list, and writes nothing', async () => {
     await patch({ registryNumber: '777' });
     const res = await patch({ countryCode: 'ZZ' });
