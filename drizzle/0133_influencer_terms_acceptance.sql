@@ -14,3 +14,9 @@
 ALTER TABLE "influencers" ADD COLUMN IF NOT EXISTS "terms_accepted_at" timestamp with time zone;
 --> statement-breakpoint
 ALTER TABLE "influencers" ADD COLUMN IF NOT EXISTS "terms_version" text;
+--> statement-breakpoint
+-- When this server received the claim, as its own clock read it. The client's `terms_accepted_at` is what her
+-- device said when she ticked the box, and a device clock can be wrong by years in either direction; a request
+-- can also be made by hand. Keeping both means the record says what was claimed and when it arrived, and a
+-- dispute reads the pair instead of one number that could have been invented by the person it protects.
+ALTER TABLE "influencers" ADD COLUMN IF NOT EXISTS "terms_received_at" timestamp with time zone;

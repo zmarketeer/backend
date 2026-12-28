@@ -332,6 +332,9 @@ export const influencers = pgTable('influencers', {
   // page at the moment of signup and stays with the account when that page is edited, because what she agreed to
   // is the text that was published then.
   termsAcceptedAt: timestamp('terms_accepted_at', { withTimezone: true }),
+  // The server's own receipt time, beside the client's claim. Her device's clock is what she ticked by, and it can
+  // be wrong; the pair is what makes the record honest, and the version is chosen by this clock rather than hers.
+  termsReceivedAt: timestamp('terms_received_at', { withTimezone: true }),
   termsVersion: text('terms_version'),
   hasLicense: boolean('has_license').notNull().default(false),
   licenseCategory: licenseCategory('license_category'),

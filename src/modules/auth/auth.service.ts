@@ -319,6 +319,10 @@ export class AuthService {
           // Recorded, not inferred: the time is hers, the version is the text the site was publishing when she
           // ticked the box. Null in both when the client sent no acceptance, which is a fact worth keeping.
           termsAcceptedAt: input.termsAcceptedAt ? new Date(input.termsAcceptedAt) : null,
+          // The server's own reading of "now", recorded beside the claim rather than instead of it: the claim is
+          // what her device said when she ticked the box, and this is when the claim arrived. A device clock can be
+          // years out and a request can be made by hand, so the version below is the one published at THIS moment.
+          termsReceivedAt: input.termsAcceptedAt ? new Date() : null,
           termsVersion: input.termsAcceptedAt ? await this.publishedTermsVersion(tx) : null,
         })
         .returning({ id: schema.influencers.id, approvalStatus: schema.influencers.approvalStatus });
