@@ -19,6 +19,7 @@ import { BrandLedgerService } from '../wallet/brand-ledger.service.js';
 import { NotificationsService, type Executor, type NotificationRow, type StagedPush } from '../notifications/notifications.service.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { recordAudit } from '../platform/audit.service.js';
+import { serviceName, writeLine } from '../../common/json-logger.js';
 import { BrandSnapshotsService } from './brand-snapshots.service.js';
 import { CampaignMetricsService } from './campaign-metrics.service.js';
 import {
@@ -780,25 +781,54 @@ export class CampaignsService {
     const endsOn = patch.endsOn ?? campaign.endsOn;
     const startsOn = patch.startsOn ?? campaign.startsOn;
     if (startsOn && endsOn && startsOn > endsOn) {
-      throw new BadRequestException({ code: 'ENDS_BEFORE_STARTS', message: 'endsOn must be on or after startsOn' });
+      throw this.dateRefusal('endsOn', 'ENDS_BEFORE_STARTS', 'endsOn must be on or after startsOn');
     }
     if (patch.invitationDeadline === undefined || patch.invitationDeadline === null) return;
     // The stored dates are calendar days with no zone, so "today" has to be the same day the person typing it
     // means. Reading it from the server's UTC clock made a deadline of "yesterday" acceptable between midnight
     // and two in the morning, because for those two hours the server was still on the day before.
     const today = todayInOperatingZone();
-    if (patch.invitationDeadline < today) {
-      throw new BadRequestException({
-        code: 'DEADLINE_IN_PAST',
-        message: 'An invitation deadline cannot be in the past; clear it instead if the campaign has none',
-      });
+    // A deadline the campaign already carries is not refused for being in the past: create allows one on purpose
+    // ("refusing a past-looking date here would stop a brand from backfilling a campaign that already ran"), and
+    // the wizard saves the whole form, so a draft written with a past deadline could never be saved again - on
+    // 2026-12-28 that is exactly what refused a draft save the person had no way to fix. A change to a new past
+    // date is still refused, because that is somebody typing one.
+    if (patch.invitationDeadline < today && patch.invitationDeadline !== campaign.invitationDeadline) {
+      throw this.dateRefusal(
+        'invitationDeadline',
+        'DEADLINE_IN_PAST',
+        'An invitation deadline cannot be in the past; clear it instead if the campaign has none',
+      );
     }
     if (endsOn && patch.invitationDeadline > endsOn) {
-      throw new BadRequestException({
-        code: 'DEADLINE_AFTER_END',
-        message: 'An invitation deadline must be on or before the day the campaign ends',
-      });
+      throw this.dateRefusal(
+        'invitationDeadline',
+        'DEADLINE_AFTER_END',
+        'An invitation deadline must be on or before the day the campaign ends',
+      );
     }
+  }
+
+  /**
+   * A date rule that needs the stored row, refused in the shape a screen can act on.
+   *
+   * These are field refusals: the person fixes one by changing one date. A client finds the field to mark in
+   * `issues`, the same key the validation pipe returns - and a refusal that carried only a code left the wizard
+   * with nothing to say but its generic banner. That is exactly what happened on 2026-12-28 at 21:03Z: a draft
+   * save answered `400 {code: DEADLINE_IN_PAST}` with no `issues`, the portal could not attribute it, and the
+   * person saw «تعذر حفظ المسودة» over a form that was otherwise complete.
+   *
+   * The code stays where it was, for anything already reading it, and one WARN line names the code and the field
+   * so the next refusal is identifiable from the container log alone: the request log records the status and
+   * never the body, which is why that evening needed a reproduction to name the rule.
+   */
+  private dateRefusal(field: string, code: string, message: string) {
+    writeLine(serviceName('zmarketeer-api'), 'WARN', 'campaign.date.refused', { code, field });
+    return new BadRequestException({
+      message: 'Validation failed',
+      code,
+      issues: [{ code, path: [field], message }],
+    });
   }
 
   async update(ctx: BrandContext, id: string, patch: z.infer<typeof updateCampaignSchema>) {

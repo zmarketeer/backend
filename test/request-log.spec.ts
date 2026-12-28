@@ -1,7 +1,9 @@
 import { EventEmitter } from 'node:events';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { BadRequestException } from '@nestjs/common';
 import { RequestLogMiddleware } from '../src/common/request-log.middleware.js';
+import { describeRefusal } from '../src/common/refusal.interceptor.js';
 import { createTestApp, type TestCtx } from './helpers.js';
 
 /**
@@ -101,6 +103,40 @@ describe('the request log line', () => {
     for (const secret of ['eyJhbGciOiJIUzI1NiJ9', 'abc123', 'hunter2', 'someone@example.com']) expect(text).not.toContain(secret);
     // What it does carry: who called, by id and role, and the id the caller supplied.
     expect(line).toMatchObject({ 'enduser.id': '11111111-1111-4111-8111-111111111111', 'enduser.role': 'BRAND_OWNER', requestId: 'abc-123' });
+  });
+
+  it('says what a 4xx was refused for, without recording the message or the body', () => {
+    const req = { method: 'PATCH', originalUrl: '/v1/brand/campaigns/8f14e45f-ceea-467a-9f5b-1f2d3e4a5b6c', route: { path: '/:id' }, baseUrl: '/v1/brand/campaigns', headers: {} };
+    const res = fakeResponse(400);
+    (res as any).locals = { refusal: { code: 'DEADLINE_IN_PAST', fields: ['invitationDeadline'] } };
+    const lines = capture(() => {
+      run(req, res);
+      res.writableEnded = true;
+      res.emit('finish');
+    });
+    expect(lines[0]).toMatchObject({ 'refusal.code': 'DEADLINE_IN_PAST', 'refusal.fields': ['invitationDeadline'] });
+  });
+
+  it('does not attach a refusal to a response that succeeded', () => {
+    const req = { method: 'GET', originalUrl: '/health', route: { path: '/health' }, baseUrl: '', headers: {} };
+    const res = fakeResponse(200);
+    (res as any).locals = { refusal: { code: 'DEADLINE_IN_PAST' } };
+    const lines = capture(() => {
+      run(req, res);
+      res.writableEnded = true;
+      res.emit('finish');
+    });
+    expect(lines[0]?.['refusal.code']).toBeUndefined();
+  });
+
+  it('reads the code and the field paths off a thrown refusal, and nothing off an error that has neither', () => {
+    const refusal = describeRefusal(new BadRequestException({ message: 'Validation failed', code: 'DEADLINE_IN_PAST', issues: [{ path: ['invitationDeadline'], message: 'x' }] }));
+    expect(refusal).toEqual({ code: 'DEADLINE_IN_PAST', fields: ['invitationDeadline'] });
+
+    // A plain message carries no code, so there is nothing worth a log field.
+    expect(describeRefusal(new BadRequestException('nope'))).toBeNull();
+    // An error that is not an HTTP refusal is not a refusal.
+    expect(describeRefusal(new Error('boom'))).toBeNull();
   });
 
   it('echoes the request id back so the person reporting the failure can quote it', () => {
