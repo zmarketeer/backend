@@ -203,12 +203,14 @@ export class BrandsService {
             .returning({
               countryCode: schema.organizations.countryCode,
               registryNumber: schema.organizations.registryNumber,
+              taxNumber: schema.organizations.taxNumber,
               logoKey: schema.organizations.logoKey,
             })
         : await this.db
             .select({
               countryCode: schema.organizations.countryCode,
               registryNumber: schema.organizations.registryNumber,
+              taxNumber: schema.organizations.taxNumber,
               logoKey: schema.organizations.logoKey,
             })
             .from(schema.organizations)
@@ -219,6 +221,7 @@ export class BrandsService {
       industryLabelAr: list.find((row) => row.code === updated.industry)?.labelAr ?? null,
       organizationCountryCode: org?.countryCode ?? null,
       organizationRegistryNumber: org?.registryNumber ?? null,
+      organizationTaxNumber: org?.taxNumber ?? null,
       logoKey: org?.logoKey ?? null,
     };
   }
@@ -660,6 +663,7 @@ export class BrandsService {
         // answer for a company nobody has asked yet, and the screen says so rather than drawing an empty box.
         organizationCountryCode: schema.organizations.countryCode,
         organizationRegistryNumber: schema.organizations.registryNumber,
+        organizationTaxNumber: schema.organizations.taxNumber,
         logoKey: schema.organizations.logoKey,
       })
       .from(schema.brandMembers)
@@ -699,6 +703,7 @@ export class BrandsService {
           organizationName: row.organizationName,
           organizationCountryCode: row.organizationCountryCode,
           organizationRegistryNumber: row.organizationRegistryNumber,
+          organizationTaxNumber: row.organizationTaxNumber,
           logoKey: row.logoKey,
           industryLabelAr: industries.find((i) => i.code === row.industry)?.labelAr ?? null,
           ...(assigned ? { branches: assigned } : {}),

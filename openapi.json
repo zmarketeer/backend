@@ -17817,6 +17817,12 @@
               "null"
             ]
           },
+          "organizationTaxNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "logoKey": {
             "type": [
               "string",
@@ -17831,6 +17837,7 @@
           "socialHandle",
           "organizationCountryCode",
           "organizationRegistryNumber",
+          "organizationTaxNumber",
           "logoKey"
         ],
         "additionalProperties": {}
@@ -18228,6 +18235,12 @@
               "null"
             ]
           },
+          "organizationTaxNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "logoKey": {
             "type": [
               "string",
@@ -18299,6 +18312,7 @@
           "organizationName",
           "organizationCountryCode",
           "organizationRegistryNumber",
+          "organizationTaxNumber",
           "logoKey",
           "role",
           "currencies",
