@@ -36,7 +36,16 @@ runs:
       shell: bash
       run: |
         # A file that is not the package it claims to be, which is what a half-written extract leaves behind.
-        victim=$(find "${{ steps.store.outputs.path }}" -type f | head -1)
+        #
+        # An empty store is an error, not a pass: on the first run of a tree there is no cache to corrupt, so the
+        # self-test would prove nothing while looking green. -print -quit rather than a pipe to head, because head
+        # closing the pipe makes find exit non-zero and fails the step for the wrong reason.
+        store="${{ steps.store.outputs.path }}"
+        victim=$(find "$store" -type f -print -quit 2>/dev/null || true)
+        if [ -z "$victim" ]; then
+          echo "::error::force_bad_pnpm_store=yes but ${store} is empty - there was no cache to corrupt, so this run proves nothing. Re-run once the tree's store is cached."
+          exit 1
+        fi
         echo "truncating ${victim}"
         printf 'not a package' > "$victim"
 
