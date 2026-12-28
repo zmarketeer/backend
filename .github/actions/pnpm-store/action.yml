@@ -1,0 +1,59 @@
+name: pnpm store
+description: Restore the pnpm store, refuse one that was not restored cleanly, install, and keep the store for the next run of this tree.
+
+# Why this is a step of its own rather than `cache: pnpm` on setup-node.
+#
+# On 2026-12-28 a 242 MB store was extracted onto a runner with 15 MB free: tar wrote some files, exited 2,
+# setup-node logged "pnpm cache is not found", and pnpm then reported "Packages: +513 (100% reused)" - it
+# reused a store that had just been half-written. Vitest died on "SyntaxError: Unexpected end of input" with
+# "Test Files: no tests", which reads exactly like a broken import in our own code and is not. A shard went
+# red for a reason nothing in the test said.
+#
+# So the restore's outcome is read, and anything short of success deletes the store outright: pnpm downloads
+# instead of trusting a file that may be truncated. That is not only a full-disk guard - a cancelled run, a
+# dropped connection mid-download or an eviction mid-extract leave the same half-written directory.
+#
+# `force_bad_pnpm_store=yes` on a workflow_dispatch corrupts the restored store on purpose, so the guard can be
+# proved by running it rather than by reasoning about it: the shard must still pass, from a cold store.
+runs:
+  using: composite
+  steps:
+    - name: Where the pnpm store lives
+      id: store
+      shell: bash
+      run: echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the pnpm store
+      id: restore
+      continue-on-error: true
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ steps.store.outputs.path }}
+        key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+    - name: Corrupt the store on purpose, for the self-test
+      if: github.event.inputs.force_bad_pnpm_store == 'yes'
+      shell: bash
+      run: |
+        # A file that is not the package it claims to be, which is what a half-written extract leaves behind.
+        victim=$(find "${{ steps.store.outputs.path }}" -type f | head -1)
+        echo "truncating ${victim}"
+        printf 'not a package' > "$victim"
+
+    - name: Refuse a store that was not restored cleanly
+      if: steps.restore.outcome != 'success' || github.event.inputs.force_bad_pnpm_store == 'yes'
+      shell: bash
+      run: |
+        echo "The pnpm store was not restored cleanly (outcome: ${{ steps.restore.outcome }}); deleting it so pnpm downloads rather than reusing a half-written file."
+        rm -rf "${{ steps.store.outputs.path }}"
+
+    - name: Install
+      shell: bash
+      run: pnpm install --frozen-lockfile
+
+    - name: Keep the store for the next run of this tree
+      if: steps.restore.outputs.cache-hit != 'true' && success()
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ steps.store.outputs.path }}
+        key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
