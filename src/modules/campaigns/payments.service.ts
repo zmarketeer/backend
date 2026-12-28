@@ -13,6 +13,7 @@ import { NotificationsService, type NotificationRow, type StagedPush } from '../
 import { paymentReviewedRows, paymentSubmittedRows } from '../notifications/emitters.js';
 import { assertCampaignTransition, type CampaignStatusValue } from './state.js';
 import { recordAudit } from '../platform/audit.service.js';
+import { campaignScopeOf, campaignScopeSql } from '../brands/campaign-scope.js';
 import { CampaignPricingService, computeCost, computeGiftCost } from './campaign-pricing.service.js';
 import { CampaignTopupsService, type TopupFunding } from './campaign-topups.service.js';
 import { offersCash } from './compensation.js';
@@ -423,10 +424,22 @@ export class PaymentsService {
       .limit(1);
     const { from, to, fromDay, toDay, label } = quarterWindow(firstBranch?.countryCode);
     // A campaign that has paid is not reserved, so the receipt is what decides, not the status.
+    //
+    // Scoped like every other brand read. The route is finance-roles only today, so branch staff cannot reach it and
+    // nothing leaks now - but a role list is the kind of thing that changes in an afternoon, and these two figures are
+    // the whole brand's money. The scope is applied here rather than left to the guard so the read is right whatever
+    // the role list says tomorrow.
+    const scope = campaignScopeOf(brand);
     const candidates = await this.db
       .select({ id: schema.campaigns.id })
       .from(schema.campaigns)
-      .where(and(eq(schema.campaigns.brandId, brand.brandId), inArray(schema.campaigns.status, RESERVED_STATES)));
+      .where(
+        and(
+          eq(schema.campaigns.brandId, brand.brandId),
+          inArray(schema.campaigns.status, RESERVED_STATES),
+          ...(scope ? [scope] : []),
+        ),
+      );
     const committed = candidates.length ? await this.summaries(candidates.map((row) => row.id), brand) : { items: [] };
     const reserved = new Map<string, number>();
     for (const item of committed.items) {
@@ -438,7 +451,10 @@ export class PaymentsService {
       await this.db.execute(sql`
         select currency, coalesce(sum(amount), 0)::int as amount
         from ${schema.campaignPayments}
-        where campaign_id in (select id from ${schema.campaigns} where brand_id = ${brand.brandId})
+        where campaign_id in (
+            select c.id from ${schema.campaigns} c
+             where c.brand_id = ${brand.brandId} and ${campaignScopeSql(brand, 'c')}
+          )
           and status = 'APPROVED' and reviewed_at >= ${from} and reviewed_at < ${to}
         group by currency
         order by currency

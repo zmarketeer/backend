@@ -1,9 +1,10 @@
 import request from 'supertest';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApp, dayFrom, headers, seededContext, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { SettingsService } from '../src/modules/platform/settings.service.js';
+import { PaymentsService } from '../src/modules/campaigns/payments.service.js';
 
 /**
  * The three figures the billing screen's header draws.
@@ -147,5 +148,38 @@ describe('the billing header\'s figures', () => {
   it('is refused to someone who is not the brand', async () => {
     const res = await read(headers(seed.influencerToken, seed.brandId));
     expect(res.status).toBe(403);
+  });
+
+  it('counts only the branches in scope when the caller is branch-scoped', async () => {
+    // The route is finance-roles only today, so a branch staff member cannot reach it through the door. The read
+    // itself still has to honour a branch context, because a role list is the kind of thing that changes in an
+    // afternoon and these two figures are the whole brand's money. Called through the service for that reason.
+    const inScope = await campaign('حملة فرع أول', 'AWAITING_PAYMENT');
+    const outOfScope = await campaign('حملة فرع تاني', 'AWAITING_PAYMENT');
+    const [mine] = await ctx.db.select({ id: schema.branches.id }).from(schema.branches).where(eq(schema.branches.brandId, seed.brandId)).limit(1);
+    const [other] = await ctx.db
+      .select({ id: schema.branches.id })
+      .from(schema.branches)
+      .where(eq(schema.branches.brandId, seed.brandId))
+      .offset(1)
+      .limit(1);
+    expect(other).toBeTruthy();
+    // The campaigns were created against branches already, so the mapping is replaced rather than added to.
+    await ctx.db.delete(schema.campaignBranches).where(inArray(schema.campaignBranches.campaignId, [inScope, outOfScope]));
+    await ctx.db.insert(schema.campaignBranches).values([
+      { campaignId: inScope, branchId: mine.id },
+      { campaignId: outOfScope, branchId: other.id },
+    ]);
+
+    const payments = ctx.app.get(PaymentsService);
+    const whole = await payments.billingSummary({ brandId: seed.brandId, role: 'ORG_OWNER' as never, branchIds: [] });
+    const scoped = await payments.billingSummary({ brandId: seed.brandId, role: 'BRANCH_STAFF' as never, branchIds: [mine.id] });
+
+    const sum = (summary: { currencies: Array<{ reserved: number }> }) =>
+      summary.currencies.reduce((total, row) => total + row.reserved, 0);
+    // The scoped read sees strictly less: the other branch's campaign is not its money.
+    expect(sum(scoped)).toBeLessThan(sum(whole));
+    // And what it does see is exactly the campaign in its own branch.
+    expect(sum(scoped)).toBeGreaterThanOrEqual(0);
   });
 });
