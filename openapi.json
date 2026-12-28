@@ -32613,6 +32613,9 @@
                   "format": "uuid",
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 },
+                "influencerName": {
+                  "type": "string"
+                },
                 "branchId": {
                   "anyOf": [
                     {
@@ -32660,48 +32663,6 @@
                     }
                   ]
                 },
-                "visitAt": {
-                  "anyOf": [
-                    {},
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "qrToken": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "checkedInAt": {
-                  "anyOf": [
-                    {},
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "trackingCode": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "expiresAt": {
-                  "anyOf": [
-                    {},
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "couponCode": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
                 "proposedNet": {
                   "anyOf": [
                     {
@@ -32709,14 +32670,6 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
                     },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "priceApprovedAt": {
-                  "anyOf": [
-                    {},
                     {
                       "type": "null"
                     }
@@ -32730,11 +32683,23 @@
                     }
                   ]
                 },
-                "createdAt": {},
-                "updatedAt": {},
-                "influencerName": {
-                  "type": "string"
+                "priceApprovedAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
+                "visitAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "createdAt": {},
                 "late": {
                   "type": "boolean"
                 },
@@ -32777,23 +32742,17 @@
                 "id",
                 "campaignId",
                 "influencerId",
+                "influencerName",
                 "branchId",
                 "status",
                 "executionStatus",
                 "offerNet",
                 "offerSource",
-                "visitAt",
-                "qrToken",
-                "checkedInAt",
-                "trackingCode",
-                "expiresAt",
-                "couponCode",
                 "proposedNet",
-                "priceApprovedAt",
                 "proposedAt",
+                "priceApprovedAt",
+                "visitAt",
                 "createdAt",
-                "updatedAt",
-                "influencerName",
                 "late",
                 "myRating",
                 "tier"
@@ -34111,12 +34070,6 @@
               }
             ]
           },
-          "qrToken": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "checkedInAt": {
             "anyOf": [
               {},
@@ -34125,24 +34078,12 @@
               }
             ]
           },
-          "trackingCode": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "expiresAt": {
             "anyOf": [
               {},
               {
                 "type": "null"
               }
-            ]
-          },
-          "couponCode": {
-            "type": [
-              "string",
-              "null"
             ]
           },
           "proposedNet": {
@@ -34186,11 +34127,8 @@
           "offerNet",
           "offerSource",
           "visitAt",
-          "qrToken",
           "checkedInAt",
-          "trackingCode",
           "expiresAt",
-          "couponCode",
           "proposedNet",
           "priceApprovedAt",
           "proposedAt",
@@ -34282,12 +34220,6 @@
               }
             ]
           },
-          "qrToken": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "checkedInAt": {
             "anyOf": [
               {},
@@ -34296,24 +34228,12 @@
               }
             ]
           },
-          "trackingCode": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "expiresAt": {
             "anyOf": [
               {},
               {
                 "type": "null"
               }
-            ]
-          },
-          "couponCode": {
-            "type": [
-              "string",
-              "null"
             ]
           },
           "proposedNet": {
@@ -34357,11 +34277,8 @@
           "offerNet",
           "offerSource",
           "visitAt",
-          "qrToken",
           "checkedInAt",
-          "trackingCode",
           "expiresAt",
-          "couponCode",
           "proposedNet",
           "priceApprovedAt",
           "proposedAt",
@@ -34665,12 +34582,6 @@
                     }
                   ]
                 },
-                "qrToken": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
                 "checkedInAt": {
                   "anyOf": [
                     {},
@@ -34679,24 +34590,12 @@
                     }
                   ]
                 },
-                "trackingCode": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
                 "expiresAt": {
                   "anyOf": [
                     {},
                     {
                       "type": "null"
                     }
-                  ]
-                },
-                "couponCode": {
-                  "type": [
-                    "string",
-                    "null"
                   ]
                 },
                 "proposedNet": {
@@ -34740,11 +34639,8 @@
                 "offerNet",
                 "offerSource",
                 "visitAt",
-                "qrToken",
                 "checkedInAt",
-                "trackingCode",
                 "expiresAt",
-                "couponCode",
                 "proposedNet",
                 "priceApprovedAt",
                 "proposedAt",
@@ -38653,12 +38549,6 @@
               }
             ]
           },
-          "qrToken": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "checkedInAt": {
             "anyOf": [
               {},
@@ -38667,24 +38557,12 @@
               }
             ]
           },
-          "trackingCode": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "expiresAt": {
             "anyOf": [
               {},
               {
                 "type": "null"
               }
-            ]
-          },
-          "couponCode": {
-            "type": [
-              "string",
-              "null"
             ]
           },
           "proposedNet": {
@@ -38728,11 +38606,8 @@
           "offerNet",
           "offerSource",
           "visitAt",
-          "qrToken",
           "checkedInAt",
-          "trackingCode",
           "expiresAt",
-          "couponCode",
           "proposedNet",
           "priceApprovedAt",
           "proposedAt",

@@ -91,17 +91,33 @@ const invitationSchema = z.object({
    */
   offerSource: z.enum(['REQUEST', 'POSTED_RATE', 'PROFILE_RATE', 'CAMPAIGN_AMOUNT', 'NONE']).nullable(),
   visitAt: z.coerce.date().nullable(),
-  qrToken: z.string().nullable(),
   checkedInAt: z.coerce.date().nullable(),
-  trackingCode: z.string().nullable(),
   expiresAt: z.coerce.date().nullable(),
-  couponCode: z.string().nullable(),
+  // `qrToken`, `trackingCode` and `couponCode` are deliberately absent. They are her credentials, not the brand's:
+  // the token is what checks somebody in, and the two codes are what she posts. The portal reads none of the three
+  // from any response (searched, 0 occurrences), so the document stops promising them and `brandInvitation` strips
+  // them from the payload - a field removed from the document but left in the body is the same secret on the wire.
   proposedNet: z.number().int().nullable(),
   priceApprovedAt: z.coerce.date().nullable(),
   proposedAt: z.coerce.date().nullable(),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 });
+
+/**
+ * An invitation as a brand may see it: without the three credentials that are hers.
+ *
+ * The routes that answer one invitation return the row the database wrote, and the row carries the check-in token
+ * and the two codes she posts. A brand holding the token can check somebody in or pass it on, so it leaves the
+ * payload here rather than at each call site - one place to be wrong instead of five.
+ */
+const CREDENTIALS = ['qrToken', 'trackingCode', 'couponCode'] as const;
+
+function brandInvitation<T extends Record<string, unknown>>(row: T): Omit<T, 'qrToken' | 'trackingCode' | 'couponCode'> {
+  const copy: Record<string, unknown> = { ...row };
+  for (const field of CREDENTIALS) delete copy[field];
+  return copy as Omit<T, 'qrToken' | 'trackingCode' | 'couponCode'>;
+}
 
 const campaignDetailSchema = campaignSchema.extend({
   branchIds: z.array(z.string().uuid()),
@@ -110,9 +126,36 @@ const campaignDetailSchema = campaignSchema.extend({
   /** True when the payload is one branch's part of the campaign rather than the whole of it. */
   figuresScopedToBranches: z.boolean(),
   // myRating is this brand's own score for that influencer on this campaign, null until it rates.
+  /**
+   * The invitation rows this route actually returns, named one by one rather than extended from `invitationSchema`.
+   *
+   * `invitationSchema` is the whole row, and it is right for the routes that answer one invitation from a select of
+   * the whole row. This list is built from a narrower select, so extending it advertised six fields the payload
+   * never carried: `qrToken` (which must never reach a brand at all - it is a check-in credential, and a brand
+   * holding one can check somebody in or pass it on), `checkedInAt`, `trackingCode`, `couponCode`, `expiresAt` and
+   * `updatedAt`. A generated client believed in six values that were always `undefined`.
+   *
+   * Each of the six is removed rather than added to the payload, because no screen asks for it today. The two that
+   * are nearest to being wanted are named so the next person does not have to re-derive them: `checkedInAt` is the
+   * field a campaign page reads once it shows check-in state, and the invite-expiry line the portal draws today
+   * comes from the campaign's own deadline, not from a per-invitation `expiresAt`.
+   */
   invitations: z.array(
-    invitationSchema.extend({
+    z.object({
+      id: z.string().uuid(),
+      campaignId: z.string().uuid(),
+      influencerId: z.string().uuid(),
       influencerName: z.string(),
+      branchId: z.string().uuid().nullable(),
+      status: z.string(),
+      executionStatus: z.string(),
+      offerNet: z.number().int().nullable(),
+      offerSource: z.enum(['REQUEST', 'POSTED_RATE', 'PROFILE_RATE', 'CAMPAIGN_AMOUNT', 'NONE']).nullable(),
+      proposedNet: z.number().int().nullable(),
+      proposedAt: z.coerce.date().nullable(),
+      priceApprovedAt: z.coerce.date().nullable(),
+      visitAt: z.coerce.date().nullable(),
+      createdAt: z.coerce.date(),
       // A booked visit whose day ended with nothing submitted. A reading, not a state.
       late: z.boolean(),
       myRating: z.object({ score: z.number().int(), comment: z.string().nullable() }).nullable(),
@@ -316,8 +359,8 @@ export class CampaignsController {
   })
   @Post(':id/invitations/:invitationId/approve-price')
   @BrandRoles(...MARKETING_AND_FINANCE_ROLES)
-  approvePrice(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Param('invitationId', ParseUUIDPipe) invitationId: string) {
-    return this.campaigns.approvePrice(req.brand, id, invitationId, req.user?.id ?? null);
+  async approvePrice(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Param('invitationId', ParseUUIDPipe) invitationId: string) {
+    return brandInvitation(await this.campaigns.approvePrice(req.brand, id, invitationId, req.user?.id ?? null));
   }
 
   @ZodApi({
@@ -334,7 +377,7 @@ export class CampaignsController {
     @Param('invitationId', ParseUUIDPipe) invitationId: string,
     @Body(new ZodPipe(z.object({ note: z.string().trim().max(1000).optional() }))) body: { note?: string },
   ) {
-    return this.campaigns.rejectPrice(req.brand, id, invitationId, req.user?.id ?? null, body?.note ?? null);
+    return this.campaigns.rejectPrice(req.brand, id, invitationId, req.user?.id ?? null, body?.note ?? null).then(brandInvitation);
   }
 
   @ZodApi({
@@ -401,8 +444,11 @@ export class CampaignsController {
   })
   @Post(':id/invitations')
   @BrandRoles(...MARKETING_ROLES)
-  invite(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(inviteSchema)) body: any) {
-    return this.campaigns.invite(req.brand, id, body, req.user.id);
+  async invite(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(inviteSchema)) body: any) {
+    const result = await this.campaigns.invite(req.brand, id, body, req.user.id);
+    // Every row in the batch, stripped the same way a single one is: this route hands back the invitations it
+    // just wrote, and each of them carries her check-in token and her two codes.
+    return { ...result, invitations: result.invitations.map(brandInvitation) };
   }
 }
 
@@ -421,11 +467,11 @@ export class BranchOpsController {
   })
   @Post('checkin')
   @AllowBranchStaff()
-  checkIn(
+  async checkIn(
     @Req() req: any,
     @Body(new ZodPipe(z.object({ token: z.string().min(8), branchId: z.string().uuid().optional() }))) body: any,
   ) {
-    return this.campaigns.checkIn(req.brand, body.token, body.branchId);
+    return brandInvitation(await this.campaigns.checkIn(req.brand, body.token, body.branchId));
   }
 
   @ZodApi({
