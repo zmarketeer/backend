@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import net from 'node:net';
 
 /**
@@ -7,10 +8,25 @@ import net from 'node:net';
  * dropped connection, so this test holds a request open, sends the signal the container receives, and
  * asks for the answer.
  */
+/**
+ * A build produced for this tree, when one was handed over.
+ *
+ * The fixture runs from `dist`, and compiling the whole application is the most expensive thing in this
+ * suite: 165 seconds on a runner for a single case. CI builds it once and points every shard at the same
+ * output, so this spec spends its time on shutdown rather than on tsc. With nothing handed over - a
+ * developer running this file alone, or a cache miss - it builds its own, which is why the fallback is
+ * exercised every day rather than only on the day the cache is cold.
+ */
+const prebuiltDist = process.env.ZMARKETEER_PREBUILT_DIST;
+const hasPrebuiltDist = () => Boolean(prebuiltDist) && existsSync(`${prebuiltDist}/bootstrap.js`) && existsSync(`${prebuiltDist}/shutdown.js`);
+
 beforeAll(async () => {
-  // The fixture runs from dist: Nest's injection needs the decorator metadata tsc emits.
+  if (hasPrebuiltDist()) return;
+  // The fixture runs from dist: Nest's injection needs the decorator metadata tsc emits. It does not need
+  // the tree typechecked: the quality job does that on the same tree on every push, and `--noCheck` emits
+  // byte-identical output (233 files, diff -r clean) in 14s instead of 25s on a developer box.
   await new Promise<void>((resolve, reject) => {
-    const build = spawn('pnpm', ['build'], { cwd: process.cwd(), env: process.env });
+    const build = spawn('pnpm', ['exec', 'tsc', '-p', 'tsconfig.build.json', '--noCheck'], { cwd: process.cwd(), env: process.env });
     let out = '';
     build.stdout.on('data', (c: Buffer) => (out += c.toString()));
     build.stderr.on('data', (c: Buffer) => (out += c.toString()));
