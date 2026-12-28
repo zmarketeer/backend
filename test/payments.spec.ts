@@ -456,6 +456,9 @@ describe('reviewing a receipt', () => {
       .set(brand())
       .send({ name: 'Draft nothing due', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
     const draftSummary = await request(ctx.http()).get(`/v1/brand/campaigns/${draft.body.id}/payment`).set(brand());
+    // The create must have answered, or this reads the body of a refusal and asserts on nothing.
+    expect(draft.status).toBe(201);
+    expect(draftSummary.status).toBe(200);
     expect(draftSummary.body.payableByBalance).toBe(false);
   });
 
