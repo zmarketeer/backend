@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
-# Multi-arch (linux/amd64, linux/arm64). bookworm-slim keeps glibc so native modules behave.
+# Built for linux/arm64 only, because the deployed host is aarch64 - see platforms: in
+# .github/workflows/deploy.yml. bookworm-slim keeps glibc so native modules behave.
 # TypeScript compiles once on the build platform: Node under QEMU-emulated arm64 can die with SIGILL.
 FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS base
 ENV PNPM_HOME=/pnpm \
@@ -25,24 +26,29 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lockfile --prod
 
-# One image runs either entrypoint: `node dist/main.api.js` or `node dist/main.worker.js`.
-FROM node:22-bookworm-slim AS runtime
 # pg_dump for the nightly backup: the image is the only place that holds the database URL and the object
 # store credentials at the same time, so the dump is taken here rather than inside the database container.
-# The client's major version has to match the server's. Bookworm ships postgresql-client 15, the database is
-# 16.16, and a 15 client refuses a 16 server outright ("aborting because of server version mismatch") - which
-# is exactly what happened on 2026-12-13: the job ran, wrote nothing and reported success. PGDG carries the 16
-# client for bookworm, so the dump works against the server that exists.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
- && install -d /usr/share/postgresql-common/pgdg \
- && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
-      https://www.postgresql.org/media/keys/ACCC4CF8.asc \
- && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" \
-      > /etc/apt/sources.list.d/pgdg.list \
- && apt-get update \
- && apt-get install -y --no-install-recommends postgresql-client-16 \
- && rm -rf /var/lib/apt/lists/*
+#
+# Copied out of the postgres 16 image rather than installed with apt. The client's major version has to match
+# the server's, and a 16 image satisfies that by construction - there is no version to chase, so nobody needs
+# to reinstate a package repository to get one. Two apt-get updates, a key fetch, gnupg and curl all go with
+# it, and with them the transient space apt needs in /var/lib/dpkg: on 2026-12-28 that is exactly what died,
+# "unable to fill /var/lib/dpkg/updates/tmp.i with padding: No space left on device", on a build host with
+# 14 MB free. A build that installs a client it could copy in for nothing is a build that fails on the disk
+# it is trying to save.
+#
+# The libraries come across with it, resolved by ldd in the image that owns them rather than listed here by
+# hand, so this stays correct on any architecture the copy runs on. `pg_dump --version` runs at build time:
+# a copy that is missing something fails the build loudly instead of failing the backup at 01:00.
+FROM postgres:16-bookworm AS pgclient
+RUN mkdir -p /pgclient \
+ && cp /usr/lib/postgresql/16/bin/pg_dump /pgclient/ \
+ && for lib in $(ldd /usr/lib/postgresql/16/bin/pg_dump | awk '{print $3}' | grep '^/'); do cp --parents "$lib" /pgclient/; done
+
+# One image runs either entrypoint: `node dist/main.api.js` or `node dist/main.worker.js`.
+FROM node:22-bookworm-slim AS runtime
+COPY --from=pgclient /pgclient/ /
+RUN pg_dump --version
 # The commit the image was built from, so the running process can say which code it is. The build
 # passes it; an image built without it answers "unknown" rather than inventing a sha.
 ARG BUILD_COMMIT=unknown
