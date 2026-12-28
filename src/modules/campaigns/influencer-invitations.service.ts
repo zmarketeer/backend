@@ -7,7 +7,6 @@ import { loadBranchWorkingHours } from '../brands/visit-windows.js';
 import { InfluencersService } from '../influencers/influencers.service.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { CampaignsService } from './campaigns.service.js';
-import { offersCash } from './compensation.js';
 import { invitationIsClosed } from './invitation-window.js';
 import { withLate } from './lateness.js';
 
@@ -39,8 +38,9 @@ function effectiveStatus<T extends { status: string; invitationDeadline?: string
  *
  * **What the invitation asks of her.** `offerNet` is null on an in-kind invitation and equally null on a cash
  * campaign with no offer, so the app was reading one state as the other and drawing a price field and «إرسال طلب
- * السعر» on a campaign whose only answer is the gift itself. `offersCash` is the one place that distinction lives, so
- * the kind is projected from it rather than re-derived by whoever reads the payload.
+ * السعر» on a campaign whose only answer is the gift itself. The kind is projected from the campaign's compensation
+ * here, in one place, rather than re-derived by whoever reads the payload - and it names all three kinds, because a
+ * voucher is neither a gift nor a price.
  *
  * **Whether it can still be answered.** `invitationIsClosed` is the rule the accept path refuses with; the app had no
  * way to see it, so it drew accept and decline on invitations that could only come back `INVITATION_EXPIRED`. The
@@ -49,6 +49,19 @@ function effectiveStatus<T extends { status: string; invitationDeadline?: string
  * A named kind rather than a boolean, and never a nullable that means "unknown": the screen has to act before it
  * renders, and unknown is not a state it can act on.
  */
+/**
+ * Which of the three kinds the invitation is, named for the screen.
+ *
+ * Not the same question as `offersCash`. That one answers whether money changes hands, and it must keep answering
+ * GIFT and VOUCHER alike so the settlement and pricing paths move together. This one answers what she is being
+ * offered, and a voucher is not a gift: the screen has terms to draw and a value to print. Collapsing VOUCHER into
+ * GIFT told an invited influencer the offer was in kind and left her nothing to read about the thing itself.
+ */
+function compensationKindOf(compensation: string): 'CASH' | 'GIFT' | 'VOUCHER' {
+  if (compensation === 'CASH') return 'CASH';
+  return compensation === 'VOUCHER' ? 'VOUCHER' : 'GIFT';
+}
+
 function decisionFacts<
   T extends { expiresAt: Date | string | null; invitationDeadline: string | null; compensation: string },
 >(rows: T[], now = new Date()) {
@@ -60,7 +73,7 @@ function decisionFacts<
     });
     return {
       ...row,
-      compensationKind: offersCash(compensation) ? ('CASH' as const) : ('GIFT' as const),
+      compensationKind: compensationKindOf(compensation),
       closedByExpiry: closed.reason === 'expiry',
       closedReason: closed.reason,
     };
@@ -155,6 +168,12 @@ export class InfluencerInvitationsService {
         endsOn: schema.campaigns.endsOn,
         invitationDeadline: schema.campaigns.invitationDeadline,
         compensation: schema.campaigns.compensation,
+        // A voucher campaign's terms, which the invitation itself does not copy. Read here rather than added to the
+        // payload flat: they are one thing - a voucher - and a reader given three loose columns has to decide for
+        // itself whether they belong together.
+        voucherName: schema.campaigns.voucherName,
+        voucherDescription: schema.campaigns.voucherDescription,
+        voucherValue: schema.campaigns.voucherValue,
         brandName: schema.brands.name,
         brandIndustry: schema.brands.industry,
         branchId: schema.branches.id,
@@ -192,12 +211,23 @@ export class InfluencerInvitationsService {
      */
     const branchPhone =
       (row.status === 'ACCEPTED' || row.status === 'COMPLETED') && row.visitAt ? row.branchPhone : null;
-    const { qrToken, ...rest } = row;
+    const { qrToken, voucherName, voucherDescription, voucherValue, ...rest } = row;
     const [labelled] = await this.withIndustryLabel(effectiveStatus([rest]));
     const [late] = withLate([labelled], (await this.settings.get('visits')).noShowGraceHours);
     const [decided] = decisionFacts([late]);
     return {
       ...decided,
+      /**
+       * The voucher's own terms, null on every other kind.
+       *
+       * Null rather than an empty object: a screen testing for a value must not be handed `{}` and print a blank
+       * voucher. The kind decides, and the kind is decided in one place above, so the terms and the name of the
+       * offer cannot disagree.
+       */
+      voucher:
+        decided.compensationKind === 'VOUCHER'
+          ? { name: voucherName, description: voucherDescription, value: voucherValue }
+          : null,
       // The same gated number, for the flat field the row shape has always carried.
       branchPhone,
       // The token the QR above encodes, so the screen can print it beside the barcode. She is the one it is

@@ -42,7 +42,13 @@ async function invitation(campaignId: string, expiresAt: Date) {
   return row;
 }
 
-async function campaign(name: string, compensation: 'CASH' | 'GIFT') {
+const VOUCHER_TERMS = { name: 'قسيمة بقيمة ٢٠٠', description: 'قسيمة شراء من الفرع', value: 200 };
+
+async function campaign(
+  name: string,
+  compensation: 'CASH' | 'GIFT' | 'VOUCHER',
+  voucher?: { name: string; description: string; value: number },
+) {
   const created = await request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
@@ -52,6 +58,7 @@ async function campaign(name: string, compensation: 'CASH' | 'GIFT') {
       endsOn: dayFrom(21),
       compensation,
       ...(compensation === 'CASH' ? { budget: 50_000, paymentModel: 'CAMPAIGN_TOTAL' } : {}),
+      ...(voucher ? { voucherName: voucher.name, voucherDescription: voucher.description, voucherValue: voucher.value } : {}),
       landingUrl: 'https://example.com/landing',
       branchIds: [seed.branchIds[0]],
     });
@@ -88,6 +95,8 @@ describe('what the invitation asks of her', () => {
     expect(read.status).toBe(200);
     expect(read.body.compensationKind).toBe('GIFT');
     expect(read.body.offerNet).toBeNull();
+    // A gift has no terms to draw, and an empty object would make the screen print a blank voucher.
+    expect(read.body.voucher).toBeNull();
   });
 
   it('carries the kind on the list row too', async () => {
@@ -98,6 +107,33 @@ describe('what the invitation asks of her', () => {
     expect(list.status).toBe(200);
     const giftRow = (list.body as { campaignId: string; compensationKind: string }[]).find((r) => r.campaignId === id);
     expect(giftRow?.compensationKind).toBe('GIFT');
+  });
+
+  /**
+   * The hole the create lane found: the campaign form writes VOUCHER and the invitation said only "in kind", so an
+   * influencer was invited to a voucher campaign and told nothing about the voucher. The kind was not merely missing
+   * from the payload - this shape refused it, so the read failed rather than answering wrongly.
+   */
+  it('names a voucher campaign VOUCHER and carries the terms she is offered', async () => {
+    const id = await campaign('حملة قسيمة', 'VOUCHER', VOUCHER_TERMS);
+    const row = await invitation(id, open());
+
+    const read = await detail(row.id);
+    expect(read.status).toBe(200);
+    expect(read.body.compensationKind).toBe('VOUCHER');
+    expect(read.body.voucher).toEqual(VOUCHER_TERMS);
+    // Still in kind: no price to ask for.
+    expect(read.body.offerNet).toBeNull();
+  });
+
+  it('names a voucher campaign VOUCHER on the list row too, so the card is not refused', async () => {
+    const id = await campaign('حملة قسيمة في القائمة', 'VOUCHER', VOUCHER_TERMS);
+    await invitation(id, open());
+
+    const list = await request(ctx.http()).get('/v1/influencer/invitations').set({ Authorization: `Bearer ${seed.influencerToken}` });
+    expect(list.status).toBe(200);
+    const voucherRow = (list.body as { campaignId: string; compensationKind: string }[]).find((r) => r.campaignId === id);
+    expect(voucherRow?.compensationKind).toBe('VOUCHER');
   });
 });
 
