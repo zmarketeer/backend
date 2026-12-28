@@ -89,13 +89,46 @@ describe('the campaign detail invitation item', () => {
     expect(Object.keys(invitationItem().properties).sort()).toEqual(FIELDS);
   });
 
-  it('does not mention a check-in token on the detail, which is what this change is about', () => {
-    // Scoped to this route on purpose. A scan of every `/v1/brand` path finds four more that still advertise
-    // `qrToken` - the invitations POST, approve-price, reject-price and checkin - and removing it there is not a
-    // one-line change: the brand's invitation screen may print the QR the influencer scans, so the decision needs
-    // the screen checked first. They are listed on #657 rather than changed here.
+  it('never advertises her check-in token or her codes on any brand route', () => {
+    // The portal was searched for all three: `qrToken`, `trackingCode` and `couponCode` appear zero times in
+    // zmarketeer/client-portal, and the influencer app is the only client that reads the token. So the brand side
+    // neither needs nor should be offered them - a brand holding a token can check somebody in or pass it on.
     const doc = buildDocument(ctx.app) as any;
-    const detail = JSON.stringify(doc.paths['/v1/brand/campaigns/{id}']);
-    expect(detail).not.toContain('"qrToken"');
+    const brandPaths = Object.entries(doc.paths as Record<string, unknown>).filter(([path]) => path.startsWith('/v1/brand'));
+    expect(brandPaths.length).toBeGreaterThan(0);
+    for (const [path, definition] of brandPaths) {
+      const text = JSON.stringify(definition);
+      for (const field of ['qrToken', 'trackingCode', 'couponCode']) {
+        expect(text, `${field} is advertised under ${path}`).not.toContain(`"${field}"`);
+      }
+    }
+  });
+
+  it('leaves the same three out of the payload, not only out of the document', async () => {
+    // The document is half of it. The routes that answer one invitation return the row the database wrote, so the
+    // token would still be on the wire without `brandInvitation`.
+    const created = await request(ctx.http())
+      .post('/v1/brand/campaigns')
+      .set(brand())
+      .send({
+        deliverables: [{ key: 'post', platform: 'INSTAGRAM', format: 'POST', quantity: 1 }],
+        name: 'No credential campaign',
+        startsOn: dayFrom(1),
+        endsOn: dayFrom(21),
+        budget: 50_000,
+        branchIds: [seed.branchIds[0]],
+      });
+    expect(created.status).toBe(201);
+    const invited = await request(ctx.http())
+      .post(`/v1/brand/campaigns/${created.body.id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0] });
+    expect(invited.status).toBe(201);
+    expect(invited.body.invitations.length).toBeGreaterThan(0);
+    for (const row of invited.body.invitations as Record<string, unknown>[]) {
+      for (const field of ['qrToken', 'trackingCode', 'couponCode']) {
+        expect(Object.keys(row)).not.toContain(field);
+      }
+    }
   });
 });
