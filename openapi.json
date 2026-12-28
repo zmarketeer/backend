@@ -20557,6 +20557,12 @@
                     "type": "string"
                   }
                 },
+                "tier": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "availability": {
                   "type": "string",
                   "enum": [
@@ -20589,6 +20595,7 @@
                 "followers",
                 "engagementRate",
                 "categories",
+                "tier",
                 "availability",
                 "unavailableReason"
               ],
@@ -20741,6 +20748,12 @@
                     "type": "string"
                   }
                 },
+                "tier": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "availability": {
                   "type": "string",
                   "enum": [
@@ -20773,6 +20786,7 @@
                 "followers",
                 "engagementRate",
                 "categories",
+                "tier",
                 "availability",
                 "unavailableReason"
               ],
