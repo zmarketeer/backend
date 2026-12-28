@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, Pa
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
+import { isRealDay } from '../../common/calendar-day.js';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
@@ -299,6 +300,10 @@ const birthDateInput = z
     const parsed = new Date(`${value}T00:00:00Z`);
     return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
   }, { message: 'التاريخ ده مش موجود في التقويم. راجعيه تاني.' })
+  // After the round-trip check, which already refuses 2026-02-30 and 0000-00-00 in the words her screen has always
+  // used. This one catches what that check lets through: `0000-01-01` round-trips fine and Postgres has no year zero,
+  // so the row was refused with a 500 for a date the schema had approved.
+  .refine(isRealDay, { message: 'تاريخ الميلاد مش يوم حقيقي في التقويم.' })
   .refine((value) => new Date(`${value}T00:00:00Z`).getTime() <= Date.now(), {
     message: 'تاريخ الميلاد ما ينفعش يكون في المستقبل.',
   })

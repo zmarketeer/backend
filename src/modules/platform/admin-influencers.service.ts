@@ -1,6 +1,7 @@
 import { BadRequestException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
+import { calendarDay } from '../../common/calendar-day.js';
 import { withInstants } from '../../common/instant.js';
 import { DB, type Db } from '../../db/db.js';
 import { tierForBands } from '../influencers/tier.js';
@@ -21,7 +22,7 @@ export const influencerPatchSchema = z
     licenseStatus: z.enum(LICENSE_STATUSES).optional(),
     licenseNumber: z.string().max(64).nullable().optional(),
     licenseIssuer: z.string().max(120).nullable().optional(),
-    licenseExpiresOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+    licenseExpiresOn: calendarDay.nullable().optional(),
     licenseDocumentKey: z.string().max(300).nullable().optional(),
     hasLicense: z.boolean().optional(),
     licenseCategory: z.enum(['TRUSTED_INDIVIDUAL_A', 'ADVERTISING_COMPANY', 'INDEPENDENT_CONTENT']).nullable().optional(),

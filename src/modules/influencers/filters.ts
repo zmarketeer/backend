@@ -1,5 +1,6 @@
 import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
+import { calendarDay } from '../../common/calendar-day.js';
 import { schema } from '../../db/db.js';
 
 export const PLATFORMS = ['INSTAGRAM', 'TIKTOK', 'SNAPCHAT', 'YOUTUBE', 'X', 'FACEBOOK'] as const;
@@ -201,7 +202,7 @@ function conditionSchema() {
         case 'boolean':
           return check(z.boolean());
         case 'date':
-          return check(z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)));
+          return check(z.string().datetime().or(calendarDay));
         case 'string':
           return check(node.op === 'in' ? z.array(z.string().min(1)).min(1) : z.string().min(1));
         case 'enum': {
