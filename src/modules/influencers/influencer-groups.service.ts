@@ -76,6 +76,10 @@ export const groupMemberSchema = z.object({
   // table computes it: the member table sits one click from that table and must not call the same person a
   // different tier. Null only when the platform has no bands configured.
   tier: z.string().nullable(),
+  // «مشاركات المجموعة»: the campaigns of this group she actually took part in - an invitation that reached a state
+  // where she agreed and it went somewhere. Not the invitations she was sent: a person invited to ten campaigns who
+  // declined eight did not take part in ten, and the history tab already carries `invited` for that other question.
+  campaignsParticipated: z.number().int(),
   availability: z.enum(['AVAILABLE', 'UNAVAILABLE']),
   unavailableReason: z.enum(['NOT_APPROVED', 'HIDDEN', 'GONE']).nullable(),
 });
@@ -524,6 +528,22 @@ export class InfluencerGroupsService {
       list.push(account);
       byInfluencer.set(account.influencerId, list);
     }
+    // Her participation, counted over this group's campaigns. One query for the page rather than one per member,
+    // and counted from the same invitation states the product treats as "she agreed": a positive list, so a state
+    // appended to the enum later is excluded by default instead of silently counted as a participation.
+    const participation = ids.length
+      ? await this.db
+          .select({
+            influencerId: schema.invitations.influencerId,
+            participated: sql<number>`count(distinct case when ${schema.invitations.status} in ('ACCEPTED','PRICED','VISIT_BOOKED','CHECKED_IN','CONTENT_SUBMITTED','PUBLISHED','COMPLETED') then ${schema.invitations.campaignId} end)::int`,
+          })
+          .from(schema.influencerGroupMembers)
+          .innerJoin(schema.invitations, eq(schema.invitations.influencerId, schema.influencerGroupMembers.influencerId))
+          .where(and(eq(schema.influencerGroupMembers.groupId, groupId), inArray(schema.influencerGroupMembers.influencerId, ids)))
+          .groupBy(schema.invitations.influencerId)
+      : [];
+    const participatedBy = new Map(participation.map((row) => [row.influencerId, row.participated]));
+
     // The same rule the offers table uses: max followers and max engagement across VERIFIED channels only, so a
     // typed handle nobody checked cannot lift somebody into a band.
     const tierBands = await this.settings.get('tiers');
@@ -566,6 +586,9 @@ export class InfluencerGroupsService {
         engagementRate: channels[0]?.engagementRate ?? null,
         categories: row.influencerId ? (row.categories ?? []) : [],
         tier: row.influencerId ? (bandFor.get(row.influencerId) ?? null) : null,
+        // Zero, not null: nobody having invited her to this group's campaigns is a reading, and a null would say
+        // the figure is unknown.
+        campaignsParticipated: row.influencerId ? (participatedBy.get(row.influencerId) ?? 0) : 0,
         ...availability,
       };
     });

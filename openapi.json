@@ -20575,6 +20575,11 @@
                     "null"
                   ]
                 },
+                "campaignsParticipated": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
                 "availability": {
                   "type": "string",
                   "enum": [
@@ -20608,6 +20613,7 @@
                 "engagementRate",
                 "categories",
                 "tier",
+                "campaignsParticipated",
                 "availability",
                 "unavailableReason"
               ],
@@ -20766,6 +20772,11 @@
                     "null"
                   ]
                 },
+                "campaignsParticipated": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
                 "availability": {
                   "type": "string",
                   "enum": [
@@ -20799,6 +20810,7 @@
                 "engagementRate",
                 "categories",
                 "tier",
+                "campaignsParticipated",
                 "availability",
                 "unavailableReason"
               ],
