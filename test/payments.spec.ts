@@ -451,13 +451,10 @@ describe('reviewing a receipt', () => {
     expect(transfer.body.code).toBe('PAYMENT_DESTINATION_NOT_CONFIGURED');
 
     // A draft is not payable by any method, balance included: the balance answer obeys the same bill rule.
-    const draft = await request(ctx.http())
-      .post('/v1/brand/campaigns')
-      .set(brand())
-      .send({ name: 'Draft nothing due', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
-    const draftSummary = await request(ctx.http()).get(`/v1/brand/campaigns/${draft.body.id}/payment`).set(brand());
-    // The create must have answered, or this reads the body of a refusal and asserts on nothing.
-    expect(draft.status).toBe(201);
+    // The campaign is moved to DRAFT in place rather than created fresh, so this reads one state and not a
+    // second create: the rule under test is the summary's, and a create would put another thing in the way.
+    await ctx.db.update(schema.campaigns).set({ status: 'DRAFT' }).where(eq(schema.campaigns.id, campaign));
+    const draftSummary = await request(ctx.http()).get(`/v1/brand/campaigns/${campaign}/payment`).set(brand());
     expect(draftSummary.status).toBe(200);
     expect(draftSummary.body.payableByBalance).toBe(false);
   });
