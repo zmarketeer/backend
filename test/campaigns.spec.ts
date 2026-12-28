@@ -68,14 +68,47 @@ describe('campaigns', () => {
     const past = await request(ctx.http()).patch(`/v1/brand/campaigns/${created.body.id}`).set(brand()).send({ invitationDeadline: dayFrom(-1) });
     expect(past.status).toBe(400);
     expect(past.body.code).toBe('DEADLINE_IN_PAST');
+    // A refusal a screen can act on: the field it is about, in the same `issues` shape the validation pipe
+    // returns. Without it the wizard can only draw its generic banner - which is what it did on 2026-12-28.
+    expect(past.body.issues).toEqual([
+      expect.objectContaining({ path: ['invitationDeadline'], code: 'DEADLINE_IN_PAST' }),
+    ]);
 
     const afterEnd = await request(ctx.http()).patch(`/v1/brand/campaigns/${created.body.id}`).set(brand()).send({ invitationDeadline: dayFrom(40) });
     expect(afterEnd.status).toBe(400);
     expect(afterEnd.body.code).toBe('DEADLINE_AFTER_END');
+    expect(afterEnd.body.issues).toEqual([
+      expect.objectContaining({ path: ['invitationDeadline'], code: 'DEADLINE_AFTER_END' }),
+    ]);
 
     // The stored value did not move on either refusal.
     const [row] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, created.body.id));
     expect(row.invitationDeadline).toBe(dayFrom(5));
+  });
+
+  it('saves a draft again when the past deadline is the one it already carries, and still refuses a new past date', async () => {
+    // The wizard saves the whole form, so a campaign written with a past deadline - which create allows on purpose,
+    // for backfilling - was refused on its own next save, with a refusal the portal could not attribute. On
+    // 2026-12-28 that blocked a draft save the person had no way to fix.
+    const past = dayFrom(-8);
+    const created = await createCampaign({ invitationDeadline: past });
+    expect(created.status).toBe(201);
+
+    const again = await request(ctx.http())
+      .patch(`/v1/brand/campaigns/${created.body.id}`)
+      .set(brand())
+      .send({ name: 'Renamed', invitationDeadline: past });
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect(again.body.invitationDeadline).toBe(past);
+
+    // A different past date is somebody typing one, and that is still refused - with the field named.
+    const typed = await request(ctx.http())
+      .patch(`/v1/brand/campaigns/${created.body.id}`)
+      .set(brand())
+      .send({ invitationDeadline: dayFrom(-3) });
+    expect(typed.status).toBe(400);
+    expect(typed.body.code).toBe('DEADLINE_IN_PAST');
+    expect(typed.body.issues).toEqual([expect.objectContaining({ path: ['invitationDeadline'] })]);
   });
 
   it('accepts a deadline that is only legal once the campaign ends later, and refuses the same deadline alone', async () => {

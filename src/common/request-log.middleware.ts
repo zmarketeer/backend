@@ -41,6 +41,10 @@ export class RequestLogMiddleware implements NestMiddleware {
       const durationMs = Number(process.hrtime.bigint() - startedAt) / 1_000_000;
       const level = aborted || status >= 500 ? 'ERROR' : status >= 400 ? 'WARN' : 'INFO';
       const user = req.user ?? {};
+      // A refusal's own code and the fields it names, when the error carried them (RefusalInterceptor puts them
+      // here). Never the message: a message can quote a value, a code cannot. Only on a 4xx, so a 200 that
+      // happens to leave a stale value behind cannot claim to have refused something.
+      const refusal = status >= 400 && status < 500 ? (res.locals?.refusal as { code?: string; fields?: string[] } | undefined) : undefined;
       writeLine(serviceName('zmarketeer-api'), level, 'http.request', {
         'http.request.method': req.method ?? null,
         // The pattern, never the filled path. An unmatched request has no pattern, and the first two segments are
@@ -52,6 +56,8 @@ export class RequestLogMiddleware implements NestMiddleware {
         ...(typeof user.id === 'string' ? { 'enduser.id': user.id } : {}),
         ...(typeof user.role === 'string' ? { 'enduser.role': user.role } : {}),
         ...(aborted ? { aborted: true } : {}),
+        ...(refusal?.code ? { 'refusal.code': refusal.code } : {}),
+        ...(refusal?.fields?.length ? { 'refusal.fields': refusal.fields } : {}),
       });
     };
 
