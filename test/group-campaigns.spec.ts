@@ -118,6 +118,25 @@ describe('the campaigns a group has been part of', () => {
     expect(history.body.total).toBe(0);
   });
 
+  it('carries the same two figures on the list route, so a page of groups is one request', async () => {
+    // The portal was asking the detail route once per group (`?pageSize=1`) to draw the frame's two chips.
+    // The list now answers both, and the numbers are the detail route's own - read from one definition, so a
+    // chip cannot contradict the tab behind it.
+    const list = await request(ctx.http()).get('/v1/brand/influencer-groups?pageSize=100').set(h());
+    expect(list.status).toBe(200);
+    const row = list.body.groups.find((group: any) => group.id === groupId);
+    expect(row).toBeTruthy();
+    const detail = await request(ctx.http()).get(`/v1/brand/influencer-groups/${groupId}`).set(h());
+    expect(row.campaignsJoined).toBe(detail.body.campaignsJoined);
+    expect(row.campaignsRunning).toBe(detail.body.campaignsRunning);
+
+    // And a group with nothing behind it says zero rather than leaving the field to a screen's guess.
+    const empty = list.body.groups.find((group: any) => group.name === 'مجموعة جديدة');
+    expect(empty).toBeTruthy();
+    expect(empty.campaignsJoined).toBe(0);
+    expect(empty.campaignsRunning).toBe(0);
+  });
+
   it('keeps another brand’s group out of reach', async () => {
     const res = await request(ctx.http())
       .get('/v1/brand/influencer-groups/00000000-0000-4000-8000-000000000000/campaigns')
