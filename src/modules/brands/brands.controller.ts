@@ -141,6 +141,16 @@ export class BrandsController {
   }
 
   @ZodApi({
+    summary: 'Take the brand with this id out of the workspace; nothing is deleted',
+    response: z.object({ id: z.string().uuid(), archivedAt: z.coerce.date().nullable() }),
+  })
+  @Delete(':id')
+  @BrandRoles('ORG_OWNER')
+  archiveById(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.brands.archiveBrandById(req.user.id, id);
+  }
+
+  @ZodApi({
     summary: 'Take the brand out of the workspace; nothing is deleted',
     response: z.object({ id: z.string().uuid(), archivedAt: z.coerce.date().nullable() }),
   })

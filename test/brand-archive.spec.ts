@@ -55,6 +55,74 @@ async function organizationOf(brandId: string) {
   return row.organizationId;
 }
 
+/**
+ * A person with two brands in one organisation: owner of both, so the token can open either.
+ *
+ * This is the shape the portal draws - two brand cards, «أرشفة» on each - and the reason the by-id route exists:
+ * with the session route alone, pressing archive on the second card archived the first.
+ */
+async function ownerOfTwoBrands(firstName: string, secondName: string) {
+  const organizationId = await organizationOf(seed.brandId);
+  const [first] = await ctx.db.insert(schema.brands).values({ organizationId, name: firstName }).returning();
+  const [second] = await ctx.db.insert(schema.brands).values({ organizationId, name: secondName }).returning();
+  const [user] = await ctx.db
+    .insert(schema.users)
+    .values({
+      email: `two-${first.id.slice(0, 8)}@example.com`,
+      passwordHash: 'scrypt$00$00',
+      fullName: 'مالك علامتين',
+      role: 'ORG_OWNER',
+    })
+    .returning();
+  await ctx.db.insert(schema.brandMembers).values([
+    { userId: user.id, brandId: first.id, role: 'ORG_OWNER' },
+    { userId: user.id, brandId: second.id, role: 'ORG_OWNER' },
+  ]);
+  // A session that has switched to the first brand carries it in the token: with two memberships the guard refuses
+  // a claimless token rather than guessing, which is the behaviour the switcher exists for.
+  const jwt = (await import('@nestjs/jwt')).JwtService;
+  const token = await ctx.app.get(jwt).signAsync({ sub: user.id, role: 'ORG_OWNER', bid: first.id });
+  return { first, second, token };
+}
+
+describe('archiving a brand named by id', () => {
+  it('archives the card that was pressed, not the brand the session happens to be on', async () => {
+    const { first, second, token } = await ownerOfTwoBrands('علامة أولى', 'علامة ثانية');
+    // The session is on the first brand; the person pressed archive on the second card.
+    const res = await request(ctx.http()).delete(`/v1/brand/${second.id}`).set(headers(token, first.id));
+    expect(res.status).toBe(200);
+    expect(res.body.id).toBe(second.id);
+
+    const [secondRow] = await ctx.db.select().from(schema.brands).where(eq(schema.brands.id, second.id));
+    const [firstRow] = await ctx.db.select().from(schema.brands).where(eq(schema.brands.id, first.id));
+    expect(secondRow.archivedAt).toBeInstanceOf(Date);
+    // The one the session was on is untouched: this is the whole point of the route.
+    expect(firstRow.archivedAt).toBeNull();
+  });
+
+  it('answers 403 to a member who is not an owner of the brand, and archives nothing', async () => {
+    const { first, second, token } = await ownerOfTwoBrands('علامة يملكها', 'علامة يديرها');
+    // Owner of the first, manager of the second: the session guard passes on the first brand's role, so the refusal
+    // has to come from the target brand's own membership row.
+    const [user] = await ctx.db.select({ id: schema.brandMembers.userId }).from(schema.brandMembers).where(eq(schema.brandMembers.brandId, first.id)).limit(1);
+    await ctx.db.update(schema.brandMembers).set({ role: 'BRAND_MANAGER' }).where(eq(schema.brandMembers.brandId, second.id));
+    const res = await request(ctx.http()).delete(`/v1/brand/${second.id}`).set(headers(token, first.id));
+    expect(res.status).toBe(403);
+    const [row] = await ctx.db.select().from(schema.brands).where(eq(schema.brands.id, second.id));
+    expect(row.archivedAt).toBeNull();
+    expect(user).toBeTruthy();
+  });
+
+  it('answers 404 for a brand the caller is not a member of, so an id cannot be confirmed by trying it', async () => {
+    const [otherOrg] = await ctx.db.insert(schema.organizations).values({ name: 'منظمة تانية', ownerUserId: (await ctx.db.select({ id: schema.users.id }).from(schema.users).limit(1))[0].id }).returning();
+    const [foreign] = await ctx.db.insert(schema.brands).values({ organizationId: otherOrg.id, name: 'علامة غريبة' }).returning();
+    const res = await request(ctx.http()).delete(`/v1/brand/${foreign.id}`).set(headers(seed.ownerToken, seed.brandId));
+    expect(res.status).toBe(404);
+    const [row] = await ctx.db.select().from(schema.brands).where(eq(schema.brands.id, foreign.id));
+    expect(row.archivedAt).toBeNull();
+  });
+});
+
 describe('archiving a brand', () => {
   it('takes the brand out of the switcher and refuses its routes, and keeps every row behind it', async () => {
     const { brand: target, token } = await secondBrand('علامة تتقفل');
