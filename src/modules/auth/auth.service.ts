@@ -40,6 +40,17 @@ export const influencerSignupSchema = z.object({
   countryCode: z.string().length(2),
   city: z.string().trim().min(1).max(80),
   mobile: z.string().min(6).max(24).optional(),
+  /**
+   * The moment she ticked the consent box, sent by the app that draws it.
+   *
+   * Optional here, and deliberately not defaulted: a signup that arrives without it records no acceptance, and
+   * filling in "now" would be this server writing a consent nobody gave - the exact artefact a dispute would read
+   * as evidence. The app refuses to submit without the box, so in practice this arrives; an older client that does
+   * not send it still signs up, and its account simply says the acceptance is unknown.
+   */
+  // An offset is accepted as well as a Z: the app sends `toISOString()`, but a client in Cairo writing
+  // `+02:00` is stating the same instant, and refusing it would be a refusal about punctuation.
+  termsAcceptedAt: z.string().datetime({ offset: true }).optional(),
 });
 export type InfluencerSignupInput = z.infer<typeof influencerSignupSchema>;
 
@@ -245,6 +256,23 @@ export class AuthService {
   }
 
   /**
+   * The version of the terms page that is published right now.
+   *
+   * Read from the CMS row rather than from a constant, because the version is a property of the text a visitor is
+   * shown: when somebody publishes a new one, the next signup records the new one and every account keeps the
+   * version it agreed to. Null when the page has never been published in Arabic - an unknown version is better
+   * than a wrong one, and the account still records the time.
+   */
+  private async publishedTermsVersion(exec: Db): Promise<string | null> {
+    const [row] = await exec
+      .select({ version: sql<string | null>`${schema.cmsPages.published} ->> 'version'` })
+      .from(schema.cmsPages)
+      .where(and(eq(schema.cmsPages.pageKey, 'terms'), eq(schema.cmsPages.locale, 'ar')))
+      .limit(1);
+    return row?.version ?? null;
+  }
+
+  /**
    * Influencer self signup: one user with the INFLUENCER role and one profile, created together.
    *
    * The profile starts PENDING and hidden, so nothing about her reaches an advertiser until the
@@ -288,6 +316,10 @@ export class AuthService {
           // undoing an operator's مخفي من الاكتشاف, so visibility starts at its default and stays a
           // human's decision from there.
           approvalStatus: 'PENDING',
+          // Recorded, not inferred: the time is hers, the version is the text the site was publishing when she
+          // ticked the box. Null in both when the client sent no acceptance, which is a fact worth keeping.
+          termsAcceptedAt: input.termsAcceptedAt ? new Date(input.termsAcceptedAt) : null,
+          termsVersion: input.termsAcceptedAt ? await this.publishedTermsVersion(tx) : null,
         })
         .returning({ id: schema.influencers.id, approvalStatus: schema.influencers.approvalStatus });
       return { user, profile };
