@@ -12,4 +12,5 @@
 -- published terms page at the moment of signup, and it stays with the account when the page is edited afterwards:
 -- what she agreed to is the text that was published then, not whatever the site says today.
 ALTER TABLE "influencers" ADD COLUMN IF NOT EXISTS "terms_accepted_at" timestamp with time zone;
+--> statement-breakpoint
 ALTER TABLE "influencers" ADD COLUMN IF NOT EXISTS "terms_version" text;
