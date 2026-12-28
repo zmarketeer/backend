@@ -31,7 +31,7 @@ async function newCampaign(name: string) {
   const created = await request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
-    .send({ name, startsOn: dayFrom(-9), endsOn: dayFrom(21), budget: 30000, landingUrl: 'https://example.com/src' });
+    .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name, startsOn: dayFrom(-9), endsOn: dayFrom(21), budget: 30000, landingUrl: 'https://example.com/src' });
   expect(created.status).toBe(201);
   return created.body.id as string;
 }

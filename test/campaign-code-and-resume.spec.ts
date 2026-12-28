@@ -41,7 +41,7 @@ describe('the campaign code', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({
+      .send({deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], 
         name: `حملة الكود ${Math.random().toString(36).slice(2, 6)}`,
         startsOn: dayFrom(1),
         endsOn: dayFrom(21),
@@ -74,7 +74,7 @@ describe('resuming a paused campaign', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({
+      .send({deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], 
         name: `حملة الإيقاف ${Math.random().toString(36).slice(2, 6)}`,
         // Live first, because a campaign that never ran cannot be launched into the past either. The start moves
         // behind us afterwards, which is what makes the resume interesting: the check has to be got past.
@@ -114,7 +114,7 @@ describe('resuming a paused campaign', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({
+      .send({deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], 
         name: `حملة متأخرة ${Math.random().toString(36).slice(2, 6)}`,
         startsOn: dayFrom(-3),
         endsOn: dayFrom(20),

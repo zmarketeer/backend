@@ -76,7 +76,7 @@ async function liveCampaign(name: string) {
   const created = await request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
-    .send({ name, startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+    .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name, startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
   expect(created.status).toBe(201);
   const campaignId = created.body.id as string;
   const published = await request(ctx.http()).post(`/v1/admin/campaigns/${campaignId}/status`).set(admin()).send({ status: 'COLLECTING_RESPONSES' });

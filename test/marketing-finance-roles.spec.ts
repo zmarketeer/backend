@@ -42,7 +42,7 @@ beforeAll(async () => {
   const created = await request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(headers(seed.ownerToken, seed.brandId))
-    .send({ name: 'حملة الحدود', startsOn: '2027-01-05', endsOn: '2027-01-20', budget: 40_000, landingUrl: 'https://example.com/landing' });
+    .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'حملة الحدود', startsOn: '2027-01-05', endsOn: '2027-01-20', budget: 40_000, landingUrl: 'https://example.com/landing' });
   expect(created.status).toBe(201);
   campaignId = created.body.id;
 }, 180_000);

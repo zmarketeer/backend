@@ -77,6 +77,32 @@ export function deliverableSlots(deliverables: { key: string; quantity: number }
   );
 }
 
+/**
+ * The one slot a coverage answers when it names no key of its own.
+ *
+ * A coverage says what it is - a platform and a format - and the invitation says what it asked for. When the
+ * ask holds exactly one deliverable of that platform and format, and it is one piece rather than three, that
+ * deliverable is the answer and the key need not be echoed back: a campaign that owes one Story on Instagram
+ * and one Reel on it is answered by filing a Story and a Reel, which is what `submitSchema` promises. A
+ * campaign that owes three Stories does need the key, because three pieces share one platform and one format
+ * and only the key says which of the three arrived.
+ *
+ * Compared without case, because the campaign writes `INSTAGRAM` and an app may send `instagram`; the two are
+ * the same platform, and a refusal over capitalisation would be a bug a brand could never diagnose.
+ */
+export function matchSlot(
+  deliverables: { key: string; platform: string; format: string; quantity: number }[] | null | undefined,
+  platform: string,
+  format: string,
+): string | null {
+  if (!deliverables || deliverables.length === 0) return null;
+  const same = deliverables.filter(
+    (deliverable) =>
+      deliverable.platform.toUpperCase() === platform.toUpperCase() && deliverable.format.toUpperCase() === format.toUpperCase(),
+  );
+  return same.length === 1 && Math.max(1, same[0].quantity) === 1 ? same[0].key : null;
+}
+
 @Injectable()
 export class CoveragesService {
   constructor(
@@ -106,11 +132,18 @@ export class CoveragesService {
         .set({ executionStatus: 'CONTENT_SUBMITTED', updatedAt: new Date() })
         .where(eq(schema.invitations.id, invitationId));
     }
-    const deliverableKey = input.deliverableKey?.trim() || `${input.platform}:${input.format}`;
     // The invitation says what it asked for; a coverage has to answer one of those. Without this check a
     // campaign that asked for a Reel and three Stories would accept a Post and read as complete, and the
     // publish gate would count it. Invitations written before the field existed carry null, and for them the
     // coverage's own key stays the answer, which is exactly what those rows already meant.
+    //
+    // A coverage that names no key answers the invitation's only deliverable of its platform and format; one
+    // that names none and has no single counterpart keeps `PLATFORM:FORMAT`, which is refused below unless the
+    // invitation asked for exactly that.
+    const deliverableKey =
+      input.deliverableKey?.trim() ||
+      matchSlot(invitation.deliverables ?? null, input.platform, input.format) ||
+      `${input.platform}:${input.format}`;
     const slots = deliverableSlots(invitation.deliverables ?? null);
     if (slots && !slots.includes(deliverableKey)) {
       throw new BadRequestException(

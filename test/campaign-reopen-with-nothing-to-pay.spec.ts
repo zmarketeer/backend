@@ -32,7 +32,7 @@ async function emptyCampaign(name: string) {
   const created = await request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
-    .send({ name, startsOn: dayFrom(3), endsOn: dayFrom(23), budget: 50_000, landingUrl: 'https://example.com/landing' });
+    .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name, startsOn: dayFrom(3), endsOn: dayFrom(23), budget: 50_000, landingUrl: 'https://example.com/landing' });
   expect(created.status).toBe(201);
   const id = created.body.id as string;
   await ctx.app.get(SettingsService).set('billing', {

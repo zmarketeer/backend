@@ -134,7 +134,7 @@ describe("the platform's own decisions reach its journal", () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'حملة الإيصال', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'حملة الإيصال', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
     expect(created.status).toBe(201);
     const campaignId = created.body.id as string;
     await request(ctx.http()).post(`/v1/brand/campaigns/${campaignId}/status`).set(brand()).send({ status: 'AWAITING_APPROVAL' });

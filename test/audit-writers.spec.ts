@@ -59,7 +59,7 @@ describe('the trail records what changed', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'حملة للأرشيف', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, branchIds: [seed.branchIds[0]] } as never);
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'حملة للأرشيف', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, branchIds: [seed.branchIds[0]] } as never);
     expect(created.status).toBe(201);
 
     const [made] = await ctx.db

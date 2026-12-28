@@ -35,7 +35,7 @@ async function awaitingPayment(name: string, budget = 50000) {
   const created = await request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
-    .send({ name, startsOn: dayFrom(1), endsOn: dayFrom(21), budget, landingUrl: 'https://example.com/landing' });
+    .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name, startsOn: dayFrom(1), endsOn: dayFrom(21), budget, landingUrl: 'https://example.com/landing' });
   expect(created.status).toBe(201);
   const id = created.body.id as string;
   const moved = await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'AWAITING_APPROVAL' });
@@ -172,7 +172,7 @@ describe('submitting a receipt', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'Draft receipt', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 20000, landingUrl: 'https://example.com/landing' });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'Draft receipt', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 20000, landingUrl: 'https://example.com/landing' });
     const res = await request(ctx.http()).post(`/v1/brand/campaigns/${created.body.id}/payment`).set(brand()).send({ receiptKey: 'receipts/three.pdf' });
     expect(res.status).toBe(409);
   });
@@ -410,7 +410,7 @@ describe('reviewing a receipt', () => {
     const gift = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'Forced live gift', startsOn: dayFrom(1), endsOn: dayFrom(21), compensation: 'GIFT', landingUrl: 'https://example.com/gift' });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'Forced live gift', startsOn: dayFrom(1), endsOn: dayFrom(21), compensation: 'GIFT', landingUrl: 'https://example.com/gift' });
     expect(gift.status).toBe(201);
     await ctx.db.update(schema.campaigns).set({ status: 'ACTIVE' }).where(eq(schema.campaigns.id, gift.body.id));
     const refused = await request(ctx.http()).post(`/v1/brand/campaigns/${gift.body.id}/payment`).set(brand()).send({ receiptKey: 'receipts/none.pdf' });
@@ -561,7 +561,7 @@ describe('the cost a brand pays for', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'حملة تكلفة', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 900000, landingUrl: 'https://example.com/landing' });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'حملة تكلفة', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 900000, landingUrl: 'https://example.com/landing' });
     const id = created.body.id as string;
     const influencers = await ctx.db.select({ id: schema.influencers.id }).from(schema.influencers).where(eq(schema.influencers.isVisible, true)).limit(3);
     await ctx.db.insert(schema.invitations).values([
@@ -590,7 +590,7 @@ describe('the cost a brand pays for', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'حملة بلا اتفاق', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'حملة بلا اتفاق', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
     const refused = await request(ctx.http()).post(`/v1/brand/campaigns/${created.body.id}/payment`).set(brand()).send({ receiptKey: 'receipts/none.pdf' });
     expect(refused.status).toBe(409);
     expect(JSON.stringify(refused.body)).toContain('nothing to pay');
@@ -730,7 +730,7 @@ describe('the pay window', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'لسه مفتوحة', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'لسه مفتوحة', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
     const id = created.body.id as string;
     await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'COLLECTING_RESPONSES' });
     const later = new Date(Date.now() + 86_400_000);
@@ -792,7 +792,7 @@ describe('the pay action opening early', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'اتفقوا كلهم', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'اتفقوا كلهم', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
     const id = created.body.id as string;
     await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'COLLECTING_RESPONSES' });
     const influencers = await ctx.db.select({ id: schema.influencers.id }).from(schema.influencers).where(eq(schema.influencers.isVisible, true)).limit(2);
@@ -860,7 +860,7 @@ describe('a gift campaign', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name, startsOn: dayFrom(1), endsOn: dayFrom(21), compensation: 'GIFT', landingUrl: 'https://example.com/landing' });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name, startsOn: dayFrom(1), endsOn: dayFrom(21), compensation: 'GIFT', landingUrl: 'https://example.com/landing' });
     expect(created.status).toBe(201);
     const id = created.body.id as string;
     await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'COLLECTING_RESPONSES' });
@@ -921,7 +921,7 @@ describe('the gift cost read', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'حملة هدايا للقراءة', startsOn: dayFrom(1), endsOn: dayFrom(21), compensation: 'GIFT', landingUrl: 'https://example.com/landing' });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'حملة هدايا للقراءة', startsOn: dayFrom(1), endsOn: dayFrom(21), compensation: 'GIFT', landingUrl: 'https://example.com/landing' });
     expect(created.status).toBe(201);
     const id = created.body.id as string;
     const influencers = await ctx.db.select({ id: schema.influencers.id }).from(schema.influencers).where(eq(schema.influencers.isVisible, true)).limit(2);
@@ -949,7 +949,7 @@ describe('the gift cost read', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'حملة هدايا مدفوعة', startsOn: dayFrom(1), endsOn: dayFrom(21), compensation: 'GIFT', landingUrl: 'https://example.com/landing' });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'حملة هدايا مدفوعة', startsOn: dayFrom(1), endsOn: dayFrom(21), compensation: 'GIFT', landingUrl: 'https://example.com/landing' });
     const id = created.body.id as string;
     await request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'COLLECTING_RESPONSES' });
     const [one] = await ctx.db.select({ id: schema.influencers.id }).from(schema.influencers).where(eq(schema.influencers.isVisible, true)).limit(1);

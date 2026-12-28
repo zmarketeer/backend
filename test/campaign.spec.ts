@@ -34,13 +34,13 @@ const createCampaign = (overrides: Record<string, unknown> = {}) =>
   request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
-    .send({ name: 'Brief campaign', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, ...overrides });
+    .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'Brief campaign', startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, ...overrides });
 
 async function campaignWithTypes(name: string, types: ('BRANCH_VISIT' | 'DELIVERY_REVIEW' | 'POST_SHARE' | 'POST_PUBLISH')[]) {
   const created = await request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(h())
-    .send({ name, startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing', types });
+    .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name, startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing', types });
   expect(created.status).toBe(201);
   return created.body.id as string;
 }

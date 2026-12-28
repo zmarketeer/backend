@@ -25,7 +25,7 @@ const createCampaign = () =>
   request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
-    .send({ name: 'حملة اختبار', startsOn: dayFrom(2), endsOn: dayFrom(12), branchIds: [seed.branchIds[0]], budget: 100000 });
+    .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'حملة اختبار', startsOn: dayFrom(2), endsOn: dayFrom(12), branchIds: [seed.branchIds[0]], budget: 100000 });
 
 beforeAll(async () => {
   ctx = await createTestApp();

@@ -139,7 +139,7 @@ describe('saved influencer groups', () => {
     const campaign = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'Group campaign', startsOn: dayFrom(10), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'Group campaign', startsOn: dayFrom(10), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
     expect(campaign.status).toBe(201);
     await request(ctx.http()).post(`/v1/admin/campaigns/${campaign.body.id}/status`).set(platform()).send({ status: 'COLLECTING_RESPONSES' });
     const sent = await request(ctx.http())
@@ -172,7 +172,7 @@ describe('saved influencer groups', () => {
     const campaign = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'Group invite', startsOn: dayFrom(10), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'Group invite', startsOn: dayFrom(10), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
     await request(ctx.http()).post(`/v1/admin/campaigns/${campaign.body.id}/status`).set(platform()).send({ status: 'COLLECTING_RESPONSES' });
     const group = await createGroup({ name: 'One press', influencerIds: [seed.influencerProfileId] });
 
@@ -200,7 +200,7 @@ describe('saved influencer groups', () => {
     const campaign = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'Group nobody', startsOn: dayFrom(10), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'Group nobody', startsOn: dayFrom(10), endsOn: dayFrom(21), budget: 50000, landingUrl: 'https://example.com/landing' });
     await request(ctx.http()).post(`/v1/admin/campaigns/${campaign.body.id}/status`).set(platform()).send({ status: 'COLLECTING_RESPONSES' });
     const group = await createGroup({ name: 'Nobody available', influencerIds: [seed.influencerProfileId] });
     await ctx.db.update(schema.influencers).set({ approvalStatus: 'PENDING' }).where(eq(schema.influencers.id, seed.influencerProfileId));

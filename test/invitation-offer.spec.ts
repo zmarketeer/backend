@@ -21,7 +21,7 @@ const createCampaign = () =>
   request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
-    .send({ name: 'حملة أسعار', startsOn: dayFrom(2), endsOn: dayFrom(12), branchIds: [seed.branchIds[0]], budget: 500_000 });
+    .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'حملة أسعار', startsOn: dayFrom(2), endsOn: dayFrom(12), branchIds: [seed.branchIds[0]], budget: 500_000 });
 
 /** Give a person a rate, or take it away, in the campaign's currency. */
 const setRate = (influencerId: string, rate: number | null, currency = 'EGP') =>

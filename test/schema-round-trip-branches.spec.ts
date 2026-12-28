@@ -34,7 +34,7 @@ async function collectingCampaign(name: string) {
   const created = await request(ctx.http())
     .post('/v1/brand/campaigns')
     .set(brand())
-    .send({ name, startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 60_000, landingUrl: 'https://example.com/rt', branchIds: [seed.branchIds[0]] });
+    .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name, startsOn: dayFrom(1), endsOn: dayFrom(21), budget: 60_000, landingUrl: 'https://example.com/rt', branchIds: [seed.branchIds[0]] });
   expect(created.status, `fixture: campaign create ${JSON.stringify(created.body)}`).toBe(201);
   const submitted = await request(ctx.http())
     .post(`/v1/brand/campaigns/${created.body.id}/status`)

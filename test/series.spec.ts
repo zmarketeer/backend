@@ -47,7 +47,7 @@ describe('campaign series', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'Series campaign', startsOn: dayFrom(-9), endsOn: dayFrom(21), budget: 30000, landingUrl: 'https://example.com/s' });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'Series campaign', startsOn: dayFrom(-9), endsOn: dayFrom(21), budget: 30000, landingUrl: 'https://example.com/s' });
     const id = created.body.id as string;
     await ctx.db.insert(schema.campaignDailyMetrics).values([
       { campaignId: id, day: '2026-12-02', reach: 100, clicks: 10, couponRedemptions: 1, visits: 5 },
@@ -73,7 +73,7 @@ describe('campaign series', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'Impressions campaign', startsOn: dayFrom(-9), endsOn: dayFrom(21), budget: 20000, landingUrl: 'https://example.com/i' });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'Impressions campaign', startsOn: dayFrom(-9), endsOn: dayFrom(21), budget: 20000, landingUrl: 'https://example.com/i' });
     const id = created.body.id as string;
     await ctx.db.insert(schema.campaignDailyMetrics).values([
       { campaignId: id, day: '2026-12-02', reach: 100, impressions: 4000, likes: 320 },
@@ -107,7 +107,7 @@ describe('campaign series', () => {
     const created = await request(ctx.http())
       .post('/v1/brand/campaigns')
       .set(brand())
-      .send({ name: 'No metrics', startsOn: dayFrom(-9), endsOn: dayFrom(21), budget: 10000, landingUrl: 'https://example.com/n' });
+      .send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], name: 'No metrics', startsOn: dayFrom(-9), endsOn: dayFrom(21), budget: 10000, landingUrl: 'https://example.com/n' });
     const res = await request(ctx.http()).get(`/v1/brand/campaigns/${created.body.id}/series`).set(brand());
     expect(res.body.days).toEqual([]);
     expect(res.body.totals).toBeNull();

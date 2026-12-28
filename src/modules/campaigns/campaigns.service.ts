@@ -186,7 +186,16 @@ export const createCampaignSchema = z
      * outlives the campaign can only ever expire invitations for work that is already over.
      */
     invitationDeadline: isoDate.optional(),
-    /** What the campaign asks for. Copied onto every invitation it sends. */
+    /**
+     * What the campaign asks for. Copied onto every invitation it sends.
+     *
+     * Required. It used to be optional, and every campaign on the platform was created without one: 0 of 20
+     * campaigns and 101 of 101 invitations carried a deliverable, so the influencer's screen told her, truthfully
+     * and uselessly, that no requirements had been recorded. A campaign that names no work is a campaign that
+     * cannot be briefed, priced against a deliverable or disputed later, so the API now refuses to create one.
+     * Existing rows are left null on purpose: writing a scope nobody wrote is the same class of mistake as a
+     * forged acceptance, and it is the artefact a dispute would read as evidence.
+     */
     deliverables: z
       .array(
         z.object({
@@ -196,9 +205,8 @@ export const createCampaignSchema = z
           quantity: z.number().int().min(1).max(20).default(1),
         }),
       )
-      .min(1)
-      .max(20)
-      .optional(),
+      .min(1, 'A campaign has to name at least one deliverable')
+      .max(20),
     budget: z.number().int().min(0).optional(),
     branchIds: z.array(z.string().uuid()).min(1).optional(),
     /**
