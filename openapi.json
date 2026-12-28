@@ -18096,6 +18096,23 @@
               "DIGITAL_WALLET"
             ]
           },
+          "walletProvider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "VODAFONE_CASH",
+                  "ORANGE_CASH",
+                  "WE_PAY",
+                  "ETISALAT_CASH",
+                  "BANK_WALLET"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "label": {
             "type": [
               "string",
@@ -18115,6 +18132,7 @@
         "required": [
           "id",
           "method",
+          "walletProvider",
           "label",
           "display",
           "isDefault",
@@ -18180,6 +18198,23 @@
               "DIGITAL_WALLET"
             ]
           },
+          "walletProvider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "VODAFONE_CASH",
+                  "ORANGE_CASH",
+                  "WE_PAY",
+                  "ETISALAT_CASH",
+                  "BANK_WALLET"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "label": {
             "type": [
               "string",
@@ -18199,6 +18234,7 @@
         "required": [
           "id",
           "method",
+          "walletProvider",
           "label",
           "display",
           "isDefault",
@@ -18238,6 +18274,23 @@
               "DIGITAL_WALLET"
             ]
           },
+          "walletProvider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "VODAFONE_CASH",
+                  "ORANGE_CASH",
+                  "WE_PAY",
+                  "ETISALAT_CASH",
+                  "BANK_WALLET"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "label": {
             "type": [
               "string",
@@ -18257,6 +18310,7 @@
         "required": [
           "id",
           "method",
+          "walletProvider",
           "label",
           "display",
           "isDefault",

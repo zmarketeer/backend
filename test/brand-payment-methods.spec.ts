@@ -66,6 +66,21 @@ describe('a brand\'s saved payment methods', () => {
     expect(all.body.filter((row: any) => row.isDefault)).toHaveLength(1);
   });
 
+  it('says which wallet a saved wallet is, and nothing for the rails that have no provider', async () => {
+    const wallet = await save({ method: 'DIGITAL_WALLET', walletProvider: 'VODAFONE_CASH', walletPhone: '01012345678' });
+    expect(wallet.status).toBe(201);
+    expect(wallet.body).toMatchObject({ method: 'DIGITAL_WALLET', walletProvider: 'VODAFONE_CASH' });
+
+    // Two wallets with the same provider still differ by phone, but a brand holding two providers used to see two
+    // rows whose only difference was a number it had to read. The provider is the code the store holds.
+    await save({ method: 'DIGITAL_WALLET', walletProvider: 'ETISALAT_CASH', walletPhone: '01198765432' });
+    const transfer = await save({ method: 'TRANSFER', iban: IBAN });
+
+    const rows = (await list()).body;
+    expect(rows.map((row: any) => row.walletProvider)).toEqual(['VODAFONE_CASH', 'ETISALAT_CASH', null]);
+    expect(transfer.body.walletProvider).toBeNull();
+  });
+
   it('removing the default leaves none rather than promoting another', async () => {
     const first = (await save({ method: 'TRANSFER', iban: IBAN })).body;
     await save({ method: 'DIGITAL_WALLET', walletProvider: 'VODAFONE_CASH', walletPhone: '01012345678' });

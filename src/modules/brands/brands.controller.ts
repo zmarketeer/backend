@@ -6,6 +6,7 @@ import { ZodPipe } from '../../common/zod.js';
 import { BrandRoles, BrandWorkspaceGuard, FINANCE_ROLES } from './brand-workspace.guard.js';
 import { BrandsService, createBranchSchema, updateBranchSchema, visitWindowSchema, workingHoursSchema } from './brands.service.js';
 import { BrandPaymentMethodsService, addBrandPaymentMethodSchema } from './brand-payment-methods.service.js';
+import { WALLET_PROVIDERS } from '../wallet/wallet.schema.js';
 
 const branchSchema = z.object({
   id: z.string().uuid(),
@@ -288,6 +289,8 @@ export class MeController {
 const brandPaymentMethodSchema = z.object({
   id: z.string().uuid(),
   method: z.enum(['TRANSFER', 'INSTAPAY', 'DIGITAL_WALLET']),
+  // Which wallet, in the stored code. Null on TRANSFER and INSTAPAY, which have no provider to name.
+  walletProvider: z.enum(WALLET_PROVIDERS).nullable(),
   label: z.string().nullable(),
   display: z.string(),
   isDefault: z.boolean(),
