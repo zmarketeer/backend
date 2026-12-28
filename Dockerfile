@@ -41,13 +41,21 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lo
 # hand, so this stays correct on any architecture the copy runs on. `pg_dump --version` runs at build time:
 # a copy that is missing something fails the build loudly instead of failing the backup at 01:00.
 FROM postgres:16-bookworm AS pgclient
-RUN mkdir -p /pgclient \
- && cp /usr/lib/postgresql/16/bin/pg_dump /pgclient/ \
- && for lib in $(ldd /usr/lib/postgresql/16/bin/pg_dump | awk '{print $3}' | grep '^/'); do cp --parents "$lib" /pgclient/; done
+# Flattened into two directories rather than mirrored at their absolute paths. Debian's /lib is a symlink to
+# /usr/lib, so a tree that carries /lib/... cannot be copied onto a runtime image that already has that symlink:
+# the first attempt did exactly that and failed with "cannot copy to non-directory: .../lib". One directory for
+# the binary and one for its libraries sidesteps every such collision, and LD_LIBRARY_PATH points at them.
+RUN mkdir -p /pgclient/bin /pgclient/lib \
+ && cp /usr/lib/postgresql/16/bin/pg_dump /pgclient/bin/ \
+ && for lib in $(ldd /usr/lib/postgresql/16/bin/pg_dump | awk '{print $3}' | grep '^/'); do cp "$lib" /pgclient/lib/; done
 
 # One image runs either entrypoint: `node dist/main.api.js` or `node dist/main.worker.js`.
 FROM node:22-bookworm-slim AS runtime
-COPY --from=pgclient /pgclient/ /
+COPY --from=pgclient /pgclient/bin/pg_dump /usr/local/bin/pg_dump
+COPY --from=pgclient /pgclient/lib/ /usr/local/lib/pgclient/
+ENV LD_LIBRARY_PATH=/usr/local/lib/pgclient
+# Runs at build time: a copy that is missing a library fails here, loudly, rather than at 01:00 when the
+# backup spawns pg_dump and gets nothing.
 RUN pg_dump --version
 # The commit the image was built from, so the running process can say which code it is. The build
 # passes it; an image built without it answers "unknown" rather than inventing a sha.
