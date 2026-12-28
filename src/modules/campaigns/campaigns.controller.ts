@@ -261,6 +261,10 @@ export class CampaignsController {
   })
   @Get('search')
   @BrandRoles(...MARKETING_ROLES)
+  // The same door the list above carries. Without it a branch staff member holding `campaigns.view` could read the
+  // list and not the page of it, so the grid's paging answered «Branch staff can only use check-in» after the page
+  // had already rendered - the portal's own /api/campaigns proxy calls this route.
+  @RequirePermission(PERMISSIONS.CAMPAIGNS_VIEW)
   search(@Req() req: any, @Query() query: Record<string, string>) {
     return this.campaigns.search(req.brand, campaignSearchSchema.parse(query));
   }

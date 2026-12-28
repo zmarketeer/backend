@@ -269,6 +269,11 @@ export class BrandsController {
   // should also read committed budget is a product decision, not a decorator: when it is made, the answer goes in
   // this one line.
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  // A door as well as a role list: the money side is what `billing.view` names, so a person granted that code
+  // reaches it without having to hold one of the two roles. Branch staff are still refused, because the code they
+  // would need is brand-scoped and none of their four is this one - the campaigns page already treats a failed
+  // read here as "not shown" rather than as no budget, which is the honest shape for somebody who may not see it.
+  @RequirePermission(PERMISSIONS.BILLING_VIEW)
   budget(@Req() req: any) {
     return this.brands.budgetByCurrency(req.brand);
   }
