@@ -3,8 +3,9 @@ import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { campaignStatus } from '../../db/schema/enums.js';
 import { ZodApi } from '../../common/openapi.js';
+import { PERMISSIONS } from '../../common/permissions.js';
 import { ZodPipe } from '../../common/zod.js';
-import { AllowBranchStaff, BrandRoles, BrandWorkspaceGuard, MARKETING_ROLES, FINANCE_ROLES, MARKETING_AND_FINANCE_ROLES } from '../brands/brand-workspace.guard.js';
+import { AllowBranchStaff, BrandRoles, BrandWorkspaceGuard, RequirePermission, MARKETING_ROLES, FINANCE_ROLES, MARKETING_AND_FINANCE_ROLES } from '../brands/brand-workspace.guard.js';
 import { CampaignsService, campaignSearchSchema, campaignStatusFilter, createCampaignSchema, inviteeSelectionSchema, inviteSchema, updateCampaignSchema } from './campaigns.service.js';
 import { CampaignPricingService } from './campaign-pricing.service.js';
 import { settlementLedgerSchema } from './settlements.schema.js';
@@ -194,6 +195,9 @@ export class CampaignsController {
   })
   @Get()
   @BrandRoles(...MARKETING_AND_FINANCE_ROLES)
+  // A branch staff member holding `campaigns.view` reaches the list, and `branchScope()` in the service is what
+  // keeps it to the campaigns touching her branch: a campaign in three branches must not report its totals to one.
+  @RequirePermission(PERMISSIONS.CAMPAIGNS_VIEW)
   list(@Req() req: any, @Query('status') status?: CampaignStatusValue) {
     return this.campaigns.list(req.brand, status);
   }

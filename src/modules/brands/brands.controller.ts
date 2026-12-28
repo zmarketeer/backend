@@ -3,7 +3,8 @@ import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
-import { BrandRoles, BrandWorkspaceGuard, FINANCE_ROLES } from './brand-workspace.guard.js';
+import { BrandRoles, BrandWorkspaceGuard, FINANCE_ROLES, RequirePermission } from './brand-workspace.guard.js';
+import { PERMISSIONS } from '../../common/permissions.js';
 import { BrandsService, createBranchSchema, updateBranchSchema, visitWindowSchema, workingHoursSchema } from './brands.service.js';
 import { BrandPaymentMethodsService, addBrandPaymentMethodSchema } from './brand-payment-methods.service.js';
 import { WALLET_PROVIDERS } from '../wallet/wallet.schema.js';
@@ -95,6 +96,7 @@ export class BrandsController {
     response: z.object({ items: z.array(branchListSchema), total: z.number().int(), limit: z.number().int(), page: z.number().int() }),
   })
   @Get('branches/search')
+  @RequirePermission(PERMISSIONS.BRANCHES_VIEW)
   search(@Req() req: any, @Query(new ZodPipe(branchPageQuery)) query: z.infer<typeof branchPageQuery>) {
     return this.brands.searchBranches(req.brand, query);
   }
@@ -250,6 +252,7 @@ export class BrandsController {
   })
   @Get('stats')
   @BrandRoles('ORG_OWNER', 'BRAND_MANAGER')
+  @RequirePermission(PERMISSIONS.DASHBOARD_VIEW)
   stats(@Req() req: any) {
     return this.brands.stats(req.brand);
   }
