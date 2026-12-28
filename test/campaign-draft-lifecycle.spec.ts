@@ -94,7 +94,14 @@ describe('a draft the wizard fills in', () => {
     expect(created.status).toBe(400);
     expect(created.body.message).toBe('Validation failed');
     expect(created.body.issues.map((issue: { path: string[] }) => issue.path.join('.'))).toContain('deliverables');
-    expect(JSON.stringify(created.body.issues)).toContain('A campaign has to name at least one deliverable');
+
+    // A missing field and an empty list are two different refusals, and each carries its own words. Zod says
+    // "expected array, received undefined" for the first and the schema's own sentence for the second; asserting
+    // one message for both would be asserting something neither of them says.
+    const empty = await create({ name: 'حملة بلا عنوان', deliverables: [] });
+    expect(empty.status).toBe(400);
+    expect(empty.body.issues.map((issue: { path: string[] }) => issue.path.join('.'))).toContain('deliverables');
+    expect(JSON.stringify(empty.body.issues)).toContain('A campaign has to name at least one deliverable');
   });
 
   it('creates the draft with a name and a deliverable, and still lets the period wait', async () => {
