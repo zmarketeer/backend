@@ -183,7 +183,27 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+      - name: The application build, when this tree already produced one
+        id: dist
+        # One spec, test/graceful-shutdown.spec.ts, runs the compiled application so it can send a real
+        # SIGTERM to it, and it used to compile the whole tree inside the test: 165s of a 570s shard, and
+        # 223s on a loaded runner, for a single case.
+        #
+        # It is the only consumer in the suite, so a build job of its own does not pay: it would put its
+        # duration in front of all six shards while saving it in one. On 2026-12-28 that arithmetic was a
+        # loss of 165s on a run whose slowest shard was on the fast pool, and a wash of about 1s on a run
+        # whose slowest shard was on a loaded one. What does pay is not compiling the same tree twice: a
+        # re-run of an unchanged tree restores dist here and the spec uses it instead of building.
+        #
+        # A miss costs what the suite costs today, plus this restore. A partial or stale directory is safe:
+        # the spec checks for the two entry points it needs and builds when either is missing.
+        uses: actions/cache/restore@v4
+        with:
+          path: dist
+          key: api-dist-${{ hashFiles('src/**/*.ts', 'tsconfig.json', 'tsconfig.build.json') }}
       - run: pnpm exec vitest run --shard=${{ matrix.shard }}/6 --maxWorkers=2
+        env:
+          ZMARKETEER_PREBUILT_DIST: ${{ steps.dist.outputs.cache-hit == 'true' && 'dist' || '' }}
         # The suite is split across four jobs, so each shard carries a quarter of the files. The ceiling
         # stays where it was for the same reason it always had one: a hung spec must end the run, not hold
         # the queue.
@@ -194,6 +214,14 @@ jobs:
         # memory. Isolation stays on: reusing workers across files would let one file's module state leak
         # into the next, and a suite that does that fails in ways that look like product bugs for weeks.
         timeout-minutes: 30
+      - name: Keep the build this shard produced
+        # Only the shard holding the shutdown spec ever builds, and only when the restore missed. Saving
+        # from the other five would log a path that does not exist in each of them.
+        if: steps.dist.outputs.cache-hit != 'true' && hashFiles('dist/bootstrap.js') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: dist
+          key: ${{ steps.dist.outputs.cache-primary-key }}
 
   image:
     name: Build multi-arch image
