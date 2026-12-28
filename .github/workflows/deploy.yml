@@ -19,6 +19,10 @@ on:
         description: 'Self-test only. Set to "yes" to withhold the deploy webhook, so the container cannot change and the container check must fail. Leave empty for a real run.'
         required: false
         default: ''
+      force_bad_pnpm_store:
+        description: 'Self-test only. Set to "yes" to corrupt the restored pnpm store, so the guard that discards a bad store has to fire and the shard must still pass from a cold store.'
+        required: false
+        default: ''
 
 concurrency:
   # Two queues, not one.
@@ -70,8 +74,9 @@ jobs:
       - uses: pnpm/action-setup@v4
         with: { standalone: true }
       - uses: actions/setup-node@v7
-        with: { node-version: 22, cache: pnpm }
-      - run: pnpm install --frozen-lockfile
+        with: { node-version: 22 }
+      # The store, the install, and the refusal of a half-written store: see .github/actions/pnpm-store.
+      - uses: ./.github/actions/pnpm-store
       - name: The production environment carries every required variable
         # Before lint, typecheck and the image: on 14 Dec a required variable existed only in the preview
         # scope, every check was green, and the api crash-looped for 28 minutes. This asks Coolify what the
@@ -181,8 +186,9 @@ jobs:
       - uses: pnpm/action-setup@v4
         with: { standalone: true }
       - uses: actions/setup-node@v7
-        with: { node-version: 22, cache: pnpm }
-      - run: pnpm install --frozen-lockfile
+        with: { node-version: 22 }
+      # The store, the install, and the refusal of a half-written store: see .github/actions/pnpm-store.
+      - uses: ./.github/actions/pnpm-store
       - name: The application build, when this tree already produced one
         id: dist
         # One spec, test/graceful-shutdown.spec.ts, runs the compiled application so it can send a real
