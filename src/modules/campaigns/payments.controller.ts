@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
+import { calendarDay } from '../../common/calendar-day.js';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
@@ -193,8 +194,8 @@ export class BrandPaymentSummariesController {
         // The same window as calendar days in the brand's operating day. `from` is an instant, and an instant is
         // only readable in a zone: Cairo's 1 October is 30 September in UTC, so a label derived from `from` can name
         // the quarter before. These are the days the quarter actually starts and ends on.
-        fromDay: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-        toDay: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        fromDay: calendarDay,
+        toDay: calendarDay,
         label: z.string(),
       }),
       // Named so the tile's caption can say what «جارية» covers instead of leaving it to the reader.

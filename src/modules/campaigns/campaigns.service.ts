@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, desc, eq, exists, getTableColumns, ilike, inArray, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { calendarDay } from '../../common/calendar-day.js';
 import type { BrandContext } from '../../common/auth.types.js';
 import { COUNTRY_TIMEZONE, endOfDayOn, startOfDayOn, startOfTodayOn, todayInOperatingZone } from '../../common/local-day.js';
 import { withLate } from './lateness.js';
@@ -45,7 +46,8 @@ export {
   type DerivedVisitWindowNotice,
 };
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+// A day the database will accept: the shape alone let `0000-00-00` through and Postgres answered with a 500.
+const isoDate = calendarDay;
 
 /** The default the settings schema carries for lists; the stored number is what the screen gets. */
 export const CAMPAIGN_PAGE_SIZE = 20;

@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, Pa
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
+import { isRealDay } from '../../common/calendar-day.js';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { ZodApi } from '../../common/openapi.js';
 import { ZodPipe } from '../../common/zod.js';
@@ -295,6 +296,8 @@ export const MARITAL_STATUSES = ['SINGLE', 'ENGAGED', 'MARRIED', 'DIVORCED', 'WI
 const birthDateInput = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'تاريخ الميلاد لازم يكون بالشكل سنة-شهر-يوم، مثال ١٩٩٦-٠٤-١٧.' })
+  // And a day that exists: the shape alone accepted 0000-00-00, which the database refused with a 500.
+  .refine(isRealDay, { message: 'تاريخ الميلاد مش يوم حقيقي في التقويم.' })
   .refine((value) => {
     const parsed = new Date(`${value}T00:00:00Z`);
     return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
