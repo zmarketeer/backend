@@ -387,6 +387,44 @@ export class AdminOpsService {
     return this.applyStaffActiveState(target, true, actorUserId);
   }
 
+  /**
+   * A password set for a staff account from the console.
+   *
+   * A staff account is created with a password nobody holds, and its owner was meant to reach it through the reset
+   * flow - which needs an email this platform has no approved path to send. So a new hire had no way in at all:
+   * the console could create the row and nothing could hand the person a credential. This is that write, and it
+   * is deliberately narrow:
+   *
+   * - the target has to be a platform admin. A route that sets any account's password is a way into every account
+   *   on the platform, not a staff screen, so a brand manager's or an influencer's id is refused as not found.
+   * - the floor on the password is the one signup and the reset link use, so there is one rule and not two.
+   * - the answer carries the server's own clock for the write, so a screen can say "set now" without trusting the
+   *   clock of the machine that asked.
+   * - the audit row records who set whose password, and nothing about the password itself: no length, no prefix,
+   *   no hash. A trail that describes a credential is a trail that leaks one.
+   *
+   * The `users` trigger bumps `session_epoch` on any password write, so every session the target had is ended
+   * rather than left running under the credential that just changed.
+   */
+  async setStaffPassword(id: string, password: string, actorUserId: string) {
+    const target = await this.requireStaffTarget(id);
+    const passwordHash = await hashPassword(password);
+    const setAt = new Date();
+    await this.db
+      .update(schema.users)
+      .set({ passwordHash, updatedAt: setAt })
+      .where(eq(schema.users.id, target.id));
+    await recordAudit(this.db, {
+      scope: 'PLATFORM',
+      actorUserId,
+      actorKind: 'USER',
+      action: 'STAFF_PASSWORD_SET',
+      subjectKind: 'USER',
+      subjectId: target.id,
+    });
+    return { id: target.id, passwordSetAt: setAt };
+  }
+
   private async requireStaffTarget(id: string) {
     const [target] = rows<{ id: string; role: string; isActive: boolean }>(
       await this.db.execute(sql`select id, role, is_active as "isActive" from users where id = ${id}::uuid`),
