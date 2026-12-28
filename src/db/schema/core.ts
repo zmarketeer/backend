@@ -325,6 +325,17 @@ export const influencers = pgTable('influencers', {
   // expired is not a licence: the status stays the operator's decision, and the expiry is the fact it rests on.
   // Whether she has a licence at all, as a switch the screen toggles. Separate from the status, which is the
   // operator's decision: a profile can say it has one before anybody has checked it.
+  // What she agreed to when she created the account, and which text she agreed to.
+  //
+  // Nullable and never backfilled: an account created before the field existed has no acceptance on record, and a
+  // date written into it afterwards would be an acceptance nobody gave. The version comes from the published terms
+  // page at the moment of signup and stays with the account when that page is edited, because what she agreed to
+  // is the text that was published then.
+  termsAcceptedAt: timestamp('terms_accepted_at', { withTimezone: true }),
+  // The server's own receipt time, beside the client's claim. Her device's clock is what she ticked by, and it can
+  // be wrong; the pair is what makes the record honest, and the version is chosen by this clock rather than hers.
+  termsReceivedAt: timestamp('terms_received_at', { withTimezone: true }),
+  termsVersion: text('terms_version'),
   hasLicense: boolean('has_license').notNull().default(false),
   licenseCategory: licenseCategory('license_category'),
   licenseIssuer: text('license_issuer'),
