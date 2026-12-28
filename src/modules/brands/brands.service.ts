@@ -242,6 +242,31 @@ export class BrandsService {
    *  - the organisation's only brand, because an organisation with no brand has no workspace to open, and the
    *    portal would send its people to a screen that cannot help them.
    */
+  /**
+   * Archive a brand named by id, for an owner of that brand.
+   *
+   * The portal draws «أرشفة» on every brand card, and the session's own brand is not always the card a person
+   * pressed: archiving whichever brand the session happened to be on is the wrong action done confidently. So the
+   * route takes the id - and proves the same thing the session route proves, from the membership row rather than
+   * from the id being known.
+   *
+   * A brand this person is not a member of answers 404, not 403: an id that answers "forbidden" confirms the brand
+   * exists, and that is the one thing a stranger should not be able to learn by trying. A member who is not an owner
+   * answers 403, because they can already see the brand and the refusal is about the action.
+   */
+  async archiveBrandById(userId: string, brandId: string) {
+    const [member] = await this.db
+      .select({ role: schema.brandMembers.role })
+      .from(schema.brandMembers)
+      .where(and(eq(schema.brandMembers.userId, userId), eq(schema.brandMembers.brandId, brandId)))
+      .limit(1);
+    if (!member) throw new NotFoundException('Brand not found');
+    if (member.role !== 'ORG_OWNER') {
+      throw new ForbiddenException('Only an organisation owner can archive a brand');
+    }
+    return this.archiveBrand({ brandId, role: member.role, branchIds: [] });
+  }
+
   async archiveBrand(ctx: BrandContext) {
     const [brand] = await this.db
       .select({ id: schema.brands.id, organizationId: schema.brands.organizationId, archivedAt: schema.brands.archivedAt })

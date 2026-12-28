@@ -141,6 +141,19 @@ export class BrandsController {
   }
 
   @ZodApi({
+    summary: 'Take the brand with this id out of the workspace; nothing is deleted',
+    response: z.object({ id: z.string().uuid(), archivedAt: z.coerce.date().nullable() }),
+  })
+  // `brands/:id`, not a bare `:id`: a bare one captured `DELETE /v1/brand/closure-request` - another controller's
+  // route - and answered "uuid is expected" instead of letting it through, and Express 5 no longer supports a regex
+  // in the path to constrain it. The literal segment is the constraint, and it matches `branches/:id` above.
+  @Delete('brands/:id')
+  @BrandRoles('ORG_OWNER')
+  archiveById(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.brands.archiveBrandById(req.user.id, id);
+  }
+
+  @ZodApi({
     summary: 'Take the brand out of the workspace; nothing is deleted',
     response: z.object({ id: z.string().uuid(), archivedAt: z.coerce.date().nullable() }),
   })
