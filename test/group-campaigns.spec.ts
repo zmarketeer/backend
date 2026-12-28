@@ -137,6 +137,37 @@ describe('the campaigns a group has been part of', () => {
     expect(empty.campaignsRunning).toBe(0);
   });
 
+  it('counts a member\'s participations from the states that mean she agreed', async () => {
+    // «مشاركات المجموعة» is not the number of invitations: a person invited to ten who declined eight did not take
+    // part in ten, and the history tab already carries `invited` for that other question.
+    const read = async () => {
+      const res = await request(ctx.http()).get(`/v1/brand/influencer-groups/${groupId}?pageSize=100`).set(h());
+      expect(res.status).toBe(200);
+      return res.body.members;
+    };
+    const before = await read();
+    const baseFirst = before.find((member: any) => member.influencerId === memberIds[0]).campaignsParticipated;
+    const baseSecond = before.find((member: any) => member.influencerId === memberIds[1]).campaignsParticipated;
+
+    const accepted = await campaign('حملة مقبولة', 'ACTIVE', '2026-12-25');
+    const done = await campaign('حملة منتهية', 'COMPLETED', '2026-12-01');
+    const refused = await campaign('حملة مرفوضة', 'ACTIVE', '2026-12-26');
+    await ctx.db.insert(schema.invitations).values([
+      { campaignId: accepted.id, influencerId: memberIds[0], status: 'ACCEPTED' as any },
+      { campaignId: done.id, influencerId: memberIds[0], status: 'COMPLETED' as any },
+      { campaignId: refused.id, influencerId: memberIds[0], status: 'DECLINED' as any },
+    ]);
+    // A pending invitation is not a participation either: nobody has agreed to anything yet.
+    const pending = await campaign('حملة معلقة', 'ACTIVE', '2026-12-27');
+    await ctx.db.insert(schema.invitations).values({ campaignId: pending.id, influencerId: memberIds[1], status: 'PENDING' as any });
+
+    const after = await read();
+    // Two of the three new invitations count: accepted and completed. The declined one does not.
+    expect(after.find((member: any) => member.influencerId === memberIds[0]).campaignsParticipated).toBe(baseFirst + 2);
+    // And a pending invitation moves nothing: she has not agreed.
+    expect(after.find((member: any) => member.influencerId === memberIds[1]).campaignsParticipated).toBe(baseSecond);
+  });
+
   it('keeps another brand’s group out of reach', async () => {
     const res = await request(ctx.http())
       .get('/v1/brand/influencer-groups/00000000-0000-4000-8000-000000000000/campaigns')
