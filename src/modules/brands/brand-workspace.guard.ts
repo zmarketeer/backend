@@ -2,6 +2,7 @@ import { BadRequestException, CanActivate, ExecutionContext, ForbiddenException,
 import { Reflector } from '@nestjs/core';
 import { and, eq } from 'drizzle-orm';
 import type { BrandContext, Role } from '../../common/auth.types.js';
+import type { Permission } from '../../common/permissions.js';
 import { DB, schema, type Db } from '../../db/db.js';
 
 export const ROLES_KEY = 'roles';
@@ -20,6 +21,18 @@ export const MARKETING_AND_FINANCE_ROLES: Role[] = ['ORG_OWNER', 'BRAND_MANAGER'
 /** Restrict a brand-scoped route to the listed roles. Without it, any member role passes except BRANCH_STAFF. */
 export const BrandRoles = (...roles: Role[]) => SetMetadata(ROLES_KEY, roles);
 export const BRANCH_STAFF_OK = 'branchStaffOk';
+export const PERMISSION_KEY = 'requiredPermissions';
+/**
+ * Name the codes a route needs, so a caller can reach it by holding one instead of by holding a role.
+ *
+ * Additive on purpose. A route that names roles keeps accepting exactly those roles, and a caller who holds one of
+ * these codes passes too - that is the whole point of a per-person grant, and it is what lets a branch staff member
+ * reach the dashboard her own branch scopes instead of meeting «Branch staff can only use check-in» on every screen.
+ *
+ * What it is not: a way to open a route to everyone. A caller with neither the role nor the code is still refused,
+ * and the branch scope on the service behind the route is what keeps the numbers to her branches.
+ */
+export const RequirePermission = (...codes: Permission[]) => SetMetadata(PERMISSION_KEY, codes);
 /** Mark a route (e.g. /checkin) as reachable by BRANCH_STAFF. */
 export const AllowBranchStaff = () => SetMetadata(BRANCH_STAFF_OK, true);
 
@@ -125,20 +138,35 @@ export class BrandWorkspaceGuard implements CanActivate {
       .select({
         id: schema.brandMembers.id,
         role: schema.brandMembers.role,
+        // The person's own codes, read with the membership so a grant needs no second query on every request.
+        // They live on the user, not the membership: a code is what someone may do, and the role is which side
+        // of the platform they sit on - a grant that moved with the membership would be a second role.
+        permissions: schema.users.permissions,
         // The brand's own state rides along on the membership read rather than costing a second query: a
         // brand that has been archived is not a workspace, whatever the membership still says.
         archivedAt: schema.brands.archivedAt,
       })
       .from(schema.brandMembers)
       .innerJoin(schema.brands, eq(schema.brands.id, schema.brandMembers.brandId))
+      .innerJoin(schema.users, eq(schema.users.id, schema.brandMembers.userId))
       .where(and(eq(schema.brandMembers.userId, user.id), eq(schema.brandMembers.brandId, brandId)));
     if (!member) throw new ForbiddenException('Not a member of this brand');
     if (member.archivedAt) throw new ForbiddenException('This brand has been archived');
 
     const allowed = this.reflector.getAllAndOverride<Role[] | undefined>(ROLES_KEY, [ctx.getHandler(), ctx.getClass()]);
     const staffOk = this.reflector.getAllAndOverride<boolean>(BRANCH_STAFF_OK, [ctx.getHandler(), ctx.getClass()]);
-    if (member.role === 'BRANCH_STAFF' && !staffOk) throw new ForbiddenException('Branch staff can only use check-in');
-    if (allowed && !allowed.includes(member.role)) throw new ForbiddenException('Insufficient role');
+    const needed = this.reflector.getAllAndOverride<Permission[] | undefined>(PERMISSION_KEY, [ctx.getHandler(), ctx.getClass()]) ?? [];
+    const held = member.permissions ?? [];
+    // Two doors, and a caller needs one of them: the role the route already names, or a code the route asks for.
+    // Branch staff have no route by role, so for them the code is the only door - which is the change: the eleven
+    // codes used to be enforced in the WhatsApp module alone while the brand routes read roles and nothing else.
+    const byPermission = needed.some((code) => held.includes(code));
+    const byRole = !allowed || allowed.includes(member.role);
+    if (member.role === 'BRANCH_STAFF') {
+      if (!staffOk && !byPermission) throw new ForbiddenException('Branch staff can only use check-in');
+    } else if (!byRole && !byPermission) {
+      throw new ForbiddenException('Insufficient role');
+    }
 
     const rows = await this.db
       .select({ branchId: schema.brandMemberBranches.branchId })
