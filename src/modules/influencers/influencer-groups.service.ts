@@ -3,6 +3,8 @@ import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { DB, schema, type Db } from '../../db/db.js';
 import { recordAudit } from '../platform/audit.service.js';
+import { SettingsService } from '../platform/settings.service.js';
+import { tierForBands } from './tier.js';
 
 // A group name is what a brand types and what it will see in a list, so it is trimmed and capped
 // rather than stored as sent: the uniqueness key is the trimmed, lowercased name, so two groups that
@@ -64,6 +66,10 @@ export const groupMemberSchema = z.object({
   engagementRate: z.number().nullable(),
   // The specialty codes, which the console labels from its own taxonomy.
   categories: z.array(z.string()),
+  // الفئة, computed from the bands and this person's largest verified channel, exactly as the campaign's offers
+  // table computes it: the member table sits one click from that table and must not call the same person a
+  // different tier. Null only when the platform has no bands configured.
+  tier: z.string().nullable(),
   availability: z.enum(['AVAILABLE', 'UNAVAILABLE']),
   unavailableReason: z.enum(['NOT_APPROVED', 'HIDDEN', 'GONE']).nullable(),
 });
@@ -97,7 +103,10 @@ export const groupDetailSchema = groupSummarySchema.extend({
 
 @Injectable()
 export class InfluencerGroupsService {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly settings: SettingsService,
+  ) {}
 
   private nameKey(name: string) {
     return name.trim().toLowerCase();
@@ -462,6 +471,7 @@ export class InfluencerGroupsService {
             followers: schema.influencerAccounts.followers,
             engagementRate: schema.influencerAccounts.engagementRate,
             avatarUrl: schema.influencerAccounts.avatarUrl,
+            status: schema.influencerAccounts.status,
           })
           .from(schema.influencerAccounts)
           .where(inArray(schema.influencerAccounts.influencerId, ids))
@@ -472,6 +482,25 @@ export class InfluencerGroupsService {
       const list = byInfluencer.get(account.influencerId) ?? [];
       list.push(account);
       byInfluencer.set(account.influencerId, list);
+    }
+    // The same rule the offers table uses: max followers and max engagement across VERIFIED channels only, so a
+    // typed handle nobody checked cannot lift somebody into a band.
+    const tierBands = await this.settings.get('tiers');
+    const bandFor = new Map<string, string | null>();
+    for (const [influencerId, channels] of byInfluencer) {
+      const verified = channels.filter((channel) => channel.status === 'VERIFIED');
+      bandFor.set(
+        influencerId,
+        verified.length === 0
+          ? null
+          : tierForBands(tierBands, {
+              followers: Math.max(...verified.map((channel) => channel.followers)),
+              engagementRate: verified.reduce<number | null>(
+                (best, channel) => (channel.engagementRate === null ? best : Math.max(best ?? channel.engagementRate, channel.engagementRate)),
+                null,
+              ),
+            }),
+      );
     }
     const members = rows.map((row) => {
       const channels = row.influencerId ? (byInfluencer.get(row.influencerId) ?? []) : [];
@@ -495,6 +524,7 @@ export class InfluencerGroupsService {
         followers: channels[0]?.followers ?? null,
         engagementRate: channels[0]?.engagementRate ?? null,
         categories: row.influencerId ? (row.categories ?? []) : [],
+        tier: row.influencerId ? (bandFor.get(row.influencerId) ?? null) : null,
         ...availability,
       };
     });

@@ -2,6 +2,7 @@ import request from 'supertest';
 import { and, desc, eq } from 'drizzle-orm';
 import { createTestApp, headers, seededContext, type TestCtx, dayFrom } from './helpers.js';
 import { schema } from '../src/db/db.js';
+import { tierForBands } from '../src/modules/influencers/tier.js';
 
 let ctx: TestCtx;
 let seed: Awaited<ReturnType<typeof seededContext>>;
@@ -54,6 +55,34 @@ describe('saved influencer groups', () => {
     const list = await request(ctx.http()).get('/v1/brand/influencer-groups').set(brand());
     expect(list.status).toBe(200);
     expect(list.body.groups.some((group: any) => group.id === created.body.id && group.memberCount === 1)).toBe(true);
+  });
+
+  it('gives the member the tier the offers table would, and takes it from her verified channels only', async () => {
+    const created = await createGroup({ name: 'الفئة', influencerIds: [seed.influencerProfileId] });
+    expect(created.status).toBe(201);
+
+    const [bandsRow] = await ctx.db.select().from(schema.platformSettings).where(eq(schema.platformSettings.key, 'tiers'));
+    const bands = (bandsRow!.value as any).tiers ?? bandsRow!.value;
+    const accounts = await ctx.db.select().from(schema.influencerAccounts).where(eq(schema.influencerAccounts.influencerId, seed.influencerProfileId));
+    const verified = accounts.filter((account) => account.status === 'VERIFIED');
+    expect(verified.length).toBeGreaterThan(0);
+    // The same rule the campaign's offers table applies (#513): max followers and max engagement across verified
+    // channels, so the two screens cannot call the same person two different tiers.
+    const expected = tierForBands(bands, {
+      followers: Math.max(...verified.map((account) => account.followers)),
+      engagementRate: verified.reduce<number | null>(
+        (best, account) => (account.engagementRate === null ? best : Math.max(best ?? account.engagementRate, account.engagementRate)),
+        null,
+      ),
+    });
+    expect(created.body.members[0].tier).toBe(expected);
+    expect(expected).not.toBeNull();
+
+    // A typed handle nobody verified cannot lift her: with no verified channel there is no band to earn.
+    await ctx.db.update(schema.influencerAccounts).set({ status: 'PENDING' }).where(eq(schema.influencerAccounts.influencerId, seed.influencerProfileId));
+    const after = await request(ctx.http()).get(`/v1/brand/influencer-groups/${created.body.id}`).set(brand());
+    expect(after.status).toBe(200);
+    expect(after.body.members[0].tier).toBeNull();
   });
 
   it('refuses a second group with the same name in the same brand, ignoring case and spacing', async () => {
