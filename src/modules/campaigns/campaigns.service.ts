@@ -596,6 +596,11 @@ export class CampaignsService {
         // inferring it from the status.
         priceApprovedAt: schema.invitations.priceApprovedAt,
         visitAt: schema.invitations.visitAt,
+        // When the invitation was written. The portal prefills the add-participant amount from the campaign's most
+        // recently agreed invitation, and without a timestamp on the row it could only guess from array order - a
+        // guess it rightly refused to make. Every invitation carries it, agreed or not: which ones are agreed is
+        // the screen's own filter, and the field is a fact about the row rather than a verdict on it.
+        createdAt: schema.invitations.createdAt,
         branchId: schema.invitations.branchId,
         // The branch's country decides which day the visit belonged to, so lateness is read in
         // the branch's own timezone rather than the server's.

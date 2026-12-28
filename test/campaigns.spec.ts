@@ -175,6 +175,37 @@ describe('campaigns', () => {
     expect(locked.status).toBe(409);
   });
 
+  it('gives every invitation on the detail a creation time, so "most recent" is a fact rather than an array order', async () => {
+    // The portal prefills the add-participant amount from the campaign's most recently agreed invitation. Without a
+    // timestamp it could only read the last element, which is a guess it correctly refused to make - it fell back to
+    // an empty field and said why. The field is on every invitation, not only the agreed ones: which are agreed is
+    // the screen's own filter.
+    const created = await createCampaign({ name: 'Invite timestamps' });
+    await collectAsPlatform(created.body.id);
+    await request(ctx.http())
+      .post(`/v1/brand/campaigns/${created.body.id}/invitations`)
+      .set(brand())
+      .send({ influencerIds: [seed.influencerProfileId], offerNet: 7000, branchId: seed.branchIds[0] });
+
+    const detail = await request(ctx.http()).get(`/v1/brand/campaigns/${created.body.id}`).set(brand());
+    expect(detail.status).toBe(200);
+    expect(detail.body.invitations.length).toBeGreaterThan(0);
+    for (const invitation of detail.body.invitations) {
+      expect(typeof invitation.createdAt).toBe('string');
+      // ISO 8601, and a real instant rather than a placeholder.
+      expect(invitation.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
+      expect(Number.isNaN(Date.parse(invitation.createdAt))).toBe(false);
+    }
+    // And it is the row's own timestamp, not the request time: it matches what the database holds.
+    const [row] = await ctx.db
+      .select({ createdAt: schema.invitations.createdAt })
+      .from(schema.invitations)
+      .where(eq(schema.invitations.campaignId, created.body.id));
+    expect(new Date(detail.body.invitations.find((i: any) => i.influencerId === seed.influencerProfileId).createdAt).getTime()).toBe(
+      new Date(row.createdAt).getTime(),
+    );
+  });
+
   it('returns the selected branches on the campaign detail so the edit form can preselect them', async () => {
     const created = await createCampaign({ name: 'Detail branches' });
     expect(created.status).toBe(201);
