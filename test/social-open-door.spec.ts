@@ -12,6 +12,14 @@ import {
 } from '../src/modules/social/platform.js';
 import { PlatformRegistry } from '../src/modules/social/registry.js';
 import { createAdapters } from '../src/modules/social/social.module.js';
+import { ProviderOrchestrator } from '../src/modules/social/providers/provider-orchestrator.service.js';
+import { ProviderRegistryService } from '../src/modules/social/providers/provider-registry.service.js';
+import {
+  type NormalizedProfile,
+  type SocialProvider,
+  providerOk,
+  providerRefused,
+} from '../src/modules/social/providers/contract.js';
 
 /**
  * The door a new platform walks through (WORK.md item 7), and the wall around the platform next to it.
@@ -150,5 +158,52 @@ describe('one platform failing', () => {
     expect(outcome.ok && outcome.servedBy).toBe('scraper');
     expect(outcome.ok && outcome.attempts.map((attempt) => attempt.strategy)).toEqual(['official']);
     expect(outcome.ok && outcome.attempts[0].refusal).toBe('TRANSIENT');
+  });
+});
+
+/**
+ * The same door, one level up: the provider registry the capability path reads.
+ *
+ * `SOCIAL_PROVIDERS` is the list a new route to a platform's facts joins, and the promise is the same one the
+ * adapters make - adding a provider is one entry, and nothing shared learns its name. The path is exercised
+ * through `ProviderOrchestrator`, because that is what a collector actually calls; a test that stopped at the
+ * registry would not prove the orchestrator finds it.
+ */
+describe('a provider registered only in a test', () => {
+  it('is served through the orchestrator, and the same call is refused when it is not registered', async () => {
+    const PROFILE: NormalizedProfile = {
+      platform: NOT_CARRIED,
+      handle: 'creator',
+      displayName: 'Creator',
+      bio: null,
+      avatarUrl: null,
+      followers: 1_000,
+      following: 100,
+      posts: 10,
+      verified: false,
+      averageViews: 250,
+      fetchedAt: new Date('2026-12-28T00:00:00Z'),
+    };
+
+    const provider: SocialProvider = {
+      platform: NOT_CARRIED,
+      // A real strategy, never `mock`: the registry refuses a mock outside a process that asked for one, and
+      // that fence is what stops an invented number from being read as a measurement.
+      strategy: 'scraper',
+      priority: 10,
+      capabilities: () => ['PROFILE'],
+      fetchProfile: async () => providerOk(PROFILE),
+      fetchCoverageMetrics: async () => providerRefused('UNSUPPORTED', 'not used'),
+    };
+
+    // Half one: no provider for this platform, and the chain says so rather than reading nothing.
+    const closed = await new ProviderOrchestrator(new ProviderRegistryService([])).profile(NOT_CARRIED, 'creator');
+    expect(closed.ok).toBe(false);
+
+    // Half two: one entry in the list, and the collector's own call is served - no other file touched.
+    const opened = await new ProviderOrchestrator(new ProviderRegistryService([provider])).profile(NOT_CARRIED, 'creator');
+    expect(opened.ok).toBe(true);
+    expect(opened.ok && opened.servedBy).toBe('scraper');
+    expect(opened.ok && opened.value).toEqual(PROFILE);
   });
 });
