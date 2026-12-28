@@ -184,6 +184,10 @@ describe('her profile details', () => {
     expect(shape.body.issues[0].message).toContain('سنة-شهر-يوم');
     const missing = await patch({ birthDate: '2026-02-30' }).expect(400);
     expect(missing.body.issues[0].message).toContain('مش موجود في التقويم');
+    // A year zero round-trips through Date fine, and Postgres has no year zero: the shape check alone let it reach
+    // the database and came back as a 500 on a date the schema had approved.
+    const zeroYear = await patch({ birthDate: '0000-01-01' }).expect(400);
+    expect(zeroYear.body.issues[0].message).toContain('مش يوم حقيقي');
   });
 
   it('refuses a birth date in the future, and one that would make her younger than thirteen', async () => {
