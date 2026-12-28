@@ -32203,6 +32203,7 @@
           "name",
           "hashtags",
           "mentions",
+          "deliverables",
           "types"
         ],
         "additionalProperties": false

@@ -11,6 +11,11 @@ import { missingBeforeSubmit, type ReadinessFacts } from '../src/modules/campaig
  * Three things are held here, and each of them was a way the product could lie to a brand: a draft that
  * could not be created without fields the wizard had not asked for yet, a money step that saved nothing,
  * and a submit that either went out incomplete or refused one missing field at a time.
+ *
+ * One of those turned around: what the campaign asks for is now part of creating it, because a campaign
+ * that names no work cannot be briefed, priced against a deliverable or disputed later. So the draft is
+ * still created before its period and its money, and it is no longer created before its deliverable. The
+ * case that used to hold "a name alone is enough" now holds the refusal, and names the field it names.
  */
 let ctx: TestCtx;
 let seed: Awaited<ReturnType<typeof seededContext>>;
@@ -25,10 +30,14 @@ afterAll(async () => {
 });
 
 const create = (body: Record<string, unknown>) => request(ctx.http()).post('/v1/brand/campaigns').set(brand()).send(body);
+// Every other case in this file is about the money step, the types or the readiness list, so its draft is
+// created with the one thing creating a campaign now requires and none of them are about.
+const createDraft = (body: Record<string, unknown> = {}) =>
+  create({ deliverables: [{ key: 'post', platform: 'INSTAGRAM', format: 'POST', quantity: 1 }], ...body });
 const patch = (id: string, body: Record<string, unknown>) =>
   request(ctx.http()).patch(`/v1/brand/campaigns/${id}`).set(brand()).send(body);
 const submit = (id: string) =>
-  request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }], status: 'COLLECTING_RESPONSES' });
+  request(ctx.http()).post(`/v1/brand/campaigns/${id}/status`).set(brand()).send({ status: 'COLLECTING_RESPONSES' });
 
 const facts = (overrides: Partial<ReadinessFacts> = {}): ReadinessFacts => ({
   name: 'حملة',
@@ -76,18 +85,31 @@ describe('what a campaign still needs before it is submitted', () => {
 });
 
 describe('a draft the wizard fills in', () => {
-  it('is created with a name alone and stays a draft', async () => {
+  it('refuses a draft that names no deliverable, and says which field it wants', async () => {
+    // The one field creating a campaign cannot be given later: an invitation copies what the campaign asks
+    // for at the moment it is sent, so a campaign created without it sends invitations that tell her,
+    // truthfully and uselessly, that no requirements were recorded.
     const created = await create({ name: 'حملة بلا عنوان' });
+
+    expect(created.status).toBe(400);
+    expect(created.body.message).toBe('Validation failed');
+    expect(created.body.issues.map((issue: { path: string[] }) => issue.path.join('.'))).toContain('deliverables');
+    expect(JSON.stringify(created.body.issues)).toContain('A campaign has to name at least one deliverable');
+  });
+
+  it('creates the draft with a name and a deliverable, and still lets the period wait', async () => {
+    const created = await createDraft({ name: 'حملة بلا عنوان' });
 
     expect(created.status).toBe(201);
     expect(created.body.status).toBe('DRAFT');
     const [row] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, created.body.id));
     expect(row.startsOn).toBeNull();
     expect(row.endsOn).toBeNull();
+    expect(row.deliverables).toHaveLength(1);
   });
 
   it('saves the money step, and clears it when the brand removes it', async () => {
-    const created = await create({ name: 'حملة' });
+    const created = await createDraft({ name: 'حملة' });
 
     const saved = await patch(created.body.id, { budget: 42000, compensation: 'CASH' });
     expect(saved.status).toBe(200);
@@ -105,7 +127,7 @@ describe('a draft the wizard fills in', () => {
   });
 
   it('replaces the campaign types and the gift rather than piling them up', async () => {
-    const created = await create({ name: 'حملة', types: ['BRANCH_VISIT'] });
+    const created = await createDraft({ name: 'حملة', types: ['BRANCH_VISIT'] });
 
     const withGift = await patch(created.body.id, { types: ['POST_SHARE'], gift: { giftName: 'شنطة', quantity: 1 } });
     expect(withGift.status).toBe(200);
@@ -119,7 +141,7 @@ describe('a draft the wizard fills in', () => {
   });
 
   it('refuses a submit that is missing pieces, and says which ones', async () => {
-    const created = await create({ name: 'حملة' });
+    const created = await createDraft({ name: 'حملة' });
 
     const refused = await submit(created.body.id);
 
@@ -129,7 +151,7 @@ describe('a draft the wizard fills in', () => {
   });
 
   it('submits once the period and the money are there', async () => {
-    const created = await create({ name: 'حملة', budget: 50000 });
+    const created = await createDraft({ name: 'حملة', budget: 50000 });
     await patch(created.body.id, { startsOn: dayFrom(2), endsOn: dayFrom(20) });
 
     const submitted = await submit(created.body.id);

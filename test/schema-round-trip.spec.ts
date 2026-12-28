@@ -190,6 +190,9 @@ const campaign: RoundTripEntity = {
     contentInstructions: 'Show the product in daylight',
     hashtags: ['zmk'],
     mentions: ['glowlab'],
+    // Required at creation and carried here, not in `createFields`: the harness mutates a field on its own to
+    // prove it survives, and a nested list is compared as a whole rather than by mutating one entry.
+    deliverables: [{ key: 'rt-story', platform: 'INSTAGRAM', format: 'STORY', quantity: 1 }],
   },
   // Every scalar and list field the create schema accepts. Money terms (paymentModel, compensation,
   // amountPerInfluencer) and deliverables are deliberately create-only, so they belong to the create pass

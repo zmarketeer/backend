@@ -466,7 +466,19 @@ describe('invitation, check-in and coverage flow', () => {
     // The invitation carries her posted rate and the acceptance accrues it, so the campaign's budget has
     // to cover that rate: 50,000 is below the seeded 55,000 and the acceptance would be refused by the
     // budget ceiling, which is a different rule from the flow this case is about.
-    const created = await createCampaign({ name: 'Flow campaign', budget: 80_000 });
+    //
+    // The campaign names the two posts this case actually delivers, and each coverage below answers one of
+    // them by key. It used to name a single deliverable keyed `post` and then deliver an Instagram Story and
+    // a TikTok Video, which the campaign never asked for; the create gate now catches exactly that, and the
+    // invitation closes only when every slot it was given has an approved coverage.
+    const created = await createCampaign({
+      name: 'Flow campaign',
+      budget: 80_000,
+      deliverables: [
+        { key: 'story', platform: 'INSTAGRAM', format: 'STORY', quantity: 1 },
+        { key: 'video', platform: 'TIKTOK', format: 'VIDEO', quantity: 1 },
+      ],
+    });
     campaignId = created.body.id;
     await collectAsPlatform(campaignId);
     // The staff member who scans the QR belongs to one branch, so the invitation names it rather
@@ -684,7 +696,7 @@ describe('invitation, check-in and coverage flow', () => {
     const coverage = await request(ctx.http())
       .post(`/v1/influencer/invitations/${invitationId}/coverages`)
       .set(influencer())
-      .send({ platform: 'INSTAGRAM', format: 'STORY', url: 'https://example.com/story' });
+      .send({ platform: 'INSTAGRAM', format: 'STORY', deliverableKey: 'story', url: 'https://example.com/story' });
     expect(coverage.status).toBe(201);
     expect(coverage.body.status).toBe('PENDING');
 
@@ -710,7 +722,7 @@ describe('invitation, check-in and coverage flow', () => {
     const second = await request(ctx.http())
       .post(`/v1/influencer/invitations/${invitationId}/coverages`)
       .set(influencer())
-      .send({ platform: 'TIKTOK', format: 'VIDEO', url: 'https://example.com/video' });
+      .send({ platform: 'TIKTOK', format: 'VIDEO', deliverableKey: 'video', url: 'https://example.com/video' });
     expect(second.status).toBe(201);
 
     const approved = await request(ctx.http())

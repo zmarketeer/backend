@@ -124,6 +124,58 @@ describe('coverage deliverable identity', () => {
     }
   });
 
+  it('answers the invitation\'s only deliverable of its platform and format when the coverage names no key', async () => {
+    // A campaign that owes one Story and one Reel on Instagram needs no key from her app: filing a Story
+    // answers the Story and filing a Reel answers the Reel. Before this, the check demanded the brand's own
+    // key echoed back, so a coverage of work the campaign had asked for was refused unless the two strings
+    // happened to match, and the only way to pass was to invent a key nobody had asked for.
+    const invitation = await freshInvitation(6);
+    await ctx.db
+      .update(schema.invitations)
+      .set({
+        // Written the way a brand types it, in lower case, while her app sends the enum's upper case.
+        deliverables: [
+          { key: 'story', platform: 'instagram', format: 'story', quantity: 1 },
+          { key: 'reel', platform: 'instagram', format: 'reel', quantity: 1 },
+        ],
+      })
+      .where(eq(schema.invitations.id, invitation.id));
+    try {
+      const filed = await coverages.submit(invitation.influencerId, invitation.id, {
+        platform: 'INSTAGRAM',
+        format: 'STORY',
+        url: 'https://example.com/answered-by-format',
+      });
+      expect(filed.deliverableKey).toBe('story');
+
+      const second = await coverages.submit(invitation.influencerId, invitation.id, {
+        platform: 'INSTAGRAM',
+        format: 'REEL',
+        url: 'https://example.com/answered-by-format-reel',
+      });
+      expect(second.deliverableKey).toBe('reel');
+    } finally {
+      await ctx.db.update(schema.invitations).set({ deliverables: null }).where(eq(schema.invitations.id, invitation.id));
+    }
+  });
+
+  it('still refuses a coverage of something the invitation never asked for', async () => {
+    // The counterpart of the case above: matching by format is not a hole. Nothing in the ask is a Post, so a
+    // Post is refused by the sentence that names what was asked.
+    const invitation = await freshInvitation(7);
+    await ctx.db
+      .update(schema.invitations)
+      .set({ deliverables: [{ key: 'story', platform: 'INSTAGRAM', format: 'STORY', quantity: 1 }] })
+      .where(eq(schema.invitations.id, invitation.id));
+    try {
+      await expect(
+        coverages.submit(invitation.influencerId, invitation.id, { platform: 'INSTAGRAM', format: 'POST', url: 'https://example.com/post' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    } finally {
+      await ctx.db.update(schema.invitations).set({ deliverables: null }).where(eq(schema.invitations.id, invitation.id));
+    }
+  });
+
   it('refuses to replace a row the brand is still reading', async () => {
     const invitation = await freshInvitation(1);
     await coverages.submit(invitation.influencerId, invitation.id, story);
