@@ -1074,10 +1074,11 @@ export class InfluencersService {
       .where(eq(schema.influencers.userId, userId))
       .returning();
     if (!row) throw new NotFoundException('No influencer profile for this account');
-    // The stored key stays server-side here too, for the same reason the read keeps it back.
-    const profile: Record<string, unknown> = { ...row };
-    delete profile.photoKey;
-    return profile;
+    // The answer is the read's own shape, not the row. The row carries the photo key and the licence key, and a
+    // key is not a link: returning it here sent `licenseDocumentKey` to the app while dropping the signed
+    // `licenseDocumentUrl`, `avatarUrl` and the accounts list the document promises, so her photo and licence
+    // went blank the moment she saved. One shape, built in one place.
+    return this.me(userId);
   }
 }
 

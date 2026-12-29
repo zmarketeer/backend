@@ -9,7 +9,7 @@ import { InfluencersService } from '../influencers/influencers.service.js';
 import { AdminInfluencersService, influencerPatchSchema, influencerRejectSchema } from './admin-influencers.service.js';
 import { pageQuerySchema } from './admin.service.js';
 
-const adminInfluencerRow = z.object({
+export const adminInfluencerRow = z.object({
   id: z.string().uuid(),
   displayName: z.string(),
   isActive: z.boolean().nullable(),
@@ -21,16 +21,13 @@ const adminInfluencerRow = z.object({
   categories: z.array(z.string()),
   contentProfile: z.array(z.string()),
   tier: z.string().nullable(),
+  // The row is the directory shape, and this is what the two routes behind it select. It used to promise eight
+  // licence fields no query ever selected - the #657 shape, a document a client believes in and a value that is
+  // always undefined. The licence itself, document key included, is the `/detail` read's job; the review pane
+  // opens that one when it needs the scan. `tierFollowers` and `engagementRate` are the two numbers `tier` is
+  // computed from, and the wire has always sent them.
   licenseStatus: z.string(),
   licenseNumber: z.string().nullable(),
-  licenseIssuer: z.string().nullable(),
-  licenseExpiresOn: z.string().nullable(),
-  licenseDocumentKey: z.string().nullable(),
-  hasLicense: z.boolean(),
-  licenseCategory: z.string().nullable(),
-  hasRate: z.boolean().nullable(),
-  minVoucherValue: z.number().int().nullable(),
-  collaborationTypes: z.array(z.string()),
   isVerified: z.boolean(),
   isVisible: z.boolean(),
   approvalStatus: z.enum(['PENDING', 'APPROVED', 'REJECTED']),
@@ -39,6 +36,8 @@ const adminInfluencerRow = z.object({
   ratePerCampaignNet: z.number().int().nullable(),
   rateCurrency: z.string().length(3),
   followers: z.number().int(),
+  tierFollowers: z.number().int(),
+  engagementRate: z.number().nullable(),
   createdAt: z.coerce.date(),
   accounts: z.array(z.object({ platform: z.string(), handle: z.string(), followers: z.number().int() })),
 });
