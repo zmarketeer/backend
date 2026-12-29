@@ -1,7 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 import type { AuthenticationState } from '@whiskeysockets/baileys';
 import type { WhatsAppSessionService } from './whatsapp-session.service.js';
-import type { WhatsAppIncomingMessage, WhatsAppMessagesService } from './whatsapp-messages.service.js';
+import { deliveryStatusFromProvider, type WhatsAppIncomingMessage, type WhatsAppMessagesService } from './whatsapp-messages.service.js';
 import type { WhatsAppOutboxService } from './whatsapp-outbox.service.js';
 import { DbAuthState } from './whatsapp-auth-state.js';
 import { OTP_KEY_PREFIX, REDACTED_OTP_BODY, redactLogDetail } from './whatsapp-redaction.js';
@@ -142,6 +142,19 @@ export type WhatsAppSocketLike = {
 /** What a `messages.upsert` event carries, narrowed to the part this file reads. */
 export type MessagesUpsert = { messages?: WhatsAppIncomingMessage[]; type?: string };
 
+/**
+ * What a `messages.update` event carries: the provider's acknowledgements.
+ *
+ * WhatsApp reports these as the message travels - the server took it, the handset took it, somebody opened
+ * it - and each one names the message by the id the send returned. That id is the only thing that ties an
+ * acknowledgement to a row, which is why the row is written from what the provider returned rather than from
+ * what the console asked for.
+ */
+export type MessagesUpdate = {
+  key?: { id?: string | null; remoteJid?: string | null } | null;
+  update?: { status?: number | null } | null;
+};
+
 /** What a connection update carries, narrowed to the fields this file acts on. */
 export type ConnectionUpdate = {
   connection?: 'connecting' | 'open' | 'close';
@@ -158,7 +171,7 @@ export type WhatsAppSocketDeps = {
    * deployment that looks linked and keeps nothing, which is the state this work exists to end. A caller
    * that has nothing to write passes a store that says so out loud.
    */
-  messages: Pick<WhatsAppMessagesService, 'recordInbound' | 'recordOutbound'>;
+  messages: Pick<WhatsAppMessagesService, 'recordInbound' | 'recordOutbound' | 'markDeliveryStatus'>;
   /**
    * Where a send the console asked for waits.
    *
@@ -343,6 +356,9 @@ export class WhatsAppSocket {
       socket.ev.on('messages.upsert', ((event: MessagesUpsert) => {
         void this.onMessagesUpsert(generation, event);
       }) as never);
+      socket.ev.on('messages.update', ((events: MessagesUpdate[]) => {
+        void this.onMessagesUpdate(generation, events);
+      }) as never);
       this.log('whatsapp.connecting', { generation });
     } catch (error) {
       this.log('whatsapp.connect_failed', { message: (error as Error).message });
@@ -435,6 +451,35 @@ export class WhatsAppSocket {
     // One line per upsert rather than one per message: a reconnect redelivers a page of messages at once,
     // and a log that answered with a hundred lines would hide the one that failed.
     this.log('whatsapp.messages_stored', { lineNumber, received: messages.length, stored, duplicates, skipped });
+  }
+
+  /**
+   * Writes down how far each message got, one acknowledgement at a time.
+   *
+   * The provider's word is the record, and the store decides whether it moves the row forward: a late ack
+   * that would walk a read message back to sent is dropped there rather than here, because that is the rule
+   * every writer of this column shares. A failure to write one acknowledgement is logged and the next one is
+   * still handled - a status is worth keeping but not worth losing the rest of the batch over.
+   */
+  private async onMessagesUpdate(generation: number, events: MessagesUpdate[]): Promise<void> {
+    if (generation !== this.generation || this.stopping) return;
+    const lineNumber = this.auth?.registeredPhone() ?? (await this.deps.sessions.row().catch(() => undefined))?.phoneNumber ?? null;
+    if (!lineNumber) return;
+    for (const event of events ?? []) {
+      const providerMessageId = event.key?.id ?? null;
+      const next = deliveryStatusFromProvider(event.update?.status ?? null);
+      if (!providerMessageId || !next) continue;
+      try {
+        await this.deps.messages.markDeliveryStatus(lineNumber, providerMessageId, next);
+      } catch (error) {
+        this.log('whatsapp.status_update_failed', {
+          lineNumber,
+          providerMessageId,
+          status: next,
+          message: (error as Error).message,
+        });
+      }
+    }
   }
 
   /**

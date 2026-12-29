@@ -85,6 +85,11 @@ export const whatsappMessageSchema = z.object({
    * apart, and the console draws them as unknown rather than guessing.
    */
   source: z.enum(['PLATFORM', 'LINE', 'NOT_RECORDED']),
+  /**
+   * How far the message got, as the provider reported it. RECEIVED is a message that came to us, whose
+   * delivery is not ours to report; NOT_RECORDED is a row written before this was kept.
+   */
+  deliveryStatus: z.enum(['FAILED', 'NOT_RECORDED', 'RECEIVED', 'PENDING', 'SENT', 'DELIVERED', 'READ']),
   senderJid: z.string().nullable(),
   senderName: z.string().nullable(),
   body: z.string(),

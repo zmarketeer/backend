@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { and, eq } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
 
 /**
@@ -45,6 +46,64 @@ export type WhatsAppConversationRow = {
   awaitingReply: number;
 };
 
+export type WhatsAppMessageStatus =
+  | 'FAILED'
+  | 'NOT_RECORDED'
+  | 'RECEIVED'
+  | 'PENDING'
+  | 'SENT'
+  | 'DELIVERED'
+  | 'READ';
+
+/**
+ * The order WhatsApp moves a message through, and the reason an acknowledgement is applied rather than
+ * assigned.
+ *
+ * Acks arrive out of order - a DELIVERY_ACK after a READ on a phone that was offline, a SERVER_ACK replayed
+ * by a reconnect - and a record that took the last event it saw would walk backwards from "read" to "sent",
+ * which is a worse lie than not knowing. FAILED, RECEIVED and NOT_RECORDED sit at the bottom: an
+ * acknowledgement may lift them, and none of them may overwrite progress that was already reported.
+ */
+const STATUS_RANK: Record<WhatsAppMessageStatus, number> = {
+  FAILED: 0,
+  NOT_RECORDED: 0,
+  RECEIVED: 0,
+  PENDING: 1,
+  SENT: 2,
+  DELIVERED: 3,
+  READ: 4,
+};
+
+/** Whether an acknowledgement should replace what the row already says. */
+export function statusMovesForward(from: WhatsAppMessageStatus, to: WhatsAppMessageStatus): boolean {
+  return STATUS_RANK[to] > STATUS_RANK[from];
+}
+
+/**
+ * WhatsApp's numeric acknowledgement, in our words.
+ *
+ * The library reports 0 for a failure, 1 pending, 2 the server's ack, 3 the handset's, 4 read and 5 played
+ * (a voice note). Anything else is a state we do not know how to name, and naming it anyway would be
+ * inventing a fact - so it answers null and the caller keeps what it has.
+ */
+export function deliveryStatusFromProvider(status: number | null | undefined): WhatsAppMessageStatus | null {
+  switch (status) {
+    case 0:
+      return 'FAILED';
+    case 1:
+      return 'PENDING';
+    case 2:
+      return 'SENT';
+    case 3:
+      return 'DELIVERED';
+    case 4:
+    case 5:
+      return 'READ';
+    default:
+      return null;
+  }
+}
+
 /** What the store knows how to write. Nothing here decides whether the message is worth keeping. */
 export type WhatsAppMessageRow = {
   lineNumber: string;
@@ -53,6 +112,8 @@ export type WhatsAppMessageRow = {
   direction: 'INBOUND' | 'OUTBOUND';
   /** The console sent it, or it came off the line - which includes the owner typing on their own phone. */
   source: 'PLATFORM' | 'LINE' | 'NOT_RECORDED';
+  /** How far it got. A message we received is RECEIVED: its delivery is not ours to report. */
+  deliveryStatus: WhatsAppMessageStatus;
   senderJid: string | null;
   senderName: string | null;
   body: string;
@@ -167,6 +228,9 @@ export function toMessageRow(lineNumber: string, message: WhatsAppIncomingMessag
     // Everything the socket sees came off the line: the other side writing to it, and the owner writing from
     // their own phone. The platform's own sends are recorded by the outbox, not here.
     source: 'LINE',
+    // A message that reached us has arrived; there is no delivery of it left for the platform to report. An
+    // acknowledgement for one of our own sends is applied later, by the update handler.
+    deliveryStatus: 'RECEIVED',
     // In a group the sender is the participant; the group is the conversation. In a direct chat the two are
     // the same jid, and storing it keeps a reader from having to know that rule.
     senderJid: message.key?.participant ?? (fromMe ? null : conversationJid),
@@ -216,6 +280,9 @@ export class WhatsAppMessagesService {
         conversationJid: input.conversationJid,
         providerMessageId: input.providerMessageId,
         direction: 'OUTBOUND',
+        // WhatsApp answered the send with an id before this row was written, so it is out of our hands and
+        // the provider's acknowledgements move it on from here.
+        deliveryStatus: 'SENT',
         // Written by the platform, through the outbox, and only ever called from there. The socket's echo of
         // the same message carries the same provider id, so the unique key keeps it from becoming a second
         // row - and if it did arrive first it would be filed as LINE, which is the one case this cannot tell
@@ -231,6 +298,39 @@ export class WhatsAppMessagesService {
         sentAt: input.sentAt ?? new Date(),
       }),
     };
+  }
+
+  /**
+   * Applies one acknowledgement from WhatsApp to the row it belongs to.
+   *
+   * The provider is the only thing that knows whether a message reached the handset, so its word is the
+   * record - but its events do not arrive in order, and one that arrived late must not undo what a later one
+   * already proved. The row moves forward or not at all; a status that would walk backwards is dropped and
+   * the answer says so, which is what makes this safe to call for every event the socket hands over.
+   *
+   * Answers false when there is nothing to change: an unknown message id (a row written before this existed,
+   * or one that was never stored) and an acknowledgement that does not advance the state both look the same
+   * to a caller, and neither is a failure worth an error.
+   */
+  async markDeliveryStatus(
+    lineNumber: string,
+    providerMessageId: string,
+    next: WhatsAppMessageStatus,
+  ): Promise<boolean> {
+    const where = and(
+      eq(schema.whatsappMessages.lineNumber, lineNumber),
+      eq(schema.whatsappMessages.providerMessageId, providerMessageId),
+    );
+    const existing = await this.db
+      .select({ status: schema.whatsappMessages.deliveryStatus })
+      .from(schema.whatsappMessages)
+      .where(where)
+      .limit(1);
+    const current = existing[0]?.status;
+    if (!current) return false;
+    if (!statusMovesForward(current, next)) return false;
+    await this.db.update(schema.whatsappMessages).set({ deliveryStatus: next }).where(where);
+    return true;
   }
 
   private async insert(row: WhatsAppMessageRow): Promise<boolean> {

@@ -953,6 +953,13 @@
       "when": 1798040024000,
       "tag": "0144_whatsapp_message_source",
       "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1798040025000,
+      "tag": "0145_whatsapp_delivery_status",
+      "breakpoints": true
     }
   ]
 }
