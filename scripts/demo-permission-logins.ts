@@ -11,6 +11,8 @@
  *   - DEMO_FIXTURE_LOGINS=yes is required, so an unattended run does nothing.
  *   - it is a dry run unless --apply is passed, and it prints the database host it would write to.
  *
+ * The gate itself lives in `scripts/demo-fixture-gate.ts` so every demo fixture is guarded the same way.
+ *
  *   NODE_ENV=staging DEMO_FIXTURE_LOGINS=yes pnpm tsx scripts/demo-permission-logins.ts           # what it would do
  *   NODE_ENV=staging DEMO_FIXTURE_LOGINS=yes pnpm tsx scripts/demo-permission-logins.ts --apply   # write it
  *
@@ -20,37 +22,12 @@ import { readFileSync } from 'node:fs';
 import { Pool } from 'pg';
 import '../src/env.js';
 import { loadDatabaseConfig } from '../src/config.js';
+import { hostOf, refusalFor } from './demo-fixture-gate.js';
 
 const STATEMENTS = readFileSync(new URL('./demo-permission-logins.sql', import.meta.url), 'utf8')
   .split('--> statement-breakpoint')
   .map((part) => part.trim())
   .filter((part) => part.length > 0);
-
-/**
- * Why this run must not write, or null when it may.
- *
- * Exported because it is the guard the reviewer could not read: a test asserts each refusal, so removing one of
- * them fails the suite instead of shipping.
- */
-export function refusalFor(env: NodeJS.ProcessEnv): string | null {
-  if (env.NODE_ENV === 'production') {
-    return 'refusing: NODE_ENV=production. Demo logins are not created on production by this script or by any deploy.';
-  }
-  if (env.DEMO_FIXTURE_LOGINS !== 'yes') {
-    return 'refusing: set DEMO_FIXTURE_LOGINS=yes to confirm this database is one where demo logins belong.';
-  }
-  return null;
-}
-
-/** The host the connection string points at, without credentials, so an operator sees where a write would land. */
-export function hostOf(databaseUrl: string): string {
-  try {
-    const url = new URL(databaseUrl);
-    return `${url.hostname}${url.port ? `:${url.port}` : ''}${url.pathname}`;
-  } catch {
-    return '(unreadable DATABASE_URL)';
-  }
-}
 
 async function main() {
   const refusal = refusalFor(process.env);

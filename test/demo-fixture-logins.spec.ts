@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
-import { refusalFor } from '../scripts/demo-permission-logins.js';
+import { refusalFor } from '../scripts/demo-fixture-gate.js';
 import { createTestApp, type TestCtx } from './helpers.js';
 
 /**
