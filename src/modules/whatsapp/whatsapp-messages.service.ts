@@ -131,6 +131,45 @@ export type WhatsAppMessageRow = {
  * conversation list that carried them would show a person threads they cannot answer. Protocol messages
  * are the library's own bookkeeping (key exchange, receipts, edits) and a receipt is not a sentence.
  */
+/** An edit as WhatsApp hands it over: the protocol message that carries the new text. */
+export type WhatsAppEdit = {
+  providerMessageId: string;
+  body: string;
+  caption: string | null;
+  editedAt: Date;
+};
+
+/**
+ * The edit a `messages.update` entry carries, or null when the entry is not an edit.
+ *
+ * The library reports an edit as a protocol message whose `editedMessage` is the message as it now reads. Two
+ * envelopes are refused here rather than guessed at: one with no key (there is no message it could belong to)
+ * and one carrying nothing at all. Everything else becomes a row, including an edit for a message this
+ * deployment never stored - see `recordEdit`.
+ */
+export function editIn(update: Record<string, unknown> | null | undefined): WhatsAppEdit | null {
+  const message = update?.message as Record<string, unknown> | null | undefined;
+  const protocol = message?.protocolMessage as
+    | { key?: { id?: string | null } | null; editedMessage?: Record<string, unknown> | null; timestampMs?: number | string | null }
+    | null
+    | undefined;
+  const edited = protocol?.editedMessage;
+  const providerMessageId = protocol?.key?.id;
+  if (!edited || typeof providerMessageId !== 'string' || providerMessageId.length === 0) return null;
+  if (Object.keys(edited).length === 0) return null;
+  // An edit that removed every word is a real edit and is stored as an empty body: the message now says
+  // nothing, and a row that kept the old text because the new one was empty would be the overwrite this change
+  // exists to prevent.
+  const raw = protocol?.timestampMs;
+  const millis = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : Number.NaN;
+  return {
+    providerMessageId,
+    body: wordsIn(edited),
+    caption: mediaIn(edited)?.caption ?? null,
+    editedAt: Number.isFinite(millis) && millis > 0 ? new Date(millis) : new Date(),
+  };
+}
+
 const NOT_A_CONVERSATION = ['@broadcast', '@newsletter'];
 
 /** The words a payload carries, in the order a payload usually names them. */
@@ -331,6 +370,73 @@ export class WhatsAppMessagesService {
     if (!statusMovesForward(current, next)) return false;
     await this.db.update(schema.whatsappMessages).set({ deliveryStatus: next }).where(where);
     return true;
+  }
+
+  /**
+   * Records that a message was edited, and what it said before.
+   *
+   * One transaction, because the two halves are one fact: the edit row says what was replaced, and the message
+   * row moves to the new text. A crash between them would leave a message showing text its own history says it
+   * never had, or a history row for a change the message does not reflect.
+   *
+   * An edit for a message this deployment does not have - the socket was down when the original arrived, or the
+   * number was paired after it - is stored as an orphan rather than dropped: `messageId` null, no previous text
+   * because there is none here to keep, and the new text recorded. It answers "an edit happened on this message"
+   * without pretending to know what it said before, which is the honest half of the record.
+   */
+  async recordEdit(lineNumber: string, edit: WhatsAppEdit): Promise<'stored' | 'orphan'> {
+    return this.db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({
+          id: schema.whatsappMessages.id,
+          body: schema.whatsappMessages.body,
+          mediaCaption: schema.whatsappMessages.mediaCaption,
+        })
+        .from(schema.whatsappMessages)
+        .where(
+          and(
+            eq(schema.whatsappMessages.lineNumber, lineNumber),
+            eq(schema.whatsappMessages.providerMessageId, edit.providerMessageId),
+          ),
+        )
+        .limit(1);
+
+      if (!existing) {
+        await tx.insert(schema.whatsappMessageEdits).values({
+          messageId: null,
+          providerMessageId: edit.providerMessageId,
+          lineNumber,
+          previousBody: null,
+          previousCaption: null,
+          newBody: edit.body,
+          newCaption: edit.caption,
+          editedAt: edit.editedAt,
+        });
+        return 'orphan' as const;
+      }
+
+      await tx.insert(schema.whatsappMessageEdits).values({
+        messageId: existing.id,
+        providerMessageId: edit.providerMessageId,
+        lineNumber,
+        previousBody: existing.body,
+        previousCaption: existing.mediaCaption,
+        newBody: edit.body,
+        newCaption: edit.caption,
+        editedAt: edit.editedAt,
+      });
+      await tx
+        .update(schema.whatsappMessages)
+        .set({
+          body: edit.body,
+          // A caption only moves when the edit carried one: a text edit on a photo does not remove the words
+          // under it, and nulling it here would lose what the sender wrote beneath the file.
+          ...(edit.caption === null ? {} : { mediaCaption: edit.caption }),
+          editedAt: edit.editedAt,
+        })
+        .where(eq(schema.whatsappMessages.id, existing.id));
+      return 'stored' as const;
+    });
   }
 
   private async insert(row: WhatsAppMessageRow): Promise<boolean> {

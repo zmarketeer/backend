@@ -1734,6 +1734,10 @@ export const whatsappMessages = pgTable('whatsapp_messages', {
   // kept even though the file itself is not.
   mediaName: text('media_name'),
   mediaCaption: text('media_caption'),
+  // When WhatsApp said this message was edited, or null for one that never was. The words in `body` are always
+  // the current ones; what they replaced is in `whatsapp_message_edits`, because a record that silently
+  // overwrites is a record that can be quoted back wrongly.
+  editedAt: timestamp('edited_at', { withTimezone: true }),
   // When WhatsApp says it was sent, and when this process wrote it down. They differ on a redelivery and on
   // a phone that was offline, and the difference is the only way to notice either.
   sentAt: timestamp('sent_at', { withTimezone: true }).notNull(),
@@ -1755,6 +1759,48 @@ export const whatsappMessages = pgTable('whatsapp_messages', {
     sql`(${t.mediaKind} IS NULL AND ${t.mediaMime} IS NULL AND ${t.mediaName} IS NULL AND ${t.mediaCaption} IS NULL)
      OR (${t.mediaKind} IS NOT NULL AND ${t.mediaMime} IS NOT NULL)`,
   ),
+]);
+
+/**
+ * What a message said before it was edited, one row per edit.
+ *
+ * A single `previous_body` column on the message would keep only the second-to-last lie: WhatsApp lets a
+ * message be edited more than once, and the third edit would overwrite the record of the first. So each edit is
+ * its own row, holding the text it replaced and the text it became, and the thread can answer "what did this
+ * say, and when did it change" for a message edited three times.
+ *
+ * `message_id` is nullable on purpose. An edit can arrive for a message this deployment never stored - the
+ * socket was down when the original came in - and dropping it would leave a thread that cannot say it changed.
+ * Such a row is an orphan: it keeps the provider id WhatsApp knows and the text the edit carried, with no
+ * previous text because there is none here to keep. It is a record that an edit happened, not a guess at what
+ * the message used to be.
+ */
+export const whatsappMessageEdits = pgTable('whatsapp_message_edits', {
+  id: id(),
+  // The message this edit belongs to, when this deployment has it. Null is an orphan, and never an error.
+  messageId: uuid('message_id').references(() => whatsappMessages.id, { onDelete: 'cascade' }),
+  // WhatsApp's id for the message, recorded whatever happened to the row: it is what lets an orphan be joined
+  // to the message if the original ever turns up.
+  providerMessageId: text('provider_message_id').notNull(),
+  // The line the edit arrived on, for the same reason every other WhatsApp table records it: a re-paired
+  // number must not inherit the previous line's history.
+  lineNumber: text('line_number').notNull(),
+  // The text the edit replaced. Null on an orphan: the message was never stored, so there is nothing to keep.
+  previousBody: text('previous_body'),
+  previousCaption: text('previous_caption'),
+  // The text the edit carried. Not null: an edit that says nothing is still an edit, and an empty string is
+  // what a message whose words were removed now says.
+  newBody: text('new_body').notNull().default(''),
+  newCaption: text('new_caption'),
+  // When WhatsApp said the edit happened, and when this process wrote it down.
+  editedAt: timestamp('edited_at', { withTimezone: true }).notNull(),
+  recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  // A thread's history is read per message, oldest first.
+  index('whatsapp_message_edits_message_idx').on(t.messageId, t.editedAt),
+  // The orphan lookup: everything recorded for one WhatsApp id on one line, which is how an orphan is found
+  // when the message it belongs to finally arrives.
+  index('whatsapp_message_edits_provider_idx').on(t.lineNumber, t.providerMessageId, t.editedAt),
 ]);
 
 /**
