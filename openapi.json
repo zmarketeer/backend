@@ -44821,57 +44821,6 @@
                     "null"
                   ]
                 },
-                "licenseIssuer": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "licenseExpiresOn": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "licenseDocumentKey": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "hasLicense": {
-                  "type": "boolean"
-                },
-                "licenseCategory": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "hasRate": {
-                  "type": [
-                    "boolean",
-                    "null"
-                  ]
-                },
-                "minVoucherValue": {
-                  "anyOf": [
-                    {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "collaborationTypes": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
                 "isVerified": {
                   "type": "boolean"
                 },
@@ -44922,6 +44871,17 @@
                   "minimum": -9007199254740991,
                   "maximum": 9007199254740991
                 },
+                "tierFollowers": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "engagementRate": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
                 "createdAt": {},
                 "accounts": {
                   "type": "array",
@@ -44963,14 +44923,6 @@
                 "tier",
                 "licenseStatus",
                 "licenseNumber",
-                "licenseIssuer",
-                "licenseExpiresOn",
-                "licenseDocumentKey",
-                "hasLicense",
-                "licenseCategory",
-                "hasRate",
-                "minVoucherValue",
-                "collaborationTypes",
                 "isVerified",
                 "isVisible",
                 "approvalStatus",
@@ -44979,6 +44931,8 @@
                 "ratePerCampaignNet",
                 "rateCurrency",
                 "followers",
+                "tierFollowers",
+                "engagementRate",
                 "createdAt",
                 "accounts"
               ],
@@ -45924,57 +45878,6 @@
               "null"
             ]
           },
-          "licenseIssuer": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "licenseExpiresOn": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "licenseDocumentKey": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "hasLicense": {
-            "type": "boolean"
-          },
-          "licenseCategory": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "hasRate": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "minVoucherValue": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "collaborationTypes": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "isVerified": {
             "type": "boolean"
           },
@@ -46025,6 +45928,17 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "tierFollowers": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "engagementRate": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "createdAt": {},
           "accounts": {
             "type": "array",
@@ -46066,14 +45980,6 @@
           "tier",
           "licenseStatus",
           "licenseNumber",
-          "licenseIssuer",
-          "licenseExpiresOn",
-          "licenseDocumentKey",
-          "hasLicense",
-          "licenseCategory",
-          "hasRate",
-          "minVoucherValue",
-          "collaborationTypes",
           "isVerified",
           "isVisible",
           "approvalStatus",
@@ -46082,6 +45988,8 @@
           "ratePerCampaignNet",
           "rateCurrency",
           "followers",
+          "tierFollowers",
+          "engagementRate",
           "createdAt",
           "accounts"
         ],
@@ -46284,57 +46192,6 @@
               "null"
             ]
           },
-          "licenseIssuer": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "licenseExpiresOn": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "licenseDocumentKey": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "hasLicense": {
-            "type": "boolean"
-          },
-          "licenseCategory": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "hasRate": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "minVoucherValue": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "collaborationTypes": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "isVerified": {
             "type": "boolean"
           },
@@ -46385,6 +46242,17 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "tierFollowers": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "engagementRate": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "createdAt": {},
           "accounts": {
             "type": "array",
@@ -46426,14 +46294,6 @@
           "tier",
           "licenseStatus",
           "licenseNumber",
-          "licenseIssuer",
-          "licenseExpiresOn",
-          "licenseDocumentKey",
-          "hasLicense",
-          "licenseCategory",
-          "hasRate",
-          "minVoucherValue",
-          "collaborationTypes",
           "isVerified",
           "isVisible",
           "approvalStatus",
@@ -46442,6 +46302,8 @@
           "ratePerCampaignNet",
           "rateCurrency",
           "followers",
+          "tierFollowers",
+          "engagementRate",
           "createdAt",
           "accounts"
         ],
@@ -46526,57 +46388,6 @@
               "null"
             ]
           },
-          "licenseIssuer": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "licenseExpiresOn": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "licenseDocumentKey": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "hasLicense": {
-            "type": "boolean"
-          },
-          "licenseCategory": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "hasRate": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "minVoucherValue": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "collaborationTypes": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "isVerified": {
             "type": "boolean"
           },
@@ -46627,6 +46438,17 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "tierFollowers": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "engagementRate": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "createdAt": {},
           "accounts": {
             "type": "array",
@@ -46668,14 +46490,6 @@
           "tier",
           "licenseStatus",
           "licenseNumber",
-          "licenseIssuer",
-          "licenseExpiresOn",
-          "licenseDocumentKey",
-          "hasLicense",
-          "licenseCategory",
-          "hasRate",
-          "minVoucherValue",
-          "collaborationTypes",
           "isVerified",
           "isVisible",
           "approvalStatus",
@@ -46684,6 +46498,8 @@
           "ratePerCampaignNet",
           "rateCurrency",
           "followers",
+          "tierFollowers",
+          "engagementRate",
           "createdAt",
           "accounts"
         ],
@@ -46779,57 +46595,6 @@
               "null"
             ]
           },
-          "licenseIssuer": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "licenseExpiresOn": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "licenseDocumentKey": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "hasLicense": {
-            "type": "boolean"
-          },
-          "licenseCategory": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "hasRate": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "minVoucherValue": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "collaborationTypes": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "isVerified": {
             "type": "boolean"
           },
@@ -46880,6 +46645,17 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "tierFollowers": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "engagementRate": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
           "createdAt": {},
           "accounts": {
             "type": "array",
@@ -46921,14 +46697,6 @@
           "tier",
           "licenseStatus",
           "licenseNumber",
-          "licenseIssuer",
-          "licenseExpiresOn",
-          "licenseDocumentKey",
-          "hasLicense",
-          "licenseCategory",
-          "hasRate",
-          "minVoucherValue",
-          "collaborationTypes",
           "isVerified",
           "isVisible",
           "approvalStatus",
@@ -46937,6 +46705,8 @@
           "ratePerCampaignNet",
           "rateCurrency",
           "followers",
+          "tierFollowers",
+          "engagementRate",
           "createdAt",
           "accounts"
         ],
