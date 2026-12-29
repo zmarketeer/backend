@@ -66,6 +66,16 @@ describe('a route that names her by role, and the siblings of a screen she owns'
     expect(budget.status).toBe(403);
   });
 
+  it('shuts the branch list on the same code its paged sibling asks for', async () => {
+    // `branches/search` asked for the code and `branches` did not, so a branch staff member with no grant could list
+    // every branch of the brand - the asymmetry that turned `/campaigns/new` into a 500 for her.
+    const open = await request(ctx.http()).get('/v1/brand/branches').set(bearer((await staffToken(withCodes)).accessToken));
+    expect(open.status, JSON.stringify(open.body)).toBe(200);
+
+    const shut = await request(ctx.http()).get('/v1/brand/branches').set(bearer((await staffToken(withoutCodes)).accessToken));
+    expect(shut.status).toBe(403);
+  });
+
   it('lets her page the campaign grid, because the search route carries the door the list carries', async () => {
     const token = (await staffToken(withCodes)).accessToken;
     const search = await request(ctx.http()).get('/v1/brand/campaigns/search?page=1').set(bearer(token));
@@ -121,7 +131,7 @@ describe('the doors a permission code opens', () => {
 
   it('leaves a brand-level account exactly as it was on every route touched', async () => {
     const owner = headers(seed.ownerToken, seed.brandId);
-    for (const path of ['/v1/brand/stats', '/v1/brand/campaigns', '/v1/brand/branches/search', '/v1/brand/billing-summary', '/v1/brand/payment-methods']) {
+    for (const path of ['/v1/brand/stats', '/v1/brand/campaigns', '/v1/brand/branches', '/v1/brand/branches/search', '/v1/brand/billing-summary', '/v1/brand/payment-methods']) {
       const res = await request(ctx.http()).get(path).set(owner);
       expect(res.status, `${path}: ${JSON.stringify(res.body)}`).toBe(200);
     }
