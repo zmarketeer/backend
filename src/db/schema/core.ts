@@ -947,6 +947,15 @@ export const invitations = pgTable('invitations', {
   // invitation written before the field existed, which means "one deliverable, named by the coverage itself"
   // - the behaviour those rows already had. An empty array is not the same thing and is refused on write.
   deliverables: jsonb('deliverables').$type<InvitationDeliverable[]>(),
+  // The voucher's terms as they stood when she was invited, copied at send beside the deliverables.
+  //
+  // Copied rather than read through the campaign, because the terms are what she agreed to receive: a brand that
+  // rewrites the name or the value afterwards must not change the terms of an invitation she has already accepted.
+  // Null when the campaign had no terms - a voucher campaign whose terms were never set - and null on every
+  // non-voucher invitation, which is every row written before this column.
+  voucherName: text('voucher_name'),
+  voucherDescription: text('voucher_description'),
+  voucherValue: integer('voucher_value'),
   // The top-up payment that covers this late row, set while one is awaiting review and cleared if it is rejected.
   topupPaymentId: uuid('topup_payment_id'),
   createdAt: createdAt(),

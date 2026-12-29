@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp, dayFrom, headers, seededContext, type TestCtx } from './helpers.js';
+import { eq } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
 
 /**
@@ -70,6 +71,19 @@ async function campaign(
   return created.body.id as string;
 }
 
+/**
+ * Send the invitation through the brand route rather than writing the row, because the voucher's terms are copied
+ * onto the invitation at send. A row written straight to the table would prove nothing about that copy.
+ */
+async function send(campaignId: string) {
+  const sent = await request(ctx.http())
+    .post(`/v1/brand/campaigns/${campaignId}/invitations`)
+    .set(brand())
+    .send({ influencerIds: [seed.influencerProfileId], branchId: seed.branchIds[0] });
+  expect(sent.status).toBe(201);
+  return sent.body.invitations[0].id as string;
+}
+
 const detail = (id: string) =>
   request(ctx.http()).get(`/v1/influencer/invitations/${id}`).set({ Authorization: `Bearer ${seed.influencerToken}` });
 
@@ -116,9 +130,9 @@ describe('what the invitation asks of her', () => {
    */
   it('names a voucher campaign VOUCHER and carries the terms she is offered', async () => {
     const id = await campaign('حملة قسيمة', 'VOUCHER', VOUCHER_TERMS);
-    const row = await invitation(id, open());
+    const invitationId = await send(id);
 
-    const read = await detail(row.id);
+    const read = await detail(invitationId);
     expect(read.status).toBe(200);
     expect(read.body.compensationKind).toBe('VOUCHER');
     expect(read.body.voucher).toEqual(VOUCHER_TERMS);
@@ -128,12 +142,47 @@ describe('what the invitation asks of her', () => {
 
   it('names a voucher campaign VOUCHER on the list row too, so the card is not refused', async () => {
     const id = await campaign('حملة قسيمة في القائمة', 'VOUCHER', VOUCHER_TERMS);
-    await invitation(id, open());
+    await send(id);
 
     const list = await request(ctx.http()).get('/v1/influencer/invitations').set({ Authorization: `Bearer ${seed.influencerToken}` });
     expect(list.status).toBe(200);
     const voucherRow = (list.body as { campaignId: string; compensationKind: string }[]).find((r) => r.campaignId === id);
     expect(voucherRow?.compensationKind).toBe('VOUCHER');
+  });
+
+  /**
+   * The terms are what she agreed to receive, so an accepted invitation keeps answering what it said on the day -
+   * not what the brand says today. The rewrite goes straight to the table because the edit route only accepts a
+   * DRAFT campaign; the read must not care how the campaign got changed underneath it.
+   */
+  it('keeps the terms she accepted when the campaign is rewritten afterwards', async () => {
+    const id = await campaign('حملة قسيمة معدلة', 'VOUCHER', VOUCHER_TERMS);
+    const invitationId = await send(id);
+
+    const accepted = await request(ctx.http())
+      .post(`/v1/influencer/invitations/${invitationId}/accept`)
+      .set({ Authorization: `Bearer ${seed.influencerToken}` });
+    expect(accepted.status).toBe(201);
+
+    await ctx.db
+      .update(schema.campaigns)
+      .set({ voucherName: 'قسيمة أخرى', voucherValue: 50, voucherDescription: 'وصف آخر' })
+      .where(eq(schema.campaigns.id, id));
+
+    const read = await detail(invitationId);
+    expect(read.status).toBe(200);
+    expect(read.body.compensationKind).toBe('VOUCHER');
+    expect(read.body.voucher).toEqual(VOUCHER_TERMS);
+  });
+
+  it('answers a voucher campaign with no terms as null, never an empty object', async () => {
+    const id = await campaign('حملة قسيمة بلا شروط', 'VOUCHER');
+    const invitationId = await send(id);
+
+    const read = await detail(invitationId);
+    expect(read.status).toBe(200);
+    expect(read.body.compensationKind).toBe('VOUCHER');
+    expect(read.body.voucher).toBeNull();
   });
 });
 

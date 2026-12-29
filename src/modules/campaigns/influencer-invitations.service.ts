@@ -168,12 +168,13 @@ export class InfluencerInvitationsService {
         endsOn: schema.campaigns.endsOn,
         invitationDeadline: schema.campaigns.invitationDeadline,
         compensation: schema.campaigns.compensation,
-        // A voucher campaign's terms, which the invitation itself does not copy. Read here rather than added to the
-        // payload flat: they are one thing - a voucher - and a reader given three loose columns has to decide for
-        // itself whether they belong together.
-        voucherName: schema.campaigns.voucherName,
-        voucherDescription: schema.campaigns.voucherDescription,
-        voucherValue: schema.campaigns.voucherValue,
+        // The voucher's terms as they stood when she was invited - read from the invitation, not the campaign.
+        // The campaign's own columns would answer what the brand says today, and an accepted invitation has to keep
+        // answering what she accepted. Read here rather than sent flat: they are one thing, and a reader given three
+        // loose columns has to decide for itself whether they belong together.
+        voucherName: schema.invitations.voucherName,
+        voucherDescription: schema.invitations.voucherDescription,
+        voucherValue: schema.invitations.voucherValue,
         brandName: schema.brands.name,
         brandIndustry: schema.brands.industry,
         branchId: schema.branches.id,
@@ -218,14 +219,15 @@ export class InfluencerInvitationsService {
     return {
       ...decided,
       /**
-       * The voucher's own terms, null on every other kind.
+       * The voucher's own terms, as the invitation recorded them, and null when there is nothing to draw.
        *
-       * Null rather than an empty object: a screen testing for a value must not be handed `{}` and print a blank
-       * voucher. The kind decides, and the kind is decided in one place above, so the terms and the name of the
-       * offer cannot disagree.
+       * Null on every other kind, and null again on a voucher campaign whose terms were never set: a screen testing
+       * for a value must not be handed `{}` or an object of three nulls and print a blank voucher. One term set is
+       * enough to draw, which is why the test is whether any of them arrived rather than whether all three did.
        */
       voucher:
-        decided.compensationKind === 'VOUCHER'
+        decided.compensationKind === 'VOUCHER' &&
+        (voucherName !== null || voucherDescription !== null || voucherValue !== null)
           ? { name: voucherName, description: voucherDescription, value: voucherValue }
           : null,
       // The same gated number, for the flat field the row shape has always carried.
