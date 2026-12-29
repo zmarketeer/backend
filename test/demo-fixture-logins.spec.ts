@@ -2,20 +2,23 @@ import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
+import { refusalFor } from '../scripts/demo-permission-logins.js';
 import { createTestApp, type TestCtx } from './helpers.js';
 
 /**
- * The two demo logins the next permission change needs, as the migration that creates them.
+ * The two demo logins the next permission change needs, as the script that creates them.
  *
  * A permission change has to be checked as a marketing manager and as a finance manager, and an invitation-based
- * account needs a mailbox round trip every time - so the fixture is a migration: repeatable, and applied by the
- * deploy's own migrate step. Its password is copied from the demo owner's row rather than written anywhere,
- * because this repository holds no password and every demo login answers to `SEED_DEMO_PASSWORD`.
+ * account needs a mailbox round trip every time. The first draft of this fixture was a migration guarded by data
+ * presence, and that guard is the wrong test: production carries the demo owner, so the deploy would have created
+ * two live accounts with the seed password. The gate is the environment instead, and the tests below prove both
+ * halves of that - the script refuses production before it reads a single row, and the statements it runs still do
+ * their job where the fixture belongs.
  *
- * The migration has already run before this test, on a database with no demo owner - every test database - and
- * inserted nothing. These tests give it an owner and run its own file against it.
+ * Its password is copied from the demo owner's row rather than written anywhere, because this repository holds no
+ * password and every demo login answers to `SEED_DEMO_PASSWORD`.
  */
-const STATEMENTS = readFileSync('drizzle/0136_demo_marketing_and_finance_logins.sql', 'utf8')
+const STATEMENTS = readFileSync('scripts/demo-permission-logins.sql', 'utf8')
   .split('--> statement-breakpoint')
   .map((part) => part.trim())
   .filter((part) => part.length > 0);
@@ -61,5 +64,22 @@ describe('the demo marketing and finance logins', () => {
     expect(await count(`users where email like 'marketing1@%'`)).toBe(1);
     expect(await count(`users where email like 'finance1@%'`)).toBe(1);
     expect(await count(`brand_members m join users u on u.id = m.user_id where u.email like 'marketing1@%' or u.email like 'finance1@%'`)).toBe(2);
+  });
+});
+
+describe('the guard is the environment, not the data', () => {
+  it('refuses production outright, whatever else is set', () => {
+    const refusal = refusalFor({ NODE_ENV: 'production', DEMO_FIXTURE_LOGINS: 'yes' });
+    expect(refusal, 'a production run must be refused even when the opt-in is present').toContain('NODE_ENV=production');
+  });
+
+  it('refuses an unattended run where the opt-in is missing', () => {
+    expect(refusalFor({ NODE_ENV: 'staging' })).toContain('DEMO_FIXTURE_LOGINS=yes');
+    expect(refusalFor({})).toContain('DEMO_FIXTURE_LOGINS=yes');
+  });
+
+  it('allows a non-production database that was opted in', () => {
+    expect(refusalFor({ NODE_ENV: 'staging', DEMO_FIXTURE_LOGINS: 'yes' })).toBeNull();
+    expect(refusalFor({ NODE_ENV: 'development', DEMO_FIXTURE_LOGINS: 'yes' })).toBeNull();
   });
 });
