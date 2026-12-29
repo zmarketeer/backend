@@ -86,6 +86,9 @@ export class BrandsController {
 
   @ZodApi({ summary: 'Branches of this brand, with the counts a branch card shows', response: { schema: branchListSchema, isArray: true } })
   @Get('branches')
+  // The same door its paged sibling carries. Without it this was the one branch route a branch staff member could
+  // reach with no code at all, which is how `/campaigns/new` answered her with a list she has no grant over.
+  @RequirePermission(PERMISSIONS.BRANCHES_VIEW)
   list(@Req() req: any) {
     return this.brands.listBranches(req.brand);
   }
