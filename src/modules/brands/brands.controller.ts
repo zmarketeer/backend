@@ -323,6 +323,9 @@ export class BrandPaymentMethodsController {
 
   @ZodApi({ summary: 'The brand\'s saved payment methods, default first, each masked', response: { schema: brandPaymentMethodSchema, isArray: true } })
   @Get()
+  // The same finance roles its own DELETE names. Without a door any brand-level member could read the saved
+  // methods, and the screen that draws them is the billing one.
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER', 'FINANCE_MANAGER')
   async list(@Req() req: any) {
     return (await this.methods.list(req.brand.brandId)).items;
   }

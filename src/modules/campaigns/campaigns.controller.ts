@@ -392,6 +392,9 @@ export class CampaignsController {
     }),
   })
   @Get(':id/invitees')
+  // The selection a draft is holding, read by the same people who set it. Its PUT below and the invitation route
+  // beside it both name these roles; this pair named none, so any brand-level member could read the queue.
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER', 'MARKETING_MANAGER')
   invitees(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
     return this.campaigns.invitees(req.brand, id);
   }
@@ -405,6 +408,7 @@ export class CampaignsController {
     }),
   })
   @Put(':id/invitees')
+  @BrandRoles('ORG_OWNER', 'BRAND_MANAGER', 'MARKETING_MANAGER')
   setInvitees(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(inviteeSelectionSchema)) body: any) {
     return this.campaigns.setInvitees(req.brand, id, body);
   }
