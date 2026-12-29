@@ -1701,9 +1701,12 @@ export const whatsappMessages = pgTable('whatsapp_messages', {
   providerMessageId: text('provider_message_id').notNull(),
   direction: whatsappMessageDirection('direction').notNull(),
   // Who put the message on the line: the console through the outbox, or the line itself - which is the other
-  // side writing to it and the owner writing from their own phone. Required, so a writer that forgets it
-  // fails instead of filing a person's words under the platform.
-  source: whatsappMessageSource('source').notNull(),
+  // side writing to it and the owner writing from their own phone.
+  //
+  // Required in the type, so a writer that forgets it fails to compile instead of filing a person's words under
+  // the platform. The database default exists for the one writer that is not this build - the old container
+  // still inserting during a deploy swap - and NOT_RECORDED is the truthful label for a row it writes.
+  source: whatsappMessageSource('source').notNull().default('NOT_RECORDED'),
   // Who wrote it. In a group the sender is the participant, not the group, so this is the column that says
   // whose sentence it is; in a direct chat it repeats the conversation.
   senderJid: text('sender_jid'),

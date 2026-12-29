@@ -60,14 +60,18 @@ describe('migration 0136 on a table that already has rows', () => {
       );
       expect(column.rows).toEqual([{ is_nullable: 'NO' }]);
 
-      // No default: a writer that forgets the column fails here rather than filing a person's words under
-      // the platform, and the caller that knows where the message came from is the only one that can write.
-      await expect(
-        client.exec(`
-          insert into whatsapp_messages (line_number, conversation_jid, provider_message_id, direction, body, sent_at)
-          values ('201092858785','111@s.whatsapp.net','p4','INBOUND','four', now())
-        `),
-      ).rejects.toThrow();
+      // The default is the swap shim, and it is what the old build gets: an insert that does not name the column
+      // succeeds and lands NOT_RECORDED, which is the truthful label for a row written by a build that did not
+      // record a source. What keeps the new build honest is the writer, not the schema - see
+      // `whatsapp-message-source-writers.spec.ts`.
+      await client.exec(`
+        insert into whatsapp_messages (line_number, conversation_jid, provider_message_id, direction, body, sent_at)
+        values ('201092858785','111@s.whatsapp.net','p4','INBOUND','four', now())
+      `);
+      const shim = await client.query<{ source: string }>(
+        `select source from whatsapp_messages where provider_message_id = 'p4'`,
+      );
+      expect(shim.rows).toEqual([{ source: 'NOT_RECORDED' }]);
 
       await client.exec(`
         insert into whatsapp_messages (line_number, conversation_jid, provider_message_id, direction, body, sent_at, source)
@@ -76,9 +80,11 @@ describe('migration 0136 on a table that already has rows', () => {
       const after = await client.query<{ source: string; n: number }>(
         `select source, count(*)::int as n from whatsapp_messages group by source order by source`,
       );
+      // Ordered by the enum's own order, which is the order the values are declared in: PLATFORM, LINE,
+      // NOT_RECORDED.
       expect(after.rows).toEqual([
         { source: 'PLATFORM', n: 1 },
-        { source: 'NOT_RECORDED', n: 3 },
+        { source: 'NOT_RECORDED', n: 4 },
       ]);
     } finally {
       await client.close();
