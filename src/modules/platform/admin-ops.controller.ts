@@ -365,6 +365,15 @@ export class AdminOpsController {
           email: z.string(),
           role: z.string(),
           isActive: z.boolean(),
+          /**
+           * What this account may reach, which the query already selected and this shape was dropping.
+           *
+           * Declared as plain strings rather than the closed enum on purpose: the write validates against
+           * `ALL_PERMISSIONS`, so anything a client can store is a real code, but a row written by an older build or
+           * by hand must not fail this read. A read that refuses one row hides every other account on the page, and
+           * the screen that needs this field is the one deciding whether a save would revoke something.
+           */
+          permissions: z.array(z.string()),
           createdAt: z.coerce.date(),
           lastSessionAt: z.coerce.date().nullable(),
         }),
@@ -471,8 +480,15 @@ export class AdminOpsController {
   }
 
   @ZodApi({
-    summary: 'Every permission the platform defines, so a screen lists what exists rather than what it remembers',
-    response: z.object({ permissions: z.array(z.string()) }),
+    summary: 'Every permission the platform defines, with how far it reaches, so a screen lists what exists rather than what it remembers',
+    response: z.object({
+      /**
+       * `scope` travels with the code because the code alone cannot be shown truthfully: `campaigns.view` reads one
+       * branch and `campaigns.manage` moves the brand, and a screen grouping them by name would put the two in the
+       * same column. The scope is the server's own table rather than something a client should keep a copy of.
+       */
+      permissions: z.array(z.object({ code: z.string(), scope: z.enum(['BRAND', 'BRANCH']) })),
+    }),
   })
   @Get('permissions')
   permissions() {

@@ -12620,7 +12620,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Every permission the platform defines, so a screen lists what exists rather than what it remembers"
+        "summary": "Every permission the platform defines, with how far it reaches, so a screen lists what exists rather than what it remembers"
       }
     },
     "/v1/admin/users/{id}/permissions": {
@@ -50694,6 +50694,12 @@
                 "isActive": {
                   "type": "boolean"
                 },
+                "permissions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "createdAt": {},
                 "lastSessionAt": {
                   "anyOf": [
@@ -50710,6 +50716,7 @@
                 "email",
                 "role",
                 "isActive",
+                "permissions",
                 "createdAt",
                 "lastSessionAt"
               ],
@@ -51031,7 +51038,24 @@
           "permissions": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "scope": {
+                  "type": "string",
+                  "enum": [
+                    "BRAND",
+                    "BRANCH"
+                  ]
+                }
+              },
+              "required": [
+                "code",
+                "scope"
+              ],
+              "additionalProperties": false
             }
           }
         },

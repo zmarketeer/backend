@@ -4,7 +4,7 @@ import { withInstants } from '../../common/instant.js';
 import { hashPassword } from '../../common/password.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { startOfMonthInOperatingZone, startOfNextMonthInOperatingZone } from '../../common/local-day.js';
-import { ALL_PERMISSIONS, defaultPermissionsFor, type Permission } from '../../common/permissions.js';
+import { ALL_PERMISSIONS, PERMISSION_SCOPE, defaultPermissionsFor, type Permission } from '../../common/permissions.js';
 import { recordAudit } from './audit.service.js';
 import { WORKER_SCHEDULES } from '../../worker/queue-plan.js';
 
@@ -365,7 +365,7 @@ export class AdminOpsService {
 
   /** Every permission this platform defines, so a screen lists what exists rather than what it remembers. */
   permissionCatalogue() {
-    return { permissions: ALL_PERMISSIONS };
+    return { permissions: ALL_PERMISSIONS.map((code) => ({ code, scope: PERMISSION_SCOPE[code] })) };
   }
 
   async suspendStaff(id: string, actorUserId: string) {
