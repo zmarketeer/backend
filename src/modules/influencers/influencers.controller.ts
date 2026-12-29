@@ -184,7 +184,7 @@ export const influencerDetailSchema = influencerCardSchema
    * The fields that are *not* here were removed from the payload instead of declared: see the withheld list in the
    * service, which names each one and why.
    */
-  credibilityScore: z.number().int().nullable(),
+  credibilityScore: z.number().int().nullable().describe('Retired: never computed, always null - kept in the response only because old audit snapshots name it, not because a score is pending.'),
   profession: z.string().nullable(),
   hasLicense: z.boolean(),
   licenseCategory: z.string().nullable(),
@@ -205,7 +205,7 @@ export const influencerDetailSchema = influencerCardSchema
     accountSchema.extend({
       status: z.string(),
       formats: z.array(z.string()),
-      credibilityScore: z.number().int().nullable(),
+      credibilityScore: z.number().int().nullable().describe('Retired: never computed, always null - kept in the response only because old audit snapshots name it, not because a score is pending.'),
       following: z.number().int().nullable(),
       postsCount: z.number().int().nullable(),
       accountBio: z.string().nullable(),
@@ -526,7 +526,7 @@ export const myProfileSchema = z.object({
    * Her own credibility score, and the terms she accepted - hers to see, and the acceptance is the record the app
    * shows back to her. Sent since the columns existed, never declared.
    */
-  credibilityScore: z.number().int().nullable(),
+  credibilityScore: z.number().int().nullable().describe('Retired: never computed, always null - kept in the response only because old audit snapshots name it, not because a score is pending.'),
   termsAcceptedAt: z.coerce.date().nullable(),
   termsReceivedAt: z.coerce.date().nullable(),
   termsVersion: z.string().nullable(),
@@ -571,7 +571,7 @@ export const myProfileSchema = z.object({
     accountSchema.extend({
       status: z.string(),
       formats: z.array(z.string()),
-      credibilityScore: z.number().int().nullable(),
+      credibilityScore: z.number().int().nullable().describe('Retired: never computed, always null - kept in the response only because old audit snapshots name it, not because a score is pending.'),
       following: z.number().int().nullable(),
       postsCount: z.number().int().nullable(),
       accountBio: z.string().nullable(),
