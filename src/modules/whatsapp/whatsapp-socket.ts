@@ -447,7 +447,12 @@ export class WhatsAppSocket {
   async send(
     conversationJid: string,
     text: string,
-    stored?: { body: string },
+    /**
+     * The body to keep, or `null` to keep nothing. A login code is sent with `null`: the row this writes is the
+     * console's copy of the conversation, and a live secret does not belong in it - the store would keep a
+     * working code for as long as the row lives.
+     */
+    stored?: { body: string } | null,
   ): Promise<{ providerMessageId: string } | null> {
     const socket = this.socket;
     if (!socket || typeof socket.sendMessage !== 'function') {
@@ -466,12 +471,14 @@ export class WhatsAppSocket {
         this.log('whatsapp.send_unidentified', { conversationJid });
         return null;
       }
-      await this.deps.messages.recordOutbound({
-        lineNumber,
-        conversationJid,
-        providerMessageId,
-        body: stored?.body ?? text,
-      });
+      if (stored !== null) {
+        await this.deps.messages.recordOutbound({
+          lineNumber,
+          conversationJid,
+          providerMessageId,
+          body: stored?.body ?? text,
+        });
+      }
       return { providerMessageId };
     } catch (error) {
       this.log('whatsapp.send_failed', { conversationJid, message: (error as Error).message });

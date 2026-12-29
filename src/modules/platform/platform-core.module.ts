@@ -15,6 +15,7 @@ import { StorageService } from '../storage/storage.service.js';
 import { WhatsAppConversationsService } from '../whatsapp/whatsapp-conversations.service.js';
 import { WhatsAppMessagesService } from '../whatsapp/whatsapp-messages.service.js';
 import { WhatsAppOutboxService } from '../whatsapp/whatsapp-outbox.service.js';
+import { WhatsAppOtpDispatchService } from '../whatsapp/whatsapp-otp-dispatch.service.js';
 import { WhatsAppSessionService } from '../whatsapp/whatsapp-session.service.js';
 import { AdminWhatsAppController } from '../whatsapp/whatsapp.controller.js';
 import { AdminAuditController, BrandAuditController } from './audit.controller.js';
@@ -55,6 +56,7 @@ import { TaxonomyController } from './taxonomy.controller.js';
     WhatsAppMessagesService,
     WhatsAppConversationsService,
     WhatsAppOutboxService,
+    WhatsAppOtpDispatchService,
     PushService,
     DevicesService,
     StorageService,
@@ -79,9 +81,10 @@ import { TaxonomyController } from './taxonomy.controller.js';
     WhatsAppSessionService,
     WhatsAppMessagesService,
     WhatsAppConversationsService,
-    // The login code's WhatsApp channel asks the outbox for a send and waits for the worker's answer, so the
+    // The login code's WhatsApp channel hands the code to the worker on the queue and waits for the answer, so the
     // service has to be reachable from the module that owns AuthService (#325).
     WhatsAppOutboxService,
+    WhatsAppOtpDispatchService,
     PushService,
     DevicesService,
     StorageService,
