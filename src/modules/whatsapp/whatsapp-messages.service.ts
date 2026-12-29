@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
 
 /**
@@ -167,6 +167,42 @@ export function editIn(update: Record<string, unknown> | null | undefined): What
     body: wordsIn(edited),
     caption: mediaIn(edited)?.caption ?? null,
     editedAt: Number.isFinite(millis) && millis > 0 ? new Date(millis) : new Date(),
+  };
+}
+
+/** A revoke as WhatsApp hands it over: the message somebody took back. */
+export type WhatsAppRevoke = {
+  providerMessageId: string;
+  revokedAt: Date;
+  revokedBy: 'SENDER' | 'PLATFORM';
+};
+
+/**
+ * The revoke a `messages.update` entry carries, or null when the entry is not one.
+ *
+ * A revoke is a protocol message of type 0 whose key names the message that was taken back; an edit is the same
+ * envelope with a different type and the new text inside, so the two are told apart by the type and by whether
+ * an edited message is present. Only the sender can revoke in WhatsApp today, and the value says so rather than
+ * guessing at a console action that has no route yet.
+ */
+export function revokeIn(update: Record<string, unknown> | null | undefined): WhatsAppRevoke | null {
+  const message = update?.message as Record<string, unknown> | null | undefined;
+  const protocol = message?.protocolMessage as
+    | { key?: { id?: string | null } | null; type?: number | string | null; editedMessage?: unknown; timestampMs?: number | string | null }
+    | null
+    | undefined;
+  if (!protocol || protocol.editedMessage) return null;
+  // 0 is REVOKE. The library sends it as a number; a string of the same value is accepted so a payload that
+  // named the type instead of numbering it is not silently dropped.
+  if (protocol.type !== 0 && protocol.type !== 'REVOKE') return null;
+  const providerMessageId = protocol.key?.id;
+  if (typeof providerMessageId !== 'string' || providerMessageId.length === 0) return null;
+  const raw = protocol.timestampMs;
+  const millis = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : Number.NaN;
+  return {
+    providerMessageId,
+    revokedAt: Number.isFinite(millis) && millis > 0 ? new Date(millis) : new Date(),
+    revokedBy: 'SENDER',
   };
 }
 
@@ -439,12 +475,102 @@ export class WhatsAppMessagesService {
     });
   }
 
+  /**
+   * Records that a message was taken back.
+   *
+   * The message row is what the console reads, so it is marked in the same transaction as the record row: when
+   * it was revoked and who did it. The words are not deleted - the row still says the message was there, and
+   * what it said is the record of what the person was shown before it was withdrawn - but the read side stops
+   * serving them.
+   *
+   * A revoke for a message this deployment does not have is kept rather than dropped: the record row lands with
+   * no `message_id`, which is the only place the fact can live when there is no row to mark. That is also the
+   * case when a revoke and its message cross on the wire, and it is why the record exists at all.
+   */
+  async recordRevoke(lineNumber: string, revoke: WhatsAppRevoke): Promise<'revoked' | 'unknown'> {
+    return this.db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({ id: schema.whatsappMessages.id, revokedAt: schema.whatsappMessages.revokedAt })
+        .from(schema.whatsappMessages)
+        .where(
+          and(
+            eq(schema.whatsappMessages.lineNumber, lineNumber),
+            eq(schema.whatsappMessages.providerMessageId, revoke.providerMessageId),
+          ),
+        )
+        .limit(1);
+
+      await tx.insert(schema.whatsappMessageRevokes).values({
+        messageId: existing?.id ?? null,
+        providerMessageId: revoke.providerMessageId,
+        lineNumber,
+        revokedAt: revoke.revokedAt,
+        revokedBy: revoke.revokedBy,
+      });
+
+      if (!existing) return 'unknown' as const;
+
+      // A second revoke for the same message changes nothing: the first one is when it was taken back, and
+      // overwriting it would move a fact that already happened.
+      if (existing.revokedAt) return 'revoked' as const;
+
+      await tx
+        .update(schema.whatsappMessages)
+        .set({ revokedAt: revoke.revokedAt, revokedBy: revoke.revokedBy })
+        .where(eq(schema.whatsappMessages.id, existing.id));
+      return 'revoked' as const;
+    });
+  }
+
+  /**
+   * Writes one message, honouring a revoke that arrived before it.
+   *
+   * A revoke can reach us before the message it belongs to: the socket was down when the message came in, or the
+   * two crossed on the wire. The record table keeps that revoke, and this is where the record is honoured - the
+   * message is stored already marked, so the console never shows words the sender had taken back. Recording a
+   * revoke and then serving the message anyway would be worse than not recording it, because the record says we
+   * handled it.
+   *
+   * The record is linked to the row in the same transaction, so a message that arrives after its revoke leaves
+   * nothing behind claiming to be an orphan.
+   */
   private async insert(row: WhatsAppMessageRow): Promise<boolean> {
-    const written = await this.db
-      .insert(schema.whatsappMessages)
-      .values(row)
-      .onConflictDoNothing({ target: [schema.whatsappMessages.lineNumber, schema.whatsappMessages.providerMessageId] })
-      .returning({ id: schema.whatsappMessages.id });
-    return written.length > 0;
+    return this.db.transaction(async (tx) => {
+      const [waiting] = await tx
+        .select({
+          revokedAt: schema.whatsappMessageRevokes.revokedAt,
+          revokedBy: schema.whatsappMessageRevokes.revokedBy,
+        })
+        .from(schema.whatsappMessageRevokes)
+        .where(
+          and(
+            eq(schema.whatsappMessageRevokes.lineNumber, row.lineNumber),
+            eq(schema.whatsappMessageRevokes.providerMessageId, row.providerMessageId),
+          ),
+        )
+        // The first revoke is when it was taken back; a later one does not move it.
+        .orderBy(schema.whatsappMessageRevokes.revokedAt)
+        .limit(1);
+
+      const written = await tx
+        .insert(schema.whatsappMessages)
+        .values(waiting ? { ...row, revokedAt: waiting.revokedAt, revokedBy: waiting.revokedBy } : row)
+        .onConflictDoNothing({ target: [schema.whatsappMessages.lineNumber, schema.whatsappMessages.providerMessageId] })
+        .returning({ id: schema.whatsappMessages.id });
+
+      if (written.length > 0 && waiting) {
+        await tx
+          .update(schema.whatsappMessageRevokes)
+          .set({ messageId: written[0]!.id })
+          .where(
+            and(
+              eq(schema.whatsappMessageRevokes.lineNumber, row.lineNumber),
+              eq(schema.whatsappMessageRevokes.providerMessageId, row.providerMessageId),
+              isNull(schema.whatsappMessageRevokes.messageId),
+            ),
+          );
+      }
+      return written.length > 0;
+    });
   }
 }

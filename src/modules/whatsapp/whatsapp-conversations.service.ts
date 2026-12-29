@@ -54,8 +54,13 @@ export class WhatsAppConversationsService {
         select * from ${schema.whatsappMessages}
         where ${schema.whatsappMessages.lineNumber} = ${lineNumber} ${invited}
       ), latest as (
+        -- A message the sender took back is not a preview of what the thread says: the list shows an empty line
+        -- and the thread itself carries the marker. Showing the words would put withdrawn text on a screen that
+        -- is meant to be a summary.
         select distinct on (conversation_jid)
-          conversation_jid, body, sent_at, direction
+          conversation_jid,
+          case when revoked_at is not null then '' else body end as body,
+          sent_at, direction
         from scoped
         order by conversation_jid, sent_at desc, received_at desc
       ), named as (
@@ -97,7 +102,14 @@ export class WhatsAppConversationsService {
     }));
   }
 
-  /** The thread itself, oldest first, so a screen can render it in the order it was said. */
+  /**
+   * The thread itself, oldest first, so a screen can render it in the order it was said.
+   *
+   * A message the sender took back is still in the thread and still in the answer - the console can say it was
+   * revoked and when - but its words are not served: `body` comes back empty and the caption null, with
+   * `revokedAt` set. An empty body with no `revokedAt` is a message that really was empty; the two must not look
+   * alike, which is why the marker travels with the row rather than the row being dropped.
+   */
   async messages(lineNumber: string, conversationJid: string, limit = 200) {
     const rows = await this.db
       .select()
@@ -110,7 +122,7 @@ export class WhatsAppConversationsService {
       )
       .orderBy(desc(schema.whatsappMessages.sentAt))
       .limit(limit);
-    return rows.reverse();
+    return rows.reverse().map((row) => (row.revokedAt ? { ...row, body: '', mediaCaption: null } : row));
   }
 
   /**
