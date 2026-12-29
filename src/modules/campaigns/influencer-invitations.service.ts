@@ -4,6 +4,7 @@ import { and, asc, desc, eq, inArray, isNotNull, notInArray, sql } from 'drizzle
 import { asHHMM, todayInOperatingZone, zonedVisitSlot } from '../../common/local-day.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { loadBranchWorkingHours } from '../brands/visit-windows.js';
+import { narrowToCampaignWindows } from './campaign-visit-windows.js';
 import { InfluencersService } from '../influencers/influencers.service.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { CampaignsService } from './campaigns.service.js';
@@ -195,12 +196,20 @@ export class InfluencerInvitationsService {
     if (!row) throw new NotFoundException('Invitation not found');
 
     const hours = row.branchId ? await loadBranchWorkingHours(this.db, row.branchId) : [];
+    // The branch's windows, narrowed to the ones this campaign offers. Step one of the wizard lets the brand
+    // tick which of the branch's windows the campaign uses; offering her the branch's whole week would hand her
+    // times the brand never agreed to, and she would book into one of them.
     const windows = row.branchId
-      ? await this.db
-          .select()
-          .from(schema.visitWindows)
-          .where(eq(schema.visitWindows.branchId, row.branchId))
-          .orderBy(asc(schema.visitWindows.dayOfWeek), asc(schema.visitWindows.startsAt))
+      ? await narrowToCampaignWindows(
+          this.db,
+          row.campaignId,
+          row.branchId,
+          await this.db
+            .select()
+            .from(schema.visitWindows)
+            .where(eq(schema.visitWindows.branchId, row.branchId))
+            .orderBy(asc(schema.visitWindows.dayOfWeek), asc(schema.visitWindows.startsAt)),
+        )
       : [];
     const visitAvailability = await this.computeVisitAvailability(row.branchId, row.branchCountry, windows);
 

@@ -9,6 +9,7 @@ import type { Executor } from '../notifications/notifications.service.js';
 import { recordAudit } from '../platform/audit.service.js';
 import { CampaignMetricsService } from './campaign-metrics.service.js';
 import { assertExecutionTransition, OCCUPYING_EXECUTION } from './state.js';
+import { narrowToCampaignWindows } from './campaign-visit-windows.js';
 
 export type DerivedVisitWindowNotice = {
   branchId: string;
@@ -124,10 +125,17 @@ export class VisitsService {
         .where(eq(schema.branches.id, invitation.branchId));
       if (!branch) throw new NotFoundException('Branch not found');
       const slot = zonedVisitSlot(branch.countryCode, visitAt);
-      const windows = await tx
-        .select()
-        .from(schema.visitWindows)
-        .where(and(eq(schema.visitWindows.branchId, invitation.branchId), eq(schema.visitWindows.dayOfWeek, slot.dayOfWeek)));
+      // The campaign's own choice, not the branch's whole day: the read offers her only the windows the brand
+      // ticked, and the write has to hold the same line or a direct call could book a time she was never offered.
+      const windows = await narrowToCampaignWindows(
+        tx,
+        invitation.campaignId,
+        invitation.branchId,
+        await tx
+          .select()
+          .from(schema.visitWindows)
+          .where(and(eq(schema.visitWindows.branchId, invitation.branchId), eq(schema.visitWindows.dayOfWeek, slot.dayOfWeek))),
+      );
       if (!windows.length) {
         throw new ConflictException(
           'لم ينشر المعلن مواعيد الزيارة لهذا الفرع بعد. ستظهر المواعيد هنا فور إتاحتها، ويمكنك قبول الدعوة والانتظار دون أن تفقدي المشاركة.',
