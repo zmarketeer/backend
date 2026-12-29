@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { schema } from '../src/db/db.js';
 import { createSeededTestApp, type TestCtx } from './helpers.js';
-import { ALL_PERMISSIONS } from '../src/common/permissions.js';
+import { ALL_PERMISSIONS, PERMISSION_SCOPE } from '../src/common/permissions.js';
 
 /**
  * Granting what a person may reach, per person.
@@ -97,9 +97,17 @@ describe('setting what one account may reach', () => {
     expect(res.status).toBe(404);
   });
 
-  it('lists the codes the platform defines, so a screen does not remember them', async () => {
+  /**
+   * The scope is the half that makes the view codes safe, so a screen has to receive it rather than infer it from a
+   * name: `campaigns.view` reads one branch and `campaigns.manage` moves the brand, and a client grouping by name
+   * alone would put them in the same column.
+   */
+  it('lists the codes the platform defines with their scope, so a screen does not remember either', async () => {
     const res = await request(ctx.http()).get('/v1/admin/permissions').set(admin());
     expect(res.status).toBe(200);
-    expect(res.body.permissions).toEqual(ALL_PERMISSIONS);
+    expect(res.body.permissions).toEqual(ALL_PERMISSIONS.map((code) => ({ code, scope: PERMISSION_SCOPE[code] })));
+    // Named explicitly, because the assertion above would pass with every scope wrong in the same way.
+    expect(res.body.permissions).toContainEqual({ code: 'campaigns.view', scope: 'BRANCH' });
+    expect(res.body.permissions).toContainEqual({ code: 'campaigns.manage', scope: 'BRAND' });
   });
 });
