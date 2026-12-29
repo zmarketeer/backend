@@ -19509,6 +19509,24 @@
                     "null"
                   ]
                 },
+                "largestPlatform": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "platformFollowers": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "views": {
                   "anyOf": [
                     {
@@ -19622,6 +19640,8 @@
                 "followers",
                 "engagementRate",
                 "handle",
+                "largestPlatform",
+                "platformFollowers",
                 "views",
                 "viewsSource",
                 "avatarUrl",
@@ -20012,45 +20032,10 @@
             "minLength": 3,
             "maxLength": 3
           },
-          "followers": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "engagementRate": {
-            "type": "number"
-          },
           "handle": {
             "type": [
               "string",
               "null"
-            ]
-          },
-          "views": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "viewsSource": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "DEMO",
-                  "MEASURED",
-                  "MIXED"
-                ]
-              },
-              {
-                "type": "null"
-              }
             ]
           },
           "avatarUrl": {
@@ -20094,7 +20079,84 @@
                     "null"
                   ]
                 },
-                "createdAt": {}
+                "createdAt": {},
+                "status": {
+                  "type": "string"
+                },
+                "formats": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "credibilityScore": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "following": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "postsCount": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "accountBio": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "isVerified": {
+                  "type": "boolean"
+                },
+                "isVisible": {
+                  "type": "boolean"
+                },
+                "averageViews": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "factsReadAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
               },
               "required": [
                 "id",
@@ -20104,7 +20166,17 @@
                 "followers",
                 "engagementRate",
                 "avatarUrl",
-                "createdAt"
+                "createdAt",
+                "status",
+                "formats",
+                "credibilityScore",
+                "following",
+                "postsCount",
+                "accountBio",
+                "isVerified",
+                "isVisible",
+                "averageViews",
+                "factsReadAt"
               ],
               "additionalProperties": false
             }
@@ -20216,6 +20288,109 @@
               "type": "string"
             }
           },
+          "maritalStatus": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "childrenCount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "credibilityScore": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profession": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasLicense": {
+            "type": "boolean"
+          },
+          "licenseCategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseIssuer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseExpiresOn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasRate": {
+            "type": "boolean"
+          },
+          "minVoucherValue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collaborationTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "currency": {
+                  "type": "string"
+                },
+                "amountNet": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "type",
+                "currency",
+                "amountNet"
+              ],
+              "additionalProperties": false
+            }
+          },
           "isVisible": {
             "type": "boolean"
           },
@@ -20318,6 +20493,21 @@
                   ],
                   "additionalProperties": false
                 },
+                "seriesSource": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "DEMO",
+                        "MEASURED",
+                        "MIXED"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "verification": {
                   "type": "string"
                 },
@@ -20369,6 +20559,20 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "source": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "DEMO",
+                              "MEASURED"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -20376,7 +20580,8 @@
                       "followers",
                       "avgViews",
                       "avgLikes",
-                      "avgComments"
+                      "avgComments",
+                      "source"
                     ],
                     "additionalProperties": false
                   }
@@ -20408,6 +20613,7 @@
                 "platform",
                 "handle",
                 "facts",
+                "seriesSource",
                 "verification",
                 "series",
                 "forecast"
@@ -20483,11 +20689,7 @@
           "licenseStatus",
           "ratePerCampaignNet",
           "rateCurrency",
-          "followers",
-          "engagementRate",
           "handle",
-          "views",
-          "viewsSource",
           "avatarUrl",
           "accounts",
           "followerBand",
@@ -20499,6 +20701,18 @@
           "socialSinceYear",
           "nationalities",
           "languages",
+          "maritalStatus",
+          "childrenCount",
+          "credibilityScore",
+          "profession",
+          "hasLicense",
+          "licenseCategory",
+          "licenseIssuer",
+          "licenseExpiresOn",
+          "hasRate",
+          "minVoucherValue",
+          "collaborationTypes",
+          "rates",
           "isVisible",
           "licenseNumber",
           "charts",
@@ -21521,6 +21735,40 @@
           "isVisible": {
             "type": "boolean"
           },
+          "credibilityScore": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termsAcceptedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termsReceivedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termsVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "approvalStatus": {
             "type": "string",
             "enum": [
@@ -21681,7 +21929,84 @@
                     "null"
                   ]
                 },
-                "createdAt": {}
+                "createdAt": {},
+                "status": {
+                  "type": "string"
+                },
+                "formats": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "credibilityScore": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "following": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "postsCount": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "accountBio": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "isVerified": {
+                  "type": "boolean"
+                },
+                "isVisible": {
+                  "type": "boolean"
+                },
+                "averageViews": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "factsReadAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
               },
               "required": [
                 "id",
@@ -21691,7 +22016,17 @@
                 "followers",
                 "engagementRate",
                 "avatarUrl",
-                "createdAt"
+                "createdAt",
+                "status",
+                "formats",
+                "credibilityScore",
+                "following",
+                "postsCount",
+                "accountBio",
+                "isVerified",
+                "isVisible",
+                "averageViews",
+                "factsReadAt"
               ],
               "additionalProperties": false
             }
@@ -21719,6 +22054,10 @@
           "contentProfile",
           "isVerified",
           "isVisible",
+          "credibilityScore",
+          "termsAcceptedAt",
+          "termsReceivedAt",
+          "termsVersion",
           "approvalStatus",
           "reviewedAt",
           "rejectionReason",
@@ -21976,6 +22315,40 @@
           "isVisible": {
             "type": "boolean"
           },
+          "credibilityScore": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termsAcceptedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termsReceivedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termsVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "approvalStatus": {
             "type": "string",
             "enum": [
@@ -22136,7 +22509,84 @@
                     "null"
                   ]
                 },
-                "createdAt": {}
+                "createdAt": {},
+                "status": {
+                  "type": "string"
+                },
+                "formats": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "credibilityScore": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "following": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "postsCount": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "accountBio": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "isVerified": {
+                  "type": "boolean"
+                },
+                "isVisible": {
+                  "type": "boolean"
+                },
+                "averageViews": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "factsReadAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
               },
               "required": [
                 "id",
@@ -22146,7 +22596,17 @@
                 "followers",
                 "engagementRate",
                 "avatarUrl",
-                "createdAt"
+                "createdAt",
+                "status",
+                "formats",
+                "credibilityScore",
+                "following",
+                "postsCount",
+                "accountBio",
+                "isVerified",
+                "isVisible",
+                "averageViews",
+                "factsReadAt"
               ],
               "additionalProperties": false
             }
@@ -22174,6 +22634,10 @@
           "contentProfile",
           "isVerified",
           "isVisible",
+          "credibilityScore",
+          "termsAcceptedAt",
+          "termsReceivedAt",
+          "termsVersion",
           "approvalStatus",
           "reviewedAt",
           "rejectionReason",
@@ -22341,6 +22805,40 @@
           "isVisible": {
             "type": "boolean"
           },
+          "credibilityScore": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termsAcceptedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termsReceivedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termsVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "approvalStatus": {
             "type": "string",
             "enum": [
@@ -22501,7 +22999,84 @@
                     "null"
                   ]
                 },
-                "createdAt": {}
+                "createdAt": {},
+                "status": {
+                  "type": "string"
+                },
+                "formats": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "credibilityScore": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "following": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "postsCount": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "accountBio": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "isVerified": {
+                  "type": "boolean"
+                },
+                "isVisible": {
+                  "type": "boolean"
+                },
+                "averageViews": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "factsReadAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
               },
               "required": [
                 "id",
@@ -22511,7 +23086,17 @@
                 "followers",
                 "engagementRate",
                 "avatarUrl",
-                "createdAt"
+                "createdAt",
+                "status",
+                "formats",
+                "credibilityScore",
+                "following",
+                "postsCount",
+                "accountBio",
+                "isVerified",
+                "isVisible",
+                "averageViews",
+                "factsReadAt"
               ],
               "additionalProperties": false
             }
@@ -22539,6 +23124,10 @@
           "contentProfile",
           "isVerified",
           "isVisible",
+          "credibilityScore",
+          "termsAcceptedAt",
+          "termsReceivedAt",
+          "termsVersion",
           "approvalStatus",
           "reviewedAt",
           "rejectionReason",
@@ -22738,6 +23327,40 @@
           "isVisible": {
             "type": "boolean"
           },
+          "credibilityScore": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termsAcceptedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termsReceivedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termsVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "approvalStatus": {
             "type": "string",
             "enum": [
@@ -22898,7 +23521,84 @@
                     "null"
                   ]
                 },
-                "createdAt": {}
+                "createdAt": {},
+                "status": {
+                  "type": "string"
+                },
+                "formats": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "credibilityScore": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "following": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "postsCount": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "accountBio": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "isVerified": {
+                  "type": "boolean"
+                },
+                "isVisible": {
+                  "type": "boolean"
+                },
+                "averageViews": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "factsReadAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
               },
               "required": [
                 "id",
@@ -22908,7 +23608,17 @@
                 "followers",
                 "engagementRate",
                 "avatarUrl",
-                "createdAt"
+                "createdAt",
+                "status",
+                "formats",
+                "credibilityScore",
+                "following",
+                "postsCount",
+                "accountBio",
+                "isVerified",
+                "isVisible",
+                "averageViews",
+                "factsReadAt"
               ],
               "additionalProperties": false
             }
@@ -22936,6 +23646,10 @@
           "contentProfile",
           "isVerified",
           "isVisible",
+          "credibilityScore",
+          "termsAcceptedAt",
+          "termsReceivedAt",
+          "termsVersion",
           "approvalStatus",
           "reviewedAt",
           "rejectionReason",
@@ -23275,6 +23989,40 @@
           "isVisible": {
             "type": "boolean"
           },
+          "credibilityScore": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termsAcceptedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termsReceivedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termsVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "approvalStatus": {
             "type": "string",
             "enum": [
@@ -23435,7 +24183,84 @@
                     "null"
                   ]
                 },
-                "createdAt": {}
+                "createdAt": {},
+                "status": {
+                  "type": "string"
+                },
+                "formats": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "credibilityScore": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "following": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "postsCount": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "accountBio": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "isVerified": {
+                  "type": "boolean"
+                },
+                "isVisible": {
+                  "type": "boolean"
+                },
+                "averageViews": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "factsReadAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
               },
               "required": [
                 "id",
@@ -23445,7 +24270,17 @@
                 "followers",
                 "engagementRate",
                 "avatarUrl",
-                "createdAt"
+                "createdAt",
+                "status",
+                "formats",
+                "credibilityScore",
+                "following",
+                "postsCount",
+                "accountBio",
+                "isVerified",
+                "isVisible",
+                "averageViews",
+                "factsReadAt"
               ],
               "additionalProperties": false
             }
@@ -23473,6 +24308,10 @@
           "contentProfile",
           "isVerified",
           "isVisible",
+          "credibilityScore",
+          "termsAcceptedAt",
+          "termsReceivedAt",
+          "termsVersion",
           "approvalStatus",
           "reviewedAt",
           "rejectionReason",
@@ -44239,45 +45078,10 @@
             "minLength": 3,
             "maxLength": 3
           },
-          "followers": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "engagementRate": {
-            "type": "number"
-          },
           "handle": {
             "type": [
               "string",
               "null"
-            ]
-          },
-          "views": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "viewsSource": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "DEMO",
-                  "MEASURED",
-                  "MIXED"
-                ]
-              },
-              {
-                "type": "null"
-              }
             ]
           },
           "avatarUrl": {
@@ -44321,7 +45125,84 @@
                     "null"
                   ]
                 },
-                "createdAt": {}
+                "createdAt": {},
+                "status": {
+                  "type": "string"
+                },
+                "formats": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "credibilityScore": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "following": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "postsCount": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "accountBio": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "isVerified": {
+                  "type": "boolean"
+                },
+                "isVisible": {
+                  "type": "boolean"
+                },
+                "averageViews": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "factsReadAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
               },
               "required": [
                 "id",
@@ -44331,7 +45212,17 @@
                 "followers",
                 "engagementRate",
                 "avatarUrl",
-                "createdAt"
+                "createdAt",
+                "status",
+                "formats",
+                "credibilityScore",
+                "following",
+                "postsCount",
+                "accountBio",
+                "isVerified",
+                "isVisible",
+                "averageViews",
+                "factsReadAt"
               ],
               "additionalProperties": false
             }
@@ -44443,6 +45334,109 @@
               "type": "string"
             }
           },
+          "maritalStatus": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "childrenCount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "credibilityScore": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profession": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasLicense": {
+            "type": "boolean"
+          },
+          "licenseCategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseIssuer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseExpiresOn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasRate": {
+            "type": "boolean"
+          },
+          "minVoucherValue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collaborationTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "currency": {
+                  "type": "string"
+                },
+                "amountNet": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "type",
+                "currency",
+                "amountNet"
+              ],
+              "additionalProperties": false
+            }
+          },
           "isVisible": {
             "type": "boolean"
           },
@@ -44545,6 +45539,21 @@
                   ],
                   "additionalProperties": false
                 },
+                "seriesSource": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "DEMO",
+                        "MEASURED",
+                        "MIXED"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "verification": {
                   "type": "string"
                 },
@@ -44596,6 +45605,20 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "source": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "DEMO",
+                              "MEASURED"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -44603,7 +45626,8 @@
                       "followers",
                       "avgViews",
                       "avgLikes",
-                      "avgComments"
+                      "avgComments",
+                      "source"
                     ],
                     "additionalProperties": false
                   }
@@ -44635,6 +45659,7 @@
                 "platform",
                 "handle",
                 "facts",
+                "seriesSource",
                 "verification",
                 "series",
                 "forecast"
@@ -44695,7 +45720,72 @@
               "count"
             ],
             "additionalProperties": false
-          }
+          },
+          "approvalStatus": {
+            "type": "string"
+          },
+          "reviewedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rejectionReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "religion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photoKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseDocumentKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "termsAcceptedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termsReceivedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termsVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {},
+          "updatedAt": {}
         },
         "required": [
           "id",
@@ -44710,11 +45800,7 @@
           "licenseStatus",
           "ratePerCampaignNet",
           "rateCurrency",
-          "followers",
-          "engagementRate",
           "handle",
-          "views",
-          "viewsSource",
           "avatarUrl",
           "accounts",
           "followerBand",
@@ -44726,12 +45812,36 @@
           "socialSinceYear",
           "nationalities",
           "languages",
+          "maritalStatus",
+          "childrenCount",
+          "credibilityScore",
+          "profession",
+          "hasLicense",
+          "licenseCategory",
+          "licenseIssuer",
+          "licenseExpiresOn",
+          "hasRate",
+          "minVoucherValue",
+          "collaborationTypes",
+          "rates",
           "isVisible",
           "licenseNumber",
           "charts",
           "lookalikes",
           "workedWithBrandCampaigns",
-          "advertiserRating"
+          "advertiserRating",
+          "approvalStatus",
+          "reviewedAt",
+          "rejectionReason",
+          "religion",
+          "address",
+          "photoKey",
+          "licenseDocumentKey",
+          "termsAcceptedAt",
+          "termsReceivedAt",
+          "termsVersion",
+          "createdAt",
+          "updatedAt"
         ],
         "additionalProperties": false
       },
