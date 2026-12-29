@@ -20216,6 +20216,24 @@
               "type": "string"
             }
           },
+          "maritalStatus": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "childrenCount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "isVisible": {
             "type": "boolean"
           },
@@ -20499,6 +20517,8 @@
           "socialSinceYear",
           "nationalities",
           "languages",
+          "maritalStatus",
+          "childrenCount",
           "isVisible",
           "licenseNumber",
           "charts",
@@ -44443,6 +44463,24 @@
               "type": "string"
             }
           },
+          "maritalStatus": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "childrenCount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "isVisible": {
             "type": "boolean"
           },
@@ -44726,6 +44764,8 @@
           "socialSinceYear",
           "nationalities",
           "languages",
+          "maritalStatus",
+          "childrenCount",
           "isVisible",
           "licenseNumber",
           "charts",

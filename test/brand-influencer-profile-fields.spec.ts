@@ -37,6 +37,51 @@ describe('the brand-side influencer profile', () => {
     expect(Array.isArray(res.body.languages)).toBe(true);
   });
 
+  /**
+   * The two fields the portal listed as "the platform does not collect", which was the opposite of the truth: she
+   * can answer both, and the document simply never named them. Declaring them is the whole fix, the same one #529
+   * was, and the reason the card read as blocked on a product decision that had already been made.
+   */
+  it('carries marital status and children count, with null telling "not answered" from zero', async () => {
+    await ctx.db
+      .update(schema.influencers)
+      .set({ maritalStatus: null, childrenCount: null })
+      .where(eq(schema.influencers.id, seed.influencerProfileId));
+
+    const empty = await request(ctx.http()).get(`/v1/brand/influencers/${seed.influencerProfileId}`).set(brand());
+    expect(empty.status).toBe(200);
+    expect(empty.body).toHaveProperty('maritalStatus');
+    expect(empty.body).toHaveProperty('childrenCount');
+    expect(empty.body.maritalStatus).toBeNull();
+    expect(empty.body.childrenCount).toBeNull();
+
+    await ctx.db
+      .update(schema.influencers)
+      .set({ maritalStatus: 'MARRIED', childrenCount: 0 })
+      .where(eq(schema.influencers.id, seed.influencerProfileId));
+    const answered = await request(ctx.http()).get(`/v1/brand/influencers/${seed.influencerProfileId}`).set(brand());
+    expect(answered.body.maritalStatus).toBe('MARRIED');
+    // Zero children is an answer, and it must not read as "never said".
+    expect(answered.body.childrenCount).toBe(0);
+  });
+
+  /**
+   * The other half of the same rule, and the one that was leaking: the row is spread, so `religion` reached a brand
+   * in the payload even though the schema never declared it and its own comment says no advertiser-facing read
+   * exposes it. The platform admin's read still sees it - that is a different audience and a different card.
+   */
+  it('does not send religion to a brand at all, not even undeclared', async () => {
+    await ctx.db
+      .update(schema.influencers)
+      .set({ religion: 'مسلمة' })
+      .where(eq(schema.influencers.id, seed.influencerProfileId));
+
+    const res = await request(ctx.http()).get(`/v1/brand/influencers/${seed.influencerProfileId}`).set(brand());
+    expect(res.status).toBe(200);
+    expect('religion' in res.body).toBe(false);
+    expect(JSON.stringify(res.body)).not.toContain('مسلمة');
+  });
+
   it('names the row\'s creation time as the join date, and returns what the row actually holds', async () => {
     const [row] = await ctx.db
       .select({ createdAt: schema.influencers.createdAt })

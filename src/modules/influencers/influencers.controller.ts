@@ -141,6 +141,19 @@ export const influencerDetailSchema = influencerCardSchema.extend({
   socialSinceYear: z.number().int().nullable(),
   nationalities: z.array(z.string()),
   languages: z.array(z.string()),
+  /**
+   * Two more the frame `_12` draws, and the same gap as the five above: on the row, in the payload, undeclared.
+   *
+   * A brand's profile screen cannot draw a field the document does not name, so the portal was listing them as
+   * fields the platform does not collect - which was the opposite of the truth, since she can answer both.
+   * `childrenCount` is null for "not answered" and 0 for "she has none", and those are different sentences on the
+   * screen, so the null is declared rather than collapsed to a number.
+   *
+   * `religion` is deliberately absent: see the omission in the service. It is hers to answer and never a brand's
+   * to read, so it is not declared and it does not travel.
+   */
+  maritalStatus: z.string().nullable(),
+  childrenCount: z.number().int().nullable(),
   isVisible: z.boolean(),
   licenseNumber: z.string().nullable(),
   accounts: z.array(accountSchema),

@@ -686,8 +686,19 @@ export class InfluencersService {
       ? Math.max(...accounts.map((a) => a.engagementRate ?? 0))
       : null;
     const bands = await this.settings.get('tiers');
+    /**
+     * `religion` does not travel to a brand, and the row is spread rather than selected field by field, so it has
+     * to be taken out here rather than left out of a select.
+     *
+     * The schema's own rule says it: "a person answers this in her own words or not at all. Nothing here is used to
+     * decide anything about her, and no advertiser-facing read exposes it." The document never declared it, which
+     * made that rule look kept while the payload carried it anyway - the mismatch in #657, in the direction that
+     * leaks rather than the direction that promises. The platform admin's read still sees it, because `ctx` is null
+     * there, and her own routes do not come through here at all.
+     */
+    const profile = ctx ? (({ religion: _religion, ...rest }) => rest)(influencer) : influencer;
     return {
-      ...influencer,
+      ...profile,
       // The row's own creation time, under the name the screen uses for it. `createdAt` is what the column is
       // called; «تاريخ الانضمام للمنصة» is what it means to a brand reading the profile (#529).
       joinedAt: influencer.createdAt.toISOString(),
