@@ -46,11 +46,14 @@ const offerRowSchema = z.object({
   branchCity: z.string().nullable(),
   late: z.boolean(),
   /**
-   * CASH or GIFT, so the screen knows before its first render whether a price exists to ask for. Never derived from a
-   * null offer: an in-kind campaign and a cash campaign with no offer are both null there, and the two states call for
-   * different screens.
+   * CASH, GIFT or VOUCHER, so the screen knows before its first render whether a price exists to ask for and, on a
+   * voucher campaign, that there are terms to draw. Never derived from a null offer: an in-kind campaign and a cash
+   * campaign with no offer are both null there, and the two states call for different screens.
+   *
+   * VOUCHER is its own kind rather than a second spelling of GIFT. It was missing here while the campaign form already
+   * wrote it, so a voucher invitation failed this shape and the influencer app was never told what she was offered.
    */
-  compensationKind: z.enum(['CASH', 'GIFT']),
+  compensationKind: z.enum(['CASH', 'GIFT', 'VOUCHER']),
   /** Whether the invitation's own expiry has passed - the clock the accept path refuses with INVITATION_EXPIRED. */
   closedByExpiry: z.boolean(),
   /** Which clock closed it, when one has: the row's expiry or the campaign's deadline day. Null while it is open. */
@@ -146,6 +149,19 @@ const workingHourSchema = z.object({
 // and it is the fallback printed beside the barcode when a QR will not scan. A detail that is a subset of its
 // own list row is how a blank line gets drawn on the screen that matters most.
 const offerDetailSchema = offerRowSchema.extend({
+  /**
+   * The voucher's terms on the screen where she decides, null on a cash or gift campaign.
+   *
+   * Detail only: the list card names the kind and nothing else, and three more strings on every row would be weight
+   * the card does not draw. The value is in the campaign's own currency, which the payload already carries.
+   */
+  voucher: z
+    .object({
+      name: z.string().nullable(),
+      description: z.string().nullable(),
+      value: z.number().int().nullable(),
+    })
+    .nullable(),
   campaignBrief: z.string().nullable(),
   /** What she must post. Plain text, beside the deliverable it governs, because that is where she decides. */
   campaignInstructions: z.string().nullable(),

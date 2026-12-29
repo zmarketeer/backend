@@ -38894,7 +38894,8 @@
             "type": "string",
             "enum": [
               "CASH",
-              "GIFT"
+              "GIFT",
+              "VOUCHER"
             ]
           },
           "closedByExpiry": {
@@ -39111,7 +39112,8 @@
             "type": "string",
             "enum": [
               "CASH",
-              "GIFT"
+              "GIFT",
+              "VOUCHER"
             ]
           },
           "closedByExpiry": {
@@ -39125,6 +39127,48 @@
                   "expiry",
                   "deadline"
                 ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "voucher": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "description": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "value": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "description",
+                  "value"
+                ],
+                "additionalProperties": false
               },
               {
                 "type": "null"
@@ -39417,6 +39461,7 @@
           "compensationKind",
           "closedByExpiry",
           "closedReason",
+          "voucher",
           "campaignBrief",
           "campaignInstructions",
           "hashtags",

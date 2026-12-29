@@ -482,6 +482,11 @@ export class InvitationsService {
       expiresAt,
       lateAddition: late,
       deliverables: input.input.deliverables ?? campaign.deliverables ?? null,
+      // Copied at send, like the deliverables: the terms she is offered are fixed on the invitation that offered
+      // them, so a brand editing the campaign later cannot rewrite an agreement she has already accepted.
+      voucherName: campaign.voucherName ?? null,
+      voucherDescription: campaign.voucherDescription ?? null,
+      voucherValue: campaign.voucherValue ?? null,
     }));
     return { rows, refused };
   }
