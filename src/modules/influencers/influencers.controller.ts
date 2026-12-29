@@ -32,7 +32,7 @@ const filterGroupSchema = z.object({
 });
 
 /** One row of the discovery list: what a brand sees before opening a profile. */
-const influencerCardSchema = z.object({
+export const influencerCardSchema = z.object({
   id: z.string().uuid(),
   displayName: z.string(),
   countryCode: z.string().length(2),
@@ -51,6 +51,12 @@ const influencerCardSchema = z.object({
   // from. Null when she has no verified account, and never a PENDING one: a typed handle nobody checked is
   // not a fact about her yet.
   handle: z.string().nullable(),
+  /**
+   * Which platform her numbers come from, and that platform's follower count - both sent by the discovery read and
+   * neither declared, so a generated client could not draw the badge the card already shows.
+   */
+  largestPlatform: z.string().nullable(),
+  platformFollowers: z.number().int().nullable(),
   // The largest average views across the profile's channels over the last 30 days, or null when no
   // channel has ever been read.
   views: z.number().int().nullable(),
@@ -101,6 +107,9 @@ const chartSchema = z.object({
     averageViews: z.number().int().nullable(),
     readAt: z.coerce.date().nullable(),
   }),
+  /** Where the points come from: DEMO, MEASURED, MIXED, or null when the window holds no rows. */
+  seriesSource: z.enum(['DEMO', 'MEASURED', 'MIXED']).nullable(),
+
   /** VERIFIED, NOT_VERIFIED, or NOT_READ. A badge nobody asked about is not a badge that came back negative. */
   verification: z.string(),
   series: z.array(
@@ -112,12 +121,21 @@ const chartSchema = z.object({
       avgViews: z.number().int().nullable(),
       avgLikes: z.number().int().nullable(),
       avgComments: z.number().int().nullable(),
+      /** Each point carries its own provenance: a window can mix a measured day with a seeded one. */
+      source: z.enum(['DEMO', 'MEASURED']).nullable(),
     }),
   ),
   forecast: z.array(z.object({ day: z.string(), followers: z.number().int() })),
 });
 
-export const influencerDetailSchema = influencerCardSchema.extend({
+/**
+ * The detail is the card minus the six aggregates the card computes for a list and the detail does not: it sends the
+ * accounts and the series, and a reader derives the rest from those. Declaring them here made the document promise
+ * six values the route never returns - the #657 direction - so they are omitted rather than invented at the handler.
+ */
+export const influencerDetailSchema = influencerCardSchema
+  .omit({ followers: true, engagementRate: true, views: true, viewsSource: true, largestPlatform: true, platformFollowers: true })
+  .extend({
   userId: z.string().uuid().nullable(),
   bio: z.string().nullable(),
   birthYear: z.number().int().nullable(),
@@ -154,9 +172,49 @@ export const influencerDetailSchema = influencerCardSchema.extend({
    */
   maritalStatus: z.string().nullable(),
   childrenCount: z.number().int().nullable(),
+  /**
+   * The rest of what the read sends and the document did not name - found by comparing the two rather than by
+   * reading the schema, which is the only way this class of gap gets found at all.
+   *
+   * Every one here is a fact about her work that a brand's screen can legitimately draw: her credibility score, her
+   * profession, whether she holds a licence and what it covers, whether she prices by rate or by campaign, the
+   * voucher floor she will take, and the collaboration types she offers. `rates` is what an invitation to her would
+   * offer and the read has always returned it.
+   *
+   * The fields that are *not* here were removed from the payload instead of declared: see the withheld list in the
+   * service, which names each one and why.
+   */
+  credibilityScore: z.number().int().nullable(),
+  profession: z.string().nullable(),
+  hasLicense: z.boolean(),
+  licenseCategory: z.string().nullable(),
+  licenseIssuer: z.string().nullable(),
+  licenseExpiresOn: z.string().nullable(),
+  hasRate: z.boolean(),
+  minVoucherValue: z.number().int().nullable(),
+  collaborationTypes: z.array(z.string()),
+  rates: z.array(z.object({ type: z.string(), currency: z.string(), amountNet: z.number().int() })),
   isVisible: z.boolean(),
   licenseNumber: z.string().nullable(),
-  accounts: z.array(accountSchema),
+  /**
+   * Her linked accounts, in the shape the read sends: the account object carries its own status, formats,
+   * credibility score, following and post count, and the card draws several of them. Declared here rather than
+   * trimmed, because none of them is private and the portal already reads the raw payload.
+   */
+  accounts: z.array(
+    accountSchema.extend({
+      status: z.string(),
+      formats: z.array(z.string()),
+      credibilityScore: z.number().int().nullable(),
+      following: z.number().int().nullable(),
+      postsCount: z.number().int().nullable(),
+      accountBio: z.string().nullable(),
+      isVerified: z.boolean(),
+      isVisible: z.boolean(),
+      averageViews: z.number().int().nullable(),
+      factsReadAt: z.coerce.date().nullable(),
+    }),
+  ),
   charts: z.array(chartSchema),
   lookalikes: z.array(
     z.object({
@@ -172,6 +230,29 @@ export const influencerDetailSchema = influencerCardSchema.extend({
   followerBand: z
     .object({ name: z.string(), labelAr: z.string(), minFollowers: z.number().int(), maxFollowers: z.number().int().nullable() })
     .nullable(),
+  });
+
+/**
+ * The same profile, for the platform admin's read rather than a brand's.
+ *
+ * It carries what the advertiser path withholds - the platform's own review of the account, her address, her
+ * religion, the terms she accepted, and the storage keys - because the admin's job includes all of them and the
+ * service returns them when `ctx` is null. Declaring them is what keeps the published document equal to what that
+ * route actually sends; the withholding is a property of the audience, not of the row.
+ */
+export const adminInfluencerDetailSchema = influencerDetailSchema.extend({
+  approvalStatus: z.string(),
+  reviewedAt: z.coerce.date().nullable(),
+  rejectionReason: z.string().nullable(),
+  religion: z.string().nullable(),
+  address: z.string().nullable(),
+  photoKey: z.string().nullable(),
+  licenseDocumentKey: z.string().nullable(),
+  termsAcceptedAt: z.coerce.date().nullable(),
+  termsReceivedAt: z.coerce.date().nullable(),
+  termsVersion: z.string().nullable(),
+  createdAt: z.coerce.date(),
+  updatedAt: z.coerce.date(),
 });
 
 @ApiTags('brand')
@@ -419,7 +500,7 @@ const myRatesSchema = z.object({
   rates: z.array(z.object({ type: z.string(), amountNet: z.number().int() })),
 });
 
-const myProfileSchema = z.object({
+export const myProfileSchema = z.object({
   id: z.string().uuid(),
   userId: z.string().uuid().nullable(),
   displayName: z.string(),
@@ -441,6 +522,14 @@ const myProfileSchema = z.object({
   contentProfile: z.array(z.string()),
   isVerified: z.boolean(),
   isVisible: z.boolean(),
+  /**
+   * Her own credibility score, and the terms she accepted - hers to see, and the acceptance is the record the app
+   * shows back to her. Sent since the columns existed, never declared.
+   */
+  credibilityScore: z.number().int().nullable(),
+  termsAcceptedAt: z.coerce.date().nullable(),
+  termsReceivedAt: z.coerce.date().nullable(),
+  termsVersion: z.string().nullable(),
   // The platform's decision on her own account: PENDING until an operator approves it, and the app
   // shows her that state rather than an empty home screen with no explanation.
   approvalStatus: z.enum(['PENDING', 'APPROVED', 'REJECTED']),
@@ -473,7 +562,25 @@ const myProfileSchema = z.object({
   // change. The stored key never appears in a response: a key is not a link.
   avatarUrl: z.string().nullable(),
   avatarExpiresAt: z.string().nullable(),
-  accounts: z.array(accountSchema),
+  /**
+   * Her linked accounts, in the shape the read sends: the account object carries its own status, formats,
+   * credibility score, following and post count, and the card draws several of them. Declared here rather than
+   * trimmed, because none of them is private and the portal already reads the raw payload.
+   */
+  accounts: z.array(
+    accountSchema.extend({
+      status: z.string(),
+      formats: z.array(z.string()),
+      credibilityScore: z.number().int().nullable(),
+      following: z.number().int().nullable(),
+      postsCount: z.number().int().nullable(),
+      accountBio: z.string().nullable(),
+      isVerified: z.boolean(),
+      isVisible: z.boolean(),
+      averageViews: z.number().int().nullable(),
+      factsReadAt: z.coerce.date().nullable(),
+    }),
+  ),
 });
 
 /** What the app asks for before it uploads a photo: the type it will send, and how big it is. */

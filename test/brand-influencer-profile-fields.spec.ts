@@ -70,6 +70,64 @@ describe('the brand-side influencer profile', () => {
    * in the payload even though the schema never declared it and its own comment says no advertiser-facing read
    * exposes it. The platform admin's read still sees it - that is a different audience and a different card.
    */
+  /**
+   * The rest of what the spread was sending, and the reason this went from a two-field fix to a strip: the licence
+   * document's storage key, the photo's, and the platform's private review of her account - including why it was
+   * refused - all reached a brand because the read returns the whole row.
+   */
+  it('withholds storage keys, the private review and her own answers from a brand', async () => {
+    await ctx.db
+      .update(schema.influencers)
+      .set({
+        photoKey: 'influencers/photo-1.jpg',
+        licenseDocumentKey: 'licenses/doc-1.pdf',
+        approvalStatus: 'APPROVED',
+        rejectionReason: 'مستند غير واضح',
+        address: '١٢ شارع التحرير، الدقي',
+        religion: 'مسلمة',
+      })
+      .where(eq(schema.influencers.id, seed.influencerProfileId));
+
+    const res = await request(ctx.http()).get(`/v1/brand/influencers/${seed.influencerProfileId}`).set(brand());
+    expect(res.status).toBe(200);
+    for (const field of [
+      'photoKey',
+      'licenseDocumentKey',
+      'approvalStatus',
+      'reviewedAt',
+      'rejectionReason',
+      'address',
+      'religion',
+      'termsAcceptedAt',
+      'termsReceivedAt',
+      'termsVersion',
+      'createdAt',
+      'updatedAt',
+    ]) {
+      expect(field in res.body, `${field} reached a brand`).toBe(false);
+    }
+    // And the values themselves are nowhere in the body, not merely unnamed at the top level.
+    const body = JSON.stringify(res.body);
+    expect(body).not.toContain('influencers/photo-1.jpg');
+    expect(body).not.toContain('licenses/doc-1.pdf');
+    expect(body).not.toContain('مستند غير واضح');
+  });
+
+  /** The platform admin's read keeps every one of them: a different audience with a different job. */
+  it('still sends the review and the keys to the platform admin', async () => {
+    await ctx.db
+      .update(schema.influencers)
+      .set({ licenseDocumentKey: 'licenses/doc-2.pdf', rejectionReason: 'مستند غير واضح' })
+      .where(eq(schema.influencers.id, seed.influencerProfileId));
+
+    const res = await request(ctx.http())
+      .get(`/v1/admin/influencers/${seed.influencerProfileId}/detail`)
+      .set({ Authorization: `Bearer ${seed.adminToken}` });
+    expect(res.status).toBe(200);
+    expect(res.body.licenseDocumentKey).toBe('licenses/doc-2.pdf');
+    expect(res.body.rejectionReason).toBe('مستند غير واضح');
+  });
+
   it('does not send religion to a brand at all, not even undeclared', async () => {
     await ctx.db
       .update(schema.influencers)

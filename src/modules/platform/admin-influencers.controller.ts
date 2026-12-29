@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { ZodApi } from '../../common/openapi.js';
 import { Roles, RolesGuard } from '../../common/roles.guard.js';
 import { ZodPipe } from '../../common/zod.js';
-import { influencerDetailSchema } from '../influencers/influencers.controller.js';
+import { adminInfluencerDetailSchema } from '../influencers/influencers.controller.js';
 import { InfluencersService } from '../influencers/influencers.service.js';
 import { AdminInfluencersService, influencerPatchSchema, influencerRejectSchema } from './admin-influencers.service.js';
 import { pageQuerySchema } from './admin.service.js';
@@ -87,7 +87,7 @@ export class AdminInfluencersController {
 
   @ZodApi({
     summary: 'One influencer in the brand profile shape: accounts, 15-day series, forecast and lookalikes',
-    response: influencerDetailSchema,
+    response: adminInfluencerDetailSchema,
   })
   @Get('influencers/:id/detail')
   influencerDetail(@Param('id', ParseUUIDPipe) id: string) {

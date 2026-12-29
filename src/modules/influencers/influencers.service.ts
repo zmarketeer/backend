@@ -687,16 +687,44 @@ export class InfluencersService {
       : null;
     const bands = await this.settings.get('tiers');
     /**
-     * `religion` does not travel to a brand, and the row is spread rather than selected field by field, so it has
-     * to be taken out here rather than left out of a select.
+     * What a brand may not read, taken out of the row rather than left out of a select, because this read returns
+     * `{ ...influencer, ... }` and the row is the whole table.
      *
-     * The schema's own rule says it: "a person answers this in her own words or not at all. Nothing here is used to
-     * decide anything about her, and no advertiser-facing read exposes it." The document never declared it, which
-     * made that rule look kept while the payload carried it anyway - the mismatch in #657, in the direction that
-     * leaks rather than the direction that promises. The platform admin's read still sees it, because `ctx` is null
-     * there, and her own routes do not come through here at all.
+     * Four kinds, and the reasoning is the point - each was a decision, not a tidy-up:
+     *
+     * - **Storage keys.** `photoKey` and `licenseDocumentKey` are the names of objects in the bucket. The
+     *   `myProfileSchema` comment promises "the stored key never appears in a response, exactly like the photo's";
+     *   it appeared in this one. A brand has no use for either and the safe reading is that they must not have them.
+     * - **The platform's private review.** `approvalStatus`, `reviewedAt` and `rejectionReason` are an operator's
+     *   judgement about her account, including why it was refused. That is between the platform and her.
+     * - **Her own answers about herself.** `religion` (the schema's own rule: "no advertiser-facing read exposes
+     *   it") and `address` - the brand screen draws her city, and her street is not a fact about her work.
+     * - **The terms she accepted.** `termsAcceptedAt`, `termsReceivedAt`, `termsVersion` are a record of her
+     *   consent held for the platform, not a credential a brand reads.
+     *
+     * `createdAt`/`updatedAt` go too: the payload already names the same fact as `joinedAt`, and two names for one
+     * value is how a screen ends up printing a row's internals.
+     *
+     * The platform admin's read keeps every one of them - `ctx` is null there, which is a different audience with a
+     * different job - and her own routes do not come through this method at all.
      */
-    const profile = ctx ? (({ religion: _religion, ...rest }) => rest)(influencer) : influencer;
+    const ADVERTISER_WITHHELD = [
+      'religion',
+      'address',
+      'photoKey',
+      'licenseDocumentKey',
+      'approvalStatus',
+      'reviewedAt',
+      'rejectionReason',
+      'termsAcceptedAt',
+      'termsReceivedAt',
+      'termsVersion',
+      'createdAt',
+      'updatedAt',
+    ] as const;
+    const profile = ctx
+      ? (Object.fromEntries(Object.entries(influencer).filter(([key]) => !(ADVERTISER_WITHHELD as readonly string[]).includes(key))) as typeof influencer)
+      : influencer;
     return {
       ...profile,
       // The row's own creation time, under the name the screen uses for it. `createdAt` is what the column is
