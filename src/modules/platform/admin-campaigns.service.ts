@@ -91,11 +91,17 @@ export class AdminCampaignsService {
   async campaign(id: string) {
     const [row] = rows<Record<string, unknown>>(
       await this.db.execute(sql`
-        select c.id, c.name, c.status, c.decision_reason as "decisionReason",
+        select c.id, c.code, c.name, c.status, c.decision_reason as "decisionReason",
           c.starts_on as "startsOn", c.ends_on as "endsOn", c.currency, c.budget, c.brief,
           c.landing_url as "landingUrl", c.payment_model as "paymentModel", c.compensation,
           c.amount_per_influencer as "amountPerInfluencer", c.created_at as "createdAt",
           b.name as "brandName", o.name as "organizationName",
+          -- Who at the platform answers for this brand. It is the organization's, not the campaign's: one person is
+          -- responsible for a client, and copying the name onto each campaign would leave every campaign carrying a
+          -- manager who stopped being responsible for the client months ago. Read through the brand, so it is
+          -- always the current one, and null when nobody has been assigned rather than an empty name.
+          (select json_build_object('id', am.id, 'name', am.full_name, 'email', am.email)
+            from users am where am.id = o.account_manager_user_id) as "accountManager",
           (select count(*)::int from invitations i where i.campaign_id = c.id) as "invitationCount",
           (select count(*)::int from coverages cv join invitations i on i.id = cv.invitation_id
             where i.campaign_id = c.id and cv.status = 'PENDING') as "pendingCoverages"
@@ -115,7 +121,42 @@ export class AdminCampaignsService {
         order by br.name, br.id
       `),
     );
-    return { ...withInstants(row, ['createdAt']), types, branches, topInfluencers: await this.reports.topInfluencers(id) };
+    // The countries the campaign runs in, read from its branches, which is the only place a campaign says where it is.
+    // It is a list because the screen draws a list, and because "one country" is a rule of the create path rather than
+    // a fact about the model: the day a campaign may span two, this read already answers both.
+    const targetCountries = rows<{ code: string; name: string; nameEn: string | null }>(
+      await this.db.execute(sql`
+        select distinct br.country_code as "code", co.name_ar as "name", co.name_en as "nameEn"
+        from campaign_branches cb join branches br on br.id = cb.branch_id
+        left join countries co on co.code = br.country_code
+        where cb.campaign_id = ${id}::uuid
+        order by 1
+      `),
+    );
+    // The platforms the campaign asks for, from the deliverables it was authored with. Not the platforms its work
+    // arrived on: a campaign that has run for a week and one that launched this morning answer the same question the
+    // same way, and the second one does not read as a campaign with no platforms. A campaign written before
+    // deliverables existed answers with nothing, which is the truth about it rather than a guess from its coverages.
+    //
+    // Upper case, because a deliverable stores the wizard's own string ('instagram') and every other platform field in
+    // this API speaks the enum's case ('INSTAGRAM'). One casing in the payload is what lets a screen match a chip
+    // against the platform list it already has.
+    const approvedPlatforms = rows<{ platform: string }>(
+      await this.db.execute(sql`
+        select distinct upper(d ->> 'platform') as platform
+        from campaigns c, jsonb_array_elements(coalesce(c.deliverables, '[]'::jsonb)) d
+        where c.id = ${id}::uuid and coalesce(d ->> 'platform', '') <> ''
+        order by 1
+      `),
+    ).map((entry) => entry.platform);
+    return {
+      ...withInstants(row, ['createdAt']),
+      targetCountries,
+      approvedPlatforms,
+      types,
+      branches,
+      topInfluencers: await this.reports.topInfluencers(id),
+    };
   }
 
   async campaignInvitations(id: string) {

@@ -1,14 +1,15 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createSeededTestApp, dayFrom, headers, type TestCtx } from './helpers.js';
-import { sql } from 'drizzle-orm';
-import { campaignCode } from '../src/modules/campaigns/code.js';
+import { eq, sql } from 'drizzle-orm';
+import { schema } from '../src/db/db.js';
 
 /**
  * Two decisions that are the platform's rather than a brand's, and the two behaviours they buy.
  *
- * The code: the frame draws «#CMP-2048», and a counter behind it would need a uniqueness guarantee and a story for
- * two campaigns created at once. Derived from the id instead, so it cannot collide with itself and never renumbers.
+ * The code: the frame draws «#CMP-2048». It is stored and counted, not derived from the id - a derivation changes the
+ * day the shortening rule does, and a code somebody already quoted has to keep meaning the same campaign. Two
+ * campaigns created in the same instant are answered by the unique constraint, which is what a constraint is for.
  *
  * The resume: `PAUSED -> ACTIVE` is in the state machine, and `assertStartNotPassed` refused it for every campaign
  * that had begun - which is every campaign anyone would pause. A resume is a continuation, not a launch, so the
@@ -28,13 +29,12 @@ afterAll(async () => {
 });
 
 describe('the campaign code', () => {
-  it('is the id, shortened, and never a counter', () => {
-    const id = '3f9a21b4-1111-4222-8333-444455556666';
-    expect(campaignCode(id)).toBe('CMP-3F9A21B4');
-    // A pure function of the id: the same campaign asks twice and gets the same answer.
-    expect(campaignCode(id)).toBe(campaignCode(id));
-    // Two ids differing in one character produce two codes, which a counter cannot promise on its own.
-    expect(campaignCode(id)).not.toBe(campaignCode('3f9a21b5-1111-4222-8333-444455556666'));
+  it('is a stored number with a prefix, and no two campaigns share one', async () => {
+    const stored = await ctx.db.select({ id: schema.campaigns.id, code: schema.campaigns.code }).from(schema.campaigns);
+    expect(stored.length).toBeGreaterThan(1);
+    for (const row of stored) expect(row.code).toMatch(/^CMP-\d+$/);
+    // The uniqueness constraint, seen from the rows: a counter plus a constraint, not a counter plus a hope.
+    expect(new Set(stored.map((row) => row.code)).size).toBe(stored.length);
   });
 
   it('is carried by the detail read and by the list, and they agree', async () => {
@@ -56,14 +56,18 @@ describe('the campaign code', () => {
 
     const detail = await request(ctx.http()).get(`/v1/brand/campaigns/${id}`).set(brand());
     expect(detail.status).toBe(200);
-    expect(detail.body.code).toMatch(/^CMP-[0-9A-F]{8}$/);
-    expect(detail.body.code).toBe(campaignCode(id));
+    expect(detail.body.code).toMatch(/^CMP-\d+$/);
+    // The value is the column's, not something the read recomputes: a code that changed between two reads would be a
+    // code nobody could quote.
+    const [stored] = await ctx.db.select({ code: schema.campaigns.code }).from(schema.campaigns).where(eq(schema.campaigns.id, id));
+    expect(detail.body.code).toBe(stored.code);
+    expect(created.body.code).toBe(stored.code);
 
     const list = await request(ctx.http()).get('/v1/brand/campaigns').set(brand());
     expect(list.status, JSON.stringify(list.body).slice(0, 300)).toBe(200);
     const items = (list.body.items ?? list.body) as { id: string; code: string }[];
     const row = items.find((item) => item.id === id);
-    // Two screens, one derivation: the card and its detail cannot print different codes.
+    // Two screens, one column: the card and its detail cannot print different codes.
     expect(row?.code).toBe(detail.body.code);
   });
 });

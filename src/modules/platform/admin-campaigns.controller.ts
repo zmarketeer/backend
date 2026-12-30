@@ -115,6 +115,8 @@ export class AdminCampaignsController {
     summary: 'One campaign: its own row, its types and its branches, with the list counts',
     response: z.object({
       id: z.string().uuid(),
+      /** The code the console prints: «CMP-» and a number, assigned once and stored. */
+      code: z.string(),
       name: z.string(),
       status: z.string(),
       decisionReason: z.string().nullable(),
@@ -133,6 +135,19 @@ export class AdminCampaignsController {
       invitationCount: z.number().int(),
       pendingCoverages: z.number().int(),
       types: z.array(z.string()),
+      /**
+       * The countries the campaign runs in, read from its branches. One entry today, because the create path refuses a
+       * campaign that spans two; a list because the screen draws a list and the rule is the create path's, not the
+       * model's.
+       */
+      targetCountries: z.array(z.object({ code: z.string(), name: z.string(), nameEn: z.string().nullable() })),
+      /**
+       * The platforms the campaign asks for, from the deliverables it was authored with. Empty on a campaign written
+       * before deliverables existed: an empty list is that campaign's answer, not a failure to read one.
+       */
+      approvedPlatforms: z.array(z.string()),
+      /** Who at the platform answers for this brand. Null when nobody has been assigned. */
+      accountManager: z.object({ id: z.string().uuid(), name: z.string(), email: z.string() }).nullable(),
       branches: z.array(z.object({ id: z.string().uuid(), name: z.string(), city: z.string().nullable() })),
       topInfluencers: z.object({
         items: z.array(
