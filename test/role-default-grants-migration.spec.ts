@@ -4,6 +4,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { describe, expect, it } from 'vitest';
 import * as schema from '../src/db/schema/index.js';
+import { DEMO_PERMISSIONS } from '../src/db/seed-data.js';
 
 /**
  * Every real brand-side account gets its role's codes once, and nobody who already holds any is touched.
@@ -19,10 +20,19 @@ import * as schema from '../src/db/schema/index.js';
  */
 const MIGRATION = readFileSync('drizzle/0143_role_default_grants.sql', 'utf8');
 
-const OWNER = ['billing.view', 'branches.manage', 'branches.view', 'campaigns.manage', 'campaigns.view', 'dashboard.view', 'team.manage'];
-const MARKETING = ['campaigns.manage', 'campaigns.view', 'dashboard.view'];
-const FINANCE = ['billing.manage', 'billing.view', 'dashboard.view'];
-const BRANCH = ['branches.view', 'campaigns.view', 'checkin.record', 'dashboard.view'];
+/**
+ * The expectations below are the seed's own lists, not a second copy of them.
+ *
+ * The policy lives in one place, `DEMO_PERMISSIONS` in `src/db/seed-data.ts`: `seed-permissions.spec.ts` pins the
+ * seed against `ALL_PERMISSIONS` and `BRANCH_STAFF_PERMISSIONS`, and the last test in this file pins the arrays this
+ * migration writes against the seed. So a divergence fails the build with the role named, instead of surfacing in
+ * production as a campaign page with no pay button and nothing saying why.
+ */
+const sorted = (role: keyof typeof DEMO_PERMISSIONS) => [...DEMO_PERMISSIONS[role]!].sort();
+const OWNER = sorted('ORG_OWNER');
+const MARKETING = sorted('MARKETING_MANAGER');
+const FINANCE = sorted('FINANCE_MANAGER');
+const BRANCH = sorted('BRANCH_STAFF');
 
 describe('the role default grants migration', () => {
   it('grants each role exactly its set, skips a recorded revocation, and is idempotent', async () => {
@@ -85,5 +95,31 @@ describe('the role default grants migration', () => {
     await client.exec(MIGRATION);
     const rows = await client.query<{ n: number }>(`select count(*)::int as n from users where cardinality(permissions) > 0`);
     expect(rows.rows[0]!.n).toBe(0);
+  });
+});
+
+/** The arrays this migration writes, in file order, read back out of the SQL rather than restated here. */
+function grantsIn(sql: string): string[][] {
+  return [...sql.matchAll(/ARRAY\[([^\]]*)\]/g)].map((match) => [...match[1]!.matchAll(/'([^']+)'/g)].map((q) => q[1]!));
+}
+
+describe('0143 grants what the seed grants, role for role', () => {
+  const [owners, marketing, finance, branch] = grantsIn(MIGRATION);
+
+  it('writes four lists, so the parse below is reading the whole file', () => {
+    expect(grantsIn(MIGRATION)).toHaveLength(4);
+  });
+
+  it('writes exactly the seed list for each role it maps', () => {
+    const written: Array<[keyof typeof DEMO_PERMISSIONS, string[] | undefined]> = [
+      ['ORG_OWNER', owners],
+      ['BRAND_MANAGER', owners],
+      ['MARKETING_MANAGER', marketing],
+      ['FINANCE_MANAGER', finance],
+      ['BRANCH_STAFF', branch],
+    ];
+    for (const [role, granted] of written) {
+      expect([...granted!].sort(), `${role}: 0143 and DEMO_PERMISSIONS disagree`).toEqual(sorted(role));
+    }
   });
 });

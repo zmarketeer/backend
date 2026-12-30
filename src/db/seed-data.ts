@@ -36,7 +36,7 @@ const BRAND_FACING_PERMISSIONS: Permission[] = ALL_PERMISSIONS.filter(
   (code) => code !== PERMISSIONS.CONVERSATIONS_READ && code !== PERMISSIONS.CONVERSATIONS_WRITE,
 );
 
-const DEMO_PERMISSIONS: Record<string, Permission[]> = {
+export const DEMO_PERMISSIONS: Record<string, Permission[]> = {
   // The owner and the manager reach the same screens by role; the routes only the owner may reach (brand deletion,
   // the closure request) are named by a role guard and by no code, so no grant can express the difference.
   ORG_OWNER: [...BRAND_FACING_PERMISSIONS],

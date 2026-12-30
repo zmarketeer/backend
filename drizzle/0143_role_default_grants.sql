@@ -9,16 +9,27 @@
 -- null stamp means nobody has ever decided, and an empty array with a stamp means somebody revoked everything on
 -- purpose. Only the first kind is filled here. That is the difference 0141 could not make and had to work around.
 --
--- The mapping, and every code in it is deliberate:
+-- The mapping is the seed's own, role for role (`DEMO_PERMISSIONS` in `src/db/seed-data.ts`), so a demo account and
+-- a real account holding the same role are granted the same thing. A narrower default for production would be a
+-- second policy that the seed and this migration disagree about on the deploy that turns the gate on, which is not a
+-- difference anybody could see from either file alone. There is one list per role, and
+-- `test/role-default-grants-migration.spec.ts` reads these arrays back and fails if they drift from the seed.
 --
---   ORG_OWNER         dashboard.view, campaigns.view, campaigns.manage, branches.view,
---                     branches.manage, billing.view, team.manage            (7 - the portal rail's own codes)
---   BRAND_MANAGER     the same seven                                          (same two role sets in the guards)
---   MARKETING_MANAGER dashboard.view, campaigns.view, campaigns.manage        (3 - the marketing side)
---   FINANCE_MANAGER   dashboard.view, billing.view, billing.manage            (3 - the money side)
+--   ORG_OWNER         the nine brand-facing codes: dashboard.view, campaigns.view, campaigns.manage, branches.view,
+--                     branches.manage, checkin.record, team.manage, billing.view, billing.manage
+--   BRAND_MANAGER     the same nine (both roles reach the same screens; the owner-only routes are role-guarded and
+--                     no code expresses them)
+--   MARKETING_MANAGER dashboard.view, campaigns.view, campaigns.manage, branches.view
+--                                                                             (4 - she picks the branch she authors on)
+--   FINANCE_MANAGER   dashboard.view, campaigns.view, billing.view, billing.manage
+--                                                                             (4 - she reads the campaigns she funds)
 --   BRANCH_STAFF      dashboard.view, campaigns.view, branches.view, checkin.record
 --                                                                             (4 - the BRANCH-scoped set, the
 --                                                                             same four 0134 wrote)
+--
+-- `billing.manage` and `checkin.record` were missing from the owner list in this file's first draft. A real owner
+-- would have opened a campaign and found no way to pay, and no way to record a visit, with nothing on the screen
+-- saying why. Both codes are in the seed, so both are here.
 --
 -- Left alone on purpose: PLATFORM_ADMIN (an operator's codes are granted per person, and `conversations.*` is never
 -- a default), INFLUENCER (the portal is not their product), and any role this file has not heard of - which is
@@ -51,15 +62,15 @@ BEGIN
     RAISE NOTICE 'role default grants: % account(s) hold a role this migration does not map, left untouched', unknown_roles;
   END IF;
 
-  UPDATE users SET permissions = ARRAY['dashboard.view','campaigns.view','campaigns.manage','branches.view','branches.manage','billing.view','team.manage']::text[]
+  UPDATE users SET permissions = ARRAY['dashboard.view','campaigns.view','campaigns.manage','branches.view','branches.manage','checkin.record','team.manage','billing.view','billing.manage']::text[]
   WHERE role IN ('ORG_OWNER', 'BRAND_MANAGER')
     AND COALESCE(cardinality(permissions), 0) = 0 AND permissions_set_at IS NULL;
 
-  UPDATE users SET permissions = ARRAY['dashboard.view','campaigns.view','campaigns.manage']::text[]
+  UPDATE users SET permissions = ARRAY['dashboard.view','campaigns.view','campaigns.manage','branches.view']::text[]
   WHERE role = 'MARKETING_MANAGER'
     AND COALESCE(cardinality(permissions), 0) = 0 AND permissions_set_at IS NULL;
 
-  UPDATE users SET permissions = ARRAY['dashboard.view','billing.view','billing.manage']::text[]
+  UPDATE users SET permissions = ARRAY['dashboard.view','campaigns.view','billing.view','billing.manage']::text[]
   WHERE role = 'FINANCE_MANAGER'
     AND COALESCE(cardinality(permissions), 0) = 0 AND permissions_set_at IS NULL;
 
