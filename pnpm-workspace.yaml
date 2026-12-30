@@ -9,3 +9,15 @@ allowBuilds:
   protobufjs: true
 minimumReleaseAgeExclude:
   - '@whiskeysockets/baileys@7.2.2'
+
+# A transitive glob matcher used by build tooling, pinned off a version Dependabot could not reach.
+#
+# Dependabot's update run failed with `dependency_file_not_resolvable`: it asked for minimatch 11.0.30, pnpm resolved
+# 11.0.31, and because minimatch is not a direct dependency pnpm takes what a fresh install resolves rather than the
+# version it was asked for - so it cannot produce the PR at all. The lockfile held 11.0.10 and 11.0.9, both below the
+# patched version, which left the tree on the affected range with no automated way off it.
+#
+# Scoped to the 11.x range on purpose: the tree also carries 3.1.5, whose API is a different major, and a blanket
+# `minimatch` override would drag that one to 11 and break whatever still calls it. 11.0.30 and above are untouched.
+overrides:
+  minimatch@>=11.0.0 <11.0.30: 11.0.30
