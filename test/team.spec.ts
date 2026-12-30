@@ -90,11 +90,20 @@ describe('team and permissions', () => {
     expect(res.status).toBe(400);
   });
 
-  it('keeps branch staff out of everything except check-in', async () => {
+  it('gives branch staff the branch-scoped screens and refuses her everything else', async () => {
+    // She holds the four BRANCH-scoped codes, so the reads those codes name answer her - scoped to her own branch,
+    // which the campaign list and the branch read already enforce. What she must not reach is the brand's team, its
+    // money, its profile, or creating a campaign: those codes are BRAND-scoped and no grant gives them to her.
     const staffHeaders = headers(seed.staffToken, seed.brandId);
-    expect((await request(ctx.http()).get('/v1/brand/campaigns').set(staffHeaders)).status).toBe(403);
+    expect((await request(ctx.http()).get('/v1/brand/campaigns').set(staffHeaders)).status).toBe(200);
+    const branches = await request(ctx.http()).get('/v1/brand/branches').set(staffHeaders);
+    expect(branches.status).toBe(200);
+    // Scoped, not the whole brand: her grant reads one branch, and the list is where that has to be true.
+    expect((branches.body as { id: string }[]).map((row) => row.id)).toEqual([seed.branchIds[0]]);
     expect((await request(ctx.http()).get('/v1/brand/team/members').set(staffHeaders)).status).toBe(403);
-    expect((await request(ctx.http()).get('/v1/brand/branches').set(staffHeaders)).status).toBe(403);
+    expect((await request(ctx.http()).get('/v1/brand/wallet').set(staffHeaders)).status).toBe(403);
+    const create = await request(ctx.http()).post('/v1/brand/campaigns').set(staffHeaders).send({});
+    expect(create.status).toBe(403);
     const checkin = await request(ctx.http()).post('/v1/brand/checkin').set(staffHeaders).send({ token: 'not-a-real-token' });
     expect(checkin.status).toBe(404);
   });
