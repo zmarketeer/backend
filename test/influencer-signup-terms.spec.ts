@@ -45,11 +45,16 @@ const body = (overrides: Record<string, unknown> = {}) => ({
  * A terms page published at a known moment, so the version a signup records is not a property of the seed.
  *
  * Written with raw SQL because the column holds a whole page document and this only needs its `version`.
+ * The shape is the one the console publishes - `version` inside `content` - because a fixture that put it at the
+ * root would pass against a reader looking in the wrong place, and that is how every real signup came to record a
+ * null version while the spec stayed green.
  */
 async function publishTerms(version: string, publishedAt: string) {
   await ctx.db.execute(sql`
     insert into cms_pages (page_key, locale, draft, published, published_at)
-    values ('terms', 'ar', '{}'::jsonb, ${JSON.stringify({ version })}::jsonb, ${publishedAt}::timestamptz)
+    values ('terms', 'ar', '{}'::jsonb,
+      ${JSON.stringify({ metaTitle: 'الشروط والأحكام', metaDescription: 'الشروط', content: { version } })}::jsonb,
+      ${publishedAt}::timestamptz)
     on conflict (page_key, locale) do update
       set published = excluded.published, published_at = excluded.published_at
   `);

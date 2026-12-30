@@ -502,6 +502,11 @@ export const myRatesBody = z.object({
     .max(4),
 });
 
+const termsAcceptanceBody = z.object({
+  /** The version the screen showed her, as published in the terms page document. */
+  version: z.string().trim().min(1).max(120),
+});
+
 const myRatesSchema = z.object({
   currency: z.string().length(3),
   rates: z.array(z.object({ type: z.string(), amountNet: z.number().int() })),
@@ -722,6 +727,30 @@ export class InfluencerMeController {
   @Put('me/licence')
   setLicenceDocument(@Req() req: any, @Body(new ZodPipe(licenceSubmitBody)) body: z.infer<typeof licenceSubmitBody>) {
     return this.influencers.setLicenceDocument(req.user.id, body.key);
+  }
+
+  /**
+   * Her acceptance of the published terms, recorded server-side.
+   *
+   * `version` is what the screen showed her, and the route refuses it if the published page has moved on: the
+   * acceptance is a record of a specific text, so agreeing to one that is no longer published is not an
+   * acceptance of the current one. 200 rather than 201 - nothing is created at a new address, and the answer is
+   * her profile, so the app unlocks from the server's own record instead of from its own optimism.
+   */
+  @ZodApi({
+    summary: 'Record her acceptance of the published terms, once per account',
+    body: termsAcceptanceBody,
+    response: myProfileSchema,
+    // The document derives 201 from POST, and `@HttpCode(200)` alone leaves that in place beside an empty 200 -
+    // so a client reading the contract would look for the schema under a status the route never sends. `status`
+    // is the decorator's own override, so this route can be honest without touching the shared shape that every
+    // other 200-on-POST route still has.
+    status: 200,
+  })
+  @HttpCode(200)
+  @Post('me/terms')
+  acceptTerms(@Req() req: any, @Body(new ZodPipe(termsAcceptanceBody)) body: z.infer<typeof termsAcceptanceBody>) {
+    return this.influencers.acceptTerms(req.user.id, body);
   }
 
   @ZodApi({ summary: 'Update the signed-in influencer profile', body: profilePatch, response: myProfileSchema })

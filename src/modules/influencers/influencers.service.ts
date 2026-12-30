@@ -1,9 +1,10 @@
 import { ForbiddenException, Inject, Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
-import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BrandContext } from '../../common/auth.types.js';
 import { accountFactsOf, verificationState } from './account-facts.js';
 import { dateKeyInOperatingZone, operatingDayAgo } from '../../common/local-day.js';
+import { publishedTermsVersion } from '../../common/published-terms.js';
 import { seriesSourceOf } from '../../common/series-source.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { CategoriesService } from '../platform/categories.service.js';
@@ -805,6 +806,55 @@ export class InfluencersService {
       licenseDocumentExpiresAt: licence ? new Date(licence.expiresAt as string | number).toISOString() : null,
       accounts,
     };
+  }
+
+  /**
+   * Record her acceptance of the published terms, once.
+   *
+   * The signup transaction stamps the same three columns and is the only other place they are written. An account
+   * created before those columns existed therefore has no acceptance on record and, until this route, no way to
+   * give one - and a screen that drew a tick box with no route behind it would record nothing while looking like
+   * evidence, which is worse than having no tick box at all.
+   *
+   * Three rules, and all three are the server's:
+   *
+   * - **The version is checked against the one published now.** A stale app is told the terms changed instead of
+   *   silently agreeing to text it never showed, and an unpublished page is refused rather than recorded as a
+   *   version nobody can look up.
+   * - **Both timestamps are this clock**, never the client's: her device's clock is what she ticked by and it can
+   *   be wrong, which is exactly why the receipt time is not hers to send.
+   * - **Once per account.** The per-account versus per-campaign question went to the owner and is unanswered, so
+   *   the default stands: a second acceptance is refused rather than overwriting the first. The refusal is also
+   *   the honest answer to a retry, since the record it would write already exists.
+   *
+   * The check and the write are two steps because the sentence has to be specific, but the write carries the same
+   * condition in its WHERE clause: two taps racing each other cannot both land, and the one that loses is refused
+   * with the same code rather than overwriting the first acceptance.
+   */
+  async acceptTerms(userId: string, input: { version: string }) {
+    const [held] = await this.db
+      .select({ acceptedAt: schema.influencers.termsAcceptedAt })
+      .from(schema.influencers)
+      .where(eq(schema.influencers.userId, userId));
+    if (!held) throw new NotFoundException('No influencer profile for this account');
+    if (held.acceptedAt) throw new ConflictException({ code: 'TERMS_ALREADY_ACCEPTED', message: 'Terms already accepted for this account' });
+
+    const published = await publishedTermsVersion(this.db);
+    if (published === null) {
+      throw new ConflictException({ code: 'TERMS_NOT_PUBLISHED', message: 'No terms are published, so there is nothing to accept' });
+    }
+    if (input.version.trim() !== published) {
+      throw new ConflictException({ code: 'TERMS_VERSION_STALE', message: 'The terms changed since this screen was loaded' });
+    }
+
+    const now = new Date();
+    const [written] = await this.db
+      .update(schema.influencers)
+      .set({ termsAcceptedAt: now, termsReceivedAt: now, termsVersion: published, updatedAt: now })
+      .where(and(eq(schema.influencers.userId, userId), isNull(schema.influencers.termsAcceptedAt)))
+      .returning({ id: schema.influencers.id });
+    if (!written) throw new ConflictException({ code: 'TERMS_ALREADY_ACCEPTED', message: 'Terms already accepted for this account' });
+    return this.me(userId);
   }
 
   /** The ticket she uploads her own photo through. The key is named by the server, under her own id. */
