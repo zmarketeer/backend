@@ -3,10 +3,55 @@ import { hashPassword } from '../common/password.js';
 import { statusForVisit } from '../common/visit-status.js';
 import { coverageStatusFor, type CoverageStatus } from '../common/coverage-status.js';
 import { asHHMM, endOfDayInZone, instantInZone, todayInOperatingZone, zonedVisitSlot } from '../common/local-day.js';
+import { ALL_PERMISSIONS, BRANCH_STAFF_PERMISSIONS, PERMISSIONS, type Permission } from '../common/permissions.js';
 import { DEFAULT_SETTINGS } from '../modules/platform/settings.service.js';
 import { schema, type Db } from './db.js';
 import { deriveVisitWindows } from '../modules/brands/visit-windows.js';
 import { seedCmsDefaults } from '../modules/cms/cms-seed.js';
+
+/**
+ * The grants each demo role is seeded with.
+ *
+ * Until now every seeded account held `[]`, and an empty array is read as "no answer, so draw everything" - so the
+ * permission gate looked enforced and was not: the owner, the branch staff member and the platform admin all saw
+ * every screen, and the only genuinely restricted person was branch staff, restricted by a constant in the portal
+ * rather than by anything the server granted her.
+ *
+ * Two rules decide this list, and both are about not inventing a second policy beside the role guards:
+ *
+ * 1. **`conversations.read` and `conversations.write` are never on a brand role.** They read and write the
+ *    platform's own WhatsApp line, which is PLATFORM_ADMIN work; a demo owner holding them would be looking at the
+ *    platform's inbox. They are excluded here by name rather than by "everything except", so the next person does
+ *    not "fix" the gap by adding them back.
+ * 2. **A code is seeded only where a code names the route.** Chat and storage are reached by role today and have no
+ *    code of their own, so they stay reached by role: a code that exists only to make this list look exhaustive
+ *    would be a second guard beside the real one, and the day the two disagree nobody knows which is authoritative.
+ *    The routes still outside the list are named in the PR that added this.
+ *
+ * The codes are the ones the portal's rail and controls ask for, which is the same set the API's guards imply:
+ * `dashboard.view`, `campaigns.view`, `campaigns.manage`, `branches.view`, `branches.manage`, `team.manage`,
+ * `billing.view`, `billing.manage`, `checkin.record`.
+ */
+const BRAND_FACING_PERMISSIONS: Permission[] = ALL_PERMISSIONS.filter(
+  (code) => code !== PERMISSIONS.CONVERSATIONS_READ && code !== PERMISSIONS.CONVERSATIONS_WRITE,
+);
+
+const DEMO_PERMISSIONS: Record<string, Permission[]> = {
+  // The owner and the manager reach the same screens by role; the routes only the owner may reach (brand deletion,
+  // the closure request) are named by a role guard and by no code, so no grant can express the difference.
+  ORG_OWNER: [...BRAND_FACING_PERMISSIONS],
+  BRAND_MANAGER: [...BRAND_FACING_PERMISSIONS],
+  // Marketing authors campaigns and reads the branch list to choose one; the brand profile is not hers to edit.
+  MARKETING_MANAGER: ['dashboard.view', 'campaigns.view', 'campaigns.manage', 'branches.view'],
+  // Finance owns the money and reads the campaigns it is spent on.
+  FINANCE_MANAGER: ['dashboard.view', 'campaigns.view', 'billing.view', 'billing.manage'],
+  // The four BRANCH-scoped codes, from the same derivation a new branch-staff account gets.
+  BRANCH_STAFF: [...BRANCH_STAFF_PERMISSIONS],
+  // The console account. The two conversation codes are the platform's own line, and the console's conversations
+  // screen asks for them by name (`admin/src/app/(app)/whatsapp/conversations/page.tsx` reads `conversations.write`
+  // to draw the reply box), so this is the one account they belong on. No brand code: the console is not a brand.
+  PLATFORM_ADMIN: [PERMISSIONS.CONVERSATIONS_READ, PERMISSIONS.CONVERSATIONS_WRITE],
+};
 
 /**
  * The demo accounts' password comes from the environment and has no literal here: this repository is
@@ -301,7 +346,13 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
 
   const [admin] = await db
     .insert(schema.users)
-    .values({ email: 'admin@zmarketeer.com', passwordHash, fullName: 'مدير المنصة', role: 'PLATFORM_ADMIN' })
+    .values({
+      email: 'admin@zmarketeer.com',
+      passwordHash,
+      fullName: 'مدير المنصة',
+      role: 'PLATFORM_ADMIN',
+      permissions: DEMO_PERMISSIONS.PLATFORM_ADMIN,
+    })
     .returning();
 
   // The design's branch grid shows one card suspended among the active ones, and a state no seed reaches
@@ -350,6 +401,7 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
         passwordHash,
         fullName: `${advertiser.brand} Owner`,
         role: 'ORG_OWNER',
+        permissions: DEMO_PERMISSIONS.ORG_OWNER,
       })
       .returning();
     const [org] = await db.insert(schema.organizations).values({ name: advertiser.org, ownerUserId: owner.id }).returning();
@@ -414,7 +466,13 @@ export async function seedDemo(db: Db, options: SeedOptions = {}) {
     // Branch staff for the first branch, so QR check-in has a real account to use.
     const [staff] = await db
       .insert(schema.users)
-      .values({ email: `staff${index + 1}@zmarketeer.com`, passwordHash, fullName: `${advertiser.brand} Branch Staff`, role: 'BRANCH_STAFF' })
+      .values({
+        email: `staff${index + 1}@zmarketeer.com`,
+        passwordHash,
+        fullName: `${advertiser.brand} Branch Staff`,
+        role: 'BRANCH_STAFF',
+        permissions: DEMO_PERMISSIONS.BRANCH_STAFF,
+      })
       .returning();
     const [staffMember] = await db.insert(schema.brandMembers).values({ userId: staff.id, brandId: brand.id, role: 'BRANCH_STAFF' }).returning();
     await db.insert(schema.brandMemberBranches).values({ memberId: staffMember.id, branchId: branchIds[0] });

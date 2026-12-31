@@ -999,9 +999,13 @@ describe('invitation, check-in and coverage flow', () => {
     expect(card.reach).toBeNull();
   });
 
-  it('blocks branch staff from brand-level campaign routes', async () => {
+  it('lets branch staff read campaigns, scoped to her own branch, and refuses her the writes', async () => {
+    // `campaigns.view` is a BRANCH-scoped code: the read is hers, the scope is what makes it safe. The write is
+    // `campaigns.manage`, which is BRAND-scoped and no grant gives her.
     const res = await request(ctx.http()).get('/v1/brand/campaigns').set(staff());
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(200);
+    const create = await request(ctx.http()).post('/v1/brand/campaigns').set(staff()).send({});
+    expect(create.status).toBe(403);
   });
 
   it('stops accepting an invitation once the campaign deadline has passed, and sweeps it to EXPIRED', async () => {

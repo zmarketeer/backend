@@ -84,8 +84,13 @@ const myBrandSchema = z.object({
 export class BrandsController {
   constructor(private readonly brands: BrandsService) {}
 
+  // The code the paged sibling below already asks for, on the array route too. A branch-staff member holds
+  // `branches.view` (a BRANCH-scoped code), so the read is hers - and `listBranches` scopes the rows to her branch,
+  // which is what makes the grant safe. Without this line her rail entry for the branch screen opened a page whose
+  // first request answered 403, which is a control that exists only to be refused.
   @ZodApi({ summary: 'Branches of this brand, with the counts a branch card shows', response: { schema: branchListSchema, isArray: true } })
   @Get('branches')
+  @RequirePermission(PERMISSIONS.BRANCHES_VIEW)
   list(@Req() req: any) {
     return this.brands.listBranches(req.brand);
   }

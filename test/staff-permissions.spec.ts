@@ -86,10 +86,14 @@ describe('setting what one account may reach', () => {
   it('refuses changing your own list, which would be granting yourself a permission', async () => {
     const [me] = await ctx.db.select().from(schema.users).where(eq(schema.users.email, 'admin@zmarketeer.com'));
     const self = me?.id ?? (await ctx.db.select().from(schema.users).where(eq(schema.users.role, 'PLATFORM_ADMIN')))[0]!.id;
+    const before = (await ctx.db.select().from(schema.users).where(eq(schema.users.id, self)))[0]!.permissions;
     const res = await put(self, [ALL_PERMISSIONS[0]!]);
     expect(res.status).toBe(400);
     const [after] = await ctx.db.select().from(schema.users).where(eq(schema.users.id, self));
-    expect(after!.permissions).toEqual([]);
+    // Unchanged: the refusal is not a half-write, whatever the account held before. The seeded console account holds
+    // the two conversation codes, so comparing against its own prior value is the honest assertion rather than
+    // against an empty array that only a never-granted account has.
+    expect(after!.permissions).toEqual(before);
   });
 
   it('answers 404 for an account that does not exist', async () => {
