@@ -9,19 +9,19 @@ import { describe, expect, it } from 'vitest';
 /**
  * The one migration that could only fail on the database that matters.
  *
- * 0136 adds a required column to `whatsapp_messages`, and production holds real message rows. Every other
+ * 0144 adds a required column to `whatsapp_messages`, and production holds real message rows. Every other
  * test in this suite builds a fresh PGlite database, so a migration that adds `NOT NULL` with no default
  * passes them all and fails at deploy on the table that is not empty - which is the one place it cannot be
  * tried twice.
  *
  * So this applies the migrations that production has already run, writes the rows a live line would hold,
- * and only then runs 0136. It asserts the three things the deploy depends on: the existing rows are
+ * and only then runs 0144. It asserts the three things the deploy depends on: the existing rows are
  * backfilled rather than rejected, the column ends up NOT NULL, and a writer that forgets it is refused.
  */
 const root = process.cwd();
 const LAST_APPLIED_BEFORE_THIS = '0135_invitation_voucher_terms';
 
-describe('migration 0136 on a table that already has rows', () => {
+describe('migration 0144 on a table that already has rows', () => {
   it('backfills the rows it finds, then requires the column', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'drizzle-whatsapp-source-'));
     const client = new PGlite();
@@ -45,7 +45,7 @@ describe('migration 0136 on a table that already has rows', () => {
                ('201092858785','222@s.whatsapp.net','p3','INBOUND','three', now());
       `);
 
-      await client.exec(readFileSync(join(root, 'drizzle/0136_whatsapp_message_source.sql'), 'utf8'));
+      await client.exec(readFileSync(join(root, 'drizzle/0144_whatsapp_message_source.sql'), 'utf8'));
 
       const backfilled = await client.query<{ source: string; n: number }>(
         `select source, count(*)::int as n from whatsapp_messages group by source`,
