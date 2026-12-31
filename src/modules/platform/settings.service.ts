@@ -1,6 +1,7 @@
 import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common';
 import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { IBAN_SHAPE, ibanChecksumOk, instapayShapeOk, normalizeIban } from '../wallet/wallet.schema.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { CATEGORIES, CONTENT_PROFILES, DISCOVERY_SORTS, GENDERS, PLATFORMS, matrixSchema, taxonomySchema } from './settings-shapes.js';
 
@@ -115,14 +116,42 @@ export const settingsSchemas = {
    * transfer instructions at the platform's own payout account. Different direction, different owner, different
    * column.
    */
-  billing: z.object({
-    feeRateBp: z.number().int().min(0).max(10_000).nullable(),
-    bank: z.object({ bankName: z.string(), accountName: z.string(), iban: z.string() }),
-    instapay: z.string().default(''),
-    wallets: z
-      .array(z.object({ provider: z.enum(['VODAFONE_CASH', 'ORANGE_CASH', 'ETISALAT_CASH', 'WE_PAY', 'BANK_WALLET']), number: z.string().min(1) }))
-      .default([]),
-  }),
+  billing: z
+    .object({
+      feeRateBp: z.number().int().min(0).max(10_000).nullable(),
+      bank: z.object({ bankName: z.string(), accountName: z.string(), iban: z.string() }),
+      instapay: z.string().default(''),
+      wallets: z
+        .array(z.object({ provider: z.enum(['VODAFONE_CASH', 'ORANGE_CASH', 'ETISALAT_CASH', 'WE_PAY', 'BANK_WALLET']), number: z.string().min(1) }))
+        .default([]),
+    })
+    /**
+     * Where a brand sends its money is either empty or a whole, valid destination.
+     *
+     * The panel draws whatever is stored here, and the top-up terms offer `BANK_TRANSFER` as soon as the IBAN field
+     * has anything in it - so a typo, a half-filled block or a made-up account becomes a destination a brand is told
+     * to transfer to, and nothing downstream would notice. Empty stays allowed: it is the state that means "this
+     * method is not available yet". What is refused is the in-between.
+     */
+    .superRefine((billing, ctx) => {
+      const bank = billing.bank;
+      const anyBankField = Boolean(bank.bankName.trim() || bank.accountName.trim() || bank.iban.trim());
+      if (anyBankField && !(bank.bankName.trim() && bank.accountName.trim() && bank.iban.trim())) {
+        ctx.addIssue({ code: 'custom', path: ['bank'], message: 'حساب التحويل لازم يكون كامل: اسم البنك، واسم صاحب الحساب، والآيبان' });
+        return;
+      }
+      if (bank.iban.trim() && !IBAN_SHAPE.test(normalizeIban(bank.iban))) {
+        ctx.addIssue({ code: 'custom', path: ['bank', 'iban'], message: 'رقم الآيبان مش مكتمل: حرفين الدولة، وبعدهم الأرقام، من غير مسافات' });
+        return;
+      }
+      if (bank.iban.trim() && !ibanChecksumOk(normalizeIban(bank.iban))) {
+        ctx.addIssue({ code: 'custom', path: ['bank', 'iban'], message: 'رقم الآيبان مش متطابق، فيه خانة غلط. راجعه من البنك.' });
+        return;
+      }
+      if (billing.instapay.trim() && !instapayShapeOk(billing.instapay.trim())) {
+        ctx.addIssue({ code: 'custom', path: ['instapay'], message: 'عنوان إنستاباي مش صحيح: لازم @ وبعده حاجة، من غير مسافات' });
+      }
+    }),
   // How long a brand's invitation stays valid by default, in hours. The brand may shorten it per
   // invitation down to an hour; this is the number the panel starts at, and the one an invitation gets
   // when the brand leaves the field out. A setting rather than a constant, so the window can move
