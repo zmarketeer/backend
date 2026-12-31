@@ -4,6 +4,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { describe, expect, it } from 'vitest';
 import * as schema from '../src/db/schema/index.js';
+import { DEMO_PERMISSIONS } from '../src/db/seed-data.js';
 
 /**
  * The demo accounts gain the grants their roles imply, once, and nothing else is touched.
@@ -18,18 +19,15 @@ import * as schema from '../src/db/schema/index.js';
  */
 const MIGRATION = readFileSync('drizzle/0141_role_permissions_backfill.sql', 'utf8');
 
-// Sorted, because the assertions compare sorted arrays.
-const NINE = [
-  'billing.manage',
-  'billing.view',
-  'branches.manage',
-  'branches.view',
-  'campaigns.manage',
-  'campaigns.view',
-  'checkin.record',
-  'dashboard.view',
-  'team.manage',
-];
+/**
+ * The three lists this backfill writes, taken from the seed rather than restated here, and sorted because the
+ * assertions compare sorted arrays. The last test in this file reads them back out of the SQL and fails if the
+ * migration and the seed ever disagree, so the policy has one home.
+ */
+const sorted = (role: keyof typeof DEMO_PERMISSIONS) => [...DEMO_PERMISSIONS[role]!].sort();
+const NINE = sorted('ORG_OWNER');
+const FOUR = sorted('BRANCH_STAFF');
+const CONSOLE = sorted('PLATFORM_ADMIN');
 
 describe('the role grants backfill', () => {
   it('fills empty arrays by role, leaves hand-set grants alone, and is idempotent', async () => {
@@ -61,8 +59,8 @@ describe('the role grants backfill', () => {
     const byEmail = new Map((await rows()).map((row) => [row.email, [...row.permissions].sort()]));
 
     expect(byEmail.get('owner1@zmarketeer.com')).toEqual(NINE);
-    expect(byEmail.get('staff1@zmarketeer.com')).toEqual(['branches.view', 'campaigns.view', 'checkin.record', 'dashboard.view']);
-    expect(byEmail.get('admin@zmarketeer.com')).toEqual(['conversations.read', 'conversations.write']);
+    expect(byEmail.get('staff1@zmarketeer.com')).toEqual(FOUR);
+    expect(byEmail.get('admin@zmarketeer.com')).toEqual(CONSOLE);
     // The guard: outside the seed set, nothing is written - a revoked account stays revoked.
     expect(byEmail.get('revoked@example.test')).toEqual([]);
     // Hand-set grants survive untouched.
@@ -81,4 +79,28 @@ describe('the role grants backfill', () => {
 
     await client.close();
   }, 180_000);
+});
+
+/** The arrays this backfill writes, in file order, read back out of the SQL rather than restated here. */
+function grantsIn(sql: string): string[][] {
+  return [...sql.matchAll(/ARRAY\[([^\]]*)\]/g)].map((match) => [...match[1]!.matchAll(/'([^']+)'/g)].map((q) => q[1]!));
+}
+
+describe('0141 writes the seed lists for the accounts it names', () => {
+  const [owners, staff, consoleAccount] = grantsIn(MIGRATION);
+
+  it('writes three lists, so the parse below is reading the whole file', () => {
+    expect(grantsIn(MIGRATION)).toHaveLength(3);
+  });
+
+  it('matches the seed for the owner, branch-staff and console accounts', () => {
+    const written: Array<[keyof typeof DEMO_PERMISSIONS, string[] | undefined]> = [
+      ['ORG_OWNER', owners],
+      ['BRANCH_STAFF', staff],
+      ['PLATFORM_ADMIN', consoleAccount],
+    ];
+    for (const [role, granted] of written) {
+      expect([...granted!].sort(), `${role}: 0141 and DEMO_PERMISSIONS disagree`).toEqual(sorted(role));
+    }
+  });
 });
