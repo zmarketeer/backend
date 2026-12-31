@@ -10880,6 +10880,15 @@
             }
           },
           {
+            "name": "followerBand",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 60
+            }
+          },
+          {
             "name": "countryCode",
             "in": "query",
             "required": false,
@@ -44933,6 +44942,10 @@
             "type": "string",
             "maxLength": 60
           },
+          "followerBand": {
+            "type": "string",
+            "maxLength": 60
+          },
           "countryCode": {}
         },
         "required": [
@@ -45111,6 +45124,40 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "followerBand": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "labelAr": {
+                          "type": "string"
+                        },
+                        "minFollowers": {
+                          "type": "number"
+                        },
+                        "maxFollowers": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "labelAr",
+                        "minFollowers",
+                        "maxFollowers"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -45138,7 +45185,8 @@
                 "tierFollowers",
                 "engagementRate",
                 "createdAt",
-                "accounts"
+                "accounts",
+                "followerBand"
               ],
               "additionalProperties": false
             }
@@ -46170,6 +46218,40 @@
               ],
               "additionalProperties": false
             }
+          },
+          "followerBand": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "labelAr": {
+                    "type": "string"
+                  },
+                  "minFollowers": {
+                    "type": "number"
+                  },
+                  "maxFollowers": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "labelAr",
+                  "minFollowers",
+                  "maxFollowers"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -46197,7 +46279,8 @@
           "tierFollowers",
           "engagementRate",
           "createdAt",
-          "accounts"
+          "accounts",
+          "followerBand"
         ],
         "additionalProperties": false
       },

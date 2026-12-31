@@ -4,14 +4,82 @@ import { z } from 'zod';
 import { calendarDay } from '../../common/calendar-day.js';
 import { withInstants } from '../../common/instant.js';
 import { DB, type Db } from '../../db/db.js';
+import { bandForFollowers } from '../influencers/influencers.service.js';
 import { tierForBands } from '../influencers/tier.js';
 import { influencerApprovalRows, influencerLicenceRows } from '../notifications/emitters.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { recordAudit } from './audit.service.js';
 import { LICENSE_STATUSES } from './settings-shapes.js';
-import { SettingsService } from './settings.service.js';
+import { bandsForPlatform, DEFAULT_BAND_PLATFORM, SettingsService } from './settings.service.js';
 
 const rows = <T>(result: unknown): T[] => (((result as { rows?: T[] }).rows ?? result) as T[]);
+
+/**
+ * Her channel for the follower band, as one object: her largest verified channel, always.
+ *
+ * One band per person, independent of the list's filters. The band is drawn as one chip on a row with no platform
+ * beside it, so a chip that changed when somebody narrowed the list by platform would read as the filter re-banding
+ * her - a bug however well it is reasoned. The cost is that "who is نانو on Instagram specifically" is not a question
+ * this list answers; the gain is a chip that means one thing.
+ *
+ * `order by followers desc, platform` makes the choice deterministic when two verified channels tie.
+ */
+const bandChannelSql = () => sql`(
+  select json_build_object('platform', ch.platform, 'followers', ch.followers) as channel
+  from (
+    select a.platform::text as platform, max(a.followers) as followers
+    from influencer_accounts a
+    where a.influencer_id = i.id and a.status = 'VERIFIED'
+    group by a.platform
+    order by max(a.followers) desc, a.platform
+    limit 1
+  ) ch
+)`;
+
+/**
+ * The band name her channel in play falls in, computed in SQL from the `followerBands` setting.
+ *
+ * It has to be the same answer `bandForFollowers` gives, or the filter and the field disagree - so it reproduces
+ * that function exactly: the platform's own list, Instagram's where the platform has none, and the first band whose
+ * range contains her, both ends inclusive.
+ *
+ * `order by e.ord` mirrors `find`'s first-match rather than deciding anything: the setting refuses overlapping bands,
+ * so exactly one band can contain her and the order cannot change the answer. It is kept because a stored list that
+ * predates that rule should still answer the way the function reads it.
+ */
+const bandNameSql = (bandsJson: string) => sql`(
+  select b.band ->> 'name'
+  from ${bandChannelSql()} ch
+  cross join lateral (
+    select e.band, e.ord
+    from jsonb_array_elements(
+      coalesce(
+        ${bandsJson}::jsonb -> coalesce(ch.channel ->> 'platform', ${DEFAULT_BAND_PLATFORM}),
+        ${bandsJson}::jsonb -> ${DEFAULT_BAND_PLATFORM},
+        '[]'::jsonb
+      )
+    ) with ordinality as e(band, ord)
+    where (ch.channel ->> 'followers')::numeric >= (e.band ->> 'minFollowers')::numeric
+      and (e.band ->> 'maxFollowers' is null or (ch.channel ->> 'followers')::numeric <= (e.band ->> 'maxFollowers')::numeric)
+    order by e.ord
+    limit 1
+  ) b
+)`;
+
+/**
+ * The band object for a row's channel in play, through `bandForFollowers` - the one function that defines a band.
+ *
+ * The SQL above answers the same question for the filter. This answers it for the row, so the chip and the filter
+ * come from one rule, and a test can hold the two against each other instead of trusting that they agree.
+ */
+const bandFromChannel = (followerBands: Parameters<typeof bandsForPlatform>[0], channel: unknown) => {
+  if (channel === null || channel === undefined || typeof channel !== 'object') return null;
+  const { platform, followers } = channel as { platform?: string | null; followers?: number | string | null };
+  return bandForFollowers(
+    bandsForPlatform(followerBands, platform ?? null),
+    followers === null || followers === undefined ? null : Number(followers),
+  );
+};
 
 export const APPROVAL_STATUSES = ['PENDING', 'APPROVED', 'REJECTED'] as const;
 
@@ -57,6 +125,7 @@ export class AdminInfluencersService {
       platform?: string;
       tier?: string;
       countryCode?: string;
+      followerBand?: string;
     },
   ) {
     const { page, pageSize } = query;
@@ -85,6 +154,11 @@ export class AdminInfluencersService {
     // same as asking for a country with no rows - the count has to say zero for the second and everything for the
     // first.
     const country = query.countryCode ?? null;
+    // A band name, answered by the same rule the row's own chip is drawn from - her largest verified channel, never
+    // the platform filter. Unknown names are answered as "no rows" rather than dropped: the caller asked a question,
+    // and silently returning everybody is the failure a filter that ignores its own parameter produces.
+    const bandName = query.followerBand?.trim() ? query.followerBand.trim() : null;
+    const followerBandsJson = JSON.stringify(await this.settings.get('followerBands'));
 
     const where = sql`where (${q}::text is null or i.display_name ilike ${q})
           and (${license}::text is null or i.license_status = ${license}::license_status)
@@ -94,7 +168,8 @@ export class AdminInfluencersService {
           and (${platform}::text is null or exists (
             select 1 from influencer_accounts a where a.influencer_id = i.id and a.platform::text = ${platform}::text))
           and (${tier}::text is null or ${derivedTier} = ${tier}::text)
-          and (${country}::text is null or i.country_code = ${country}::text)`;
+          and (${country}::text is null or i.country_code = ${country}::text)
+          and (${bandName}::text is null or ${bandNameSql(followerBandsJson)} = ${bandName}::text)`;
 
     const result = rows<Record<string, unknown>>(
       await this.db.execute(sql`
@@ -111,6 +186,7 @@ export class AdminInfluencersService {
           (select max(a.engagement_rate) from influencer_accounts a where a.influencer_id = i.id and a.status = 'VERIFIED') as "engagementRate",
           (select coalesce(json_agg(json_build_object('platform', a.platform, 'handle', a.handle, 'followers', a.followers)), '[]'::json)
              from influencer_accounts a where a.influencer_id = i.id) as accounts,
+          ${bandChannelSql()} as "bandChannel",
           count(*) over () as "total"
         from influencers i
         left join users u on u.id = i.user_id
@@ -124,10 +200,15 @@ export class AdminInfluencersService {
         ? Number(result[0]?.total ?? 0)
         : rows<{ total: number }>(await this.db.execute(sql`select count(*)::int as total from influencers i ${where}`))[0].total;
     const bands = await this.settings.get('tiers');
+    const followerBands = await this.settings.get('followerBands');
     return {
-      items: result.map(({ total: _t, ...rest }) =>
+      items: result.map(({ total: _t, bandChannel, ...rest }) =>
         withInstants(
-          { ...rest, tier: tierForBands(bands, { followers: rest.tierFollowers as number, engagementRate: rest.engagementRate as number | null }) },
+          {
+            ...rest,
+            tier: tierForBands(bands, { followers: rest.tierFollowers as number, engagementRate: rest.engagementRate as number | null }),
+            followerBand: bandFromChannel(followerBands, bandChannel),
+          },
           ['createdAt', 'reviewedAt'],
         ),
       ),
@@ -152,7 +233,8 @@ export class AdminInfluencersService {
           (select coalesce(max(a.followers), 0) from influencer_accounts a where a.influencer_id = i.id and a.status = 'VERIFIED') as "tierFollowers",
           (select max(a.engagement_rate) from influencer_accounts a where a.influencer_id = i.id and a.status = 'VERIFIED') as "engagementRate",
           (select coalesce(json_agg(json_build_object('platform', a.platform, 'handle', a.handle, 'followers', a.followers)), '[]'::json)
-             from influencer_accounts a where a.influencer_id = i.id) as accounts
+             from influencer_accounts a where a.influencer_id = i.id) as accounts,
+          ${bandChannelSql()} as "bandChannel"
         from influencers i
         left join users u on u.id = i.user_id
         where i.id = ${id}::uuid
@@ -160,9 +242,14 @@ export class AdminInfluencersService {
     );
     if (result.length === 0) throw new NotFoundException('Influencer not found');
     const bands = await this.settings.get('tiers');
-    const row = result[0] as Record<string, unknown>;
+    const followerBands = await this.settings.get('followerBands');
+    const { bandChannel, ...row } = result[0] as Record<string, unknown>;
     return withInstants(
-      { ...row, tier: tierForBands(bands, { followers: row.tierFollowers as number, engagementRate: row.engagementRate as number | null }) },
+      {
+        ...row,
+        tier: tierForBands(bands, { followers: row.tierFollowers as number, engagementRate: row.engagementRate as number | null }),
+        followerBand: bandFromChannel(followerBands, bandChannel),
+      },
       ['createdAt', 'reviewedAt'],
     );
   }

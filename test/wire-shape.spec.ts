@@ -9,7 +9,7 @@ import {
   influencerDetailSchema,
   myProfileSchema,
 } from '../src/modules/influencers/influencers.controller.js';
-import { adminInfluencerRow } from '../src/modules/platform/admin-influencers.controller.js';
+import { adminInfluencerListRow } from '../src/modules/platform/admin-influencers.controller.js';
 
 /**
  * The harness, before it is pointed at a route: what it reports when the two sides disagree.
@@ -105,7 +105,9 @@ describe('the profile reads send exactly what they declare', () => {
     // that is allowed to keep what the advertiser read withholds.
     const row = await request(ctx.http()).get(`/v1/admin/influencers/${seed.influencerProfileId}`).set(admin());
     expect(row.status, String(row.text).slice(0, 300)).toBe(200);
-    expectWireMatches(adminInfluencerRow, row.body, 'GET /v1/admin/influencers/:id');
+    // The directory row plus the follower band: the schema the route declares, which is the one the document publishes
+    // for it, so the check is against what the route promises rather than against its neighbour's shape.
+    expectWireMatches(adminInfluencerListRow, row.body, 'GET /v1/admin/influencers/:id');
 
     const detail = await request(ctx.http())
       .get(`/v1/admin/influencers/${seed.influencerProfileId}/detail`)

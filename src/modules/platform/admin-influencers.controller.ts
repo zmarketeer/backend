@@ -42,6 +42,20 @@ export const adminInfluencerRow = z.object({
   accounts: z.array(z.object({ platform: z.string(), handle: z.string(), followers: z.number().int() })),
 });
 
+/**
+ * The directory row plus the follower band its chip draws.
+ *
+ * Kept apart from `adminInfluencerRow` because that schema is also the declared response of the three write routes,
+ * whose payloads are a different shape already (they answer the updated row, not the directory row). Adding the band
+ * there would promise a field on routes that cannot answer it; correcting those three is its own card.
+ */
+export const adminInfluencerListRow = adminInfluencerRow.extend({
+  /** The band she is in on her largest verified channel, independent of the list's filters, or null when no band contains her. */
+  followerBand: z
+    .object({ name: z.string(), labelAr: z.string(), minFollowers: z.number(), maxFollowers: z.number().nullable() })
+    .nullable(),
+});
+
 const listQuery = pageQuerySchema.extend({
   q: z.string().max(120).optional(),
   licenseStatus: z.string().optional(),
@@ -51,6 +65,12 @@ const listQuery = pageQuerySchema.extend({
   platform: z.string().optional(),
   /** The tier name the row carries. The list of names is the `tiers` setting, which the screen already reads. */
   tier: z.string().max(60).optional(),
+  /**
+   * The follower band the row's chip carries, from the `followerBands` setting: her largest verified channel, the same
+   * value the chip draws whatever other filters are set, so the rows a filter returns are exactly the rows showing
+   * that band. A name that matches no band returns no rows rather than everything.
+   */
+  followerBand: z.string().max(60).optional(),
   /**
    * A country code, either case. Unlike the country route - where a lower-case code would store a second key for
    * one country - a filter writes nothing: the caller is asking which rows match, and answering "none" to `eg`
@@ -77,7 +97,7 @@ export class AdminInfluencersController {
   @ZodApi({
     summary: 'Influencer directory, paged and filterable',
     query: listQuery,
-    response: z.object({ items: z.array(adminInfluencerRow), page: z.number().int(), pageSize: z.number().int(), total: z.number().int() }),
+    response: z.object({ items: z.array(adminInfluencerListRow), page: z.number().int(), pageSize: z.number().int(), total: z.number().int() }),
   })
   @Get('influencers')
   influencers(@Query(new ZodPipe(listQuery)) query: z.infer<typeof listQuery>) {
@@ -93,7 +113,7 @@ export class AdminInfluencersController {
     return this.profiles.detail(null, id);
   }
 
-  @ZodApi({ summary: 'One influencer, for the verification review pane', response: adminInfluencerRow })
+  @ZodApi({ summary: 'One influencer, for the verification review pane', response: adminInfluencerListRow })
   @Get('influencers/:id')
   influencer(@Param('id', ParseUUIDPipe) id: string) {
     return this.influencersSvc.influencerById(id);
