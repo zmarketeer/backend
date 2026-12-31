@@ -6,7 +6,7 @@ import { AccountCollectorService } from './account-collector.service.js';
 import { profileDue, type ProfileSyncState } from './profile-cadence.js';
 import { SocialSpendService } from './spend.service.js';
 import type { AccountGrant, PullLimits, SocialPlatform } from './platform.js';
-import { utcDayKey } from '../../common/local-day.js';
+import { todayInOperatingZone } from '../../common/local-day.js';
 
 export type SweepSummary = {
   /** Grants the sweep read, whatever the outcome. */
@@ -87,7 +87,10 @@ export class SocialSweepService {
     const budget = await this.preflightMeteredBudget(due, now, summary);
     if (!budget.ok) return summary;
 
-    const day = utcDayKey(now);
+    // The operating day, not the UTC day: both readers of `metric_snapshots.day` window on the operating day
+    // (`brands.service.ts` for the dashboard, `influencers.service.ts` for the profile figures), and a bucket
+    // written on a key the readers do not use is two designs sharing a table.
+    const day = todayInOperatingZone(now);
     for (const row of due) {
       const stop = await this.sweepSingleGrant({ row, day, now, billedUsd: budget.billedUsd, summary });
       if (stop) break;
