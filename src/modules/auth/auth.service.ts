@@ -4,7 +4,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { randomInt } from 'node:crypto';
 import { openWith, randomToken, sealWith, sha256 } from '../../common/crypto.js';
-import { hashPassword, verifyPassword } from '../../common/password.js';
+import { hashPassword, passwordProblem, verifyPassword } from '../../common/password.js';
 import { loadConfig } from '../../config.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { BrandsService } from '../brands/brands.service.js';
@@ -85,6 +85,21 @@ export function resetLinkExpired(
   const byRow = row.expiresAt.getTime();
   const byRule = row.createdAt.getTime() + RESET_LINK_MINUTES * 60 * 1000;
   return Math.min(byRow, byRule) <= now.getTime();
+}
+
+/**
+ * A password the rule refuses, in the shape the forms already read.
+ *
+ * `issues[0].path` names the field so the screen can mark it, and the message is the Arabic sentence naming the check
+ * that failed - the same envelope `campaigns.service.ts:dateRefusal` uses, because a client that has to read two
+ * refusal shapes has two chances to get one wrong.
+ */
+export function passwordRefusal(message: string) {
+  return new BadRequestException({
+    message: 'Validation failed',
+    code: 'PASSWORD_REJECTED',
+    issues: [{ code: 'PASSWORD_REJECTED', path: ['newPassword'], message }],
+  });
 }
 
 export const forgotPasswordSchema = z.object({ email: z.string().email() });
@@ -461,6 +476,10 @@ export class AuthService {
     if (await verifyPassword(newPassword, user.passwordHash)) {
       throw new BadRequestException('The new password is the current one');
     }
+    // The rule the form draws, enforced where it counts: the same check the reset link runs, with the person's own
+    // name and address as the two things a password may not contain.
+    const problem = passwordProblem(newPassword, { email: user.email, fullName: user.fullName });
+    if (problem) throw passwordRefusal(problem);
     await this.db
       .update(schema.users)
       .set({ passwordHash: await hashPassword(newPassword), updatedAt: new Date() })
@@ -548,7 +567,6 @@ export class AuthService {
    */
   async resetPassword(token: string, newPassword: string) {
     const invalid = new BadRequestException('The reset link is invalid or has expired');
-    const passwordHash = await hashPassword(newPassword);
     // One transaction: the link is spent, the password is written, and the session the screen needs is
     // minted. The order inside it matters. The password write fires the trigger that revokes every
     // refresh token of the account, so a pair minted before that write would be dead on arrival; it is
@@ -566,6 +584,15 @@ export class AuthService {
         .where(and(eq(schema.passwordResetTokens.id, row.id), isNull(schema.passwordResetTokens.usedAt)))
         .returning({ id: schema.passwordResetTokens.id });
       if (spent.length === 0) throw invalid;
+      // Read before the write, because the policy needs the account it is being set on: a password that contains
+      // the person's own name or address is the first guess anyone makes.
+      const [account] = await tx
+        .select({ email: schema.users.email, fullName: schema.users.fullName })
+        .from(schema.users)
+        .where(eq(schema.users.id, row.userId));
+      const problem = passwordProblem(newPassword, { email: account?.email ?? null, fullName: account?.fullName ?? null });
+      if (problem) throw passwordRefusal(problem);
+      const passwordHash = await hashPassword(newPassword);
       const [user] = await tx
         .update(schema.users)
         .set({ passwordHash, updatedAt: new Date() })
