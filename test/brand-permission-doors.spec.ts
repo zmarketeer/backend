@@ -5,6 +5,9 @@ import { createSeededTestApp, headers, type TestCtx } from './helpers.js';
 import { schema } from '../src/db/db.js';
 import { AuthService } from '../src/modules/auth/auth.service.js';
 import { PERMISSIONS } from '../src/common/permissions.js';
+import { Reflector } from '@nestjs/core';
+import { PATH_METADATA, METHOD_METADATA } from '@nestjs/common/constants';
+import { ROLES_KEY, PERMISSION_KEY, BRANCH_STAFF_OK } from '../src/modules/brands/brand-workspace.guard.js';
 
 /**
  * A route is reachable by a role, or by a code, and a branch staff member has no route by role.
@@ -66,6 +69,16 @@ describe('a route that names her by role, and the siblings of a screen she owns'
     expect(budget.status).toBe(403);
   });
 
+  it('shuts the branch list on the same code its paged sibling asks for', async () => {
+    // `branches/search` asked for the code and `branches` did not, so a branch staff member with no grant could list
+    // every branch of the brand - the asymmetry that turned `/campaigns/new` into a 500 for her.
+    const open = await request(ctx.http()).get('/v1/brand/branches').set(bearer((await staffToken(withCodes)).accessToken));
+    expect(open.status, JSON.stringify(open.body)).toBe(200);
+
+    const shut = await request(ctx.http()).get('/v1/brand/branches').set(bearer((await staffToken(withoutCodes)).accessToken));
+    expect(shut.status).toBe(403);
+  });
+
   it('lets her page the campaign grid, because the search route carries the door the list carries', async () => {
     const token = (await staffToken(withCodes)).accessToken;
     const search = await request(ctx.http()).get('/v1/brand/campaigns/search?page=1').set(bearer(token));
@@ -121,9 +134,63 @@ describe('the doors a permission code opens', () => {
 
   it('leaves a brand-level account exactly as it was on every route touched', async () => {
     const owner = headers(seed.ownerToken, seed.brandId);
-    for (const path of ['/v1/brand/stats', '/v1/brand/campaigns', '/v1/brand/branches/search', '/v1/brand/billing-summary', '/v1/brand/payment-methods']) {
+    for (const path of ['/v1/brand/stats', '/v1/brand/campaigns', '/v1/brand/branches', '/v1/brand/branches/search', '/v1/brand/billing-summary', '/v1/brand/payment-methods']) {
       const res = await request(ctx.http()).get(path).set(owner);
       expect(res.status, `${path}: ${JSON.stringify(res.body)}`).toBe(200);
     }
   });
 });
+
+/**
+ * The class, not the instance: every mounted brand route has to carry a door.
+ *
+ * `/v1/brand/branches` answered a branch staff member with every branch of the brand because nobody asked it for
+ * a code, and its paged sibling asked for one. That is the same shape as a field that reaches a client because
+ * nobody declared it: an absence, invisible to a test that only checks the routes someone remembered to write a
+ * test for. So this walks the router - every controller mounted under `v1/brand`, every handler, the roles and the
+ * codes resolved from the handler *and* its class - and refuses a route that names neither.
+ *
+ * Two routes are deliberately open and are named here rather than discovered later: `POST /v1/brand/session/switch`
+ * is how any member picks which brand they are working in, so a door on it would be a door on the switch itself,
+ * and `POST /v1/brand/checkin` and `POST /v1/brand/coupons/redeem` are opened by `@AllowBranchStaff` because the
+ * role is the door there. Anything else that appears on this list is a new route with no door.
+ */
+const OPEN_ON_PURPOSE = ['POST /v1/brand/session/switch', 'POST /v1/brand/checkin', 'POST /v1/brand/coupons/redeem'];
+
+describe('every brand route carries a door', () => {
+  it('names a role, asks for a code, or is on the list of routes that are open on purpose', async () => {
+    const reflector = ctx.app.get(Reflector);
+    const modules = (ctx.app as any).container.getModules();
+    const doorless: string[] = [];
+    let seen = 0;
+    for (const mod of modules.values()) {
+      for (const wrapper of (mod as any).controllers.values()) {
+        const cls = (wrapper as any).metatype;
+        if (!cls) continue;
+        const base = Reflect.getMetadata(PATH_METADATA, cls) as string | undefined;
+        if (!base || !base.startsWith('v1/brand')) continue;
+        for (const key of Object.getOwnPropertyNames(cls.prototype)) {
+          if (key === 'constructor') continue;
+          const handler = cls.prototype[key];
+          if (typeof handler !== 'function') continue;
+          const path = Reflect.getMetadata(PATH_METADATA, handler) as string | undefined;
+          if (path === undefined) continue;
+          const verb = Reflect.getMetadata(METHOD_METADATA, handler);
+          const roles = reflector.getAllAndOverride(ROLES_KEY, [handler, cls]);
+          const codes = reflector.getAllAndOverride(PERMISSION_KEY, [handler, cls]);
+          const staffOk = reflector.getAllAndOverride(BRANCH_STAFF_OK, [handler, cls]);
+          seen += 1;
+          if (roles?.length || codes?.length || staffOk) continue;
+          const full = `/${base}/${path}`.replace(/\/+$/, '');
+          doorless.push(`${METHOD_NAMES[verb] ?? verb} ${full}`);
+        }
+      }
+    }
+    // A sweep that walked nothing would pass and read like a clean board.
+    expect(seen).toBeGreaterThan(80);
+    expect(doorless.filter((route) => !OPEN_ON_PURPOSE.includes(route))).toEqual([]);
+  });
+});
+
+/** Nest's request-method enum, by number, so the sweep can print a route a person can read. */
+const METHOD_NAMES: Record<number, string> = { 0: 'GET', 1: 'POST', 2: 'PUT', 3: 'DELETE', 4: 'PATCH', 5: 'ALL', 6: 'OPTIONS', 7: 'HEAD', 8: 'SEARCH' };
