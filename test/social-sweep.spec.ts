@@ -10,6 +10,7 @@ import { ScrapingKeyPool } from '../src/modules/social/key-pool.js';
 import { SocialSpendService } from '../src/modules/social/spend.service.js';
 import { SocialSweepService } from '../src/modules/social/sweep.service.js';
 import type { AdapterCapabilities, PlatformAdapter, PullResult, SocialPlatform } from '../src/modules/social/platform.js';
+import { utcDayKey } from '../src/common/local-day.js';
 
 /**
  * The sweep, end to end, with a platform nothing in src/ has heard of.
@@ -85,15 +86,31 @@ const sweep = (adapters: PlatformAdapter[]) => {
 /**
  * Each run advances the clock past the fifteen-day cadence, so a test that reads the same account again
  * is testing the read rather than the clock. The cadence itself has its own spec.
+ *
+ * The clock starts on the newest day the seed wrote, not on a literal date. It used to be
+ * `2026-12-14T08:00:00.000Z`, which pinned the sweep's "today" to 30 December 2026 while the seed's
+ * fifteen days of history ended on the real current day: the two agreed for exactly one calendar day and
+ * disagreed from then on, so the assertion below read the seed's row instead of the sweep's and the suite
+ * went red on every run after 30 December 2026. A fixture that depends on what day it is run is a fixture
+ * that fails on a schedule nobody chose.
  */
-let clock = new Date('2026-12-14T08:00:00.000Z');
+let clock: Date;
+/** The day the sweep was asked to write, so the assertion can check the row landed on that day. */
+let lastDay: string;
 const runSweep = (adapters: PlatformAdapter[]) => {
   clock = new Date(clock.getTime() + 16 * 24 * 3600_000);
+  lastDay = utcDayKey(clock);
   return sweep(adapters).run(clock);
 };
 
 beforeAll(async () => {
   ({ ctx: ctx } = await createSeededTestApp());
+  // The day the seeded history ends, read from the seed rather than assumed. The sweep's clock is one
+  // fifteen-day cadence past it, which is what `runSweep` advances.
+  const newest = (await ctx.db.execute(sql`select max(day)::text as day from metric_snapshots`)) as unknown as {
+    rows: { day: string }[];
+  };
+  clock = new Date(`${newest.rows[0]!.day}T08:00:00.000Z`);
   const [account] = await ctx.db.select().from(schema.influencerAccounts).limit(1);
   accountId = account!.id;
   await ctx.db.insert(schema.socialGrants).values({
@@ -122,9 +139,13 @@ describe('the social sweep', () => {
     expect(result.written).toBeGreaterThanOrEqual(1);
 
     const { rows } = (await ctx.db.execute(sql`
-      select followers, avg_views as "avgViews" from metric_snapshots where account_id = ${accountId}::uuid order by day desc limit 1
-    `)) as unknown as { rows: { followers: number; avgViews: number }[] };
+      select day::text as day, followers, avg_views as "avgViews" from metric_snapshots where account_id = ${accountId}::uuid order by day desc limit 1
+    `)) as unknown as { rows: { day: string; followers: number; avgViews: number }[] };
     const row = rows[0]!;
+    // The row has to be the one this run was asked to write. Without this the assertion below passed while
+    // the sweep could have keyed the snapshot on any day at all, because the clock is sixteen days past the
+    // seeded history and the newest row was the sweep's either way. That is how a wrong day key stayed green.
+    expect(row.day).toBe(lastDay);
     expect(row.followers).toBe(12345);
     expect(row.avgViews).toBe(900);
 
