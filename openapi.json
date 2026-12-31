@@ -15249,6 +15249,18 @@
                     "NOT_RECORDED"
                   ]
                 },
+                "deliveryStatus": {
+                  "type": "string",
+                  "enum": [
+                    "FAILED",
+                    "NOT_RECORDED",
+                    "RECEIVED",
+                    "PENDING",
+                    "SENT",
+                    "DELIVERED",
+                    "READ"
+                  ]
+                },
                 "senderJid": {
                   "type": [
                     "string",
@@ -15304,6 +15316,7 @@
                 "conversationJid",
                 "direction",
                 "source",
+                "deliveryStatus",
                 "senderJid",
                 "senderName",
                 "body",

@@ -32,6 +32,7 @@ const message = (lineNumber: string, id: string, conversationJid: string, body: 
   direction,
   // Fixtures stand for what came off the line, which is what the socket writes.
   source: 'LINE' as const,
+  deliveryStatus: 'RECEIVED' as const,
   senderJid: direction === 'INBOUND' ? conversationJid : null,
   senderName: direction === 'INBOUND' ? 'منى' : null,
   body,

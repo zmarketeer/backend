@@ -3,7 +3,7 @@ import {
   boolean, check, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, time, timestamp, uniqueIndex, uuid, varchar,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
-import { brandPaymentMethod, auditActorKind, auditScope, brandLedgerKind, brandMemberEventAction, collaborationType, licenseCategory, paymentFundingSource, campaignCompensation, campaignContentLanguage, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus, whatsappMessageDirection, whatsappMessageSource, whatsappOutboxStatus, brandClosureStatus, walletTopupMethod, walletTopupStatus, countryScrapingPriority, countryLaunchState } from './enums.js';
+import { brandPaymentMethod, auditActorKind, auditScope, brandLedgerKind, brandMemberEventAction, collaborationType, licenseCategory, paymentFundingSource, campaignCompensation, campaignContentLanguage, campaignPaymentModel, campaignStatus, campaignTypeKey, coverageDeciderKind, coverageStatus, settlementBasis, settlementStatus, devicePlatform, influencerAccountStatus, influencerApprovalStatus, invitationExecutionStatus, invitationStatus, licenseStatus, notificationActionKind, notificationActorKind, notificationCategory, notificationStatus, paymentStatus, platformKey, pushDeliveryStatus, userRole, verificationRequestStatus, walletProvider, withdrawalMethod, withdrawalStatus, whatsappMessageDirection, whatsappMessageSource, whatsappMessageStatus, whatsappOutboxStatus, brandClosureStatus, walletTopupMethod, walletTopupStatus, countryScrapingPriority, countryLaunchState } from './enums.js';
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -1707,6 +1707,10 @@ export const whatsappMessages = pgTable('whatsapp_messages', {
   // the platform. The database default exists for the one writer that is not this build - the old container
   // still inserting during a deploy swap - and NOT_RECORDED is the truthful label for a row it writes.
   source: whatsappMessageSource('source').notNull().default('NOT_RECORDED'),
+  // How far it got, kept from the provider's own acknowledgements. Required in the type, so a writer states what
+  // it knows rather than leaving a reader to assume the best case; the database default is the same swap shim as
+  // `source`, and NOT_RECORDED is the truthful label for a row written by a build that did not record one.
+  deliveryStatus: whatsappMessageStatus('delivery_status').notNull().default('NOT_RECORDED'),
   // Who wrote it. In a group the sender is the participant, not the group, so this is the column that says
   // whose sentence it is; in a direct chat it repeats the conversation.
   senderJid: text('sender_jid'),

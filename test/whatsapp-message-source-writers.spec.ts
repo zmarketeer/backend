@@ -5,7 +5,7 @@ import { createTestDb } from './db-fixtures.js';
 import { toMessageRow, WhatsAppMessagesService } from '../src/modules/whatsapp/whatsapp-messages.service.js';
 
 /**
- * Who wrote a message, asserted on the writers rather than on the schema.
+ * Who wrote a message and how far it got, asserted on the writers rather than on the schema.
  *
  * The migration adds `source` with a default of NOT_RECORDED, and that default is a compatibility shim for the old
  * container still inserting during a deploy swap - not a place for the current build to hide. A test that passed
@@ -57,6 +57,11 @@ describe('the source every writer names', () => {
       const sources = Object.fromEntries(rows.map((row) => [row.providerMessageId, row.source]));
       expect(sources).toEqual({ 'wamid.IN': 'LINE', 'wamid.OUT': 'PLATFORM' });
 
+      // The same rule for the delivery status: both writers state what they know, and neither leans on the
+      // column's default. An inbound message has arrived, so it is RECEIVED; a send the provider accepted is SENT.
+      const statuses = Object.fromEntries(rows.map((row) => [row.providerMessageId, row.deliveryStatus]));
+      expect(statuses).toEqual({ 'wamid.IN': 'RECEIVED', 'wamid.OUT': 'SENT' });
+
       // The shim value is reachable only by a writer that does not name the column, which is the old build and
       // nothing in this one.
       const shim = await db.db
@@ -64,6 +69,11 @@ describe('the source every writer names', () => {
         .from(schema.whatsappMessages)
         .where(eq(schema.whatsappMessages.source, 'NOT_RECORDED'));
       expect(shim).toEqual([]);
+      const statusShim = await db.db
+        .select()
+        .from(schema.whatsappMessages)
+        .where(eq(schema.whatsappMessages.deliveryStatus, 'NOT_RECORDED'));
+      expect(statusShim).toEqual([]);
     } finally {
       await db.close();
     }

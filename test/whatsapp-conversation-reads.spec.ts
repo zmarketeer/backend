@@ -42,6 +42,7 @@ const message = (jid: string, direction: 'INBOUND' | 'OUTBOUND', minutesAgo: num
   direction,
   // These fixtures stand for what came off the line; a platform send is recorded by the outbox path.
   source: 'LINE' as const,
+  deliveryStatus: 'RECEIVED' as const,
   senderJid: direction === 'INBOUND' ? jid : LINE,
   senderName: direction === 'INBOUND' ? 'سلمى' : null,
   body,

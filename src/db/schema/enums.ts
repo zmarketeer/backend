@@ -191,6 +191,28 @@ export const whatsappMessageDirection = pgEnum('whatsapp_message_direction', ['I
  */
 export const whatsappMessageSource = pgEnum('whatsapp_message_source', ['PLATFORM', 'LINE', 'NOT_RECORDED']);
 
+/**
+ * How far a message got, as WhatsApp reports it after the send.
+ *
+ * The console drew every outbound message the same way, so a message that never left the phone and one that
+ * was read looked identical - and a brand reading that screen takes it as truth. The states are WhatsApp's
+ * own: PENDING before the server answered, SENT once it did, DELIVERED when the handset took it, READ when it
+ * was opened. FAILED is the one the provider refused. RECEIVED is the state of a message that came to us: its
+ * delivery is not ours to report. NOT_RECORDED is a gap, for rows written before any of this was kept.
+ *
+ * The order of the values is the order of progress, and the code that applies an update relies on it: a late
+ * acknowledgement may move a message forward and must never move it back.
+ */
+export const whatsappMessageStatus = pgEnum('whatsapp_message_status', [
+  'FAILED',
+  'NOT_RECORDED',
+  'RECEIVED',
+  'PENDING',
+  'SENT',
+  'DELIVERED',
+  'READ',
+]);
+
 // Where a message the console asked to send has got to. SENDING is a claim, not a progress bar: it is what
 // stops a second poller from sending the same sentence twice, and a row left in it is a send that died
 // with its worker rather than one still in flight.

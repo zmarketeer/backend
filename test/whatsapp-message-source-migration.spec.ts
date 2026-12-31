@@ -92,3 +92,70 @@ describe('migration 0144 on a table that already has rows', () => {
     }
   }, 300_000);
 });
+
+/**
+ * The second migration that could only fail on the database that matters: 0145 adds a required delivery status
+ * to the same populated table. Same proof - it runs against rows that already exist, and the rows it finds come
+ * out labelled rather than guessed at.
+ */
+describe('migration 0145 on a table that already has rows', () => {
+  it('labels the delivery status of the rows it finds, and requires the column', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'drizzle-whatsapp-status-'));
+    const client = new PGlite();
+    try {
+      cpSync(join(root, 'drizzle'), join(dir, 'drizzle'), { recursive: true });
+      const journalPath = join(dir, 'drizzle/meta/_journal.json');
+      const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as { entries: { tag: string }[] };
+      const cut = journal.entries.findIndex((entry) => entry.tag === '0144_whatsapp_message_source');
+      expect(cut).toBeGreaterThan(-1);
+      journal.entries = journal.entries.slice(0, cut + 1);
+      writeFileSync(journalPath, JSON.stringify(journal, null, 2));
+
+      const db = drizzle(client, {});
+      await migrate(db as never, { migrationsFolder: join(dir, 'drizzle') });
+
+      await client.exec(`
+        insert into whatsapp_messages (line_number, conversation_jid, provider_message_id, direction, source, body, sent_at)
+        values ('201092858785','111@s.whatsapp.net','p1','INBOUND','LINE','one', now()),
+               ('201092858785','111@s.whatsapp.net','p2','OUTBOUND','PLATFORM','two', now());
+      `);
+
+      await client.exec(readFileSync(join(root, 'drizzle/0145_whatsapp_delivery_status.sql'), 'utf8'));
+
+      const backfilled = await client.query<{ delivery_status: string; n: number }>(
+        `select delivery_status, count(*)::int as n from whatsapp_messages group by delivery_status`,
+      );
+      // Not SENT: nothing in a row written before this column says the message ever left the phone.
+      expect(backfilled.rows).toEqual([{ delivery_status: 'NOT_RECORDED', n: 2 }]);
+
+      const column = await client.query<{ is_nullable: string }>(
+        `select is_nullable from information_schema.columns
+          where table_name = 'whatsapp_messages' and column_name = 'delivery_status'`,
+      );
+      expect(column.rows).toEqual([{ is_nullable: 'NO' }]);
+
+      // The default is the swap shim: an insert that does not name the column succeeds and lands NOT_RECORDED,
+      // which is what the old build gets during a deploy and the truthful label for what it knew. The new build
+      // names the column in both writers - see `whatsapp-message-source-writers.spec.ts`.
+      await client.exec(`
+        insert into whatsapp_messages (line_number, conversation_jid, provider_message_id, direction, source, body, sent_at)
+        values ('201092858785','111@s.whatsapp.net','p3','INBOUND','LINE','three', now())
+      `);
+
+      await client.exec(`
+        insert into whatsapp_messages (line_number, conversation_jid, provider_message_id, direction, source, delivery_status, body, sent_at)
+        values ('201092858785','111@s.whatsapp.net','p4','OUTBOUND','PLATFORM','SENT','four', now())
+      `);
+      const after = await client.query<{ delivery_status: string; n: number }>(
+        `select delivery_status, count(*)::int as n from whatsapp_messages group by delivery_status order by delivery_status`,
+      );
+      expect(after.rows).toEqual([
+        { delivery_status: 'NOT_RECORDED', n: 3 },
+        { delivery_status: 'SENT', n: 1 },
+      ]);
+    } finally {
+      await client.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 300_000);
+});
