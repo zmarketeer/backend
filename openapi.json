@@ -23950,7 +23950,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Retired: never computed, always null - kept in the response only because old audit snapshots name it, not because a score is pending."
           },
           "termsAcceptedAt": {
             "anyOf": [
@@ -24154,7 +24155,8 @@
                     {
                       "type": "null"
                     }
-                  ]
+                  ],
+                  "description": "Retired: never computed, always null - kept in the response only because old audit snapshots name it, not because a score is pending."
                 },
                 "following": {
                   "anyOf": [
