@@ -62,19 +62,22 @@ BEGIN
     RAISE NOTICE 'role default grants: % account(s) hold a role this migration does not map, left untouched', unknown_roles;
   END IF;
 
+  -- `role::text`, not `role`, for the same reason the count above casts: a role value added by a migration in the
+  -- same transaction is not yet usable as an enum literal, and PostgreSQL refuses the whole statement with 55P04
+  -- ("New enum values must be committed before they can be used"). Comparing as text needs no such cast.
   UPDATE users SET permissions = ARRAY['dashboard.view','campaigns.view','campaigns.manage','branches.view','branches.manage','checkin.record','team.manage','billing.view','billing.manage']::text[]
-  WHERE role IN ('ORG_OWNER', 'BRAND_MANAGER')
+  WHERE role::text IN ('ORG_OWNER', 'BRAND_MANAGER')
     AND COALESCE(cardinality(permissions), 0) = 0 AND permissions_set_at IS NULL;
 
   UPDATE users SET permissions = ARRAY['dashboard.view','campaigns.view','campaigns.manage','branches.view']::text[]
-  WHERE role = 'MARKETING_MANAGER'
+  WHERE role::text = 'MARKETING_MANAGER'
     AND COALESCE(cardinality(permissions), 0) = 0 AND permissions_set_at IS NULL;
 
   UPDATE users SET permissions = ARRAY['dashboard.view','campaigns.view','billing.view','billing.manage']::text[]
-  WHERE role = 'FINANCE_MANAGER'
+  WHERE role::text = 'FINANCE_MANAGER'
     AND COALESCE(cardinality(permissions), 0) = 0 AND permissions_set_at IS NULL;
 
   UPDATE users SET permissions = ARRAY['dashboard.view','campaigns.view','branches.view','checkin.record']::text[]
-  WHERE role = 'BRANCH_STAFF'
+  WHERE role::text = 'BRANCH_STAFF'
     AND COALESCE(cardinality(permissions), 0) = 0 AND permissions_set_at IS NULL;
 END $$;
