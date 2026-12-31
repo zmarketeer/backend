@@ -13,9 +13,9 @@ import { appUrl } from '../platform/app-urls.js';
 import { SettingsService } from '../platform/settings.service.js';
 import { deliverOtp, describeAttempts, OtpUndeliverableError } from './otp/channels.js';
 import { EmailOtpSender, SmsOtpSender, WhatsAppOtpSender } from './otp/senders.js';
-import { WhatsAppOutboxTransport } from './otp/whatsapp-outbox.transport.js';
+import { WhatsAppQueueTransport } from './otp/whatsapp-queue.transport.js';
+import { WhatsAppOtpDispatchService } from '../whatsapp/whatsapp-otp-dispatch.service.js';
 import { WhatsAppConversationsService } from '../whatsapp/whatsapp-conversations.service.js';
-import { WhatsAppOutboxService } from '../whatsapp/whatsapp-outbox.service.js';
 import { WhatsAppSessionService } from '../whatsapp/whatsapp-session.service.js';
 
 export const signupSchema = z.object({
@@ -211,7 +211,7 @@ export class AuthService {
     private readonly settings: SettingsService,
     private readonly whatsappSessions: WhatsAppSessionService,
     private readonly whatsappConversations: WhatsAppConversationsService,
-    private readonly whatsappOutbox: WhatsAppOutboxService,
+    private readonly whatsappOtpDispatch: WhatsAppOtpDispatchService,
   ) {}
 
   /**
@@ -659,7 +659,7 @@ export class AuthService {
     // with the state it is in rather than accepting a code nobody will receive (#325).
     const senders = [
       new WhatsAppOtpSender(
-        new WhatsAppOutboxTransport(this.whatsappSessions, this.whatsappConversations, this.whatsappOutbox),
+        new WhatsAppQueueTransport(this.whatsappSessions, this.whatsappConversations, this.whatsappOtpDispatch),
       ),
       new EmailOtpSender(this.mail),
       new SmsOtpSender(null),

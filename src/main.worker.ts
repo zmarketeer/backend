@@ -28,6 +28,7 @@ import { SocialSpendService } from './modules/social/spend.service.js';
 import { SocialSweepService } from './modules/social/sweep.service.js';
 import { ProviderOrchestrator } from './modules/social/providers/provider-orchestrator.service.js';
 import { ProviderRegistryService } from './modules/social/providers/provider-registry.service.js';
+import { WHATSAPP_OTP_QUEUE, handleWhatsAppOtpJob } from './modules/whatsapp/whatsapp-otp-dispatch.service.js';
 
 /**
  * The Baileys socket, built here so the worker's own module graph stays free of the library.
@@ -174,11 +175,39 @@ async function main() {
   // second replica that starts with the same flag simply stands down instead of fighting for the account.
   const whatsapp = whatsappSocketEnabled() ? await startWhatsAppSocket(cfg.DATABASE_URL, db) : null;
 
-  new Logger('worker').log(`worker started: ${workers.length} queues${whatsapp ? ', whatsapp socket owned' : ''}`);
+  /**
+   * Login codes arrive on their own queue, because they are work rather than a schedule: the api enqueues one
+   * when somebody asks for a code and waits for the answer.
+   *
+   * The consumer is registered on every worker, not only the one holding the socket. A worker that left the job
+   * in the queue would be parking a code - it would sit there carrying the digits, and the person would wait out
+   * the api's timeout for an answer that was never coming. Failing it answers at once: the job is dropped
+   * (removeOnFail) and the login flow falls through to email.
+   *
+   * Nothing is logged per attempt. A deployment with WhatsApp deliberately off would otherwise write an error
+   * for every login, and an alarm that fires constantly is an alarm nobody reads - the state is stated once, in
+   * the startup line below, and the reason travels back to the api as the job's failure.
+   *
+   * The code is nowhere but this job: it is not written to the outbox and the socket stores no body for it, so
+   * the only trace of a code is that one was sent.
+   */
+  const otpWorker = new Worker(
+    WHATSAPP_OTP_QUEUE,
+    (job) =>
+      whatsapp
+        ? handleWhatsAppOtpJob(whatsapp, job.data)
+        : Promise.reject(new Error('this worker owns no WhatsApp line, so the code was not sent')),
+    { connection },
+  );
+
+  new Logger('worker').log(
+    `worker started: ${workers.length} queues, login codes${whatsapp ? ', whatsapp socket owned' : ' (no socket: a code falls back to email)'}`,
+  );
   const stop = async () => {
     // The socket goes first: it has a lock to give back and a link to close politely before the process
     // exits, and a connection dropped mid-close is what leaves the console showing a link that is gone.
     await whatsapp?.stop().catch(() => undefined);
+    await otpWorker?.close().catch(() => undefined);
     await Promise.all(workers.map((w) => w.close()));
     connection.disconnect();
     process.exit(0);
