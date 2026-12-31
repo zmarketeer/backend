@@ -7,7 +7,7 @@ import { dateKeyInOperatingZone, operatingDayAgo } from '../../common/local-day.
 import { seriesSourceOf } from '../../common/series-source.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { CategoriesService } from '../platform/categories.service.js';
-import { bandsForPlatform, SettingsService } from '../platform/settings.service.js';
+import { bandsForPlatform, DEFAULT_BAND_PLATFORM, SettingsService } from '../platform/settings.service.js';
 import { DISCOVERY_SORTS } from '../platform/settings-shapes.js';
 import { compileFilter, compilePlatformFilters, filterNodeSchema, platformFilterSchema, PLATFORMS, selectedPlatforms, withoutPlatform } from './filters.js';
 import { licenceOfKey, photoOfKey, StorageService } from '../storage/storage.service.js';
@@ -518,6 +518,17 @@ export class InfluencersService {
         platform,
         count: counts.find((row) => row.platform === platform)?.count ?? 0,
       })),
+      // The chips the عدد المتابعين filter draws, as the same four fields a card carries per influencer, read from
+      // the setting the cards are measured against - so a chip and the people it selects cannot describe different
+      // ranges. Ordered smallest floor first here rather than in the caller: two clients sorting one list by their
+      // own copy of the rule is how two screens start disagreeing again.
+      //
+      // Every platform inherits this list today (`bandsForPlatform`), so there is one set of chips whatever the
+      // platform filter says. The day a platform gets its own boundaries, the chips follow the platform in play and
+      // this line is where that changes.
+      followerBands: bandsForPlatform(await this.settings.get('followerBands'), DEFAULT_BAND_PLATFORM)
+        .map(({ name, labelAr, minFollowers, maxFollowers }) => ({ name, labelAr, minFollowers, maxFollowers }))
+        .sort((a, b) => a.minFollowers - b.minFollowers),
     };
   }
 

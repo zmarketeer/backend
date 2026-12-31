@@ -308,6 +308,13 @@ export class BrandInfluencersController {
       // `not`), so the counts describe the filtered set rather than what each platform would offer.
       platformFilterApplied: z.boolean(),
       platforms: z.array(z.object({ platform: z.enum(PLATFORMS), count: z.number().int() })),
+      /**
+       * The follower bands as the chips draw them: the same four fields a card carries per influencer, read from the
+       * same setting, smallest floor first. One set, because every platform inherits the default list today.
+       */
+      followerBands: z.array(
+        z.object({ name: z.string(), labelAr: z.string(), minFollowers: z.number(), maxFollowers: z.number().nullable() }),
+      ),
     }),
   })
   @Post('facets')

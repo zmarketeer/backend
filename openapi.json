@@ -19777,12 +19777,43 @@
               ],
               "additionalProperties": false
             }
+          },
+          "followerBands": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "labelAr": {
+                  "type": "string"
+                },
+                "minFollowers": {
+                  "type": "number"
+                },
+                "maxFollowers": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "labelAr",
+                "minFollowers",
+                "maxFollowers"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
           "total",
           "platformFilterApplied",
-          "platforms"
+          "platforms",
+          "followerBands"
         ],
         "additionalProperties": false
       },
