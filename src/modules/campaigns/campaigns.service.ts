@@ -6,7 +6,6 @@ import type { BrandContext } from '../../common/auth.types.js';
 import { COUNTRY_TIMEZONE, endOfDayOn, startOfDayOn, startOfTodayOn, todayInOperatingZone } from '../../common/local-day.js';
 import { withLate } from './lateness.js';
 import { tierForBands } from '../influencers/tier.js';
-import { campaignCode } from './code.js';
 import { missingBeforeSubmit } from './campaign-readiness.js';
 import { DB, schema, type Db } from '../../db/db.js';
 import { campaignCompensation, campaignContentLanguage, campaignPaymentModel, campaignStatus, campaignTypeKey } from '../../db/schema/enums.js';
@@ -502,9 +501,9 @@ export class CampaignsService {
       .where(where)
       .groupBy(schema.campaigns.id)
       .orderBy(desc(schema.campaigns.createdAt));
-    // The code is derived, not stored, so it is added where the rows are read rather than written to a column. The
-    // array route is what the pickers and the billing summary use, so it carries the code too.
-    return rows.map((row) => ({ ...row, code: campaignCode(row.id) }));
+    // The code comes from the column now, through `campaignListColumns`, so the array route and the paged route below
+    // print the same value for the same campaign without either of them computing it.
+    return rows;
   }
 
   /**
@@ -538,8 +537,7 @@ export class CampaignsService {
         .offset((input.page - 1) * pageSize),
       this.db.select({ count: sql<number>`count(*)::int` }).from(schema.campaigns).where(where),
     ]);
-    // The code is derived here rather than stored: one function, one answer, and no column to backfill.
-    return { items: items.map((row) => ({ ...row, code: campaignCode(row.id) })), total: count, limit: pageSize, page: input.page };
+    return { items, total: count, limit: pageSize, page: input.page };
   }
 
   /**
@@ -692,9 +690,9 @@ export class CampaignsService {
       .where(eq(schema.campaignBranchSlots.campaignId, id))
       .orderBy(schema.campaignBranchSlots.branchId, schema.campaignBranchSlots.weekday, schema.campaignBranchSlots.startsAt);
     return {
+      // `campaign` is the whole row, so it already carries the stored `code` the list carries: a card and its detail
+      // read one column and cannot disagree.
       ...campaign,
-      // The same derived code the list carries, from the same function, so a card and its detail cannot disagree.
-      code: campaignCode(campaign.id),
       branchIds: branches.map((row) => row.id),
       // How many branches it runs in, so a shared campaign cannot read as a single-branch one.
       branchCount: branches.length,

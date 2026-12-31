@@ -31,6 +31,10 @@ const DESTRUCTIVE: { pattern: RegExp; why: string }[] = [
  */
 const DECLARED = new Map<string, string>([
   [
+    '0146_campaign_code.sql',
+    'Makes campaigns.code required, which is the one destructive statement in it. It ships in the same migration as the column and its default (`CMP-` plus a sequence), so a container still serving the previous build inserts a campaign without naming the column and the default fills it: there is no window in which the old build writes a null. Nothing is dropped or renamed, and the backfill runs before the constraint.',
+  ],
+  [
     '0124_drop_unused_columns.sql',
     'Drops eight columns that carry no data (brands.logo_url 0 of 5 rows, brand_member_events 0 rows, saved_filters 0 rows, settlement_statements 0 rows, withdrawal_method_fees 0 of 6). It ships in the deploy after #599, which is the build that stopped declaring them in src/db/schema/core.ts, so no container still serving selects them.',
   ],

@@ -785,6 +785,13 @@ export const socialFacts = pgTable('social_facts', {
 export const campaigns = pgTable('campaigns', {
   id: id(),
   brandId: uuid('brand_id').notNull().references(() => brands.id, { onDelete: 'cascade' }),
+  // The code a person quotes: CMP-1001. Stored, not derived from the id, because a derivation is a code that changes
+  // the day the derivation does - and a code somebody already read off a card has to keep meaning the same campaign.
+  // The database assigns it from `campaign_code_seq` and the unique constraint keeps two campaigns from sharing one,
+  // so no caller has to count anything.
+  //
+  // Stored without the leading #, like hashtags and mentions: the sigil is how the screen draws it.
+  code: text('code').notNull().default(sql`'CMP-' || nextval('campaign_code_seq')`),
   name: text('name').notNull(),
   status: campaignStatus('status').notNull().default('DRAFT'),
   // Why the platform sent this campaign back, in the reviewer's own words. Null until a rejection
