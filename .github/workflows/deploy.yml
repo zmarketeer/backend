@@ -40,7 +40,15 @@ concurrency:
   # The capacity worry that motivated one group is gone: eleven runners, and the queue wait measured
   # 2-4 seconds after the pool was scaled, against 1735-2119 seconds before.
   group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.ref) || 'deploy-workflow' }}
-  cancel-in-progress: false
+  # Cancel a pull request's own run when that branch is pushed again, and never cancel a main run.
+  #
+  # `false` here meant a superseded pull request run kept holding a runner: on 2026-12-29 four open pull
+  # requests plus the main deploy wanted five of six runners, and the deploy - the only run that changes what
+  # production serves - waited behind a branch whose head had already moved. The group is per ref, so this can
+  # only cancel that branch's own previous run, and the guard keeps main out of it entirely: a main run is
+  # evidence of what production serves, and cancelling one throws that evidence away (2026-12-10, when two
+  # merges six seconds apart cancelled both push runs while every run still looked green).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
