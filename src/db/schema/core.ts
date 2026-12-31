@@ -65,6 +65,18 @@ export const users = pgTable('users', {
    * account can do what its role allows and nothing that is granted by name.
    */
   permissions: text('permissions').array().notNull().default([]),
+  /**
+   * When a person last decided what `permissions` says, and null when nobody ever has.
+   *
+   * Without it the column carries two meanings in one value: `{}` is what an admin who revoked every code leaves,
+   * and `{}` is also what an account nobody has decided about carries. The backfill in 0141 keys on "the array is
+   * empty" only because this did not exist; a real revocation that reads back as "never set" is not a revocation,
+   * and any later guard has to be able to tell the two apart.
+   *
+   * Written by the admin route alone. A seed or an account created from the console leaves it null on purpose: what
+   * a role starts with is the platform's default, not a decision somebody made about that person.
+   */
+  permissionsSetAt: timestamp('permissions_set_at', { withTimezone: true }),
   isActive: boolean('is_active').notNull().default(true),
   // Bumped by the password trigger. An access token carries the epoch it was issued under, so a
   // password change ends every session issued before it instead of waiting for the token to expire.

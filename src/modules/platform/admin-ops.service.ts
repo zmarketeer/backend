@@ -329,23 +329,34 @@ export class AdminOpsService {
    *
    * Every change writes an audit row carrying the list before and after, so "who could read the platform's
    * conversations last Tuesday" is answerable from the trail and not from memory.
+   *
+   * It also stamps `permissions_set_at`, because the list alone cannot say whether anybody decided. Revoking every
+   * code from an account that held none leaves `{}` either way, so the row would read "nobody ever set this" about
+   * an account somebody just emptied on purpose. The stamp is written whenever the call records a decision - which
+   * includes the case where the list did not move but no decision had been recorded yet.
    */
   async setPermissions(id: string, permissions: Permission[], actorUserId: string) {
     if (id === actorUserId) {
       throw new BadRequestException('لا يمكنك تغيير صلاحياتك أنت. اطلب من مدير آخر أن يغيّرها.');
     }
-    const [target] = rows<{ id: string; permissions: string[] }>(
-      await this.db.execute(sql`select id, permissions from users where id = ${id}::uuid`),
+    const [target] = rows<{ id: string; permissions: string[]; permissionsSetAt: Date | null }>(
+      await this.db.execute(
+        sql`select id, permissions, permissions_set_at as "permissionsSetAt" from users where id = ${id}::uuid`,
+      ),
     );
     if (!target) throw new NotFoundException('User not found');
 
     const before = [...(target.permissions ?? [])].sort();
     const after = [...new Set(permissions)].sort();
-    if (before.join(',') === after.join(',')) return { id: target.id, permissions: after };
+    const unchanged = before.join(',') === after.join(',');
+    // Nothing moved and a decision is already on the row: a repeat of the same call is not a second decision, so it
+    // writes nothing and does not churn the stamp. Nothing moved and nothing was ever recorded: the caller has just
+    // decided that this account may reach nothing, and that is a decision even though the array looks the same.
+    if (unchanged && target.permissionsSetAt) return { id: target.id, permissions: after };
 
     await this.db
       .update(schema.users)
-      .set({ permissions: after, updatedAt: new Date() })
+      .set({ permissions: after, permissionsSetAt: new Date(), updatedAt: new Date() })
       .where(eq(schema.users.id, id));
     await recordAudit(this.db, {
       scope: 'PLATFORM',

@@ -96,6 +96,49 @@ describe('setting what one account may reach', () => {
     expect(after!.permissions).toEqual(before);
   });
 
+  /**
+   * The list alone cannot say whether anybody decided: an account stripped of every code and an account nobody has
+   * ever granted one both hold `{}`. These three are that distinction, and the middle one is the case the write used
+   * to lose - an early return for "nothing changed" left no trace of a deliberate revocation to nothing.
+   */
+  it('stamps a decision even when the list did not move, so an emptied account is not read as never set', async () => {
+    const id = await staffMember();
+    const [fresh] = await ctx.db.select().from(schema.users).where(eq(schema.users.id, id));
+    expect(fresh!.permissionsSetAt).toBeNull();
+
+    const res = await put(id, []);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body).toEqual({ id, permissions: [] });
+
+    const [after] = await ctx.db.select().from(schema.users).where(eq(schema.users.id, id));
+    expect(after!.permissions).toEqual([]);
+    expect(after!.permissionsSetAt).toBeInstanceOf(Date);
+
+    // And the trail carries it, which the early return also skipped: a decision with no row is not a decision.
+    const events = await ctx.db.select().from(schema.auditEvents).where(eq(schema.auditEvents.subjectId, id));
+    const changed = events.filter((event) => event.action === 'user.permissions.changed');
+    expect(changed).toHaveLength(1);
+    expect(changed[0]!.fromValue).toEqual([]);
+    expect(changed[0]!.toValue).toEqual([]);
+  });
+
+  it('does not restamp on a repeat of the same call, so the stamp is when somebody decided', async () => {
+    const id = await staffMember();
+    await put(id, []);
+    const [first] = await ctx.db.select().from(schema.users).where(eq(schema.users.id, id));
+    await put(id, []);
+    const [second] = await ctx.db.select().from(schema.users).where(eq(schema.users.id, id));
+    expect(second!.permissionsSetAt!.getTime()).toBe(first!.permissionsSetAt!.getTime());
+  });
+
+  it('stamps a grant too, so a list that came from a decision is not confused with a role default', async () => {
+    const id = await staffMember();
+    await put(id, [ALL_PERMISSIONS[0]!]);
+    const [row] = await ctx.db.select().from(schema.users).where(eq(schema.users.id, id));
+    expect(row!.permissions).toEqual([ALL_PERMISSIONS[0]!]);
+    expect(row!.permissionsSetAt).toBeInstanceOf(Date);
+  });
+
   it('answers 404 for an account that does not exist', async () => {
     const res = await put('00000000-0000-4000-8000-000000000000', [ALL_PERMISSIONS[0]!]);
     expect(res.status).toBe(404);
