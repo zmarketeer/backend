@@ -489,8 +489,8 @@ export const influencerAccounts = pgTable('influencer_accounts', {
   // account rather than as one list for the person, because a TikTok account and a YouTube channel
   // rarely make the same things.
   formats: jsonb('formats').$type<string[]>().notNull().default([]),
-  // The account's own credibility rating, as the platform scored that account. Null when it has never
-  // been scored: the person's score is a different fact and is not copied down here.
+  // Retired, and always null. Migration 0037 dropped every value and nothing writes it: a score nobody derives
+  // is a claim the platform cannot stand behind. The column stays because old audit snapshots name it.
   credibilityScore: integer('credibility_score'),
   /**
    * What the platform says about this account, when anything has read it (WORK.md items 33-34).
