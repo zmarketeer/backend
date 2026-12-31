@@ -137,6 +137,29 @@ export class VisitsService {
           .where(and(eq(schema.visitWindows.branchId, invitation.branchId), eq(schema.visitWindows.dayOfWeek, slot.dayOfWeek))),
       );
       if (!windows.length) {
+        // Two different empty answers, and she has to be able to tell them apart. A branch that has published
+        // nothing is a wait; a campaign whose chosen window the branch has moved out from under is a refusal that
+        // names the campaign, because otherwise the only sentence she can carry to the brand blames the branch and
+        // the brand has nothing to look at.
+        const [chosen] = await tx
+          .select({ id: schema.campaignBranchSlots.id })
+          .from(schema.campaignBranchSlots)
+          .where(
+            and(
+              eq(schema.campaignBranchSlots.campaignId, invitation.campaignId),
+              eq(schema.campaignBranchSlots.branchId, invitation.branchId),
+            ),
+          )
+          .limit(1);
+        if (chosen) {
+          const [campaign] = await tx
+            .select({ name: schema.campaigns.name })
+            .from(schema.campaigns)
+            .where(eq(schema.campaigns.id, invitation.campaignId));
+          throw new ConflictException(
+            `مواعيد الزيارة المتفق عليها في حملة «${campaign?.name ?? ''}» لم تعد متاحة في هذا الفرع، لذلك لا يمكن تحديد موعد. يمكنك التواصل مع المعلن لتعديل مواعيد الحملة.`,
+          );
+        }
         throw new ConflictException(
           'لم ينشر المعلن مواعيد الزيارة لهذا الفرع بعد. ستظهر المواعيد هنا فور إتاحتها، ويمكنك قبول الدعوة والانتظار دون أن تفقدي المشاركة.',
         );

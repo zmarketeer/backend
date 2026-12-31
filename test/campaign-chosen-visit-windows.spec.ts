@@ -23,6 +23,10 @@ let chosenCampaignId: string;
 let openCampaignId: string;
 let chosenInvitationId: string;
 let openInvitationId: string;
+let movedCampaignId: string;
+let movedInvitationId: string;
+let secondBranchId: string;
+let movedDayOfWeek: number;
 
 const brand = () => headers(seed.ownerToken, seed.brandId);
 const her = () => ({ Authorization: `Bearer ${seed.influencerToken}` });
@@ -95,6 +99,47 @@ beforeAll(async () => {
 
   chosenInvitationId = await invite(chosenCampaignId);
   openInvitationId = await invite(openCampaignId);
+
+  // A second branch, for the case where the branch moves its hours out from under a campaign's chosen window.
+  secondBranchId = seed.branchIds[1];
+  const [secondBranch] = await ctx.db.select().from(schema.branches).where(eq(schema.branches.id, secondBranchId));
+  const secondCountry = secondBranch.countryCode as string;
+  movedDayOfWeek = zonedVisitSlot(secondCountry, new Date(instantInZone({ countryCode: secondCountry, daysFromNow: 3, hour: 10 }))).dayOfWeek;
+  await ctx.db.update(schema.invitations).set({ visitAt: null }).where(eq(schema.invitations.branchId, secondBranchId));
+  const putSecond = await request(ctx.http())
+    .put(`/v1/brand/branches/${secondBranchId}/visit-windows`)
+    .set(brand())
+    .send([{ dayOfWeek: movedDayOfWeek, startsAt: '09:00', endsAt: '12:00', maxVisitors: 2 }]);
+  expect(putSecond.status, JSON.stringify(putSecond.body).slice(0, 300)).toBe(200);
+
+  const created = await request(ctx.http())
+    .post('/v1/brand/campaigns')
+    .set(brand())
+    .send({
+      name: 'Moved hours',
+      brief: 'A campaign whose chosen window the branch later moves',
+      startsOn: dayFrom(1),
+      endsOn: dayFrom(20),
+      landingUrl: 'https://example.com/moved',
+      branchIds: [secondBranchId],
+      branchSlots: [{ branchId: secondBranchId, weekday: movedDayOfWeek, startsAt: '09:00', endsAt: '12:00' }],
+      deliverables: [{ key: 'post', platform: 'instagram', format: 'story', quantity: 1 }],
+    });
+  expect(created.status, JSON.stringify(created.body).slice(0, 300)).toBe(201);
+  movedCampaignId = created.body.id as string;
+  await ctx.db.update(schema.campaigns).set({ status: 'ACTIVE' }).where(eq(schema.campaigns.id, movedCampaignId));
+  const [movedInvitation] = await ctx.db
+    .insert(schema.invitations)
+    .values({ campaignId: movedCampaignId, influencerId: seed.influencerProfileId, branchId: secondBranchId, status: 'COMPLETED', executionStatus: 'NOT_BOOKED' })
+    .returning({ id: schema.invitations.id });
+  movedInvitationId = movedInvitation.id;
+
+  // The branch moves its hours: the window the campaign chose is gone.
+  const moved = await request(ctx.http())
+    .put(`/v1/brand/branches/${secondBranchId}/visit-windows`)
+    .set(brand())
+    .send([{ dayOfWeek: movedDayOfWeek, startsAt: '16:00', endsAt: '19:00', maxVisitors: 2 }]);
+  expect(moved.status, JSON.stringify(moved.body).slice(0, 300)).toBe(200);
 }, 180_000);
 
 afterAll(async () => {
@@ -133,5 +178,30 @@ describe('a campaign offers only the windows the brand chose', () => {
       .set(her())
       .send({ visitAt: at(10) });
     expect(res.status, JSON.stringify(res.body).slice(0, 300)).toBe(201);
+  });
+});
+
+describe('a branch that moves its hours out from under a chosen window', () => {
+  it('tells the brand, on the campaign, which chosen windows no longer exist', async () => {
+    const res = await request(ctx.http()).get(`/v1/brand/campaigns/${movedCampaignId}`).set(brand());
+    expect(res.status, JSON.stringify(res.body).slice(0, 300)).toBe(200);
+    const missing = (res.body.branchSlotsMissing as { branchId: string; startsAt: string; endsAt: string }[]) ?? [];
+    expect(missing).toHaveLength(1);
+    expect(missing[0]).toMatchObject({ branchId: secondBranchId, startsAt: '09:00:00', endsAt: '12:00:00' });
+  });
+
+  it('offers her nothing rather than the branch\u2019s current hours', async () => {
+    const res = await request(ctx.http()).get(`/v1/influencer/invitations/${movedInvitationId}`).set(her());
+    expect(res.status, JSON.stringify(res.body).slice(0, 300)).toBe(200);
+    expect(res.body.visitAvailability).toEqual([]);
+  });
+
+  it('refuses the booking with a sentence that names the campaign, not the branch', async () => {
+    const res = await request(ctx.http())
+      .post(`/v1/influencer/invitations/${movedInvitationId}/book-visit`)
+      .set(her())
+      .send({ visitAt: at(10) });
+    expect(res.status, JSON.stringify(res.body).slice(0, 300)).toBe(409);
+    expect(String(res.body.message)).toContain('Moved hours');
   });
 });

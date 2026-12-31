@@ -72,6 +72,20 @@ const campaignSchema = z.object({
       endsAt: z.string(),
     }),
   ),
+  /**
+   * The chosen windows that no longer exist at their branch, because the branch moved its hours.
+   *
+   * The campaign's times are the record, so these are not repaired - she is refused rather than moved to the
+   * branch's current hours - and this is how the brand learns that a campaign of theirs cannot be booked.
+   */
+  branchSlotsMissing: z.array(
+    z.object({
+      branchId: z.string().uuid(),
+      weekday: z.number().int(),
+      startsAt: z.string(),
+      endsAt: z.string(),
+    }),
+  ),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 });

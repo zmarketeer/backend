@@ -36,6 +36,7 @@ import {
   type DerivedVisitWindowNotice,
 } from './visits.service.js';
 import { offersCash } from './compensation.js';
+import { missingCampaignWindows } from './campaign-visit-windows.js';
 
 export {
   assertInfluencersInvitables,
@@ -701,6 +702,10 @@ export class CampaignsService {
       // summed from them. The screen says it in words; the server says which of the two it is.
       figuresScopedToBranches: scopedToBranches,
       branchSlots: slots,
+      // The chosen windows the branch no longer has. The times stay the record - she is still refused rather than
+      // quietly moved to the branch's current hours - but the brand has to see it here, or the first person to
+      // notice is an influencer who cannot book and has nothing to tell them.
+      branchSlotsMissing: await missingCampaignWindows(this.db, id),
       invitations: withLate(invitations, (await this.settings.get('visits')).noShowGraceHours).map((invitation) => ({
         ...invitation,
         myRating: byInfluencer.get(invitation.influencerId) ?? null,
