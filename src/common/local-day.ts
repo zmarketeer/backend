@@ -41,15 +41,27 @@ export function operatingDayAgo(days: number, now: Date = new Date(), zone: stri
 }
 
 /**
- * The day a metric or spend bucket is keyed by: a UTC day, deliberately.
+ * A day key in UTC, for the buckets that are still read and written in UTC. There are three, and each is
+ * named here with its reason so the next person does not have to guess which side of the line it is on:
  *
- * This is not a day a person reads. Snapshots, spend and scraping statistics are bucketed once by the job
- * that writes them and read back by range, so writer and reader only have to agree with each other - and
- * they agree in UTC, where the boundary does not move with a country's offset or its daylight saving.
+ *   * `social/spend.service.ts` asks the provider for the usage of a date (`?date=`) and reconciles it
+ *     against a month-to-date figure the provider computes itself. That day is the provider's, so it is read
+ *     in UTC rather than ours: moving it would ask for a day the provider does not bill in.
+ *   * `social/scraping-pool-statistics.service.ts` windows the fetch log by day to tell an operator how many
+ *     calls the pools made. Both ends of that interval are computed here, so writer and reader agree, and it
+ *     is a count of calls over an interval rather than a number a customer reads.
+ *   * `influencers/forecast.ts` adds whole days to a date key it read out of a table. That is calendar
+ *     arithmetic on an existing key, not a boundary decided in a zone.
  *
- * It exists as a named function for one reason: so the next person who finds a UTC comparison and reaches
- * for the operating day finds this, with the reason, instead of changing half of it. Changing the reader
- * alone would put the window and the rows on different days, which is the bug the fix would claim to remove.
+ * **`metric_snapshots.day` is not one of these.** The sweep writes it on the operating day
+ * (`todayInOperatingZone`), because both of its readers window on the operating day - the brand dashboard,
+ * whose comment records exactly why: read on the UTC day, its window started a day early for the first two
+ * hours of every Cairo night, and the influencer profile figures. A bucket whose writer and readers disagree
+ * is not a design, it is two designs sharing a table, so the writer moved to meet the readers.
+ *
+ * This docstring used to say that every metric and spend bucket is UTC deliberately, and warned the next
+ * person off the operating day. That was true of the three above and false of the snapshots, and it is what
+ * sent a reader of this file looking for the wrong bug. Keep the list accurate when a bucket moves.
  */
 export function utcDayKey(at: Date = new Date()): string {
   return at.toISOString().slice(0, 10);

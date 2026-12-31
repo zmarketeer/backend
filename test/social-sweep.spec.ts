@@ -10,7 +10,7 @@ import { ScrapingKeyPool } from '../src/modules/social/key-pool.js';
 import { SocialSpendService } from '../src/modules/social/spend.service.js';
 import { SocialSweepService } from '../src/modules/social/sweep.service.js';
 import type { AdapterCapabilities, PlatformAdapter, PullResult, SocialPlatform } from '../src/modules/social/platform.js';
-import { utcDayKey } from '../src/common/local-day.js';
+import { todayInOperatingZone } from '../src/common/local-day.js';
 
 /**
  * The sweep, end to end, with a platform nothing in src/ has heard of.
@@ -99,7 +99,7 @@ let clock: Date;
 let lastDay: string;
 const runSweep = (adapters: PlatformAdapter[]) => {
   clock = new Date(clock.getTime() + 16 * 24 * 3600_000);
-  lastDay = utcDayKey(clock);
+  lastDay = todayInOperatingZone(clock);
   return sweep(adapters).run(clock);
 };
 
@@ -110,7 +110,9 @@ beforeAll(async () => {
   const newest = (await ctx.db.execute(sql`select max(day)::text as day from metric_snapshots`)) as unknown as {
     rows: { day: string }[];
   };
-  clock = new Date(`${newest.rows[0]!.day}T08:00:00.000Z`);
+  // 22:30Z is deliberate: it is inside the two hours when the operating day is one ahead of the UTC day, which
+  // is the only window where the two answers differ. A clock at 08:00Z would pass whichever day the sweep chose.
+  clock = new Date(`${newest.rows[0]!.day}T22:30:00.000Z`);
   const [account] = await ctx.db.select().from(schema.influencerAccounts).limit(1);
   accountId = account!.id;
   await ctx.db.insert(schema.socialGrants).values({
