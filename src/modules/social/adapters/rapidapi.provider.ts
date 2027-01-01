@@ -175,7 +175,9 @@ export class RapidApiProvider implements CapabilityProvider {
         continue;
       }
 
-      const limits = parseProviderLimits(response.headers, new Date());
+      // The headers are read against the same instant as the reservation: a relative reset is a duration, so
+      // the clock that turns it into an instant is part of what the attempt is stamped with.
+      const limits = parseProviderLimits(response.headers, this.now());
       if (response.status >= 200 && response.status < 300) {
         await this.pool.settle(keyId, { kind: 'consumed', limits }, this.now());
         return { ok: true, payload: response.body, provider: this.name, requestsSpent };

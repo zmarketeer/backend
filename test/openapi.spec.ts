@@ -140,6 +140,23 @@ describe('openapi document', () => {
     expect(ceilings).toEqual([new Date().getUTCFullYear()]);
   });
 
+  /**
+   * The same ceiling, read out of the committed file.
+   *
+   * The two tests above cannot see a stale artifact. The comparison neutralises this field on both sides, so it
+   * is blind to it by design; the alive test reads the freshly generated document, which is right whatever the
+   * committed file says. Together they stay green while `openapi.json` ships a ceiling from a year that has
+   * passed - and the admin app generates its validators from that file, so it would reject a current year the
+   * server accepts. This reads the artifact itself, which is the only way the artifact is watched at all.
+   */
+  it('caps it in the committed openapi.json too, so a stale artifact cannot ship green', () => {
+    const committed = JSON.parse(readFileSync(new URL('../openapi.json', import.meta.url), 'utf8'));
+    const ceilings = clockFieldBranches(committed)
+      .map((branch) => branch?.maximum)
+      .filter((value) => typeof value === 'number');
+    expect(ceilings).toEqual([new Date().getUTCFullYear()]);
+  });
+
   it('describes a response schema for every operation', () => {
     const missing = operations(doc).filter((o) => !successSchema(o.op));
     expect(missing.map((o) => o.key)).toEqual([]);
