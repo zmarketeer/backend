@@ -65,27 +65,29 @@ jobs:
     # This job runs on a runner that always exists and reads the same variables the delivery jobs read, so
     # a typo fails in twenty seconds instead of hanging until somebody reads a queued job's labels.
     runs-on: ubuntu-latest
+    # An alarm, not a gate: with a fallback in runs-on no value needs blocking, and a guard that blocked the
+    # workflow would put back the hang it exists to remove.
+    continue-on-error: true
     steps:
-      - name: The resolved label must be one a runner can carry
+      - name: The resolved label must not be a mistyped hosted label
         env:
           RESOLVED: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
           TEST_RESOLVED: ${{ vars.TEST_RUNS_ON || '' }}
         run: |
+          # Fails on the known-bad shape only: a value that starts with `ubuntu` and is not a hosted label,
+          # which is the `ubuntu_latest` typo of 2027-01-01. Everything else passes, because a workflow cannot
+          # inventory the labels that exist - `self-hosted`, the separate projects-runner label TEST_RUNS_ON
+          # names (#712), or a family added later. An allow-list would fail the day someone sets one.
           for value in "$RESOLVED" "$TEST_RESOLVED"; do
             [ -z "$value" ] && continue
             echo "resolved runner label: '$value'"
             case "$value" in
-              ubuntu-*|self-hosted) ;;
-              *)
-                echo "::error::a runner label resolves to '$value', which no runner carries. Use ubuntu-latest or self-hosted."
+              ubuntu-*) echo "hosted label, passing" ;;
+              ubuntu*)
+                echo "::error::a runner label resolves to '$value'. Hosted labels are hyphenated: ubuntu-latest, not ubuntu_latest."
                 exit 1
                 ;;
-            esac
-            case "$value" in
-              *_*)
-                echo "::error::a runner label resolves to '$value' and contains an underscore. Hosted labels are hyphenated: ubuntu-latest, not ubuntu_latest."
-                exit 1
-                ;;
+              *) echo "not a hosted label, passing: '$value'" ;;
             esac
           done
 
