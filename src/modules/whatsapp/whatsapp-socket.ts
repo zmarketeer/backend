@@ -1,7 +1,12 @@
 import type { Pool, PoolClient } from 'pg';
 import type { AuthenticationState } from '@whiskeysockets/baileys';
 import type { WhatsAppSessionService } from './whatsapp-session.service.js';
-import { deliveryStatusFromProvider, type WhatsAppIncomingMessage, type WhatsAppMessagesService } from './whatsapp-messages.service.js';
+import {
+  deliveryStatusFromProvider,
+  editIn,
+  type WhatsAppIncomingMessage,
+  type WhatsAppMessagesService,
+} from './whatsapp-messages.service.js';
 import type { WhatsAppOutboxService } from './whatsapp-outbox.service.js';
 import { DbAuthState } from './whatsapp-auth-state.js';
 import { OTP_KEY_PREFIX, REDACTED_OTP_BODY, redactLogDetail } from './whatsapp-redaction.js';
@@ -143,16 +148,18 @@ export type WhatsAppSocketLike = {
 export type MessagesUpsert = { messages?: WhatsAppIncomingMessage[]; type?: string };
 
 /**
- * What a `messages.update` event carries: the provider's acknowledgements.
+ * One entry of a `messages.update` event, which is the event's whole shape: an array of these.
  *
- * WhatsApp reports these as the message travels - the server took it, the handset took it, somebody opened
- * it - and each one names the message by the id the send returned. That id is the only thing that ties an
- * acknowledgement to a row, which is why the row is written from what the provider returned rather than from
- * what the console asked for.
+ * The library says so itself - `@whiskeysockets/baileys` 7.2.2 declares `'messages.update': WAMessageUpdate[]`
+ * (`lib/Types/Events.d.ts:69`) with each entry `{ key, update }` and `update` a partial message
+ * (`lib/Types/Message.d.ts:465`). So one event can carry both kinds of change at once: an acknowledgement in
+ * `update.status` and an edit in `update.message.protocolMessage.editedMessage`. The handler dispatches per
+ * entry for that reason; a handler that expected a single object with an `updates` array would read undefined
+ * on every event and record nothing.
  */
 export type MessagesUpdate = {
   key?: { id?: string | null; remoteJid?: string | null } | null;
-  update?: { status?: number | null } | null;
+  update?: { status?: number | null; message?: Record<string, unknown> | null } | null;
 };
 
 /** What a connection update carries, narrowed to the fields this file acts on. */
@@ -171,7 +178,7 @@ export type WhatsAppSocketDeps = {
    * deployment that looks linked and keeps nothing, which is the state this work exists to end. A caller
    * that has nothing to write passes a store that says so out loud.
    */
-  messages: Pick<WhatsAppMessagesService, 'recordInbound' | 'recordOutbound' | 'markDeliveryStatus'>;
+  messages: Pick<WhatsAppMessagesService, 'recordInbound' | 'recordOutbound' | 'markDeliveryStatus' | 'recordEdit'>;
   /**
    * Where a send the console asked for waits.
    *
@@ -422,6 +429,22 @@ export class WhatsAppSocket {
    * A failure to store one message is logged and does not stop the rest: a store that throws on one odd
    * payload must not lose the four messages behind it, and the log is where the gap becomes visible.
    */
+  /**
+   * The edits WhatsApp reports, written down before anything else happens to them.
+   *
+   * The rule is the one the store already follows: a message that changed is a fact, and the record has to say
+   * what it said before. An edit for a message this deployment never stored is stored as an orphan rather than
+   * dropped - the alternative is a thread that cannot say it changed - and one bad entry does not stop the rest,
+   * for the same reason a bad upsert does not: the entries behind it are people's words.
+   */
+  /**
+   * One `messages.update` event, dispatched per entry.
+   *
+   * The event is an array of `{ key, update }` entries and a single array can carry both a delivery
+   * acknowledgement (`update.status`) and an edit (`update.message.protocolMessage.editedMessage`). Deciding
+   * once for the whole event would mean one of the two is dropped whenever they arrive together, so each entry
+   * is read for each kind of change and an entry that is neither is left to whoever owns it.
+   */
   private async onMessagesUpsert(generation: number, event: MessagesUpsert): Promise<void> {
     if (generation !== this.generation || this.stopping) return;
     const messages = event.messages ?? [];
@@ -453,32 +476,54 @@ export class WhatsAppSocket {
     this.log('whatsapp.messages_stored', { lineNumber, received: messages.length, stored, duplicates, skipped });
   }
 
-  /**
-   * Writes down how far each message got, one acknowledgement at a time.
-   *
-   * The provider's word is the record, and the store decides whether it moves the row forward: a late ack
-   * that would walk a read message back to sent is dropped there rather than here, because that is the rule
-   * every writer of this column shares. A failure to write one acknowledgement is logged and the next one is
-   * still handled - a status is worth keeping but not worth losing the rest of the batch over.
-   */
   private async onMessagesUpdate(generation: number, events: MessagesUpdate[]): Promise<void> {
     if (generation !== this.generation || this.stopping) return;
+    const entries = events ?? [];
+    if (entries.length === 0) return;
     const lineNumber = this.auth?.registeredPhone() ?? (await this.deps.sessions.row().catch(() => undefined))?.phoneNumber ?? null;
-    if (!lineNumber) return;
-    for (const event of events ?? []) {
-      const providerMessageId = event.key?.id ?? null;
-      const next = deliveryStatusFromProvider(event.update?.status ?? null);
-      if (!providerMessageId || !next) continue;
+    if (!lineNumber) {
+      this.log('whatsapp.update_without_line', { count: entries.length, reason: 'no linked number to attribute it to' });
+      return;
+    }
+    let statuses = 0;
+    let stored = 0;
+    let orphans = 0;
+    for (const entry of entries) {
+      const providerMessageId = entry.key?.id ?? null;
+      const next = deliveryStatusFromProvider(entry.update?.status ?? null);
+      if (providerMessageId && next) {
+        try {
+          if (await this.deps.messages.markDeliveryStatus(lineNumber, providerMessageId, next)) statuses += 1;
+        } catch (error) {
+          this.log('whatsapp.status_update_failed', {
+            lineNumber,
+            providerMessageId,
+            status: next,
+            message: (error as Error).message,
+          });
+        }
+      }
+      const edit = editIn(entry.update);
+      // Not every entry is an edit: a receipt and a read mark arrive here too, and they are somebody else's to
+      // record. Counting what was stored keeps the log honest about what this handler did.
+      if (!edit) continue;
       try {
-        await this.deps.messages.markDeliveryStatus(lineNumber, providerMessageId, next);
+        const outcome = await this.deps.messages.recordEdit(lineNumber, edit);
+        if (outcome === 'stored') stored += 1;
+        else orphans += 1;
       } catch (error) {
-        this.log('whatsapp.status_update_failed', {
+        this.log('whatsapp.edit_store_failed', {
           lineNumber,
-          providerMessageId,
-          status: next,
+          providerMessageId: edit.providerMessageId,
           message: (error as Error).message,
         });
       }
+    }
+    if (statuses > 0) this.log('whatsapp.statuses_applied', { lineNumber, statuses });
+    if (stored > 0 || orphans > 0) {
+      // An orphan is not an error: it is an edit for a message this deployment does not have, and the line says
+      // so rather than being buried in a failure count.
+      this.log('whatsapp.edits_stored', { lineNumber, stored, orphans });
     }
   }
 
