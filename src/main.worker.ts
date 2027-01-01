@@ -13,6 +13,7 @@ import { SettingsService } from './modules/platform/settings.service.js';
 import { StorageService } from './modules/storage/storage.service.js';
 
 import { queuePlan, startQueues } from './worker/queue-plan.js';
+import { recordWorkerRun } from './worker/run-log.js';
 import { AccountCollectorService } from './modules/social/account-collector.service.js';
 import { ScrapingKeyPool } from './modules/social/key-pool.js';
 import { ScrapingPoolsService } from './modules/social/scraping-pools.service.js';
@@ -154,7 +155,12 @@ async function main() {
   // The scheduler id is the queue's own, derived in queue-plan.ts from its name (WORK.md item 23): every
   // replica registers the same schedule and BullMQ upserts it, so a restart cannot leave a second one
   // behind pulling the same work.
-  const workers = await startQueues(plan, (name, run) => new Worker(name, run, { connection }), async (name, jobId, every) => {
+  // Every scheduled run leaves a dated row in Postgres, whether or not it found anything to do (WORK.md item 41).
+  // Wrapped here rather than inside each handler so the six cannot drift apart: a handler added to the plan is
+  // tracked in the same deploy that starts it, and a handler that returns zeros is recorded as a run that
+  // returned zeros instead of being invisible to a console that dates a worker from its side effects.
+  const tracked = plan.map((entry) => ({ ...entry, run: () => recordWorkerRun(db, entry.name, entry.run) }));
+  const workers = await startQueues(tracked, (name, run) => new Worker(name, run, { connection }), async (name, jobId, every) => {
     const queue = new Queue(name, { connection });
     try {
       await queue.upsertJobScheduler(jobId, { every }, {

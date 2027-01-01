@@ -51056,6 +51056,7 @@
                 "lastRunSource": {
                   "type": "string",
                   "enum": [
+                    "WORKER_RUN",
                     "AUDIT_INVITATION_EXPIRED",
                     "METRIC_SNAPSHOTS",
                     "NOT_RECORDED"

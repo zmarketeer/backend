@@ -24,6 +24,8 @@ import { pageQuerySchema } from './admin.service.js';
  * `state` is a single value today - `SCHEDULED`, from the plan - and it is a string rather than a boolean because
  * the honest answer for a queue nobody consumes is a different word, not a false. `lastRunSource` names where the
  * time came from, so a screen can say "not recorded" instead of drawing an empty clock as if it were unknown.
+ * `WORKER_RUN` is the run's own row, written by the handler on every run including one that found nothing to
+ * do; the other two sources are what a run left behind, kept for the runs that predate the row.
  */
 
 /**
@@ -74,7 +76,7 @@ const workersSchema = z.object({
       state: z.enum(['SCHEDULED', 'PAUSED']),
       conditionalOn: z.string().nullable(),
       lastRunAt: z.string().nullable(),
-      lastRunSource: z.enum(['AUDIT_INVITATION_EXPIRED', 'METRIC_SNAPSHOTS', 'NOT_RECORDED']),
+      lastRunSource: z.enum(['WORKER_RUN', 'AUDIT_INVITATION_EXPIRED', 'METRIC_SNAPSHOTS', 'NOT_RECORDED']),
       /**
        * What the queue holds, or null when it could not be read.
        *
