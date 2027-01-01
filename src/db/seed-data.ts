@@ -115,26 +115,29 @@ const CATEGORIES = ['FASHION', 'BEAUTY', 'FOOD', 'TRAVEL', 'TECH', 'FITNESS', 'P
 const CONTENT_PROFILES = ['LIFESTYLE', 'REVIEWS', 'TUTORIALS', 'VLOG', 'COMEDY', 'PHOTOGRAPHY', 'UNBOXING', 'RECIPES'] as const;
 
 /**
- * The shapes an account on this platform plausibly publishes, per platform.
+ * The shapes an account on this platform publishes, as the discovery rail draws them.
  *
- * Only the three shapes discovery offers - ستوري, منشورات, ريلز, which is STORY, POST and REEL. `VIDEO` is a
- * legitimate campaign deliverable and stays in that vocabulary, but it is not a discovery chip: a demo account
- * whose only shape is VIDEO is a row no chip can reach, and demo data exists to make the screen legible. YouTube
- * is the case where that bites - a channel's real shape is VIDEO - so it carries a chip-reachable shape here, and
- * the mismatch between the campaign vocabulary (four) and the discovery chips (three) stays a product question
- * rather than something this file settles.
+ * This list is the data side of the portal's `PLATFORM_FORMATS` in `src/lib/discovery-platforms.ts`, and the two
+ * have to say the same thing platform by platform. A shape the rail draws with no account behind it is a chip
+ * that returns nobody, and an account carrying a shape its platform's rail never draws is a row no chip can
+ * reach; both read as a broken filter rather than as missing data.
+ *
+ * The four shapes are the campaign deliverable vocabulary - منشورات, ستوري, ريلز, فيديو - and video is here
+ * because YouTube's real shape is video. Discovery drew three chips when this list was written and YouTube was
+ * given a shape it does not really publish to stay reachable; the rail now draws فيديو for it, so the data says
+ * what the platform actually makes.
  */
-const FORMATS_BY_PLATFORM: Record<(typeof PLATFORMS)[number], readonly string[]> = {
-  INSTAGRAM: ['POST', 'STORY', 'REEL'],
-  TIKTOK: ['REEL', 'POST'],
-  SNAPCHAT: ['STORY', 'POST'],
-  YOUTUBE: ['REEL', 'POST'],
+export const FORMATS_BY_PLATFORM: Record<(typeof PLATFORMS)[number], readonly string[]> = {
+  INSTAGRAM: ['STORY', 'POST', 'REEL'],
+  FACEBOOK: ['POST', 'REEL'],
+  TIKTOK: ['STORY', 'POST'],
+  SNAPCHAT: ['STORY'],
   X: ['POST'],
-  FACEBOOK: ['POST', 'STORY'],
+  YOUTUBE: ['VIDEO'],
 };
 
-/** The shapes discovery draws a chip for. A seeded account must carry at least one of these and nothing else. */
-export const DISCOVERY_FORMATS = ['POST', 'STORY', 'REEL'] as const;
+/** Every shape discovery draws a chip for, across all platforms. */
+export const DISCOVERY_FORMATS = ['POST', 'STORY', 'REEL', 'VIDEO'] as const;
 
 /** One to three of that platform's shapes, never an empty list. */
 function pickFormats(rnd: () => number, platform: string): string[] {
