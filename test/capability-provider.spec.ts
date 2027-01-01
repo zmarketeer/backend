@@ -20,6 +20,18 @@ let ctx: TestDb;
 
 const NOW = new Date('2026-12-18T16:30:00.000Z');
 
+/**
+ * A provider whose reservations are stamped against the fixture's NOW rather than the wall clock.
+ *
+ * The usage windows are months. A provider that reads `new Date()` itself cannot be tested at a boundary -
+ * on the first of a month its reservation lands in the new month while the assertions read the fixture's -
+ * so the clock is handed in here and the window arithmetic is what these tests prove.
+ */
+type PoolArg = ConstructorParameters<typeof RapidApiProvider>[0];
+type TransportArg = ConstructorParameters<typeof RapidApiProvider>[1];
+const providerFor = (keys: PoolArg, transport: TransportArg) =>
+  new RapidApiProvider(keys, transport, undefined, () => NOW);
+
 const account = (monthlyLimit: number | null): PoolKey => ({
   id: randomUUID(),
   provider: 'RAPIDAPI',
@@ -50,7 +62,7 @@ afterAll(async () => {
 describe('the RapidAPI provider settles every ending', () => {
   it('keeps the reservation and takes the provider numbers on a 200', async () => {
     const only = account(20);
-    const provider = new RapidApiProvider(
+    const provider = providerFor(
       pool([only]),
       ok({ followers: 289_000_000 }, { 'x-ratelimit-requests-limit': '20', 'x-ratelimit-requests-remaining': '18' }),
     );
@@ -62,7 +74,7 @@ describe('the RapidAPI provider settles every ending', () => {
 
   it('gives the reservation back on a 5xx, because the provider counted nothing', async () => {
     const only = account(20);
-    const provider = new RapidApiProvider(pool([only]), async () => ({ status: 503, headers: {}, body: null }));
+    const provider = providerFor(pool([only]), async () => ({ status: 503, headers: {}, body: null }));
     const result = await provider.fetchProfile('nike', 'instagram');
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.code).toBe('PROVIDER_ERROR');
@@ -71,7 +83,7 @@ describe('the RapidAPI provider settles every ending', () => {
 
   it('gives the reservation back when the connection was never made', async () => {
     const only = account(20);
-    const provider = new RapidApiProvider(pool([only]), async () => {
+    const provider = providerFor(pool([only]), async () => {
       throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
     });
     const result = await provider.fetchProfile('nike', 'instagram');
@@ -82,7 +94,7 @@ describe('the RapidAPI provider settles every ending', () => {
 
   it('keeps the reservation when the connection dropped after the request went out', async () => {
     const only = account(20);
-    const provider = new RapidApiProvider(pool([only]), async () => {
+    const provider = providerFor(pool([only]), async () => {
       throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
     });
     const result = await provider.fetchProfile('nike', 'instagram');
@@ -95,7 +107,7 @@ describe('the RapidAPI provider settles every ending', () => {
     const first = account(20);
     const second = account(20);
     let calls = 0;
-    const provider = new RapidApiProvider(pool([first, second]), async () => {
+    const provider = providerFor(pool([first, second]), async () => {
       calls += 1;
       return { status: 429, headers: { 'retry-after': '30' }, body: null };
     });
@@ -111,7 +123,7 @@ describe('the RapidAPI provider settles every ending', () => {
     // Spend the one request the plan has, so the next call finds nothing with headroom.
     expect((await pool([spent]).acquire('RAPIDAPI', NOW)).ok).toBe(true);
     let calls = 0;
-    const provider = new RapidApiProvider(pool([spent]), async () => {
+    const provider = providerFor(pool([spent]), async () => {
       calls += 1;
       return { status: 200, headers: {}, body: {} };
     });
@@ -252,7 +264,7 @@ describe('a subscription only answers what it says it can', () => {
     const searchOnly = { ...account(1000), capabilities: ['PROFILE'] as Capability[] };
     const full = { ...account(1000), capabilities: ['PROFILE', 'ENGAGEMENT'] as Capability[] };
     let calledWith: string | null = null;
-    const provider = new RapidApiProvider(pool([searchOnly, full]), async (request) => {
+    const provider = providerFor(pool([searchOnly, full]), async (request) => {
       calledWith = request.headers['x-rapidapi-key'] ?? null;
       return { status: 200, headers: {}, body: { rate: 0.04 } };
     });
