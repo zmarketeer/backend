@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, eq } from 'drizzle-orm';
 import { DB, schema, type Db } from '../../db/db.js';
+import { publishedDocumentVersion } from '../../common/published-terms.js';
 import type { CmsPageDocument } from '../../db/schema/cms.js';
 import { recordAudit } from '../platform/audit.service.js';
 import { DEFAULT_CMS_SITE_SETTINGS } from './cms-defaults.js';
@@ -387,6 +388,9 @@ export class CmsService {
       metaTitle: row.published.metaTitle,
       metaDescription: row.published.metaDescription,
       content: row.published.content,
+      // Computed by the one function that knows where a version lives, so the terms acceptance route and this
+      // payload cannot disagree about which text is current.
+      version: publishedDocumentVersion(row.published),
       publishedAt: row.publishedAt.toISOString(),
     };
   }

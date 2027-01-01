@@ -4,6 +4,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { randomInt } from 'node:crypto';
 import { openWith, randomToken, sealWith, sha256 } from '../../common/crypto.js';
+import { publishedTermsVersion } from '../../common/published-terms.js';
 import { hashPassword, passwordProblem, verifyPassword } from '../../common/password.js';
 import { loadConfig } from '../../config.js';
 import { DB, schema, type Db } from '../../db/db.js';
@@ -271,23 +272,6 @@ export class AuthService {
   }
 
   /**
-   * The version of the terms page that is published right now.
-   *
-   * Read from the CMS row rather than from a constant, because the version is a property of the text a visitor is
-   * shown: when somebody publishes a new one, the next signup records the new one and every account keeps the
-   * version it agreed to. Null when the page has never been published in Arabic - an unknown version is better
-   * than a wrong one, and the account still records the time.
-   */
-  private async publishedTermsVersion(exec: Db): Promise<string | null> {
-    const [row] = await exec
-      .select({ version: sql<string | null>`${schema.cmsPages.published} ->> 'version'` })
-      .from(schema.cmsPages)
-      .where(and(eq(schema.cmsPages.pageKey, 'terms'), eq(schema.cmsPages.locale, 'ar')))
-      .limit(1);
-    return row?.version ?? null;
-  }
-
-  /**
    * Influencer self signup: one user with the INFLUENCER role and one profile, created together.
    *
    * The profile starts PENDING and hidden, so nothing about her reaches an advertiser until the
@@ -338,7 +322,7 @@ export class AuthService {
           // what her device said when she ticked the box, and this is when the claim arrived. A device clock can be
           // years out and a request can be made by hand, so the version below is the one published at THIS moment.
           termsReceivedAt: input.termsAcceptedAt ? new Date() : null,
-          termsVersion: input.termsAcceptedAt ? await this.publishedTermsVersion(tx) : null,
+          termsVersion: input.termsAcceptedAt ? await publishedTermsVersion(tx) : null,
         })
         .returning({ id: schema.influencers.id, approvalStatus: schema.influencers.approvalStatus });
       return { user, profile };

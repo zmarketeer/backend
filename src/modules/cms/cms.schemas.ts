@@ -553,6 +553,14 @@ export const publicPageResponseSchema = z.object({
   metaTitle: z.string(),
   metaDescription: z.string(),
   content: z.unknown(),
+  /**
+   * The version of the published text, computed by the server, or null when the document carries none.
+   *
+   * It is here so a client does not have to parse the document to find it: the acceptance route compares what a
+   * screen sends against the published version, and two codebases reading a nested shape agree only by convention
+   * until one of them is edited. One field the server computed, one place that knows where it lives.
+   */
+  version: z.string().nullable(),
   publishedAt: z.string(),
 });
 

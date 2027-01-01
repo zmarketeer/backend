@@ -4469,6 +4469,43 @@
         }
       }
     },
+    "/v1/influencer/me/terms": {
+      "post": {
+        "operationId": "InfluencerMeController_acceptTerms",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfluencerMeController_acceptTerms_Response"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "influencer"
+        ],
+        "summary": "Record her acceptance of the published terms, once per account",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InfluencerMeController_acceptTerms_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/influencer/me/rates": {
       "get": {
         "operationId": "InfluencerMeController_rates",
@@ -23256,6 +23293,512 @@
         "additionalProperties": false
       },
       "InfluencerMeController_setLicenceDocument_Response": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "userId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "countryCode": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gender": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "birthYear": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "birthDate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "maritalStatus": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "religion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "childrenCount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nationalities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "profession": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "socialSinceYear": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "contentProfile": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "isVerified": {
+            "type": "boolean"
+          },
+          "isVisible": {
+            "type": "boolean"
+          },
+          "credibilityScore": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Retired: never computed, always null - kept in the response only because old audit snapshots name it, not because a score is pending."
+          },
+          "termsAcceptedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termsReceivedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termsVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approvalStatus": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED"
+            ]
+          },
+          "reviewedAt": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rejectionReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tier": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseStatus": {
+            "type": "string"
+          },
+          "licenseNumber": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasLicense": {
+            "type": "boolean"
+          },
+          "licenseCategory": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseIssuer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseExpiresOn": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseDocumentUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licenseDocumentExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasRate": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "minVoucherValue": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collaborationTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ratePerCampaignNet": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rateCurrency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3
+          },
+          "createdAt": {},
+          "updatedAt": {},
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "avatarExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "influencerId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "platform": {
+                  "type": "string"
+                },
+                "handle": {
+                  "type": "string"
+                },
+                "followers": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "engagementRate": {
+                  "type": "number"
+                },
+                "avatarUrl": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "createdAt": {},
+                "status": {
+                  "type": "string"
+                },
+                "formats": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "credibilityScore": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Retired: never computed, always null - kept in the response only because old audit snapshots name it, not because a score is pending."
+                },
+                "following": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "postsCount": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "accountBio": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "isVerified": {
+                  "type": "boolean"
+                },
+                "isVisible": {
+                  "type": "boolean"
+                },
+                "averageViews": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "factsReadAt": {
+                  "anyOf": [
+                    {},
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "influencerId",
+                "platform",
+                "handle",
+                "followers",
+                "engagementRate",
+                "avatarUrl",
+                "createdAt",
+                "status",
+                "formats",
+                "credibilityScore",
+                "following",
+                "postsCount",
+                "accountBio",
+                "isVerified",
+                "isVisible",
+                "averageViews",
+                "factsReadAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "userId",
+          "displayName",
+          "countryCode",
+          "city",
+          "gender",
+          "bio",
+          "birthYear",
+          "birthDate",
+          "address",
+          "maritalStatus",
+          "religion",
+          "childrenCount",
+          "nationalities",
+          "languages",
+          "profession",
+          "socialSinceYear",
+          "categories",
+          "contentProfile",
+          "isVerified",
+          "isVisible",
+          "credibilityScore",
+          "termsAcceptedAt",
+          "termsReceivedAt",
+          "termsVersion",
+          "approvalStatus",
+          "reviewedAt",
+          "rejectionReason",
+          "tier",
+          "licenseStatus",
+          "licenseNumber",
+          "hasLicense",
+          "licenseCategory",
+          "licenseIssuer",
+          "licenseExpiresOn",
+          "licenseDocumentUrl",
+          "licenseDocumentExpiresAt",
+          "hasRate",
+          "minVoucherValue",
+          "collaborationTypes",
+          "ratePerCampaignNet",
+          "rateCurrency",
+          "createdAt",
+          "updatedAt",
+          "avatarUrl",
+          "avatarExpiresAt",
+          "accounts"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerMeController_acceptTerms_Body": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "additionalProperties": false
+      },
+      "InfluencerMeController_acceptTerms_Response": {
         "type": "object",
         "properties": {
           "id": {
@@ -55029,6 +55572,12 @@
             "type": "string"
           },
           "content": {},
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "publishedAt": {
             "type": "string"
           }
@@ -55039,6 +55588,7 @@
           "metaTitle",
           "metaDescription",
           "content",
+          "version",
           "publishedAt"
         ],
         "additionalProperties": false
