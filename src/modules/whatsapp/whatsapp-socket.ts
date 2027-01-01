@@ -148,7 +148,6 @@ export type WhatsAppSocketLike = {
 export type MessagesUpsert = { messages?: WhatsAppIncomingMessage[]; type?: string };
 
 /**
-/**
  * One entry of a `messages.update` event, which is the event's whole shape: an array of these.
  *
  * The library says so itself - `@whiskeysockets/baileys` 7.2.2 declares `'messages.update': WAMessageUpdate[]`
@@ -161,7 +160,6 @@ export type MessagesUpsert = { messages?: WhatsAppIncomingMessage[]; type?: stri
 export type MessagesUpdate = {
   key?: { id?: string | null; remoteJid?: string | null } | null;
   update?: { status?: number | null; message?: Record<string, unknown> | null } | null;
-};
 };
 
 /** What a connection update carries, narrowed to the fields this file acts on. */
@@ -447,6 +445,37 @@ export class WhatsAppSocket {
    * once for the whole event would mean one of the two is dropped whenever they arrive together, so each entry
    * is read for each kind of change and an entry that is neither is left to whoever owns it.
    */
+  private async onMessagesUpsert(generation: number, event: MessagesUpsert): Promise<void> {
+    if (generation !== this.generation || this.stopping) return;
+    const messages = event.messages ?? [];
+    if (messages.length === 0) return;
+    const lineNumber = this.auth?.registeredPhone() ?? (await this.deps.sessions.row().catch(() => undefined))?.phoneNumber ?? null;
+    if (!lineNumber) {
+      this.log('whatsapp.messages_without_line', { count: messages.length, reason: 'no linked number to attribute them to' });
+      return;
+    }
+    let stored = 0;
+    let duplicates = 0;
+    let skipped = 0;
+    for (const message of messages) {
+      try {
+        const { inserted, row } = await this.deps.messages.recordInbound(lineNumber, message);
+        if (!row) skipped += 1;
+        else if (inserted) stored += 1;
+        else duplicates += 1;
+      } catch (error) {
+        this.log('whatsapp.message_store_failed', {
+          lineNumber,
+          providerMessageId: message.key?.id ?? null,
+          message: (error as Error).message,
+        });
+      }
+    }
+    // One line per upsert rather than one per message: a reconnect redelivers a page of messages at once,
+    // and a log that answered with a hundred lines would hide the one that failed.
+    this.log('whatsapp.messages_stored', { lineNumber, received: messages.length, stored, duplicates, skipped });
+  }
+
   private async onMessagesUpdate(generation: number, events: MessagesUpdate[]): Promise<void> {
     if (generation !== this.generation || this.stopping) return;
     const entries = events ?? [];

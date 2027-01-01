@@ -370,4 +370,51 @@ describe('the library’s own log lines', () => {
     // And the socket opens with that logger rather than the library's own.
     expect(whatsappConnectOptions({} as any).logger).toBeTruthy();
   });
+
+  it('records a delivery acknowledgement and an edit that arrive in the same messages.update event', async () => {
+    await sessions.writeCreds({ me: { id: '201000000000:12@s.whatsapp.net' }, registered: true });
+    await sessions.markLinked({ me: { id: '201000000000:12@s.whatsapp.net' } }, '201000000000');
+    await ctx.db.execute(sql`
+      insert into whatsapp_messages (line_number, conversation_jid, provider_message_id, direction, source, delivery_status, body, sent_at)
+      values ('201000000000', '201000000001@s.whatsapp.net', 'wamid.BOTH', 'OUTBOUND', 'PLATFORM', 'SENT', 'first words', now())
+    `);
+    const { socket, created } = socketFor({});
+    expect(await socket.start()).toBe(true);
+
+    // One event, two entries, which is the shape the library declares: `messages.update` is WAMessageUpdate[],
+    // so a receipt and an edit for the same message arrive in the same array. A handler that decides once for
+    // the whole event - or that expects an `updates` envelope - records one of these and loses the other.
+    created[0]!.emit('messages.update', [
+      { key: { id: 'wamid.BOTH' }, update: { status: 3 } },
+      {
+        key: { id: 'wamid.BOTH' },
+        update: {
+          message: {
+            protocolMessage: {
+              key: { id: 'wamid.BOTH' },
+              editedMessage: { conversation: 'second words' },
+              timestampMs: Date.now(),
+            },
+          },
+        },
+      },
+    ]);
+    await tick(150);
+
+    const { rows: messageRows } = (await ctx.db.execute(sql`
+      select delivery_status, body from whatsapp_messages where provider_message_id = 'wamid.BOTH'
+    `)) as unknown as { rows: { delivery_status: string; body: string }[] };
+    // The acknowledgement moved the row: 3 is DELIVERED, and it was SENT before.
+    expect(messageRows[0]?.delivery_status).toBe('DELIVERED');
+    // The edit moved it too, and the words it replaced are kept rather than overwritten.
+    expect(messageRows[0]?.body).toBe('second words');
+
+    const { rows: editRows } = (await ctx.db.execute(sql`
+      select previous_body, new_body from whatsapp_message_edits where provider_message_id = 'wamid.BOTH'
+    `)) as unknown as { rows: { previous_body: string; new_body: string }[] };
+    expect(editRows).toHaveLength(1);
+    expect(editRows[0]?.previous_body).toBe('first words');
+    expect(editRows[0]?.new_body).toBe('second words');
+    await socket.stop();
+  });
 });
