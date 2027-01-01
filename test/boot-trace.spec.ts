@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { bootPhase } from '../src/boot-trace.js';
+import { serviceName } from '../src/common/json-logger.js';
 
 /**
  * The boot trace exists to place a hundred unexplained seconds, and it can only do that if a line is cheap,
@@ -18,6 +19,10 @@ describe('the boot trace', () => {
       expect(parsed.phase).toBe('probe');
       expect(typeof parsed.sinceStartMs).toBe('number');
       expect(parsed.message).toBe('boot.phase');
+      // The process's own name, not a third one. This is the assertion that would have caught the first version: it
+      // named itself `zmarketeer-boot`, and the log surface that the deploy is read from returns only lines carrying
+      // the app's service name, so every phase line was written and none was ever visible.
+      expect(parsed['service.name']).toBe(serviceName('zmarketeer-api'));
       // The whole shape, named: a field added here is a field that boots on every container, so it is a decision
       // and not an accident.
       expect(Object.keys(parsed).sort()).toEqual(
