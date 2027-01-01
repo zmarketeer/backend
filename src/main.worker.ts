@@ -14,6 +14,7 @@ import { StorageService } from './modules/storage/storage.service.js';
 
 import { queuePlan, startQueues } from './worker/queue-plan.js';
 import { recordWorkerRun } from './worker/run-log.js';
+import { createRealSocialProviders } from './modules/social/providers/providers.js';
 import { AccountCollectorService } from './modules/social/account-collector.service.js';
 import { ScrapingKeyPool } from './modules/social/key-pool.js';
 import { ScrapingPoolsService } from './modules/social/scraping-pools.service.js';
@@ -97,7 +98,7 @@ async function main() {
     // blocked on Ahmed's account - every read refuses UNSUPPORTED and the handler reports the platform as
     // unconfigured rather than as a failure. Nothing is invented and nothing is written.
     profileSync: async () => {
-      const registry = new ProviderRegistryService([]);
+      const registry = new ProviderRegistryService(createRealSocialProviders());
       const orchestrator = new ProviderOrchestrator(registry);
       const summary = await syncProfiles(db, (platform, handle) => orchestrator.profile(platform, handle));
       new Logger('profile-sync').log(
@@ -109,7 +110,7 @@ async function main() {
     // Item 19: the same registry, the same orchestrator, the same rule about how far down a chain to go. The
     // provider that answers a profile answers a post's counters through the other capability.
     coverageSync: async () => {
-      const registry = new ProviderRegistryService([]);
+      const registry = new ProviderRegistryService(createRealSocialProviders());
       const orchestrator = new ProviderOrchestrator(registry);
       const summary = await syncCoverageMetrics(db, (platform, handle, postUrl) => orchestrator.coverageMetrics(platform, handle, postUrl));
       new Logger('coverage-sync').log(
@@ -122,7 +123,7 @@ async function main() {
     // into our own bucket. With no provider carrying that capability yet every read refuses UNSUPPORTED and the
     // handler reports the platform as unconfigured, writing nothing - the same shape as the two sweeps above.
     mediaArchive: async () => {
-      const registry = new ProviderRegistryService([]);
+      const registry = new ProviderRegistryService(createRealSocialProviders());
       const orchestrator = new ProviderOrchestrator(registry);
       const storage = new StorageService(new SettingsService(db));
       const summary = await archiveCoverageMedia(db, {

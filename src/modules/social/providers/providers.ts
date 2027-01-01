@@ -1,5 +1,21 @@
 import type { SocialProvider } from './contract.js';
 import { MOCK_PLATFORMS, MockSocialProvider, mocksEnabled } from './mock-provider.js';
+import { RapidApiSocialProvider, scraperKeysPresent } from './rapidapi-social.provider.js';
+
+/**
+ * The real providers this build carries, whatever the mock switch says.
+ *
+ * Separate from `createSocialProviders` because the worker must never see a mock: a fake in the API process puts
+ * an invented number on a screen, and a fake in the worker puts one in a row. This function has no path to a mock
+ * at all, so the worker's registry is populated by a credential appearing and by nothing else.
+ *
+ * Registered behind the presence of `SOCIAL_SCRAPER_KEYS`: with a key the registry holds the scraper and reports
+ * it as present-but-unmapped rather than absent; without one the list is empty, which is the truth - no route
+ * exists yet, and the sweep refuses cleanly instead of failing.
+ */
+export function createRealSocialProviders(env: NodeJS.ProcessEnv = process.env): SocialProvider[] {
+  return scraperKeysPresent(env) ? [new RapidApiSocialProvider()] : [];
+}
 
 /**
  * The provider list this process registers (WORK.md items 38-39).
@@ -13,7 +29,7 @@ import { MOCK_PLATFORMS, MockSocialProvider, mocksEnabled } from './mock-provide
  * stop. A mock in the API process shows a fake on a screen; a mock in the worker would store one.
  */
 export function createSocialProviders(env: NodeJS.ProcessEnv = process.env): SocialProvider[] {
-  if (!mocksEnabled(env)) return [];
+  if (!mocksEnabled(env)) return createRealSocialProviders(env);
   return MOCK_PLATFORMS.map(
     (platform) =>
       new MockSocialProvider(platform, {
