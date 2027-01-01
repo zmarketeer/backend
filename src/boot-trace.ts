@@ -10,22 +10,25 @@
  * Three lines, written as early as this process can write them, with the milliseconds since the process started.
  * They carry a phase name and a duration and nothing else: no environment, no paths, no configuration.
  */
+import { serviceName, writeLine } from './common/json-logger.js';
+
 const startedAt = process.hrtime.bigint();
 
+/**
+ * A phase line, written as the api writes every other line it emits.
+ *
+ * It names the process it belongs to rather than itself. The first version of this file called the writer
+ * `zmarketeer-boot`, and not one of its lines reached the log surface the deploy is read from: every line that
+ * surface returns carries the app's own service name, and a line claiming a third one is not the api's to show. A
+ * diagnostic nobody can read is not a diagnostic, so this is the same writer the shutdown hook and the socket use.
+ */
 export function bootPhase(phase: string, detail: Record<string, unknown> = {}): void {
   const sinceStartMs = Number(process.hrtime.bigint() - startedAt) / 1_000_000;
-  process.stdout.write(
-    `${JSON.stringify({
-      'service.name': 'zmarketeer-boot',
-      'host.name': process.env.HOSTNAME ?? 'unknown',
-      'log.level': 'INFO',
-      timestamp: new Date().toISOString(),
-      message: 'boot.phase',
-      phase,
-      sinceStartMs: Math.round(sinceStartMs * 10) / 10,
-      ...detail,
-    })}\n`,
-  );
+  writeLine(serviceName('zmarketeer-api'), 'INFO', 'boot.phase', {
+    phase,
+    sinceStartMs: Math.round(sinceStartMs * 10) / 10,
+    ...detail,
+  });
 }
 
 // This module is the entrypoint's first import, so this line is as close to the process start as the code can get.
