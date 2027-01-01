@@ -55,7 +55,44 @@ permissions:
   packages: write
 
 jobs:
+  runner-label:
+    name: Runner label
+    # The job that would catch a bad label cannot be the job that is waiting for it. A job asking for a
+    # label no runner carries never starts, so none of its steps run, including the refuse-a-non-ubuntu
+    # step in the jobs below - which is why that step never fired when it mattered. On 2027-01-01 the
+    # client-portal repository held RUNS_ON = `ubuntu_latest`, with an underscore, and its quality job sat
+    # queued from 07:15 with no runner while the other three repositories deployed on labels that exist.
+    # This job runs on a runner that always exists and reads the same variables the delivery jobs read, so
+    # a typo fails in twenty seconds instead of hanging until somebody reads a queued job's labels.
+    runs-on: ubuntu-latest
+    # An alarm, not a gate: with a fallback in runs-on no value needs blocking, and a guard that blocked the
+    # workflow would put back the hang it exists to remove.
+    continue-on-error: true
+    steps:
+      - name: The resolved label must not be a mistyped hosted label
+        env:
+          RESOLVED: ${{ vars.RUNS_ON || 'ubuntu-latest' }}
+          TEST_RESOLVED: ${{ vars.TEST_RUNS_ON || '' }}
+        run: |
+          # Fails on the known-bad shape only: a value that starts with `ubuntu` and is not a hosted label,
+          # which is the `ubuntu_latest` typo of 2027-01-01. Everything else passes, because a workflow cannot
+          # inventory the labels that exist - `self-hosted`, the separate projects-runner label TEST_RUNS_ON
+          # names (#712), or a family added later. An allow-list would fail the day someone sets one.
+          for value in "$RESOLVED" "$TEST_RESOLVED"; do
+            [ -z "$value" ] && continue
+            echo "resolved runner label: '$value'"
+            case "$value" in
+              ubuntu-*) echo "hosted label, passing" ;;
+              ubuntu*)
+                echo "::error::a runner label resolves to '$value'. Hosted labels are hyphenated: ubuntu-latest, not ubuntu_latest."
+                exit 1
+                ;;
+              *) echo "not a hosted label, passing: '$value'" ;;
+            esac
+          done
+
   quality:
+    needs: runner-label
     name: Lint and typecheck
     # Draft pull requests do not allocate a runner; a ready one does, because lint and typecheck are the
     # cheapest gate there is and today they earned it twice - an openapi document that had drifted from the
@@ -160,6 +197,8 @@ jobs:
           exit $status
 
   test:
+    # The shards read TEST_RUNS_ON before RUNS_ON, so the guard covers that value too and must gate them.
+    needs: runner-label
     name: Test (shard ${{ matrix.shard }}/6)
     # Ready pull requests run only this unit-test matrix; drafts do not allocate runners. The same
     # matrix runs on the delivery path because the release image depends on passing tests.
