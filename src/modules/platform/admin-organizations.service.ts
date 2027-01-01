@@ -292,6 +292,7 @@ export class AdminOrganizationsService {
       isActive: boolean;
       lastActiveAt: unknown;
       brands: string[] | null;
+      permissions: string[] | null;
     }>(
       await this.db.execute(sql`
         with org_members as (
@@ -304,7 +305,7 @@ export class AdminOrganizationsService {
           from organizations o
           where o.id = ${organizationId}::uuid
         )
-        select u.id, u.full_name as "fullName", u.email, u.is_active as "isActive",
+        select u.id, u.full_name as "fullName", u.email, u.is_active as "isActive", u.permissions,
           case
             when bool_or(om.role = 'ORG_OWNER') then 'ORG_OWNER'
             when bool_or(om.role = 'BRAND_MANAGER') then 'BRAND_MANAGER'
@@ -328,7 +329,7 @@ export class AdminOrganizationsService {
           ), '[]'::json) as "brands"
         from org_members om
         join users u on u.id = om.user_id
-        group by u.id, u.full_name, u.email, u.is_active
+        group by u.id, u.full_name, u.email, u.is_active, u.permissions
         order by u.full_name, u.id
       `),
     );
@@ -345,6 +346,9 @@ export class AdminOrganizationsService {
         isActive: person.isActive,
         lastActiveAt: (isoInstant(person.lastActiveAt) as string | null) ?? null,
         brands: person.brands ?? [],
+        // Straight from the row. Not filled from the role, and not defaulted away when it is empty: an owner holding
+        // nothing is the finding this field exists for.
+        permissions: person.permissions ?? [],
       })),
     };
   }

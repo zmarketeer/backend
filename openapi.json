@@ -44028,6 +44028,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -44037,7 +44043,8 @@
                     "role",
                     "isActive",
                     "lastActiveAt",
-                    "brands"
+                    "brands",
+                    "permissions"
                   ],
                   "additionalProperties": false
                 }
@@ -44628,6 +44635,12 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -44637,7 +44650,8 @@
                     "role",
                     "isActive",
                     "lastActiveAt",
-                    "brands"
+                    "brands",
+                    "permissions"
                   ],
                   "additionalProperties": false
                 }

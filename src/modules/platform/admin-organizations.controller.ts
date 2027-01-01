@@ -81,6 +81,18 @@ const organizationDetailSchema = z.object({
         // Null when nothing has ever recorded this person proving who they are - not an old date.
         lastActiveAt: z.string().nullable(),
         brands: z.array(z.string()),
+        /**
+         * The codes this person actually holds, from `users.permissions`.
+         *
+         * The same shape the per-user route returns, on a read the console already makes. Without it the team list
+         * can say a person's role and nothing about what they may do, and the route that carries grants is reachable
+         * for platform staff alone - a brand owner's id 404s there.
+         *
+         * An empty array is a real answer and is passed through as one. A role does not imply its codes - 0143 fills
+         * only rows whose array was empty *and* had no recorded decision - so an owner holding nothing is exactly
+         * what this field exists to show, and a default that filled it from the role would hide it.
+         */
+        permissions: z.array(z.string()),
       }),
     ),
   }),
