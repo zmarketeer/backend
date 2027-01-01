@@ -2142,3 +2142,30 @@ export const categories = pgTable('categories', {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [index('categories_parent_idx').on(t.parentCode)]);
+
+/**
+ * One row per scheduled run, written by the handler itself whether or not it found anything to do.
+ *
+ * The console used to date a worker from the side effects it left - a metric snapshot, an expired invitation -
+ * which meant a sweep that ran and found nothing to do read as a worker that had never run. A run that does
+ * nothing is a fact, and this is where it is written down. `ok` and `error` move together: a run that failed
+ * says why, and a run that succeeded carries no error, so a screen can never draw a failure with no reason.
+ *
+ * The queue keeps its own record of finished jobs, and this is not that record: Redis holds the queue's, a
+ * flush takes it away, and the question "did this run last night" has to survive the cache.
+ */
+export const workerRunLog = pgTable('worker_run_log', {
+  id: id(),
+  /** The queue's own name - the same id the plan schedules and the console draws. */
+  worker: text('worker').notNull(),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+  finishedAt: timestamp('finished_at', { withTimezone: true }).notNull(),
+  ok: boolean('ok').notNull(),
+  /** What the handler returned, as JSON: the counts it read and wrote, never a sentence. */
+  summary: jsonb('summary').notNull().default(sql`'{}'::jsonb`),
+  /** The failure's message, never its stack: the stack goes to the log, the row says what went wrong. */
+  error: text('error'),
+}, (t) => [
+  index('worker_run_log_worker_finished_idx').on(t.worker, t.finishedAt),
+  check('worker_run_log_ok_error_ck', sql`(${t.ok} and ${t.error} is null) or (not ${t.ok} and ${t.error} is not null)`),
+]);

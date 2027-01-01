@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp, seededContext, type TestCtx } from './helpers.js';
 import { recordAudit } from '../src/modules/platform/audit.service.js';
 import { WORKER_SCHEDULES, queuePlan } from '../src/worker/queue-plan.js';
+import { recordWorkerRun } from '../src/worker/run-log.js';
 
 /**
  * The workers the console draws come from the plan the worker builds, and say only what is recorded.
@@ -76,5 +77,27 @@ describe('the workers read', () => {
   it('is refused to anyone who is not platform staff', async () => {
     const res = await request(ctx.http()).get('/v1/admin/workers').set({ Authorization: `Bearer ${seed.ownerToken}` });
     expect(res.status).toBe(403);
+  });
+});
+
+describe('a run row beats a trace of what the run did', () => {
+  it('dates a worker from its own row, including a run that found nothing to do', async () => {
+    const at = new Date('2027-01-01T04:30:00.000Z');
+    await recordWorkerRun(ctx.db, 'media-archive', async () => ({ due: 0, archived: 0 }), () => at);
+    const res = await request(ctx.http()).get('/v1/admin/workers').set(admin());
+    expect(res.status, String(res.text).slice(0, 300)).toBe(200);
+    const row = (res.body.items as { id: string; lastRunAt: string | null; lastRunSource: string }[]).find(
+      (item) => item.id === 'media-archive',
+    );
+    expect(row).toMatchObject({ lastRunSource: 'WORKER_RUN' });
+    expect(new Date(row!.lastRunAt!).toISOString()).toBe(at.toISOString());
+  });
+
+  it('still says NOT_RECORDED for a worker that has never written a row', async () => {
+    const res = await request(ctx.http()).get('/v1/admin/workers').set(admin());
+    const row = (res.body.items as { id: string; lastRunAt: string | null; lastRunSource: string }[]).find(
+      (item) => item.id === 'no-show-sweep',
+    );
+    expect(row).toMatchObject({ lastRunAt: null, lastRunSource: 'NOT_RECORDED' });
   });
 });

@@ -120,7 +120,17 @@ export class AdminOpsService {
     const [{ snapshotDay } = { snapshotDay: null as string | null }] = await this.db
       .select({ snapshotDay: sql<string | null>`max(${schema.metricSnapshots.day})` })
       .from(schema.metricSnapshots);
-    const trace: Record<string, { at: string | null; source: 'AUDIT_INVITATION_EXPIRED' | 'METRIC_SNAPSHOTS' | 'NOT_RECORDED' }> = {
+    // The worker's own dated row, written on every run including one that found nothing to do. It wins over a
+    // trace of what the run did: a snapshot day or an expired invitation proves the run did something, and a run
+    // that did nothing is exactly the case a screen could not previously date.
+    const runRows = await this.db
+      .select({ worker: schema.workerRunLog.worker, at: sql<Date | null>`max(${schema.workerRunLog.finishedAt})` })
+      .from(schema.workerRunLog)
+      .groupBy(schema.workerRunLog.worker);
+    const lastRun = new Map<string, string>(
+      runRows.map((row) => [row.worker, row.at instanceof Date ? row.at.toISOString() : String(row.at)]),
+    );
+    const trace: Record<string, { at: string | null; source: 'WORKER_RUN' | 'AUDIT_INVITATION_EXPIRED' | 'METRIC_SNAPSHOTS' | 'NOT_RECORDED' }> = {
       'profile-sync': { at: snapshotDay, source: 'METRIC_SNAPSHOTS' },
       // `max()` comes back as whatever the driver answers for that column type - an instant or the text of one - so
       // both are printed the same way rather than assumed.
@@ -131,7 +141,10 @@ export class AdminOpsService {
     };
     return {
       items: WORKER_SCHEDULES.map((worker) => {
-        const found = trace[worker.name] ?? { at: null, source: 'NOT_RECORDED' as const };
+        const recorded = lastRun.get(worker.name);
+        const found = recorded
+          ? { at: recorded, source: 'WORKER_RUN' as const }
+          : (trace[worker.name] ?? { at: null, source: 'NOT_RECORDED' as const });
         return {
           id: worker.name,
           queue: worker.name,
