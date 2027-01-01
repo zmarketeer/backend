@@ -98,6 +98,14 @@ export const adminTopupListSchema = z.object({ items: z.array(adminTopupSchema) 
 /** What the brand needs to make the transfer, read from the same settings row campaign payments read. */
 export const topupTermsSchema = z.object({
   minimumAmount: z.number().int(),
+  /**
+   * What `minimumAmount` is a number of.
+   *
+   * The floor is a policy the platform owns, and until this field existed it was denominated in nothing a client
+   * could read: the panel had to guess a currency for a new brand whose wallet is empty, and a guess that arrived
+   * as an empty string was refused by the three-letter check before the request ever left the screen.
+   */
+  currency: z.string(),
   staleAfterHours: z.number().int(),
   bank: z.object({ bankName: z.string(), accountName: z.string(), iban: z.string() }),
   /**
@@ -137,6 +145,7 @@ export class WalletTopupsService {
     const bank = { bankName: billing.bank.bankName, accountName: billing.bank.accountName, iban: billing.bank.iban };
     return {
       minimumAmount: limits.minimumAmount,
+      currency: limits.currency,
       staleAfterHours: limits.staleAfterHours,
       bank,
       instapay: billing.instapay.trim() ? billing.instapay.trim() : null,
@@ -180,12 +189,16 @@ export class WalletTopupsService {
 
   async create(brandId: string, userId: string | null, input: z.infer<typeof createTopupSchema>) {
     const limits = await this.limits;
-    if (input.amount < limits.minimumAmount) {
+    // The floor is a number of one currency, and comparing an amount submitted in another against it compares
+    // unlike units: 1,000 USD is not 1,000 EGP, and a 500 USD transfer is not below a 1,000 EGP floor. So the floor
+    // applies in the currency it is stated in, and the refusal names that currency rather than echoing whatever the
+    // caller sent - the old message read "أقل مبلغ للشحن 1000 USD" to someone who had typed USD.
+    if (input.currency === limits.currency && input.amount < limits.minimumAmount) {
       throw new BadRequestException({
         code: 'TOPUP_BELOW_MINIMUM',
-        message: `أقل مبلغ للشحن ${limits.minimumAmount} ${input.currency}`,
+        message: `أقل مبلغ للشحن ${limits.minimumAmount} ${limits.currency}`,
         minimumAmount: limits.minimumAmount,
-        currency: input.currency,
+        currency: limits.currency,
       });
     }
     // A method with no destination is a method nobody can complete: it would take a receipt for money the brand was
