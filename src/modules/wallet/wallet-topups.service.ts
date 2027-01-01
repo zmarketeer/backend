@@ -189,11 +189,24 @@ export class WalletTopupsService {
 
   async create(brandId: string, userId: string | null, input: z.infer<typeof createTopupSchema>) {
     const limits = await this.limits;
-    // The floor is a number of one currency, and comparing an amount submitted in another against it compares
-    // unlike units: 1,000 USD is not 1,000 EGP, and a 500 USD transfer is not below a 1,000 EGP floor. So the floor
-    // applies in the currency it is stated in, and the refusal names that currency rather than echoing whatever the
-    // caller sent - the old message read "أقل مبلغ للشحن 1000 USD" to someone who had typed USD.
-    if (input.currency === limits.currency && input.amount < limits.minimumAmount) {
+    // The rails decide the currency. A bank transfer to an Egyptian account, InstaPay and the mobile wallets all
+    // settle in one currency, and there is no card or PSP behind any of them, so a row in another currency can never
+    // be paid. Refusing it here matters for what comes after: `confirm` writes the ledger entry in the row's own
+    // currency, so confirming one would credit a balance in money nobody sent.
+    if (input.currency !== limits.currency) {
+      throw new BadRequestException({
+        code: 'TOPUP_CURRENCY_UNSUPPORTED',
+        message: `الشحن بيتم بـ ${limits.currency} بس، لأن كل طرق الاستلام بتحوّل بـ ${limits.currency}`,
+        currency: input.currency,
+        // Named rather than implied: an operator reading a refusal needs to know what to do next, not only that they
+        // were wrong.
+        acceptedCurrencies: [limits.currency],
+      });
+    }
+    // With the currency pinned to the platform's own, the floor and the amount are in the same unit and the
+    // comparison means what it says. It did not before: an amount in another currency was weighed against an EGP
+    // floor, and the refusal printed the caller's currency beside the platform's floor.
+    if (input.amount < limits.minimumAmount) {
       throw new BadRequestException({
         code: 'TOPUP_BELOW_MINIMUM',
         message: `أقل مبلغ للشحن ${limits.minimumAmount} ${limits.currency}`,
