@@ -162,6 +162,11 @@ describe('what she can withdraw', () => {
     expect(body.currencies.find((entry: any) => entry.currency === 'SAR')).toMatchObject({ available: 800 });
   });
 
+  // No ledger rows means no balances, so the list is empty rather than a single zero row. A zero row
+  // would have to name a currency, and the only one we could name is her country's - which states a
+  // balance in a currency we never read, for an account we may not even be able to place. Issue #609
+  // asked for the zero row and was closed on this: a screen that wants to show her something here
+  // draws its own empty state, and the API does not invent a currency to make a card render.
   it('answers an account with no ledger rows at all with no currencies, not a zero', async () => {
     const { body } = await wallet();
     expect(body.currencies).toEqual([]);
