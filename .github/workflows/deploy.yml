@@ -195,6 +195,8 @@ jobs:
           exit $status
 
   test:
+    # The shards read TEST_RUNS_ON before RUNS_ON, so the guard covers that value too and must gate them.
+    needs: runner-label
     name: Test (shard ${{ matrix.shard }}/6)
     # Ready pull requests run only this unit-test matrix; drafts do not allocate runners. The same
     # matrix runs on the delivery path because the release image depends on passing tests.
