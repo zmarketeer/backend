@@ -417,4 +417,49 @@ describe('the library’s own log lines', () => {
     expect(editRows[0]?.new_body).toBe('second words');
     await socket.stop();
   });
+
+  it('records a revocation and an acknowledgement that arrive in the same messages.update event', async () => {
+    await sessions.writeCreds({ me: { id: '201000000000:12@s.whatsapp.net' }, registered: true });
+    await sessions.markLinked({ me: { id: '201000000000:12@s.whatsapp.net' } }, '201000000000');
+    await ctx.db.execute(sql`
+      insert into whatsapp_messages (line_number, conversation_jid, provider_message_id, direction, source, delivery_status, body, sent_at)
+      values ('201000000000', '201000000001@s.whatsapp.net', 'wamid.REVOKE', 'INBOUND', 'LINE', 'SENT', 'words that will be withdrawn', now())
+    `);
+    const { socket, created } = socketFor({});
+    expect(await socket.start()).toBe(true);
+
+    // A revoke is protocol type 0 and carries no editedMessage. It travels in the same array as a receipt, so the
+    // handler has to read both entries rather than deciding once for the event.
+    created[0]!.emit('messages.update', [
+      { key: { id: 'wamid.REVOKE' }, update: { status: 3 } },
+      {
+        key: { id: 'wamid.REVOKE' },
+        update: {
+          message: {
+            protocolMessage: {
+              key: { id: 'wamid.REVOKE' },
+              type: 0,
+              timestampMs: 1_798_000_000_000,
+            },
+          },
+        },
+      },
+    ]);
+    await tick(150);
+
+    const { rows: messageRows } = (await ctx.db.execute(sql`
+      select delivery_status, body, revoked_at from whatsapp_messages where provider_message_id = 'wamid.REVOKE'
+    `)) as unknown as { rows: { delivery_status: string; body: string; revoked_at: string | null }[] };
+    expect(messageRows[0]?.delivery_status).toBe('DELIVERED');
+    // The words are kept - the row says what was withdrawn - and the marker is what tells the screen not to draw it.
+    expect(messageRows[0]?.body).toBe('words that will be withdrawn');
+    expect(messageRows[0]?.revoked_at).toBeTruthy();
+
+    const { rows: revokeRows } = (await ctx.db.execute(sql`
+      select revoked_by from whatsapp_message_revokes where provider_message_id = 'wamid.REVOKE'
+    `)) as unknown as { rows: { revoked_by: string }[] };
+    expect(revokeRows).toHaveLength(1);
+    expect(revokeRows[0]?.revoked_by).toBe('SENDER');
+    await socket.stop();
+  });
 });

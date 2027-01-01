@@ -4,6 +4,7 @@ import type { WhatsAppSessionService } from './whatsapp-session.service.js';
 import {
   deliveryStatusFromProvider,
   editIn,
+  revokeIn,
   type WhatsAppIncomingMessage,
   type WhatsAppMessagesService,
 } from './whatsapp-messages.service.js';
@@ -178,7 +179,7 @@ export type WhatsAppSocketDeps = {
    * deployment that looks linked and keeps nothing, which is the state this work exists to end. A caller
    * that has nothing to write passes a store that says so out loud.
    */
-  messages: Pick<WhatsAppMessagesService, 'recordInbound' | 'recordOutbound' | 'markDeliveryStatus' | 'recordEdit'>;
+  messages: Pick<WhatsAppMessagesService, 'recordInbound' | 'recordOutbound' | 'markDeliveryStatus' | 'recordEdit' | 'recordRevoke'>;
   /**
    * Where a send the console asked for waits.
    *
@@ -441,7 +442,8 @@ export class WhatsAppSocket {
    * One `messages.update` event, dispatched per entry.
    *
    * The event is an array of `{ key, update }` entries and a single array can carry both a delivery
-   * acknowledgement (`update.status`) and an edit (`update.message.protocolMessage.editedMessage`). Deciding
+   * acknowledgement (`update.status`), an edit (`update.message.protocolMessage.editedMessage`) or a revoke
+   * (`update.message.protocolMessage.type === 0`). Deciding
    * once for the whole event would mean one of the two is dropped whenever they arrive together, so each entry
    * is read for each kind of change and an entry that is neither is left to whoever owns it.
    */
@@ -488,6 +490,8 @@ export class WhatsAppSocket {
     let statuses = 0;
     let stored = 0;
     let orphans = 0;
+    let revoked = 0;
+    let unknownRevokes = 0;
     for (const entry of entries) {
       const providerMessageId = entry.key?.id ?? null;
       const next = deliveryStatusFromProvider(entry.update?.status ?? null);
@@ -504,17 +508,32 @@ export class WhatsAppSocket {
         }
       }
       const edit = editIn(entry.update);
-      // Not every entry is an edit: a receipt and a read mark arrive here too, and they are somebody else's to
-      // record. Counting what was stored keeps the log honest about what this handler did.
-      if (!edit) continue;
+      // Not every entry is an edit or a revoke: a receipt and a read mark arrive here too, and they are somebody
+      // else's to record. Counting what was stored keeps the log honest about what this handler did.
+      if (edit) {
+        try {
+          const outcome = await this.deps.messages.recordEdit(lineNumber, edit);
+          if (outcome === 'stored') stored += 1;
+          else orphans += 1;
+        } catch (error) {
+          this.log('whatsapp.edit_store_failed', {
+            lineNumber,
+            providerMessageId: edit.providerMessageId,
+            message: (error as Error).message,
+          });
+        }
+        continue;
+      }
+      const revoke = revokeIn(entry.update);
+      if (!revoke) continue;
       try {
-        const outcome = await this.deps.messages.recordEdit(lineNumber, edit);
-        if (outcome === 'stored') stored += 1;
-        else orphans += 1;
+        const outcome = await this.deps.messages.recordRevoke(lineNumber, revoke);
+        if (outcome === 'revoked') revoked += 1;
+        else unknownRevokes += 1;
       } catch (error) {
-        this.log('whatsapp.edit_store_failed', {
+        this.log('whatsapp.revoke_store_failed', {
           lineNumber,
-          providerMessageId: edit.providerMessageId,
+          providerMessageId: revoke.providerMessageId,
           message: (error as Error).message,
         });
       }
@@ -524,6 +543,9 @@ export class WhatsAppSocket {
       // An orphan is not an error: it is an edit for a message this deployment does not have, and the line says
       // so rather than being buried in a failure count.
       this.log('whatsapp.edits_stored', { lineNumber, stored, orphans });
+    }
+    if (revoked > 0 || unknownRevokes > 0) {
+      this.log('whatsapp.revokes_recorded', { lineNumber, revoked, unknownRevokes });
     }
   }
 

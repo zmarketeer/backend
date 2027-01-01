@@ -1734,6 +1734,12 @@ export const whatsappMessages = pgTable('whatsapp_messages', {
   // kept even though the file itself is not.
   mediaName: text('media_name'),
   mediaCaption: text('media_caption'),
+  // When WhatsApp said this message was revoked - deleted for everybody by whoever sent it - and who revoked
+  // it. The row stays: a thread with a hole in it cannot answer "what did we say to her", and a delete nobody
+  // can audit is the same class of problem as an edit nobody can. What changes is that the API stops serving
+  // the body, while the row keeps saying the message was there and when it was taken back.
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  revokedBy: text('revoked_by'),
   // When WhatsApp said this message was edited, or null for one that never was. The words in `body` are always
   // the current ones; what they replaced is in `whatsapp_message_edits`, because a record that silently
   // overwrites is a record that can be quoted back wrongly.
@@ -1752,6 +1758,12 @@ export const whatsappMessages = pgTable('whatsapp_messages', {
   // line's conversations. An index that leads with the jid cannot narrow anything by line - a jid is unique
   // across the table - so the line-scoped read needs its own: line first, then the conversation, then time.
   index('whatsapp_messages_line_conversation_idx').on(t.lineNumber, t.conversationJid, t.sentAt),
+  // A revoke with no author, or an author with no revoke, is half a fact. The pair moves together or not at
+  // all, and the two values are the two things that can take a message back: whoever sent it, or the platform.
+  check(
+    'whatsapp_messages_revoke_ck',
+    sql`(${t.revokedAt} IS NULL AND ${t.revokedBy} IS NULL) OR (${t.revokedAt} IS NOT NULL AND ${t.revokedBy} IN ('SENDER', 'PLATFORM'))`,
+  ),
   // A media kind with no type is a card the console cannot draw, and a type with no kind is a file nobody
   // knows how to render. Half of the description is refused here rather than discovered by a screen.
   check(
@@ -1801,6 +1813,30 @@ export const whatsappMessageEdits = pgTable('whatsapp_message_edits', {
   // The orphan lookup: everything recorded for one WhatsApp id on one line, which is how an orphan is found
   // when the message it belongs to finally arrives.
   index('whatsapp_message_edits_provider_idx').on(t.lineNumber, t.providerMessageId, t.editedAt),
+]);
+
+/**
+ * Every revoke that arrived, including the ones for messages this deployment does not have.
+ *
+ * The message row carries the state the console reads (`revoked_at`), so this table is not how a thread knows a
+ * message was taken back. It exists for the case the state cannot cover: a revoke can arrive for a message that
+ * was never stored - the socket was down when it came in, or the revoke and the message crossed - and dropping
+ * it would lose the only evidence that somebody took something back. `message_id` is null there, exactly as an
+ * orphan edit is, and the row still names the message by the id WhatsApp knows.
+ */
+export const whatsappMessageRevokes = pgTable('whatsapp_message_revokes', {
+  id: id(),
+  messageId: uuid('message_id').references(() => whatsappMessages.id, { onDelete: 'cascade' }),
+  providerMessageId: text('provider_message_id').notNull(),
+  lineNumber: text('line_number').notNull(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }).notNull(),
+  // Who took it back. Only the sender can revoke today; the platform's own delete is the other value, and it is
+  // in the check constraint on the message row so a row cannot claim an author that is not one of the two.
+  revokedBy: text('revoked_by').notNull(),
+  recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('whatsapp_message_revokes_message_idx').on(t.messageId),
+  index('whatsapp_message_revokes_provider_idx').on(t.lineNumber, t.providerMessageId),
 ]);
 
 /**
