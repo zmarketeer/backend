@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { createTestDb, type TestDb } from './db-fixtures.js';
-import { ScrapingKeyPool, monthWindow, type PoolKey } from '../src/modules/social/key-pool.js';
+import { ScrapingKeyPool, monthWindow, type CallOutcome, type PoolKey } from '../src/modules/social/key-pool.js';
 import { RapidApiProvider, type Transport } from '../src/modules/social/adapters/rapidapi.provider.js';
 import { CapabilityCollector } from '../src/modules/social/capability-collector.js';
 import { SocialFactsService } from '../src/modules/social/social-facts.service.js';
@@ -51,6 +51,25 @@ async function used(keyId: string): Promise<number> {
 
 const ok = (body: unknown, headers: Record<string, string> = {}): Transport => async () => ({ status: 200, headers, body });
 
+/**
+ * A pool that records what the provider told it.
+ *
+ * The real pool keeps the count, not the reset: a reset derived from the wrong clock leaves no row to read
+ * back, which is why nothing caught the header path reading the wall clock. This keeps the settlement itself,
+ * so the instant the provider derived is visible.
+ */
+const recordingPool = () => {
+  const settled: CallOutcome[] = [];
+  const fake = {
+    acquireFor: async () => ({ ok: true as const, key: { id: randomUUID(), secret: `secret-${randomUUID()}` } }),
+    settle: async (_keyId: string, outcome: CallOutcome) => {
+      settled.push(outcome);
+      return { released: false, corrected: false, storedUsed: null, observedUsed: null };
+    },
+  };
+  return { fake, settled };
+};
+
 beforeAll(async () => {
   ctx = await createTestDb();
 });
@@ -70,6 +89,23 @@ describe('the RapidAPI provider settles every ending', () => {
     expect(result.ok).toBe(true);
     // Two spent by the provider's own count, even though this pool made one call.
     expect(await used(only.id)).toBe(2);
+  });
+
+  /**
+   * The headers carry a relative reset, and turning a duration into an instant needs a clock. That clock has to
+   * be the one the rest of the attempt is stamped with, or the derived reset sits in a different month than the
+   * reservation it belongs to - and only a header-derived limit would ever show it.
+   */
+  it('reads the rate-limit headers against the same clock as the rest of the attempt', async () => {
+    const { fake, settled } = recordingPool();
+    const provider = providerFor(
+      fake as unknown as PoolArg,
+      ok({ followers: 1 }, { 'x-ratelimit-reset': '3600' }),
+    );
+    const result = await provider.fetchProfile('nike', 'instagram');
+    expect(result.ok).toBe(true);
+    const consumed = settled.find((outcome) => outcome.kind === 'consumed');
+    expect(consumed?.kind === 'consumed' ? consumed.limits?.resetAt : null).toEqual(new Date(NOW.getTime() + 3600 * 1000));
   });
 
   it('gives the reservation back on a 5xx, because the provider counted nothing', async () => {
