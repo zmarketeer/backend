@@ -32042,6 +32042,9 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "currency": {
+            "type": "string"
+          },
           "staleAfterHours": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -32111,6 +32114,7 @@
         },
         "required": [
           "minimumAmount",
+          "currency",
           "staleAfterHours",
           "bank",
           "instapay",

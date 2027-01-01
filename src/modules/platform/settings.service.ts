@@ -182,6 +182,10 @@ export const settingsSchemas = {
   // arrived does not stop being real because a clock passed, so a person still decides.
   walletTopup: z.object({
     minimumAmount: z.number().int().min(0).default(1000),
+    // What the floor is denominated in. The platform receives into Egyptian rails and its own refusal has always
+    // said EGP; the field exists so the number and its unit are stated in one place a client can read, rather than
+    // being inferred from a sentence. Defaulted, because a row stored before the field existed must still parse.
+    currency: z.string().trim().toUpperCase().length(3).default('EGP'),
     staleAfterHours: z.number().int().min(1).max(720).default(48),
   }),
   // The ceilings on one uploaded file, in megabytes. Two numbers rather than one because they bound
@@ -292,7 +296,7 @@ export const DEFAULT_SETTINGS = {
   auth: { passwordResetMinutes: 60 },
   // Recommended defaults, not decisions: the floor is EGP 1,000 and a submitted top-up is flagged stale after 48
   // hours, both the admin's to change from settings without a deploy.
-  walletTopup: { minimumAmount: 1000, staleAfterHours: 48 },
+  walletTopup: { minimumAmount: 1000, currency: 'EGP', staleAfterHours: 48 },
   uploads: { maxUploadMb: 25, chatAttachmentMaxMb: 50 },
   urls: { webApp: 'https://app.oktomart.com', mobileApp: 'https://mobile.oktomart.com', adminApp: 'https://admin.oktomart.com' },
   notifications: { retentionDays: 90, newest: 100 },

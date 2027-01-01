@@ -83,6 +83,9 @@ describe('a brand filling its own wallet', () => {
     const res = await request(ctx.http()).get('/v1/brand/wallet/topups/terms').set(brand());
     expect(res.status).toBe(200);
     expect(res.body.minimumAmount).toBe(1000);
+    // What the floor is a number of. Without it a panel has to guess a currency for a brand whose wallet is empty,
+    // and the guess arrives as an empty string that the three-letter check refuses before the request is sent.
+    expect(res.body.currency).toBe('EGP');
     expect(res.body.staleAfterHours).toBe(48);
     expect(res.body.bank).toMatchObject({ bankName: expect.any(String), accountName: expect.any(String), iban: expect.any(String) });
     // Only the bank has a destination on a fresh database, so the panel is told exactly that.
@@ -139,11 +142,47 @@ describe('a brand filling its own wallet', () => {
     expect(wallet.status, JSON.stringify(wallet.body)).toBe(201);
   });
 
-  it('refuses an amount under the floor, and says what the floor is', async () => {
+  it('refuses an amount under the floor, and says what the floor is and what it is in', async () => {
     const res = await submit({ amount: 999 });
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('TOPUP_BELOW_MINIMUM');
     expect(res.body.minimumAmount).toBe(1000);
+    expect(res.body.currency).toBe('EGP');
+    expect(res.body.message).toContain('EGP');
+  });
+
+  /**
+   * The floor is 1,000 of the platform's currency, and 999 of another currency is not below it - it is a different
+   * number in a different unit. Comparing the two would either wave a tiny transfer through as if it were large or
+   * refuse a real one as if it were small, and the old message made the second mistake out loud: it printed the
+   * caller's own currency beside the platform's floor.
+   */
+  it('does not weigh an amount in another currency against a floor stated in EGP', async () => {
+    const res = await submit({ amount: 999, currency: 'USD' });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(res.body.currency).toBe('USD');
+  });
+
+  it('moves the stated floor currency with the setting it is read from', async () => {
+    await ctx.db
+      .insert(schema.platformSettings)
+      .values({ key: 'walletTopup', value: { minimumAmount: 1000, currency: 'SAR', staleAfterHours: 48 } as never })
+      .onConflictDoUpdate({
+        target: schema.platformSettings.key,
+        set: { value: { minimumAmount: 1000, currency: 'SAR', staleAfterHours: 48 } as never },
+      });
+    const terms = await request(ctx.http()).get('/v1/brand/wallet/topups/terms').set(brand());
+    expect(terms.body.currency).toBe('SAR');
+    const refused = await submit({ amount: 500, currency: 'SAR' });
+    expect(refused.status).toBe(400);
+    expect(refused.body.currency).toBe('SAR');
+    await ctx.db
+      .insert(schema.platformSettings)
+      .values({ key: 'walletTopup', value: { minimumAmount: 1000, currency: 'EGP', staleAfterHours: 48 } as never })
+      .onConflictDoUpdate({
+        target: schema.platformSettings.key,
+        set: { value: { minimumAmount: 1000, currency: 'EGP', staleAfterHours: 48 } as never },
+      });
   });
 
   it('refuses a receipt key that is not under this brand\'s own prefix', async () => {
