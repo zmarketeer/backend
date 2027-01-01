@@ -100,9 +100,44 @@ describe('openapi document', () => {
    * worse than no file: it looks authoritative and the screens silently miss whole endpoints. This
    * fails when the file and the routes disagree; `pnpm openapi` rewrites it.
    */
+  /**
+   * The one field in the document that is not a function of the code alone.
+   *
+   * `socialSinceYear` is capped at the current year - a real rule, because a year that has not happened yet is
+   * not a year she started posting. So the generated document moves on the first of January and this comparison
+   * would fail with no commit behind it, which is exactly what happened on 1 January 2027.
+   *
+   * Freezing the rule to a constant is not a fix: it would start accepting a year that has not arrived. So the
+   * comparison neutralises this one field, named rather than pattern-matched, and the test below it asserts the
+   * ceiling is still the current year - the rule alive, rather than the rule absent.
+   */
+  const CLOCK_DERIVED_SCHEMA = 'InfluencerMeController_update_Body';
+  const CLOCK_DERIVED_FIELD = 'socialSinceYear';
+
+  const clockFieldBranches = (document: any): any[] => {
+    const schema = document?.components?.schemas?.[CLOCK_DERIVED_SCHEMA];
+    const branches = schema?.properties?.[CLOCK_DERIVED_FIELD]?.anyOf;
+    return Array.isArray(branches) ? branches : [];
+  };
+
+  const withClockNeutralised = (document: any): any => {
+    const copy = structuredClone(document);
+    for (const branch of clockFieldBranches(copy)) {
+      if (typeof branch?.maximum === 'number') branch.maximum = 'CURRENT_YEAR';
+    }
+    return copy;
+  };
+
   it('matches the committed openapi.json', () => {
     const committed = JSON.parse(readFileSync(new URL('../openapi.json', import.meta.url), 'utf8'));
-    expect(committed).toEqual(doc);
+    expect(withClockNeutralised(committed)).toEqual(withClockNeutralised(doc));
+  });
+
+  it('caps social-since year at the current year rather than at whatever the file was generated in', () => {
+    const ceilings = clockFieldBranches(doc)
+      .map((branch) => branch?.maximum)
+      .filter((value) => typeof value === 'number');
+    expect(ceilings).toEqual([new Date().getUTCFullYear()]);
   });
 
   it('describes a response schema for every operation', () => {
