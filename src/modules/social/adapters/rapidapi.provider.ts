@@ -91,6 +91,15 @@ export class RapidApiProvider implements CapabilityProvider {
     // The seam: a test hands in a function, the deployment gets a real fetch in the wiring.
     @Optional() private readonly transport?: Transport,
     @Optional() private readonly host = RAPIDAPI_DEFAULT_HOST,
+    /**
+     * What the reservation is stamped against.
+     *
+     * Injected rather than read from the wall clock at the call site, because the usage windows are months and
+     * a provider that reads `new Date()` itself cannot be tested at a boundary: the reservation lands in the
+     * month the test is not looking at, and the failure only appears on the first of a month. Nothing changes
+     * at runtime - the default is the same clock - and a test can now hand in the instant its fixtures name.
+     */
+    @Optional() private readonly now: () => Date = () => new Date(),
   ) {}
 
   capabilities(): readonly Capability[] {
@@ -133,7 +142,7 @@ export class RapidApiProvider implements CapabilityProvider {
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
       // The capability is handed to the pool, so a subscription that has declared it cannot answer this is
       // not spent on a call whose answer would be thrown away.
-      const lease = await this.pool.acquireFor(RAPIDAPI_PROVIDER, capability);
+      const lease = await this.pool.acquireFor(RAPIDAPI_PROVIDER, capability, this.now());
       if (!lease.ok) {
         // No subscription has headroom. That is not a retryable provider error - it is the pool saying so,
         // with the reason it gathered from every subscription it considered.
@@ -157,7 +166,7 @@ export class RapidApiProvider implements CapabilityProvider {
         // The one place the pool's `unspent` case comes from: a failure we can classify.
         const failure = classifyNetworkFailure(error);
         const outcome: CallOutcome = { kind: failure.kind, code: failure.code };
-        await this.pool.settle(keyId, outcome);
+        await this.pool.settle(keyId, outcome, this.now());
         lastRefusal = { ok: false, code: 'UNREACHABLE', detail: `${failure.code} (${failure.kind})`, retryable: true, requestsSpent };
         // A request that was never sent is safe to try again somewhere else. One whose fate is unknown is
         // not: retrying it spends a second request on an answer that may already have been paid for, which
@@ -168,25 +177,25 @@ export class RapidApiProvider implements CapabilityProvider {
 
       const limits = parseProviderLimits(response.headers, new Date());
       if (response.status >= 200 && response.status < 300) {
-        await this.pool.settle(keyId, { kind: 'consumed', limits });
+        await this.pool.settle(keyId, { kind: 'consumed', limits }, this.now());
         return { ok: true, payload: response.body, provider: this.name, requestsSpent };
       }
 
       if (response.status === 429) {
-        await this.pool.settle(keyId, { kind: 'rate_limited', retryAfterSeconds: limits?.retryAfterSeconds ?? null, code: 'RATE_LIMITED' });
+        await this.pool.settle(keyId, { kind: 'rate_limited', retryAfterSeconds: limits?.retryAfterSeconds ?? null, code: 'RATE_LIMITED' }, this.now());
         lastRefusal = { ok: false, code: 'RATE_LIMITED', detail: 'The provider refused with 429', retryable: true, requestsSpent };
         continue;
       }
 
       if (response.status === 401 || response.status === 403) {
-        await this.pool.settle(keyId, { kind: 'refused', code: `HTTP_${response.status}` });
+        await this.pool.settle(keyId, { kind: 'refused', code: `HTTP_${response.status}` }, this.now());
         lastRefusal = { ok: false, code: 'NOT_AUTHORIZED', detail: `The provider refused the credential with ${response.status}`, retryable: false, requestsSpent };
         continue;
       }
 
       // A 5xx before any usable body: the provider answered nothing, so it counted nothing. The reservation
       // goes back rather than being spent on an answer that does not exist.
-      await this.pool.settle(keyId, { kind: 'unspent', code: `HTTP_${response.status}` });
+      await this.pool.settle(keyId, { kind: 'unspent', code: `HTTP_${response.status}` }, this.now());
       lastRefusal = { ok: false, code: 'PROVIDER_ERROR', detail: `The provider answered ${response.status}`, retryable: true, requestsSpent };
     }
 

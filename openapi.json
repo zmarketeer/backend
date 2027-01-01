@@ -23878,7 +23878,7 @@
               {
                 "type": "integer",
                 "minimum": 1990,
-                "maximum": 2026
+                "maximum": 2027
               },
               {
                 "type": "null"
