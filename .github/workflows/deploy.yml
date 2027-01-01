@@ -213,17 +213,21 @@ jobs:
     # The suite is architecture-blind, so which architecture runs it does not matter to the tests. It matters
     # to the box: the ARM64 machines carry the image build and stay healthy under it, and the X64 ones do not.
     #
-    # RUNS_ON is answered by two families of ARM64 machine, and one of them is the host that serves
+    # The self-hosted pool holds two families of ARM64 machine, and one of them is the host that serves
     # production. Measured on 2026-12-30: that host is 43G of 45G used with 1.2G free, and it runs the api,
     # the worker, admin, the portal, the influencer app, the website, postgres, redis, centrifugo and one
     # GitHub runner. The other family is a separate 135G machine at 43% with 78G free. On 2026-12-29 four
     # shards of one run died in `installing dependencies` with ENOSPC on that host, twice, before a single
     # test executed.
     #
-    # TEST_RUNS_ON is the label only the projects runners carry. While it is unset this job asks for exactly
-    # what it asks for today, so merging this changes nothing; setting it is what moves the suite off the
-    # production host. The indirection is deliberate: a `runs-on` naming a label nothing carries does not
-    # fail, it queues forever, and a dead pool looks exactly like a busy one.
+    # RUNS_ON is unset, so this job asks for `ubuntu-latest` through the fallback and runs on GitHub-hosted
+    # runners. That is free here, because hosted minutes are free on a public repository, and it is also the
+    # only state the guard below permits: a public repository refuses a self-hosted label outright. So the
+    # pool is not one variable away from coming back - it would need the repository to be private first.
+    #
+    # TEST_RUNS_ON is the label only the projects runners carry, for the day the suite is wanted back on the
+    # pool. While it is unset the fallback decides. The indirection is deliberate: a `runs-on` naming a label
+    # nothing carries does not fail, it queues forever, and a dead pool looks exactly like a busy one.
     runs-on: ${{ vars.TEST_RUNS_ON || vars.RUNS_ON || 'ubuntu-latest' }}
     strategy:
       # One shard failing must not hide the other's result: a shard is a slice of the same suite and
