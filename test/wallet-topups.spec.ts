@@ -152,15 +152,19 @@ describe('a brand filling its own wallet', () => {
   });
 
   /**
-   * The floor is 1,000 of the platform's currency, and 999 of another currency is not below it - it is a different
-   * number in a different unit. Comparing the two would either wave a tiny transfer through as if it were large or
-   * refuse a real one as if it were small, and the old message made the second mistake out loud: it printed the
-   * caller's own currency beside the platform's floor.
+   * Every receiving rail is Egyptian and settles in EGP - an Egyptian IBAN, InstaPay, and Egyptian mobile wallets -
+   * so a top-up in another currency can never be paid. It is refused before the row exists, because `confirm`
+   * credits the ledger in the row's own currency: a confirmed USD row would create money in a currency nobody sent.
    */
-  it('does not weigh an amount in another currency against a floor stated in EGP', async () => {
-    const res = await submit({ amount: 999, currency: 'USD' });
-    expect(res.status, JSON.stringify(res.body)).toBe(201);
+  it('refuses a currency the platform cannot receive, and names the one it can', async () => {
+    const res = await submit({ amount: 5000, currency: 'USD' });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('TOPUP_CURRENCY_UNSUPPORTED');
     expect(res.body.currency).toBe('USD');
+    expect(res.body.acceptedCurrencies).toEqual(['EGP']);
+    // No row was written: the refusal is at the door, not a flag on a dead end somebody has to clear later.
+    const queue = await request(ctx.http()).get('/v1/admin/wallet/topups').set(admin());
+    expect(queue.body.items.some((row: { currency: string }) => row.currency === 'USD')).toBe(false);
   });
 
   it('moves the stated floor currency with the setting it is read from', async () => {
