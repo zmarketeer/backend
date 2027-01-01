@@ -165,6 +165,51 @@ describe('the people under the organisation', () => {
     expect(team.members).toBeGreaterThanOrEqual(1);
   });
 
+  /**
+   * What each person actually holds, on the read the console already makes.
+   *
+   * Two rows, deliberately: one holding codes, one holding none. The second is the case 0143 leaves alone - a row
+   * whose array was emptied on purpose has a recorded decision and is skipped - so an empty list is a finding and
+   * has to come back empty rather than being filled from the role it sits next to.
+   */
+  it('carries what each person holds, and leaves an empty list empty', async () => {
+    const [holder] = await ctx.db
+      .insert(schema.users)
+      .values({
+        email: 'org-perms-holder@example.com',
+        passwordHash: 'x',
+        fullName: 'حاملة الصلاحيات',
+        role: 'ORG_OWNER',
+        permissions: ['campaigns.view', 'wallet.read'],
+        permissionsSetAt: new Date(),
+      })
+      .returning({ id: schema.users.id });
+    const [empty] = await ctx.db
+      .insert(schema.users)
+      .values({
+        email: 'org-perms-empty@example.com',
+        passwordHash: 'x',
+        fullName: 'مالكة بلا صلاحيات',
+        role: 'ORG_OWNER',
+        permissions: [],
+        // A decision was recorded, and it was "nothing". The role does not fill it back in.
+        permissionsSetAt: new Date(),
+      })
+      .returning({ id: schema.users.id });
+    const [brand] = await ctx.db.select({ id: schema.brands.id }).from(schema.brands).where(eq(schema.brands.organizationId, organizationId)).limit(1);
+    await ctx.db.insert(schema.brandMembers).values([
+      { userId: holder.id, brandId: brand.id, role: 'ORG_OWNER' },
+      { userId: empty.id, brandId: brand.id, role: 'ORG_OWNER' },
+    ]);
+
+    const res = await detail();
+    expect(res.status).toBe(200);
+    const users = res.body.team.users as { id: string; permissions: string[] }[];
+    expect(users.find((user) => user.id === holder.id)?.permissions.sort()).toEqual(['campaigns.view', 'wallet.read']);
+    // Empty, not absent and not the nine codes an owner "should" have.
+    expect(users.find((user) => user.id === empty.id)?.permissions).toEqual([]);
+  });
+
   it('does not count our own account manager as one of the client’s users', async () => {
     const [accountManager] = await ctx.db
       .insert(schema.users)
